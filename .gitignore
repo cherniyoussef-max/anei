@@ -20,6 +20,8 @@ test-results
 sbom.cdx.json
 
 # Generated archives
+# Design audit screenshots
+claude-design-audit/screenshots/
 *.zip
 
 # TypeScript build cache
