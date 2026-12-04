@@ -15,7 +15,10 @@ for (const locale of ["fr", "ar"] as const) {
     await page.locator("#specialist-search").press("Enter");
     await expect(cards).toHaveCount(1);
     await page.goto(directory);
-    await page.locator(".anei-avs-filters summary").press("Enter");
+    const filterToggle = page.locator(".anei-avs-filters summary");
+    await expect(filterToggle).toBeVisible();
+    await filterToggle.press("Enter");
+    await expect(page.locator("#specialist-region")).toBeVisible();
     await page.locator("#specialist-region").selectOption("Sfax");
     await page.locator("#specialist-mode").selectOption("ONLINE_VISIO");
     await page.getByRole("button", { name: ar ? "تطبيق الفلاتر" : "Appliquer les filtres" }).click();
