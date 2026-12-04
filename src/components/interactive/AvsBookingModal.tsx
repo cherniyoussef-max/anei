@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
+import { formatDate } from "@/lib/i18n";
 import { useSession } from "@/lib/auth-client";
 
 export type AvsBookingModalProps = {
@@ -22,6 +23,7 @@ export type AvsBookingModalProps = {
   initialDate?: string;
   initialTimeSlot?: string;
   initialMeetingType?: "IN_PERSON" | "ONLINE" | "HOME";
+  lockSelection?: boolean;
   isOpen: boolean;
   onClose: () => void;
   onSuccess?: () => void;
@@ -44,6 +46,7 @@ export function AvsBookingModal({
   initialDate,
   initialTimeSlot,
   initialMeetingType,
+  lockSelection = false,
   isOpen,
   onClose,
   onSuccess,
@@ -110,6 +113,19 @@ export function AvsBookingModal({
   const effectiveParentEmail = parentEmail !== null ? parentEmail : (user?.email || "");
   const effectiveParentPhone = parentPhone !== null ? parentPhone : (uPhone || "+216 ");
   const effectiveParentLocation = parentLocation !== null ? parentLocation : (uCity || "");
+
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      openerRef.current?.focus();
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -187,17 +203,20 @@ export function AvsBookingModal({
   const isUnauthenticated = !isSessionPending && !user;
 
   return (
-    <div
-      className="avs-booking-modal fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-200"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
+      className="avs-booking-modal fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-2xl rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/65"
       aria-labelledby="booking-modal-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!isSubmitting) onClose();
+      }}
     >
       <div className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200/80 overflow-hidden text-slate-800 max-h-[92vh] flex flex-col">
         {/* Header */}
-        <div className="bg-[#1B3A5C] text-white px-6 py-5 flex items-center justify-between border-b border-white/10 flex-none">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-full bg-white/15 flex items-center justify-center font-bold text-white border border-white/20">
+        <div className="bg-[#1B3A5C] text-white px-4 sm:px-6 py-4 flex items-center justify-between gap-2 border-b border-white/10 flex-none">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="w-11 h-11 shrink-0 rounded-full bg-white/15 flex items-center justify-center font-bold text-white border border-white/20">
               {avs.initials}
             </div>
             <div>
@@ -205,22 +224,23 @@ export function AvsBookingModal({
                 <ShieldCheck className="w-3.5 h-3.5 text-blue-200" />
                 <span>{ar ? "حجز موعد مع ضمان طرف ثالث ANEI" : "Rendez-vous AVS & Tiers de Confiance ANEI"}</span>
               </div>
-              <h2 id="booking-modal-title" className="text-lg font-bold text-white">
-                {avs.name}
+              <h2 id="booking-modal-title" className="text-lg font-bold break-words !text-white">
+                <bdi>{avs.name}</bdi>
               </h2>
-              <div className="text-xs text-blue-100 flex items-center gap-2">
+              <div className="text-sm text-blue-100 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span>{avs.specialty}</span>
                 <span>•</span>
                 <span>{avs.city}</span>
                 <span>•</span>
-                <span className="text-white font-semibold">{sessionRateTnd} TND / séance</span>
+                <span className="text-white font-semibold"><bdi>{sessionRateTnd} TND</bdi> {ar ? "للجلسة" : "/ séance"}</span>
               </div>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition-colors"
+            disabled={isSubmitting}
+            className="min-h-11 min-w-11 shrink-0 p-2 rounded-lg text-white/90 hover:text-white hover:bg-white/10 transition-colors"
             aria-label={ar ? "إغلاق" : "Fermer"}
           >
             <Icon name="close" size={20} />
@@ -228,34 +248,29 @@ export function AvsBookingModal({
         </div>
 
         {/* Auth Gate Screen */}
-        {isUnauthenticated ? (
-          <div className="p-8 text-center space-y-6 overflow-y-auto">
-            <div className="w-16 h-16 bg-[#F0F6FF] text-[#1B3A5C] rounded-full mx-auto flex items-center justify-center">
-              <Icon name="shield" size={32} />
+        {isSessionPending ? (
+          <p className="p-6 text-sm" role="status">{ar ? "جارٍ التحقق من تسجيل الدخول…" : "Vérification de la connexion…"}</p>
+        ) : isUnauthenticated ? (
+          <div className="p-5 sm:p-8 text-center space-y-5 overflow-y-auto">
+            <div className="w-12 h-12 bg-[#F0F6FF] text-[#1B3A5C] rounded-xl mx-auto flex items-center justify-center">
+              <Icon name="shield" size={24} aria-hidden="true" />
             </div>
             <div className="max-w-md mx-auto space-y-2">
-              <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-[#1B3A5C] bg-[#F0F6FF] border border-[#BFDBFE] px-3 py-1 rounded-full">
-                {ar ? "حساب مطلوب لسلامة المعاملة" : "Authentification requise · Sécurité ANEI"}
-              </span>
               <h3 className="text-xl font-bold text-[#0F172A]">
                 {ar ? "يرجى تسجيل الدخول أو إنشاء حساب" : "Connexion obligatoire pour réserver"}
               </h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <p className="text-sm text-slate-700 leading-relaxed">
                 {ar
-                  ? "لضمان سرية المعطيات البيداغوجية، ومتابعة الطفل بدقة، وحفظ أموالكم في حساب الضمان (Séquestre) لدى الأكاديمية كطرف ثالث، يجب أن يتوفر لديكم حساب ولي أمر مسجل."
-                  : "La réservation d'un accompagnant scolaire certifié et la protection des fonds sous séquestre nécessitent un compte Famille ou Parent identifié. Veuillez vous connecter ou créer votre compte en quelques secondes."}
+                  ? "سجّل الدخول إلى حسابك لمتابعة طلب الموعد وإدارته من مساحتك."
+                  : "Connectez-vous à votre compte pour poursuivre la demande et gérer vos rendez-vous depuis votre espace."}
               </p>
             </div>
-
-            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4 text-xs text-slate-700 max-w-md mx-auto text-start space-y-2">
-              <div className="flex items-center gap-2 text-[#1B3A5C] font-bold">
-                <ShieldCheck className="w-4 h-4 text-[#1B3A5C]" />
-                <span>{ar ? "لماذا يشترط إنشاء الحساب؟" : "Pourquoi un compte est-il requis ?"}</span>
+            {lockSelection && (
+              <div className="anei-avs-modal-selection">
+                <p>{formatDate(selectedDate, locale)} · <bdi dir="ltr">{selectedSlot}</bdi></p>
+                <p>{meetingType === "ONLINE" ? ar ? "عن بعد" : "En ligne" : ar ? "حضوري" : "Sur place"}</p>
               </div>
-              <p>• {ar ? "حماية بيانات الطفل وحالته البيداغوجية في سرية تامة." : "Protection des données de santé et d'inclusion de votre enfant."}</p>
-              <p>• {ar ? "ضمان مالي رسمي: الأموال تبقى محجوزة لدى ANEI حتى تمام الحصة." : "Garantie financière tiers de confiance : fonds sous séquestre ANEI."}</p>
-              <p>• {ar ? "متابعة المواعيد وسجل الجلسات عبر لوحة تحكم الولي." : "Suivi direct de vos rendez-vous et reçus dans votre espace Parent."}</p>
-            </div>
+            )}
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
               <Link
@@ -277,35 +292,34 @@ export function AvsBookingModal({
           <>
             {/* Stepper Progress */}
             {step < 4 && (
-              <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs font-medium text-slate-600 flex-none">
-                <div className={`flex items-center gap-2 ${step >= 1 ? "text-[#1B3A5C] font-bold" : ""}`}>
-                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${step >= 1 ? "bg-[#1B3A5C] text-white" : "bg-slate-200"}`}>1</span>
-                  <span>{ar ? "الموعد" : "Créneau"}</span>
-                </div>
-                <div className="h-0.5 w-6 bg-slate-200" />
-                <div className={`flex items-center gap-2 ${step >= 2 ? "text-[#1B3A5C] font-bold" : ""}`}>
-                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${step >= 2 ? "bg-[#1B3A5C] text-white" : "bg-slate-200"}`}>2</span>
-                  <span>{ar ? "الطفل" : "L'Élève"}</span>
-                </div>
-                <div className="h-0.5 w-6 bg-slate-200" />
-                <div className={`flex items-center gap-2 ${step >= 3 ? "text-[#1B3A5C] font-bold" : ""}`}>
-                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${step >= 3 ? "bg-[#1B3A5C] text-white" : "bg-slate-200"}`}>3</span>
-                  <span>{ar ? "الدفع والضمان" : "Paiement Séquestre"}</span>
-                </div>
-              </div>
+              <ol className="grid shrink-0 grid-cols-3 gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm sm:px-6" aria-label={ar ? "مراحل الحجز" : "Étapes de réservation"}>
+                {(ar ? ["الموعد", "التلميذ", "الدفع"] : ["Créneau", "Élève", "Paiement"]).map((label, index) => (
+                  <li key={label} aria-current={step === index + 1 ? "step" : undefined} className="flex flex-wrap items-center gap-1.5 text-slate-600 aria-[current=step]:font-bold aria-[current=step]:text-[#1B3A5C]">
+                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-slate-200 text-xs" aria-hidden="true">{index + 1}</span>{label}
+                  </li>
+                ))}
+              </ol>
             )}
 
             {/* Content Body */}
             <div className="p-6 overflow-y-auto flex-1">
               {errorMessage && (
-                <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
+                <div role="alert" className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
                   <Icon name="shield" size={16} />
                   <span>{errorMessage}</span>
                 </div>
               )}
 
               {/* STEP 1: Date, slot & format */}
-              {step === 1 && (
+              {step === 1 && lockSelection && (
+                <section className="anei-avs-modal-selection">
+                  <h3>{ar ? "راجع الموعد المختار" : "Vérifiez le créneau choisi"}</h3>
+                  <p>{formatDate(selectedDate, locale)} · <bdi dir="ltr">{selectedSlot}</bdi></p>
+                  <p>{meetingType === "ONLINE" ? ar ? "عن بعد" : "En ligne" : ar ? "حضوري" : "Sur place"}</p>
+                  <button type="button" onClick={onClose}>{ar ? "تعديل الموعد" : "Modifier le créneau"}</button>
+                </section>
+              )}
+              {step === 1 && !lockSelection && (
                 <div className="space-y-6">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
@@ -395,12 +409,13 @@ export function AvsBookingModal({
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label htmlFor="avs-booking-child-name" className="block text-xs font-semibold text-slate-700 mb-1">
                         {ar ? "اسم ولقب التلميذ(ة) *" : "Nom et prénom de l'élève *"}
                       </label>
                       <input
                         type="text"
                         required
+                        id="avs-booking-child-name"
                         value={childName}
                         onChange={(e) => setChildName(e.target.value)}
                         placeholder={ar ? "محمد علي" : "Ex: Rayan Ben Salem"}
@@ -408,7 +423,7 @@ export function AvsBookingModal({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label htmlFor="avs-booking-child-age" className="block text-xs font-semibold text-slate-700 mb-1">
                         {ar ? "عمر التلميذ *" : "Âge de l'élève *"}
                       </label>
                       <input
@@ -416,6 +431,7 @@ export function AvsBookingModal({
                         min={3}
                         max={25}
                         required
+                        id="avs-booking-child-age"
                         value={childAge}
                         onChange={(e) => setChildAge(e.target.value)}
                         className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C]"
@@ -424,11 +440,12 @@ export function AvsBookingModal({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label htmlFor="avs-booking-school-name" className="block text-xs font-semibold text-slate-700 mb-1">
                       {ar ? "المؤسسة التربوية / المدرسة" : "Établissement scolaire"}
                     </label>
                     <input
                       type="text"
+                      id="avs-booking-school-name"
                       value={schoolName}
                       onChange={(e) => setSchoolName(e.target.value)}
                       placeholder={ar ? "المدرسة الابتدائية بالمنزه..." : "Ex: École primaire Hannibal, Tunis"}
@@ -437,12 +454,13 @@ export function AvsBookingModal({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label htmlFor="avs-booking-child-needs" className="block text-xs font-semibold text-slate-700 mb-1">
                       {ar ? "طبيعة الحاجة والاضطراب *" : "Description du besoin / Spécificité *"}
                     </label>
                     <textarea
                       required
                       rows={3}
+                      id="avs-booking-child-needs"
                       value={needDescription}
                       onChange={(e) => setNeedDescription(e.target.value)}
                       placeholder={
@@ -455,10 +473,11 @@ export function AvsBookingModal({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label htmlFor="avs-booking-domain" className="block text-xs font-semibold text-slate-700 mb-1">
                       {ar ? "مجال التدخل الرئيسي" : "Domaine d'intervention"}
                     </label>
                     <select
+                      id="avs-booking-domain"
                       value={interventionDomain}
                       onChange={(e) => setInterventionDomain(e.target.value)}
                       className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C] bg-white text-slate-800"
@@ -511,47 +530,51 @@ export function AvsBookingModal({
                   {/* Parent Details */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                     <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
+                      <label htmlFor="avs-booking-parent-name" className="block font-semibold text-slate-700 mb-1">
                         {ar ? "ولي الأمر المسجل *" : "Parent titulaire *"}
                       </label>
                       <input
                         type="text"
                         required
+                        id="avs-booking-parent-name"
                         value={effectiveParentName}
                         onChange={(e) => setParentName(e.target.value)}
                         className="w-full p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C] font-medium"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
+                      <label htmlFor="avs-booking-parent-email" className="block font-semibold text-slate-700 mb-1">
                         {ar ? "البريد الإلكتروني *" : "Email de confirmation *"}
                       </label>
                       <input
                         type="email"
                         required
+                        id="avs-booking-parent-email"
                         value={effectiveParentEmail}
                         onChange={(e) => setParentEmail(e.target.value)}
                         className="w-full p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C] font-medium"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
+                      <label htmlFor="avs-booking-parent-phone" className="block font-semibold text-slate-700 mb-1">
                         {ar ? "رقم الهاتف للاتصال *" : "Téléphone de contact *"}
                       </label>
                       <input
                         type="tel"
                         required
+                        id="avs-booking-parent-phone"
                         value={effectiveParentPhone}
                         onChange={(e) => setParentPhone(e.target.value)}
                         className="w-full p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C]"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
+                      <label htmlFor="avs-booking-parent-location" className="block font-semibold text-slate-700 mb-1">
                         {ar ? "المدينة / المحافظة" : "Ville / Localité"}
                       </label>
                       <input
                         type="text"
+                        id="avs-booking-parent-location"
                         value={effectiveParentLocation}
                         onChange={(e) => setParentLocation(e.target.value)}
                         placeholder={ar ? "تونس، أريانة..." : "Ex: Tunis, Ariana..."}
@@ -591,11 +614,12 @@ export function AvsBookingModal({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label htmlFor="avs-booking-notes" className="block text-xs font-semibold text-slate-700 mb-1">
                       {ar ? "ملاحظات وتوجيهات خاصة (اختياري)" : "Remarques ou précisions pour l'AVS (optionnel)"}
                     </label>
                     <input
                       type="text"
+                      id="avs-booking-notes"
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
                       placeholder={ar ? "أي توجيهات لوجستية أو مواصفات خاصة..." : "Ex: Première prise de contact, documents bilans..."}
@@ -635,7 +659,7 @@ export function AvsBookingModal({
                   </div>
                   <div>
                     <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full mb-2">
-                      {ar ? "🛡️ مدفوع — الأموال تحت الضمان الآمن" : "🛡️ Payé — Fonds protégés sous séquestre ANEI"}
+                      {ar ? "مدفوع — الأموال تحت الضمان الآمن" : "Payé — Fonds protégés sous séquestre ANEI"}
                     </span>
                     <h3 className="text-xl font-bold text-[#0F172A]">
                       {ar ? "تم تأكيد موعدكم بنجاح" : "Votre rendez-vous est confirmé"}
@@ -730,6 +754,6 @@ export function AvsBookingModal({
           </>
         )}
       </div>
-    </div>
+    </dialog>
   );
 }

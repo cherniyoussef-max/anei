@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CalendarDays, Clock3, MapPin, Video } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 import { AvsBookingModal } from "@/components/interactive/AvsBookingModal";
@@ -30,7 +31,10 @@ const SLOTS = ["08:30", "09:30", "10:30", "11:30", "14:00", "15:00", "16:00", "1
 
 export function AvsProfileBookingSection({ locale, avs }: AvsProfileBookingSectionProps) {
   const ar = locale === "ar";
-  const today = new Date();
+  const dateLocale = ar ? "ar-TN" : locale === "en" ? "en-GB" : "fr-TN";
+  // Interpret the calendar in Tunisia so server and browser agree on the booking date.
+  const tunisiaDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Tunis" }).format(new Date());
+  const today = new Date(`${tunisiaDate}T12:00:00Z`);
 
   const schedule = avs.weeklySchedule;
   const isUnavailable = avs.availabilityStatusLabel === "UNAVAILABLE";
@@ -41,17 +45,17 @@ export function AvsProfileBookingSection({ locale, avs }: AvsProfileBookingSecti
   // 7 next days
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
-    d.setDate(today.getDate() + i + 1);
-    const dayOfWeek = String(d.getDay());
+    d.setUTCDate(today.getUTCDate() + i + 1);
+    const dayOfWeek = String(d.getUTCDay());
     const dayConfig = schedule?.[dayOfWeek];
-    const isDayActive = dayConfig !== undefined ? dayConfig.enabled : d.getDay() !== 0;
+    const isDayActive = dayConfig !== undefined ? dayConfig.enabled : d.getUTCDay() !== 0;
     const daySlots = dayConfig?.slots && dayConfig.slots.length > 0 ? dayConfig.slots : SLOTS;
 
     return {
       iso: d.toISOString().split("T")[0],
-      dayOfWeek,
-      dayName: d.toLocaleDateString(ar ? "ar-TN" : "fr-TN", { weekday: "short" }),
-      dateText: d.toLocaleDateString(ar ? "ar-TN" : "fr-TN", { day: "numeric", month: "numeric" }),
+      dayName: d.toLocaleDateString(dateLocale, { weekday: "short", timeZone: "Africa/Tunis" }),
+      dateText: d.toLocaleDateString(dateLocale, { day: "numeric", month: "numeric", timeZone: "Africa/Tunis" }),
+      fullDate: d.toLocaleDateString(dateLocale, { weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Tunis" }),
       isEnabled: isDayActive && !isUnavailable,
       slots: daySlots,
     };
@@ -67,7 +71,10 @@ export function AvsProfileBookingSection({ locale, avs }: AvsProfileBookingSecti
     modalities === "ONLINE_ONLY" ? "ONLINE" : "IN_PERSON"
   );
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [showDirectContact, setShowDirectContact] = useState(false);
+  const canBook = currentDayConfig.isEnabled && availableSlotsForDay.includes(selectedSlot) && (showInPerson || showOnline);
+  const modeLabel = meetingType === "ONLINE"
+    ? ar ? "عن بعد (فيديو)" : "En ligne (Visioconférence)"
+    : ar ? "على عين المكان" : "Sur place (Présentiel)";
 
   function handleDateSelect(dateIso: string) {
     setSelectedDate(dateIso);
@@ -80,243 +87,92 @@ export function AvsProfileBookingSection({ locale, avs }: AvsProfileBookingSecti
   }
 
   return (
-    <div className="avs-booking-widget bg-white rounded-2xl border border-slate-200/90 shadow-xs p-6 sm:p-7 space-y-6">
-      {/* Header */}
-      <div className="border-b border-slate-100 pb-4">
-        <div className="text-[11px] font-bold uppercase tracking-wider text-[#1B3A5C]">
-          {ar ? "حجز موعد فوري" : "Prise de rendez-vous en ligne"}
+    <section className="avs-booking-widget anei-avs-booking" id="avs-rendezvous" aria-labelledby="avs-booking-title">
+      <header>
+        <div className="anei-avs-booking-title">
+          <span aria-hidden="true"><CalendarDays size={21} /></span>
+          <h2 id="avs-booking-title">{ar ? "حجز موعد" : "Planifier une rencontre"}</h2>
         </div>
-        <h3 className="text-lg sm:text-xl font-bold text-[#0F172A] mt-1">
-          {ar ? "حدد صيغة اللقاء والموعد المناسب" : "Planifier une rencontre"}
-        </h3>
-        <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-          {ar
-            ? "حدد صيغة المقابلة (حضوري على عين المكان أو عن بعد)، ثم اختر اليوم والساعة للاستكشاف أو المتابعة."
-            : "Choisissez la modalité (sur place ou en ligne), puis le créneau souhaité pour votre premier échange."}
-        </p>
-
-        {isUnavailable && (
-          <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-900 flex items-center gap-2">
-            <span>⏳</span>
-            <span>
-              {ar
-                ? "المرافق المدرسي غير متاح حالياً لاستقبال طلبات مواعيد جديدة."
-                : "L'accompagnant scolaire est actuellement indisponible pour de nouvelles demandes."}
-            </span>
-          </div>
-        )}
-
-        {avs.availableLocationsText && (
-          <div className="mt-2 text-xs text-slate-600 flex items-center gap-1.5">
-            <Icon name="map" size={13} className="text-slate-400 shrink-0" />
-            <span className="font-semibold text-slate-700">{ar ? "المناطق المتاحة :" : "Zones :"}</span>
-            <span className="truncate">{avs.availableLocationsText}</span>
-          </div>
-        )}
-
-        {avs.availability ? (
-          <div className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200/80 text-[11px] font-bold text-emerald-800">
-            <Icon name="clock" size={13} className="text-emerald-600" />
-            <span>{avs.availability}</span>
-          </div>
-        ) : null}
-      </div>
-
-      {/* 1. Modality Selector: Sur place vs En ligne */}
-      <div>
-        <div className="flex items-center justify-between text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-          <span>{ar ? "1. صيغة المقابلة" : "1. Modalité de la rencontre"}</span>
-          <span className="text-[11px] font-semibold text-[#1B3A5C]">
-            {meetingType === "IN_PERSON"
-              ? ar ? "حضوري" : "Sur place"
-              : ar ? "عن بعد" : "En ligne"}
-          </span>
-        </div>
-        <div className={`grid gap-2 ${showInPerson && showOnline ? "grid-cols-2" : "grid-cols-1"}`}>
-          {showInPerson && (
-            <button
-              type="button"
-              onClick={() => setMeetingType("IN_PERSON")}
-              className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3A5C] ${
-                meetingType === "IN_PERSON"
-                  ? "border-[#1B3A5C] bg-[#1B3A5C] text-white shadow-xs font-bold"
-                  : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 text-slate-700"
-              }`}
-            >
-              <Icon name="map" size={15} className={meetingType === "IN_PERSON" ? "text-blue-100" : "text-slate-400"} />
-              <span>{ar ? "على عين المكان" : "Sur place (Présentiel)"}</span>
-            </button>
-          )}
-
-          {showOnline && (
-            <button
-              type="button"
-              onClick={() => setMeetingType("ONLINE")}
-              className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3A5C] ${
-                meetingType === "ONLINE"
-                  ? "border-[#1B3A5C] bg-[#1B3A5C] text-white shadow-xs font-bold"
-                  : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 text-slate-700"
-              }`}
-            >
-              <Icon name="video" size={15} className={meetingType === "ONLINE" ? "text-blue-100" : "text-slate-400"} />
-              <span>{ar ? "عن بعد (فيديو)" : "En ligne (Visioconférence)"}</span>
-            </button>
-          )}
-        </div>
-        <div className="text-[11px] text-slate-500 mt-1.5 flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 flex-none" />
-          <span>
-            {meetingType === "IN_PERSON"
-              ? ar
-                ? "لقاء حضوري بالمدرسة أو بالمركز أو بالمكان المتفق عليه."
-                : "Rencontre sur place (école, cabinet ou lieu convenu)."
-              : ar
-                ? "محادثة مرئية مباشرة عبر رابط استشارة مشفر وآمن."
-                : "Échange en visioconférence sécurisée via l'espace ANEI."}
-          </span>
-        </div>
-      </div>
-
-      {/* 2. Date Selector */}
-      <div>
-        <div className="flex items-center justify-between text-xs font-bold text-slate-700 uppercase tracking-wider mb-2.5">
-          <span>{ar ? "2. حدد اليوم" : "2. Jour souhaité"}</span>
-          <span className="text-[11px] font-medium text-slate-400 capitalize">{selectedDate}</span>
-        </div>
-        <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
-          {days.map((d) => {
-            const isSelected = selectedDate === d.iso;
-            return (
-              <button
-                key={d.iso}
-                type="button"
-                disabled={!d.isEnabled}
-                onClick={() => handleDateSelect(d.iso)}
-                aria-pressed={isSelected}
-                className={`py-2 px-1 rounded-xl border text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3A5C] ${
-                  isSelected
-                    ? "border-[#1B3A5C] bg-[#1B3A5C] text-white shadow-xs font-bold"
-                    : !d.isEnabled
-                    ? "border-slate-100 bg-slate-50/50 text-slate-300 cursor-not-allowed line-through"
-                    : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 text-slate-700"
-                }`}
-              >
-                <div className={`text-[10px] uppercase tracking-wider font-semibold ${isSelected ? "text-blue-100" : !d.isEnabled ? "text-slate-300" : "text-slate-400"}`}>
-                  {d.dayName}
-                </div>
-                <div className={`text-xs mt-0.5 ${isSelected ? "font-bold text-white" : !d.isEnabled ? "text-slate-300" : "font-semibold text-slate-700"}`}>
-                  {d.dateText}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 3. Time Slot Selector */}
-      <div>
-        <div className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2.5">
-          {ar ? "3. اختر ساعة المقابلة" : "3. Horaire disponible"}
-        </div>
-        <div className="grid grid-cols-3 gap-2">
-          {availableSlotsForDay.map((slot) => {
-            const isSelected = selectedSlot === slot;
-            return (
-              <button
-                key={slot}
-                type="button"
-                disabled={isUnavailable}
-                onClick={() => setSelectedSlot(slot)}
-                aria-pressed={isSelected}
-                className={`py-2.5 px-2 rounded-xl border text-xs text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3A5C] ${
-                  isSelected
-                    ? "border-[#1B3A5C] bg-[#1B3A5C] text-white shadow-xs font-bold"
-                    : isUnavailable
-                    ? "border-slate-100 bg-slate-50 text-slate-300 cursor-not-allowed"
-                    : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 text-slate-700 font-medium"
-                }`}
-              >
-                {slot}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Booking CTA Action */}
-      <div className="space-y-2.5 pt-1">
-        <button
-          type="button"
-          disabled={isUnavailable}
-          onClick={() => setIsModalOpen(true)}
-          className="w-full py-3.5 px-4 bg-[#1B3A5C] hover:bg-[#24476E] text-white font-bold text-sm rounded-xl shadow-xs hover:shadow-md transition-all flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3A5C] focus-visible:ring-offset-2 disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          <Icon name="calendar" size={16} />
-          <span>{ar ? "تأكيد الموعد ومتابعة الطلب" : "Prendre ce rendez-vous"}</span>
-        </button>
-        <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500 text-center">
-          <Icon name="shield" size={13} className="text-emerald-600 flex-none" />
-          <span>{ar ? "خدمة مؤمّنة بضمان الترتيب المالي (Séquestre ANEI)" : "Service vérifié · Protection tiers de confiance ANEI"}</span>
-        </div>
-      </div>
-
-      {/* Direct Contact Accordion */}
-      <div className="border-t border-slate-100 pt-4 space-y-3">
-        <button
-          type="button"
-          onClick={() => setShowDirectContact(!showDirectContact)}
-          className="w-full text-xs font-semibold text-slate-600 hover:text-[#1B3A5C] flex items-center justify-between py-1 transition-colors group"
-        >
-          <span className="flex items-center gap-2">
-            <Icon name="phone" size={14} className="text-slate-400 group-hover:text-[#1B3A5C]" />
-            <span>{ar ? "معلومات الاتصال المباشر" : "Coordonnées de l'accompagnant"}</span>
-          </span>
-          <Icon
-            name="chevron"
-            size={14}
-            className={`text-slate-400 transition-transform duration-200 ${showDirectContact ? "rotate-180" : ""}`}
-          />
-        </button>
-
-        {showDirectContact && (
-          <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-2 text-xs animate-in fade-in duration-150">
-            {avs.phone ? (
-              <a
-                href={`tel:${avs.phone}`}
-                className="flex items-center gap-2 text-emerald-800 font-bold hover:underline"
-              >
-                <Icon name="phone" size={14} className="text-emerald-600" />
-                <span>{avs.phone}</span>
-              </a>
-            ) : null}
-            {avs.email ? (
-              <a
-                href={`mailto:${avs.email}`}
-                className="flex items-center gap-2 text-slate-700 hover:underline"
-              >
-                <Icon name="mail" size={14} className="text-slate-400" />
-                <span>{avs.email}</span>
-              </a>
-            ) : null}
-            <div className="text-[11px] text-slate-500 pt-1">
-              {ar
-                ? "يُفضّل حجز موعد رسمي لتأكيد توفر المرافق وتوثيق الطلب."
-                : "La prise de rendez-vous en ligne garantit le créneau de consultation."}
+        <p>{ar ? "اختر صيغة اللقاء والموعد المناسب لك." : "Choisissez le format et le créneau qui vous conviennent."}</p>
+        {!isUnavailable && avs.availability && <p className="anei-avs-availability"><Clock3 size={16} aria-hidden="true" />{avs.availability}</p>}
+        {avs.availableLocationsText && <p className="anei-avs-location"><MapPin size={16} aria-hidden="true" />{avs.availableLocationsText}</p>}
+      </header>
+      {days.some(day => day.isEnabled) && (showInPerson || showOnline) ? (
+        <>
+          <fieldset>
+            <legend>{ar ? "١. صيغة اللقاء" : "1. Format de la rencontre"}</legend>
+            <div className="anei-avs-meeting-options">
+              {showInPerson && (
+                <button type="button" aria-pressed={meetingType === "IN_PERSON"} onClick={() => setMeetingType("IN_PERSON")}>
+                  <MapPin size={17} aria-hidden="true" /> {ar ? "على عين المكان" : "Sur place (Présentiel)"}
+                </button>
+              )}
+              {showOnline && (
+                <button type="button" aria-pressed={meetingType === "ONLINE"} onClick={() => setMeetingType("ONLINE")}>
+                  <Video size={17} aria-hidden="true" /> {ar ? "عن بعد (فيديو)" : "En ligne (Visioconférence)"}
+                </button>
+              )}
             </div>
-          </div>
-        )}
-      </div>
+          </fieldset>
 
-      {/* Booking Modal */}
-      <AvsBookingModal
-        locale={locale}
-        avs={avs}
-        initialDate={selectedDate}
-        initialTimeSlot={`${selectedSlot} - 1h`}
-        initialMeetingType={meetingType}
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-      />
-    </div>
+          <fieldset>
+            <legend>{ar ? "٢. تاريخ اللقاء" : "2. Date de la rencontre"}</legend>
+            <div className="anei-avs-date-options">
+              {days.map((day) => (
+                <button key={day.iso} type="button" disabled={!day.isEnabled} aria-pressed={selectedDate === day.iso} aria-label={day.fullDate} onClick={() => handleDateSelect(day.iso)}>
+                  <span>{day.dayName}</span><strong>{day.dateText}</strong>
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>{ar ? "٣. التوقيت (بتوقيت تونس)" : "3. Horaire (heure de Tunis)"}</legend>
+            <div className="anei-avs-time-options">
+              {availableSlotsForDay.map((slot) => (
+                <button key={slot} type="button" dir="ltr" aria-pressed={selectedSlot === slot} onClick={() => setSelectedSlot(slot)}>
+                  {slot}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <div className="anei-avs-booking-review">
+            <div aria-live="polite" className="anei-avs-selected-slot">
+              <span>{modeLabel}</span>
+              <strong>{currentDayConfig.fullDate} · <bdi dir="ltr">{selectedSlot}</bdi></strong>
+            </div>
+            <button type="button" className="anei-avs-primary" disabled={!canBook} onClick={() => setIsModalOpen(true)}>
+              <CalendarDays size={18} aria-hidden="true" />
+              {ar ? "متابعة الحجز" : "Prendre ce rendez-vous"}
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="anei-avs-no-slots">{ar ? "لا توجد مواعيد متاحة حاليًا." : "Aucun créneau n’est disponible actuellement."}</p>
+      )}
+
+      {(avs.phone || avs.email) && (
+        <details className="anei-avs-contact">
+          <summary>{ar ? "معلومات الاتصال المباشر" : "Coordonnées de l’accompagnant"}</summary>
+          <div>
+            {avs.phone && <a href={`tel:${avs.phone}`}><Icon name="phone" size={16} aria-hidden="true" /><bdi dir="ltr">{avs.phone}</bdi></a>}
+            {avs.email && <a href={`mailto:${avs.email}`}><Icon name="mail" size={16} aria-hidden="true" /><bdi dir="ltr">{avs.email}</bdi></a>}
+          </div>
+        </details>
+      )}
+
+      {isModalOpen && (
+        <AvsBookingModal
+          locale={locale}
+          avs={avs}
+          initialDate={selectedDate}
+          initialTimeSlot={`${selectedSlot} - 1h`}
+          initialMeetingType={meetingType}
+          lockSelection
+          isOpen
+          onClose={() => setIsModalOpen(false)}
+        />
+      )}
+    </section>
   );
 }

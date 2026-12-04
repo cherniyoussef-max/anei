@@ -1,0 +1,274 @@
+.anei-avs-directory-body,
+.anei-avs-profile {
+  background: var(--prototype-paper);
+  padding-block: clamp(1.25rem, 3vw, 2.5rem) clamp(2.5rem, 5vw, 4rem);
+}
+.anei-avs-search {
+  position: relative;
+  display: flex;
+  align-items: start;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+  max-inline-size: 55rem;
+  margin-inline: auto;
+}
+.anei-avs-search-field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  flex: 1 1 16rem;
+  gap: .5rem;
+  min-inline-size: 0;
+  padding: .375rem;
+  padding-inline-start: .75rem;
+  border: 1px solid var(--public-border-strong);
+  border-radius: 12px;
+  background: white;
+}
+.anei-avs-search-field > svg { color: var(--public-text-muted); }
+.public-experience .anei-avs-search-field input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  border: 0;
+  padding: .3rem;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--prototype-ink);
+  font: inherit;
+}
+.anei-avs-primary,
+.anei-avs-card-link,
+.anei-avs-filters summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  min-block-size: 44px;
+  padding: .55rem .85rem;
+  border: 1px solid var(--prototype-ink);
+  border-radius: 8px;
+  font-size: .875rem;
+  font-weight: 700;
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+}
+.public-experience .anei-avs-primary { background: var(--prototype-ink); color: white; }
+.public-experience .anei-avs-primary:hover { background: var(--public-brand-navy-strong); }
+.anei-avs-primary:disabled { opacity: .55; cursor: not-allowed; }
+.anei-avs-filters { align-self: center; }
+.anei-avs-filters summary {
+  list-style: none;
+  color: var(--prototype-ink);
+  border-color: var(--public-border-strong);
+  background: white;
+}
+.anei-avs-filters summary::-webkit-details-marker { display: none; }
+.anei-avs-filters[open] summary { background: var(--public-surface-warm); }
+.anei-avs-filters summary:focus-visible,
+.anei-avs-contact summary:focus-visible { outline: 2px solid var(--public-focus); outline-offset: 3px; }
+.anei-avs-filter-count {
+  min-inline-size: 1.2rem;
+  border-radius: 50%;
+  color: white;
+  background: var(--prototype-ink);
+}
+.anei-avs-filter-panel {
+  position: absolute;
+  inset-block-start: calc(100% + .55rem);
+  inset-inline-end: 0;
+  z-index: 5;
+  display: grid;
+  gap: .75rem;
+  inline-size: min(100%, 22rem);
+  padding: 1rem;
+  background: white;
+  border: 1px solid var(--public-border-strong);
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgb(11 31 75 / 14%);
+}
+.anei-avs-filter-panel label { display: block; margin-block-end: .25rem; font-size: .875rem; font-weight: 700; }
+.public-experience .anei-avs-filter-panel select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding-inline: .6rem;
+  color: var(--prototype-ink);
+  background: white;
+  border: 1px solid var(--public-border-strong);
+  border-radius: 8px;
+  font: inherit;
+}
+.anei-avs-filter-panel .anei-avs-certified-filter { display: flex; align-items: center; gap: .65rem; min-block-size: 44px; }
+.anei-avs-certified-filter input { inline-size: 1.1rem; block-size: 1.1rem; accent-color: var(--prototype-ink); }
+.anei-avs-topics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  margin-block: .8rem clamp(1.25rem, 3vw, 2rem);
+}
+.anei-avs-topics a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  padding-inline: .75rem;
+  background: white;
+  border: 1px solid var(--public-border-strong);
+  border-radius: 999px;
+  font-size: .875rem;
+}
+.public-experience .anei-avs-topics a[aria-current] { background: var(--prototype-ink); color: white; }
+.anei-avs-results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .4rem 1rem;
+  padding-block-end: .75rem;
+  margin-block-end: 1rem;
+  border-block-end: 1px solid var(--prototype-line);
+}
+.anei-avs-results h2 { font-size: 1.25rem; font-weight: 700; margin: 0; }
+.anei-avs-results a { padding-block: .7rem; text-decoration: underline; text-underline-offset: .2em; font-size: .875rem; }
+.anei-avs-cards { display: grid; gap: 1rem; }
+.public-experience .anei-avs-card {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: .8rem;
+  min-inline-size: 0;
+  padding: clamp(1rem, 2.2vw, 1.5rem);
+  border-radius: 12px;
+  box-shadow: none;
+}
+.anei-avs-card-identity { display: flex; align-items: start; gap: .85rem; min-inline-size: 0; }
+.anei-avs-card h3 { margin: 0; font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
+.anei-avs-card p { color: var(--prototype-muted); line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+.anei-avs-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 52px;
+  block-size: 52px;
+  background: var(--public-surface-muted);
+  color: var(--prototype-ink);
+  border-radius: 12px;
+  font-weight: 700;
+}
+.anei-avs-card-meta,
+.anei-avs-domains {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem .75rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  font-size: .875rem;
+}
+.anei-avs-card-meta span { display: inline-flex; align-items: center; gap: .3rem; }
+.anei-avs-cert { color: #14634a; font-weight: 700; }
+.anei-avs-domains li {
+  padding: .25rem .55rem;
+  background: var(--public-surface-page);
+  border-radius: 8px;
+  color: var(--public-text-secondary);
+  overflow-wrap: anywhere;
+}
+.anei-avs-bio { font-size: .875rem; }
+.anei-avs-card-link { margin-block-start: auto; color: var(--prototype-ink); }
+.public-experience .anei-avs-card-link:hover { background: var(--public-surface-warm); }
+
+.anei-avs-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; color: var(--prototype-muted); font-size: .875rem; }
+.anei-avs-breadcrumb a { text-decoration: underline; text-underline-offset: .2em; }
+.anei-avs-profile-header {
+  background: white;
+  border: 1px solid var(--prototype-line);
+  border-inline-start: 3px solid var(--public-brand-gold);
+  border-radius: 12px;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+.anei-avs-profile-header h1 { overflow-wrap: anywhere; }
+.anei-avs-profile-avatar { inline-size: clamp(3rem, 7vw, 5rem); block-size: clamp(3rem, 7vw, 5rem); font-size: 1.3rem; }
+.anei-avs-booking-link { flex: none; }
+.anei-avs-booking {
+  container-type: inline-size;
+  scroll-margin-block-start: 6.5rem;
+  display: grid;
+  gap: 1.15rem;
+  min-inline-size: 0;
+  padding: clamp(1rem, 2.2vw, 1.5rem);
+  background: white;
+  border: 1px solid var(--prototype-line);
+  border-radius: 12px;
+}
+.anei-avs-booking header p { margin: .45rem 0 0; color: var(--prototype-muted); overflow-wrap: anywhere; }
+.anei-avs-booking-title { display: flex; align-items: center; gap: .65rem; }
+.anei-avs-booking-title h2 { margin: 0; font-size: clamp(1.2rem, 2vw, 1.5rem); font-weight: 700; }
+.anei-avs-booking-title > span { display: grid; place-items: center; flex: none; inline-size: 40px; block-size: 40px; border-radius: 8px; background: var(--public-surface-warm); color: var(--prototype-ink); }
+.anei-avs-booking header .anei-avs-availability { color: #14634a; }
+.anei-avs-availability,
+.anei-avs-location { display: flex; align-items: flex-start; gap: .4rem; font-size: .875rem; }
+.anei-avs-availability svg,
+.anei-avs-location svg { flex: none; margin-block-start: .15rem; }
+.anei-avs-booking fieldset { min-inline-size: 0; padding: 0; margin: 0; border: 0; }
+.anei-avs-booking legend { margin-block-end: .55rem; font-weight: 700; font-size: .875rem; }
+.anei-avs-meeting-options,
+.anei-avs-date-options,
+.anei-avs-time-options { display: grid; gap: .45rem; }
+.anei-avs-meeting-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+.anei-avs-date-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.anei-avs-time-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.anei-avs-booking fieldset button {
+  display: grid;
+  place-items: center;
+  gap: .2rem;
+  min-block-size: 48px;
+  padding: .35rem;
+  color: var(--prototype-ink);
+  background: white;
+  border: 1px solid var(--public-border-strong);
+  border-radius: 8px;
+  font-size: .875rem;
+  text-align: center;
+  cursor: pointer;
+}
+.anei-avs-booking fieldset button[aria-pressed="true"] { background: var(--prototype-ink); color: white; border-color: var(--prototype-ink); }
+.anei-avs-booking fieldset button:disabled { background: var(--public-surface-page); color: var(--public-text-muted); cursor: not-allowed; text-decoration: line-through; }
+.anei-avs-date-options button span { font-size: .75rem; overflow-wrap: anywhere; }
+.anei-avs-booking-review {
+  display: grid;
+  gap: .65rem;
+  padding: .75rem;
+  border: 1px solid var(--public-border-subtle);
+  border-radius: 8px;
+  background: var(--public-surface-page);
+}
+.anei-avs-selected-slot { display: grid; gap: .2rem; font-size: .875rem; }
+.anei-avs-selected-slot > span { color: var(--prototype-muted); }
+.anei-avs-no-slots { margin: 0; padding: .8rem; background: var(--public-surface-warm); border-radius: 8px; }
+.anei-avs-contact { border-block-start: 1px solid var(--prototype-line); }
+.anei-avs-contact summary { padding-block: .7rem; min-block-size: 44px; cursor: pointer; }
+.anei-avs-contact a { display: flex; gap: .5rem; align-items: center; width: fit-content; min-block-size: 44px; text-decoration: underline; overflow-wrap: anywhere; }
+.anei-avs-modal-selection {
+  padding: 1rem;
+  background: var(--public-surface-page);
+  border: 1px solid var(--public-border-subtle);
+  border-radius: 12px;
+}
+.anei-avs-modal-selection h3 { margin: 0 0 .5rem; font-weight: 700; font-size: 1.15rem; }
+.anei-avs-modal-selection p { margin: .25rem 0; }
+.anei-avs-modal-selection button { min-block-size: 44px; text-decoration: underline; cursor: pointer; }
+
+@container (min-width: 440px) {
+  .anei-avs-date-options { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+@media (min-width: 48rem) {
+  .anei-avs-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 80rem) {
+  .anei-avs-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

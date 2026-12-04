@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Star } from "lucide-react";
+import "../avs.css";
 import { formatDate, isLocale } from "@/lib/i18n";
 import { getAvsByIdOrSlug } from "@/server/queries/catalog";
 import { avsProfiles as avsTranslations } from "@/lib/data";
@@ -95,32 +96,32 @@ export default async function AvsProfileDetailPage({
     ? profile.specialtiesJson
     : [];
 
-  const baseDomains = profile.interventionDomains ?? translated?.interventionDomains ?? [
-    "Accompagnement scolaire général",
-    "Adaptations pédagogiques",
-  ];
-  const domains = Array.from(new Set([...baseDomains, ...rawSpecialties]));
+  const baseDomains = profile.interventionDomains ?? translated?.interventionDomains ?? [];
+  const domains = [...baseDomains, ...rawSpecialties];
 
   const rawMethods = Array.isArray(profile.methodsJson) && profile.methodsJson.length > 0
     ? profile.methodsJson
     : [];
 
-  const baseMethods = profile.pedagogicalMethods ?? translated?.pedagogicalMethods ?? [
-    "Guidance visuelle",
-    "Renforcement positif",
-  ];
-  const methods = Array.from(new Set([...baseMethods, ...rawMethods]));
+  const baseMethods = profile.pedagogicalMethods ?? translated?.pedagogicalMethods ?? [];
+  const methods = [...baseMethods, ...rawMethods];
 
   const displayName = ar ? localizeAvsName(profile.displayName, locale) : profile.displayName;
+  const isCertified = certProof?.isCertified ?? false;
+  const education = profile.educationLevel || profile.universityDegree;
+  const status = profile.verificationStatus === "SUSPENDED"
+    ? ar ? "معلّق" : "Suspendu"
+    : isCertified ? ar ? "اعتماد ساري" : "Certification active"
+      : ar ? "الاعتماد غير مؤكد" : "Certification non confirmée";
   const initials = localizeAvsInitials(profile.displayName, locale);
-  const localizedDomains = domains.map((dom) => localizeDomain(dom, locale));
-  const localizedMethods = methods.map((method) => localizeMethod(method, locale));
+  const localizedDomains = [...new Set(domains.map((dom) => localizeDomain(dom, locale)))];
+  const localizedMethods = [...new Set(methods.map((method) => localizeMethod(method, locale)))];
 
   return (
-    <div className="bg-[#F4F7FA] min-h-screen py-8 lg:py-10">
+    <div className="anei-avs-profile">
       <div className="container max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
         {/* Subtle Breadcrumb Navigation */}
-        <nav className="flex items-center gap-2 text-xs text-slate-400 font-medium" aria-label="Breadcrumb">
+        <nav className="anei-avs-breadcrumb" aria-label={ar ? "مسار التنقل" : "Fil d’Ariane"}>
           <Link href={`/${locale}`} className="hover:text-[#1B3A5C] transition-colors">
             {ar ? "الرئيسية" : "Accueil"}
           </Link>
@@ -133,27 +134,18 @@ export default async function AvsProfileDetailPage({
         </nav>
 
         {/* Profile Hero Header Card */}
-        <header className="bg-white rounded-2xl border border-[#E3E8EF] p-6 sm:p-8 shadow-xs">
+        <header className="anei-avs-profile-header">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-            <div className="flex items-start sm:items-center gap-5 sm:gap-6">
-              {/* Avatar with Status Indicator */}
-              <div className="relative flex-none">
-                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-[#1B3A5C] text-white flex items-center justify-center font-bold text-2xl sm:text-3xl shadow-xs border-2 border-white ring-1 ring-[#E3E8EF]">
-                  {initials}
-                </div>
-                <span
-                  className="absolute -bottom-1 -end-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white shadow-xs"
-                  title={ar ? "متاح للمرافقة" : "Disponible"}
-                />
-              </div>
+            <div className="flex min-w-0 items-start sm:items-center gap-4 sm:gap-6">
+              <span className="anei-avs-avatar anei-avs-profile-avatar" aria-hidden="true">{initials}</span>
 
               {/* Identity Details */}
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <h1 className="text-2xl sm:text-3xl font-bold font-editorial-serif text-[#1B3A5C] tracking-tight">
-                    {displayName}
+                    <bdi>{displayName}</bdi>
                   </h1>
-                  {profile.certified && (
+                  {isCertified && (
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 shadow-2xs">
                       <Icon name="award" size={13} className="text-emerald-600" />
                       <span>{ar ? "معتمد رسمياً من الأكاديمية" : "Certifié ANEI — Validé par l'Académie"}</span>
@@ -174,29 +166,31 @@ export default async function AvsProfileDetailPage({
                     <Icon name="map" size={14} className="text-slate-400" />
                     <span>{city} ({governorate})</span>
                   </span>
-                  <span className="text-slate-300">•</span>
-                  <span className="flex items-center gap-1 font-semibold text-slate-700">
-                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
-                    <span>{((profile.rating || 49) / 10).toFixed(1)}</span>
-                    <span className="text-slate-400 font-normal">
-                      ({profile.reviewCount || 20} {ar ? "تقييم أولياء ومربين" : "avis vérifiés"})
+                  {(profile.reviewCount ?? 0) > 0 && profile.rating > 0 && (
+                    <span className="flex items-center gap-1 font-semibold text-slate-700">
+                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-600 shrink-0" aria-hidden="true" />
+                      <bdi>{(profile.rating / 10).toFixed(1)}</bdi>
+                      <span>({profile.reviewCount} {ar ? "تقييم" : "avis"})</span>
                     </span>
-                  </span>
-                  <span className="text-slate-300">•</span>
-                  <span>{profile.experienceYears || 4} {ar ? "سنوات خبرة ميدانية" : "ans d'expérience"}</span>
+                  )}
+                  {profile.experienceYears > 0 && <span>{profile.experienceYears} {ar ? "سنوات خبرة ميدانية" : "ans d’expérience"}</span>}
                 </div>
               </div>
             </div>
+            <a className="anei-avs-primary anei-avs-booking-link" href="#avs-rendezvous">
+              <Icon name="calendar" size={18} aria-hidden="true" />
+              {ar ? "عرض المواعيد" : "Voir les créneaux"}
+            </a>
           </div>
         </header>
 
         {/* Two-Column Layout: Left Dossier (7 cols) + Right Sticky Booking (5 cols) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* LEFT: Unified Professional Dossier */}
-          <div className="lg:col-span-7 space-y-6">
+          <div className="lg:col-span-7 min-w-0 space-y-6">
             <div className="bg-white rounded-2xl border border-[#E3E8EF] shadow-xs divide-y divide-[#E3E8EF] overflow-hidden">
               {/* 0. Official Academy Accreditation & Proof Card */}
-              {(profile.certified || profile.uniqueIdentifier) && (
+              {(isCertified || profile.uniqueIdentifier) && (
                 <section className="p-6 sm:p-7 bg-gradient-to-br from-emerald-50/70 via-white to-blue-50/40 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
@@ -205,10 +199,10 @@ export default async function AvsProfileDetailPage({
                       </span>
                       <div>
                         <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
-                          {ar ? "الاعتماد المهني الرسمي" : "Accréditation Professionnelle Vérifiée"}
+                          {ar ? "الاعتماد المهني" : "Accréditation professionnelle"}
                         </span>
                         <h2 className="text-base font-bold font-editorial-serif text-[#1B3A5C]">
-                          {ar ? "شهادة الكفاءة الصادرة عن الأكاديمية" : "Preuve de qualification & Examen certifiant"}
+                          {ar ? "المؤهلات والشهادات" : "Qualifications et certifications"}
                         </h2>
                       </div>
                     </div>
@@ -219,37 +213,20 @@ export default async function AvsProfileDetailPage({
                     )}
                   </div>
 
-                  <p className="text-xs text-slate-700 leading-relaxed">
-                    {ar
-                      ? "تم التحقق من مؤهلات هذا المرافق عبر نظام Zero-Trust للأكاديمية. اجتاز بنجاح التقييمات المعيارية (علامة 80% فما فوق) في مجالات التوحد وتشتت الانتباه وصعوبات التعلم."
-                      : "Les compétences de cet intervenant sont vérifiées par le protocole Zero-Trust de l'ANEI. Qualifications validées par examen certifiant (score ≥ 80%) sur les troubles du neurodéveloppement et l'adaptation scolaire."}
-                  </p>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    <div className="p-3 rounded-xl bg-white/90 border border-emerald-100 space-y-1">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                        {ar ? "المستوى والتأهيل" : "Niveau académique & Diplôme"}
-                      </span>
-                      <span className="text-xs font-bold text-slate-800">
-                        {profile.educationLevel || profile.universityDegree || (ar ? "تأهيل مهني معتمد ANEI" : "Formation Certifiante Académie ANEI")}
-                      </span>
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {education && (
+                      <div className="p-3 rounded-lg bg-white border border-slate-200">
+                        <dt className="text-xs text-slate-700">{ar ? "المستوى والتأهيل" : "Niveau académique et diplôme"}</dt>
+                        <dd className="text-sm font-bold">{education}</dd>
+                      </div>
+                    )}
+                    <div className="p-3 rounded-lg bg-white border border-slate-200">
+                      <dt className="text-xs text-slate-700">{ar ? "حالة الاعتماد" : "Statut de certification"}</dt>
+                      <dd className="text-sm font-bold">
+                        {status}{profile.verifiedAt && <> · {formatDate(profile.verifiedAt, locale)}</>}
+                      </dd>
                     </div>
-
-                    <div className="p-3 rounded-xl bg-white/90 border border-emerald-100 space-y-1">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                        {ar ? "حالة السجل الوطني" : "Statut au Registre National"}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
-                        <Icon name="check" size={13} />
-                        <span>{ar ? "ساري وموثق رسمياً" : "Actif & Contrôlé"}</span>
-                        {profile.verifiedAt && (
-                          <span className="text-[11px] text-slate-400 font-normal">
-                            ({formatDate(profile.verifiedAt, locale)})
-                          </span>
-                        )}
-                      </span>
-                    </div>
-                  </div>
+                  </dl>
 
                   {certProof?.certifications && certProof.certifications.length > 0 && (
                     <div className="pt-2 space-y-2">
@@ -295,14 +272,14 @@ export default async function AvsProfileDetailPage({
               )}
 
               {/* 1. Bio & Educational Approach */}
-              <section className="p-6 sm:p-7 space-y-3">
+              {bio?.trim() && <section className="p-6 sm:p-7 space-y-3">
                 <h2 className="text-lg font-bold font-editorial-serif text-[#1B3A5C] tracking-tight">
                   {ar ? "نبذة عن المرافق والنهج البيداغوجي" : "Présentation & Démarche d'accompagnement"}
                 </h2>
                 <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line max-w-prose">
                   {bio}
                 </p>
-              </section>
+              </section>}
 
               {/* 2. Needs & Specializations */}
               <section className="p-6 sm:p-7 space-y-3.5">
@@ -374,7 +351,7 @@ export default async function AvsProfileDetailPage({
           </div>
 
           {/* RIGHT: Sticky Booking Experience */}
-          <div className="lg:col-span-5 sticky top-8">
+          <div className="lg:col-span-5 min-w-0">
             <AvsProfileBookingSection
               locale={locale}
               avs={{

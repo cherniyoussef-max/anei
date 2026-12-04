@@ -1,101 +1,58 @@
 import { expect, test } from "@playwright/test";
 
-test.describe("AVS Directory & Profile Workflow Tests", () => {
-  test("1. Directory French layout: search bar, clean editorial cards without slot/rate box, profile navigation", async ({ page }) => {
-    await page.goto("/fr/avs");
-    await expect(page.locator("h1")).toContainText("Trouvez un AVS certifié");
+for (const locale of ["fr", "ar"] as const) {
+  const ar = locale === "ar";
 
-    // Check search console inputs
-    const searchInput = page.locator("#avs-search-input");
-    await expect(searchInput).toBeVisible();
-    await expect(page.locator("#avs-specialty-select")).toBeVisible();
-    await expect(page.locator("#avs-gov-select")).toBeVisible();
+  test(`directory search, filtering and profile navigation [${locale}]`, async ({ page }) => {
+    await page.goto(`/${locale}/avs`);
+    await expect(page.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
+    const search = page.locator("#avs-search-input");
+    await expect(search).toBeVisible();
+    const filters = page.locator(".anei-avs-filters");
+    await expect(filters.locator("select").first()).toBeHidden();
+    await filters.locator("summary").press("Enter");
+    await filters.locator('input[type="checkbox"]').check();
+    await filters.getByRole("button", { name: ar ? "تطبيق الفلاتر" : "Appliquer les filtres" }).click();
+    await expect(page).toHaveURL(/certified=true/);
+    await expect(page.locator(".anei-avs-filter-count")).toHaveText("1");
 
-    // Verify quick filter tags
-    const filterPill = page.locator('button:has-text("Autisme (TSA)")');
-    await expect(filterPill).toBeVisible();
+    await search.fill("anei-no-matching-profile-795");
+    await search.press("Enter");
+    await expect(page.locator(".anei-avs-card")).toHaveCount(0);
+    await expect(page).toHaveURL(/certified=true/);
+    await page.getByRole("link", { name: ar ? "إعادة الضبط" : "Réinitialiser", exact: true }).click();
 
-    // Verify results count heading
-    await expect(page.locator("h2:has-text('accompagnant')")).toBeVisible();
-
-    // Verify professional card structure
-    const firstCard = page.locator("article.avs-card").first();
-    await expect(firstCard).toBeVisible();
-
-    // Verify identity, certified badge, and rating
-    await expect(firstCard.locator(".avs-card-name")).toBeVisible();
-    await expect(firstCard.locator("text=Certifié ANEI").first()).toBeVisible();
-    await expect(firstCard.locator("text=ans d'expérience").first()).toBeVisible();
-
-    // Verify that the right-hand slot/rate box is removed from directory card
-    await expect(firstCard.locator("text=Prochains créneaux")).not.toBeVisible();
-
-    // Primary CTA: "Consulter le profil & réserver"
-    const viewProfileBtn = firstCard.locator('a:has-text("Consulter le profil & réserver")');
-    await expect(viewProfileBtn).toBeVisible();
-    await viewProfileBtn.click();
-
-    // Assert navigation to profile detail page
-    await page.waitForURL(/\/fr\/avs\/[\w-]+/);
+    const profile = page.locator(".anei-avs-card").first();
+    await expect(profile).toBeVisible();
+    await profile.locator(".anei-avs-card-link").click();
+    await expect(page).toHaveURL(new RegExp(`/${locale}/avs/[^/?#]+`));
     await expect(page.locator("h1")).toBeVisible();
-
-    // Assert that the hero header does NOT have the "Tarif indicatif" box
-    const heroHeader = page.locator("header");
-    await expect(heroHeader.locator("text=Tarif indicatif")).not.toBeVisible();
-
-    // Assert booking widget has modality selector: "Sur place (Présentiel)" and "En ligne (Visioconférence)"
-    const bookingWidget = page.locator(".avs-booking-widget");
-    await expect(bookingWidget).toBeVisible();
-    const inPersonBtn = bookingWidget.locator('button:has-text("Sur place (Présentiel)")');
-    const onlineBtn = bookingWidget.locator('button:has-text("En ligne (Visioconférence)")');
-    await expect(inPersonBtn).toBeVisible();
-    await expect(onlineBtn).toBeVisible();
-
-    // Switch to online modality
-    await onlineBtn.click();
-    await expect(bookingWidget.getByText("En ligne", { exact: true })).toBeVisible();
-
-    // Click "Prendre ce rendez-vous"
-    const bookCta = bookingWidget.locator('button:has-text("Prendre ce rendez-vous")');
-    await expect(bookCta).toBeVisible();
-    await bookCta.click();
-
-    // Verify booking modal opens with authentication prompt
-    const modal = page.locator(".avs-booking-modal");
-    await expect(modal).toBeVisible();
-    await expect(modal.locator("text=Connexion obligatoire pour réserver")).toBeVisible();
-
-    // Close modal
-    await modal.locator('button:has(svg)').first().click();
-    await expect(modal).not.toBeVisible();
+    await expect(page.locator(".avs-booking-widget")).toBeVisible();
   });
 
-  test("2. Directory Arabic layout: RTL orientation, Arabic typography, profile navigation and modality", async ({ page }) => {
-    await page.goto("/ar/avs");
-    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-    await expect(page.locator("h1")).toContainText("اعثر على مرافق مدرسي معتمد");
+  test(`booking shows the chosen appointment and supports keyboard dismissal [${locale}]`, async ({ page }) => {
+    await page.goto(`/${locale}/avs`);
+    await page.locator(".anei-avs-card-link").first().click();
+    const widget = page.locator(".avs-booking-widget");
+    await expect(widget).toBeVisible();
+    await page.locator(".anei-avs-booking-link").click();
+    await expect(page).toHaveURL(/#avs-rendezvous$/);
 
-    // Results header
-    await expect(page.locator("text=مرافق(ة) مدرسي(ة)")).toBeVisible();
+    const date = widget.locator(".anei-avs-date-options button:enabled").first();
+    await date.click();
+    await expect(date).toHaveAttribute("aria-pressed", "true");
+    const slot = widget.locator(".anei-avs-time-options button").last();
+    await slot.click();
+    const slotText = await slot.innerText();
+    await expect(widget.locator(".anei-avs-selected-slot")).toContainText(slotText);
 
-    // Card details
-    const firstCard = page.locator("article.avs-card").first();
-    await expect(firstCard).toBeVisible();
-    await expect(firstCard.locator("text=معتمد ANEI").first()).toBeVisible();
-
-    // Primary CTA in Arabic: "عرض الملف وحجز موعد"
-    const viewProfileBtn = firstCard.locator('a:has-text("عرض الملف وحجز موعد")');
-    await expect(viewProfileBtn).toBeVisible();
-    await viewProfileBtn.click();
-
-    // Assert navigation to Arabic profile page
-    await page.waitForURL(/\/ar\/avs\/[\w-]+/);
-    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-
-    // Verify Arabic modality selector in booking widget
-    const bookingWidget = page.locator(".avs-booking-widget");
-    await expect(bookingWidget).toBeVisible();
-    await expect(bookingWidget.locator('button:has-text("على عين المكان")')).toBeVisible();
-    await expect(bookingWidget.locator('button:has-text("عن بعد (فيديو)")')).toBeVisible();
+    const book = widget.locator(".anei-avs-booking-review button");
+    await book.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: ar ? "يرجى تسجيل الدخول أو إنشاء حساب" : "Connexion obligatoire pour réserver" })).toBeVisible();
+    await expect(dialog.locator(".anei-avs-modal-selection")).toContainText(slotText);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(book).toBeFocused();
   });
-});
+}

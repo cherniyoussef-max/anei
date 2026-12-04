@@ -577,7 +577,9 @@ export async function searchVisibleAvs(input: AvsSearchInput = {}) {
       ilike(avsProfiles.availabilityAr, `%${avail}%`)
     )!);
   }
-  if (input.certified) filters.push(eq(avsProfiles.certified, true));
+  if (input.certified) {
+    filters.push(eq(avsProfiles.certified, true), eq(avsProfiles.verificationStatus, "CERTIFIED_ACTIVE"));
+  }
   const where = and(...filters)!;
   const [[{ value: total }], items, cities, governorates, specialties] = await Promise.all([
     db.select({ value: count() }).from(avsProfiles).where(where),

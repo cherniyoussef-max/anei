@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { isLocale } from "@/lib/i18n";
 import { PageHero } from "@/components/ui/PageHero";
+import "./avs.css";
 import { AvsFilter, type AvsDirectoryProfile } from "@/components/interactive/AvsFilter";
 import { searchVisibleAvs } from "@/server/queries/catalog";
 import { avsProfiles as avsTranslations } from "@/lib/data";
@@ -10,7 +11,6 @@ import {
   localizeAvsName,
   localizeAvsInitials,
   localizeDomain,
-  localizeMethod,
 } from "@/lib/arabic-locale";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -93,12 +93,6 @@ export default async function AvsPage({
       ? translated?.city.en ?? profile.cityFr
       : profile.cityFr;
 
-    const governorate = ar
-      ? profile.governorateAr
-      : en
-      ? translated?.governorate?.en ?? profile.governorateFr
-      : profile.governorateFr;
-
     const specialty = ar
       ? profile.specialtyAr
       : en
@@ -111,43 +105,26 @@ export default async function AvsPage({
       ? translated?.availability.en ?? profile.availabilityFr
       : profile.availabilityFr;
 
-    const schoolsCovered = ar
-      ? profile.schoolsCoveredAr
-      : en
-      ? translated?.schoolsCovered?.en ?? profile.schoolsCoveredFr
-      : profile.schoolsCoveredFr;
-
     const bio = ar
       ? profile.bioAr
       : en
       ? translated?.bio?.en ?? profile.bioFr
       : profile.bioFr;
 
-    const hourlyRateTnd =
-      profile.hourlyRateMillimes > 0 ? Math.round(profile.hourlyRateMillimes / 1000) : 25;
-
     return {
       id: profile.id,
       name: localizeAvsName(profile.displayName, locale),
       slug: profile.slug,
       city,
-      governorate,
       specialty,
-      availability,
-      certified: profile.certified,
+      availability: profile.availabilityStatusLabel === "UNAVAILABLE"
+        ? ar ? "غير متاح حاليًا" : en ? "Currently unavailable" : "Indisponible actuellement"
+        : availability,
+      certified: profile.certified && profile.verificationStatus === "CERTIFIED_ACTIVE",
       initials: localizeAvsInitials(profile.displayName, locale),
-      rating: profile.rating,
-      reviewCount: profile.reviewCount,
       experienceYears: profile.experienceYears,
-      hourlyRateTnd,
       interventionDomains: (profile.interventionDomains ?? translated?.interventionDomains ?? []).map((dom) => localizeDomain(dom, locale)),
-      pedagogicalMethods: (profile.pedagogicalMethods ?? translated?.pedagogicalMethods ?? []).map((m) => localizeMethod(m, locale)),
-      schoolsCovered,
-      phone: profile.phone,
-      email: profile.email,
       bio,
-      uniqueIdentifier: profile.uniqueIdentifier,
-      verificationStatus: profile.verificationStatus,
     };
   });
 
@@ -178,12 +155,11 @@ export default async function AvsPage({
         }
       />
 
-      <section className="section bg-[#F4F7FA]">
+      <section className="anei-avs-directory-body">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <AvsFilter
             locale={locale}
             profiles={profiles}
-            cities={data.cities}
             governorates={data.governorates}
             specialties={data.specialties}
             filters={filters}

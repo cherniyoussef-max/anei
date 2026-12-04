@@ -17,6 +17,8 @@ test.describe("AVS Directory and Booking Platform (FR & AR)", () => {
       const searchInput = page.locator("#avs-search-input");
       await expect(searchInput).toBeVisible();
 
+      await page.locator(".anei-avs-filters summary").click();
+
       const specialtySelect = page.locator("#avs-specialty-select");
       await expect(specialtySelect).toBeVisible();
 
@@ -24,7 +26,7 @@ test.describe("AVS Directory and Booking Platform (FR & AR)", () => {
       await expect(governorateSelect).toBeVisible();
 
       // Quick filter specialty pills
-      const filterPills = page.locator(".avs-filter-pill");
+      const filterPills = page.locator(".anei-avs-topics a");
       await expect(filterPills.first()).toBeVisible();
 
       // Verify AVS cards
@@ -53,7 +55,7 @@ test.describe("AVS Directory and Booking Platform (FR & AR)", () => {
       const profileName = page.locator("h1");
       await expect(profileName).toContainText(isAr ? "سلمى" : "Salma");
 
-      // Verify sticky booking widget and modality selector
+      // Verify booking widget and modality selector
       const bookingWidget = page.locator(".avs-booking-widget");
       await expect(bookingWidget).toBeVisible();
       await expect(bookingWidget.locator("button").first()).toBeVisible();
