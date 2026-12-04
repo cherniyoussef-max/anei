@@ -1,10 +1,68 @@
 import Image from "next/image";
 import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { PrototypeHomeHero } from "@/components/sections/PrototypeHomeHero";
 import type { Locale } from "@/types";
 import type { listHomeNews } from "@/server/queries/news";
 
 type NewsRow = Awaited<ReturnType<typeof listHomeNews>>[number];
+
+const photoDirectory = "/media/home-photography";
+const domainSizes = "(min-width: 1280px) 210px, (min-width: 700px) 32vw, 48vw";
+const newsSizes = "(min-width: 1024px) 300px, (min-width: 640px) 48vw, 95vw";
+
+const domains = [
+  {
+    href: "formations", photo: "workshop",
+    fr: ["Formations", "Des parcours certifiants à suivre à votre rythme."],
+    ar: ["التكوين", "مسارات تكوين معتمدة يمكنك متابعتها حسب وقتك."],
+    en: ["Courses", "Certificate courses you can follow at your own pace."],
+  },
+  {
+    href: "bibliotheque", photo: "library",
+    fr: ["Librairie", "Guides, fiches et outils à utiliser en classe."],
+    ar: ["المكتبة", "أدلة وبطاقات وأدوات عملية للاستخدام في القسم."],
+    en: ["Library", "Practical guides and materials for the classroom."],
+  },
+  {
+    href: "avs", photo: "support",
+    fr: ["Trouver un AVS", "Trouvez un accompagnant adapté aux besoins de votre enfant."],
+    ar: ["المرافقون المدرسيون", "ابحث عن مرافق يناسب احتياجات طفلك في المدرسة."],
+    en: ["Find a school aide", "Find a school aide who suits your child’s needs."],
+  },
+  {
+    href: "specialistes", photo: "tutoring",
+    fr: ["Spécialistes", "Trouvez des professionnels vérifiés près de chez vous."],
+    ar: ["الأخصائيون", "تعرّف على أخصائيين موثّقين بالقرب منك."],
+    en: ["Specialists", "Find verified professionals near you."],
+  },
+  {
+    href: "contact?type=school", photo: "school",
+    fr: ["Établissements", "Des partenariats pour accompagner les écoles vers l’inclusion."],
+    ar: ["المؤسسات التعليمية", "شراكات لدعم المدارس في مسار التربية الدامجة."],
+    en: ["Schools", "Partnerships to help schools make education more inclusive."],
+  },
+  {
+    href: "webinaires", photo: "online-learning",
+    fr: ["Webinaires", "Échangez avec nos experts et revoyez les sessions."],
+    ar: ["الندوات", "ناقش الخبراء مباشرة وشاهد تسجيلات الندوات."],
+    en: ["Webinars", "Talk to experts live and watch session recordings."],
+  },
+];
+
+const homepageNewsPhotos: Partial<Record<string, string>> = {
+  "actualite-1": "schoolwork",
+  "formation-aaa": "course-notes",
+  "certification-nationale-avs-2026": "certification",
+  "partenariat-reseau-ecoles-pilotes": "classroom-team",
+};
+
+const categoryNewsPhotos: Partial<Record<string, string>> = {
+  FORMATION: "course-notes",
+  CERTIFICATION: "certification",
+  PARTENARIAT: "classroom-team",
+  EVENEMENT: "workshop",
+};
 
 export function AcademyHome({ locale, recentNews }: {
   locale: Locale;
@@ -30,184 +88,75 @@ export function AcademyHome({ locale, recentNews }: {
         <Image src="/media/prototype/academy-project.webp" alt="" width={1000} height={670} sizes="(max-width: 760px) 90vw, 560px" />
       </section>
 
-      <section className="domains" id="domaines">
-        <Image
-          className="wm4"
-          src="/media/home-v5/logo-watermark-domains.png"
-          alt=""
-          width={700}
-          height={350}
-          unoptimized
-          aria-hidden="true"
-        />
+      <section className="domains" id="domaines" aria-labelledby="academy-domains-title">
+        <Image className="academy-domains-mark" src="/brand/anei-mark-trimmed.webp" alt="" width={2120} height={1117} sizes="(max-width: 700px) 70vw, 520px" />
 
         <div className="wrap">
-          <div className="head">
-            <h2>{ar ? "من يستفيد من الأكاديمية؟" : "Qui peut bénéficier de l’Académie ?"}</h2>
-          </div>
-
-          <div className="row">
-            {/* Card 1: Formations */}
-            <Link href={`/${locale}/formations`} className="card">
-              <div
-                className="bg"
-                style={{
-                  backgroundImage: "url(/media/home-v5/domain-formations.jpg)",
-                  backgroundPosition: "55% center",
-                }}
-              />
-              <span className="pill">
-                {ar ? "فضاء التكوين" : "Espace Formations"} <i className="rtl:rotate-180">→</i>
-              </span>
-              <h3>{ar ? "التكوين" : "Formations"}</h3>
-              <p>
-                {ar
-                  ? "مسارات تدريبية مصادق عليها لكل الاختصاصات بالسرعة التي تناسبكم."
-                  : "Des parcours certifiants adaptés à chaque profil, à suivre à votre rythme."}
-              </p>
-            </Link>
-
-            {/* Card 2: Librairie */}
-            <Link href={`/${locale}/bibliotheque`} className="card">
-              <div
-                className="bg"
-                style={{
-                  backgroundImage: "url(/media/home-v5/domain-bibliotheque.jpg)",
-                  backgroundPosition: "35% center",
-                }}
-              />
-              <span className="pill">
-                {ar ? "المكتبة الرقمية" : "Espace Librairie"} <i className="rtl:rotate-180">→</i>
-              </span>
-              <h3>{ar ? "المكتبة" : "Librairie"}</h3>
-              <p>
-                {ar
-                  ? "أدلة وبطاقات وأدوات عملية جاهزة للاستخدام الصفي المباشر."
-                  : "Guides, fiches et outils concrets à utiliser dès demain en classe."}
-              </p>
-            </Link>
-
-            {/* Card 3: Trouver un AVS */}
-            <Link href={`/${locale}/avs`} className="card">
-              <div
-                className="bg"
-                style={{
-                  backgroundImage: "url(/media/home-v5/domain-avs.jpg)",
-                  backgroundPosition: "60% center",
-                }}
-              />
-              <span className="pill">
-                {ar ? "دليل AVS" : "Espace AVS"} <i className="rtl:rotate-180">→</i>
-              </span>
-              <h3>{ar ? "دليل مرافقي AVS" : "Trouver un AVS"}</h3>
-              <p>
-                {ar
-                  ? "العثور على المرافق المناسب والمؤهل لاحتياجات طفلكم المدرسية."
-                  : "Trouvez l’accompagnant le mieux adapté au besoin de votre enfant."}
-              </p>
-            </Link>
-
-            {/* Card 4: Spécialistes */}
-            <Link href={`/${locale}/specialistes`} className="card">
-              <div
-                className="bg"
-                style={{
-                  backgroundImage: "url(/media/home-v5/domain-specialistes.jpg)",
-                  backgroundPosition: "center",
-                }}
-              />
-              <span className="pill">
-                {ar ? "فضاء الخبراء" : "Espace Experts"} <i className="rtl:rotate-180">→</i>
-              </span>
-              <h3>{ar ? "الأخصائيون" : "Spécialistes"}</h3>
-              <p>
-                {ar
-                  ? "أخصائيو نطق، نفسانيون، ومربون: نخبة معتمدة وموثوقة بالقرب منكم."
-                  : "Orthophonistes, psychologues, éducateurs : des experts vérifiés près de vous."}
-              </p>
-            </Link>
-
-            {/* Card 5: Établissements */}
-            <Link href={`/${locale}/contact?type=school`} className="card">
-              <div
-                className="bg"
-                style={{
-                  backgroundImage: "url(/media/home-v5/domain-etablissements.jpg)",
-                  backgroundPosition: "48% center",
-                }}
-              />
-              <span className="pill">
-                {ar ? "المؤسسات التعليمية" : "Espace Établissements"} <i className="rtl:rotate-180">→</i>
-              </span>
-              <h3>{ar ? "المؤسسات" : "Établissements"}</h3>
-              <p>
-                {ar
-                  ? "شراكات ومرافقة المدارس في استراتيجية الإدماج الشامل والتدريب."
-                  : "Partenariats et accompagnement des écoles dans leur démarche inclusive."}
-              </p>
-            </Link>
-
-            {/* Card 6: Webinaires */}
-            <Link href={`/${locale}/webinaires`} className="card">
-              <div
-                className="bg"
-                style={{
-                  backgroundImage: "url(/media/home-v5/domain-webinaires.jpg)",
-                  backgroundPosition: "center",
-                }}
-              />
-              <span className="pill">
-                {ar ? "الندوات التفاعلية" : "Espace Webinaires"} <i className="rtl:rotate-180">→</i>
-              </span>
-              <h3>{ar ? "الندوات" : "Webinaires"}</h3>
-              <p>
-                {ar
-                  ? "حوار مباشر مع نخبة الخبراء ومشاهدة الإعادات في أي وقت."
-                  : "Échangez en direct avec nos experts, puis revoyez les replays."}
-              </p>
-            </Link>
+          <h2 id="academy-domains-title">
+            {ar ? "من يستفيد من الأكاديمية؟" : en ? "Who can benefit from the Academy?" : "Qui peut bénéficier de l’Académie ?"}
+          </h2>
+          <div className="academy-domain-grid">
+            {domains.map((domain) => {
+              const [title, description] = domain[locale];
+              return (
+                <Link key={domain.href} href={`/${locale}/${domain.href}`} className="academy-domain-card">
+                  <Image src={`${photoDirectory}/${domain.photo}.webp`} alt="" fill sizes={domainSizes} />
+                  <div className="academy-domain-copy">
+                    <h3>{title}</h3>
+                    <p>{description}</p>
+                  </div>
+                  <span className="academy-domain-action" aria-hidden="true">
+                    <ArrowRight className="academy-card-arrow" size={18} />
+                  </span>
+                </Link>
+              );
+            })}
           </div>
         </div>
       </section>
 
-      {/* =====================================================================
-          NEWS & PUBLICATIONS (.news)
-          ===================================================================== */}
-      <section className="news" id="actualites">
+      <section className="news" id="actualites" aria-labelledby="academy-news-title">
         <div className="wrap">
-          <div className="nhead">
+          <div className="academy-news-heading">
             <div>
-              <small>{ar ? "الأخبار والمقالات" : "ACTUALITÉS"}</small>
-              <h2>{ar ? "آخر المستجدات" : "Dernières publications"}</h2>
-              <span className="ar">{ar ? "منشورات ومقالات ميدانية" : "Analyses, guides pratiques et retours de terrain"}</span>
+              <small>{ar ? "الأخبار والمقالات" : en ? "News" : "Actualités"}</small>
+              <h2 id="academy-news-title">{ar ? "آخر المستجدات" : en ? "Latest publications" : "Dernières publications"}</h2>
+              <p>{ar ? "مقالات وأدلة وتجارب من الميدان" : en ? "Analysis, practical guides and stories from the field" : "Analyses, guides pratiques et retours de terrain"}</p>
             </div>
-            <Link href={`/${locale}/actualites`} className="btn btn-out">
-              <span>{ar ? "عرض الكل ←" : "Tout voir →"}</span>
+            <Link href={`/${locale}/actualites`} className="prototype-secondary academy-news-action">
+              {ar ? "عرض الكل" : en ? "View all" : "Tout voir"}
+              <ArrowRight aria-hidden="true" className="academy-card-arrow" size={16} />
             </Link>
           </div>
 
           {recentNews.length > 0 ? (
-            <div className="ngrid">
-              {recentNews.map((item, index) => {
-                const cover = item.coverImageUrl || `/media/home-v5/news-${(index % 4) + 1}.jpg`;
+            <div className="academy-news-grid">
+              {recentNews.map((item) => {
+                const curatedPhoto = homepageNewsPhotos[item.slug];
+                const fallbackPhoto = categoryNewsPhotos[item.category] ?? "schoolwork";
+                const customCover = curatedPhoto ? null : item.coverImageUrl;
                 const tag = ar ? item.tagAr || "مقال" : item.tagFr || "Actualité";
                 const title = ar ? item.titleAr : item.titleFr;
                 const dateFormatted = item.publishedAt
-                  ? new Date(item.publishedAt).toLocaleDateString(ar ? "ar-TN" : "fr-FR", {
+                  ? new Date(item.publishedAt).toLocaleDateString(ar ? "ar-TN" : en ? "en-GB" : "fr-FR", {
                       day: "numeric",
                       month: "short",
                       year: "numeric",
                     })
                   : "";
                 return (
-                  <Link key={item.id} href={`/${locale}/actualites/${item.slug}`} className="nc">
-                    <div className="ni" style={{ backgroundImage: `url(${cover})` }}>
-                      <span className="bd f">{tag}</span>
+                  <Link key={item.id} href={`/${locale}/actualites/${item.slug}`} className="academy-news-card">
+                    <div className="academy-news-photo" style={customCover ? { backgroundImage: `url(${customCover})` } : undefined}>
+                      {!customCover && <Image src={`${photoDirectory}/${curatedPhoto ?? fallbackPhoto}.webp`} alt="" fill sizes={newsSizes} />}
+                      <span className="academy-news-tag">{tag}</span>
                     </div>
-                    <div className="nt">
+                    <div className="academy-news-copy">
                       {dateFormatted ? <small>{dateFormatted}</small> : null}
                       <h3>{title}</h3>
-                      <span className="more">{ar ? "المزيد ←" : "En savoir plus →"}</span>
+                      <span className="academy-news-action">
+                        {ar ? "المزيد" : en ? "Read more" : "En savoir plus"}
+                        <ArrowRight aria-hidden="true" className="academy-card-arrow" size={16} />
+                      </span>
                     </div>
                   </Link>
                 );
@@ -215,7 +164,7 @@ export function AcademyHome({ locale, recentNews }: {
             </div>
           ) : (
             <p className="news-empty">
-              {ar ? "لا توجد أخبار منشورة حاليًا." : "Aucune publication pour le moment."}
+              {ar ? "لا توجد أخبار منشورة حاليًا." : en ? "There are no publications yet." : "Aucune publication pour le moment."}
             </p>
           )}
         </div>

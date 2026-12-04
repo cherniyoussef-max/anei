@@ -42,7 +42,7 @@ export function PrototypeHomeHero({ locale }: { locale: Locale }) {
     <section className="prototype-home-hero" aria-label={ar ? "اكتشف الأكاديمية" : en ? "Discover ANEI" : "Découvrir ANEI"}>
       <div className="prototype-home-inner">
         <div className="prototype-home-copy" aria-live="polite">
-          <h1>{title}<br /><em>{emphasis}</em><br />{suffix}{active === 0 && <span className="prototype-tunisian-flag" aria-hidden="true">☪</span>}</h1>
+          <h1>{title}<br /><em>{emphasis}</em><br />{suffix}</h1>
           <p>{description}</p>
           <div className="prototype-home-actions">
             <Link href={`/${locale}/${slide.href}`} className="prototype-primary">{action}</Link>
@@ -51,7 +51,7 @@ export function PrototypeHomeHero({ locale }: { locale: Locale }) {
           <div className="prototype-slide-dots" aria-hidden="true">{slides.map(({ href }, index) => <span key={href + index} className={index === active ? "is-current" : undefined} />)}</div>
         </div>
         <div className={`prototype-home-media prototype-slide-${active}`} aria-hidden="true">
-          <Image className="prototype-home-emblem" src="/media/prototype/emblem.webp" alt="" fill sizes="(max-width: 760px) 85vw, 640px" loading="eager" />
+          <Image className="prototype-home-emblem" src="/brand/anei-mark-trimmed.webp" alt="" fill sizes="(max-width: 760px) 85vw, 640px" loading="eager" />
           <Image className="prototype-home-person" src={active === 1 ? "/media/prototype/support.webp" : "/media/prototype/educator.webp"} alt="" fill sizes="(max-width: 760px) 70vw, 520px" preload={active === 0} />
           {active === 0 && <Image className="prototype-home-child" src="/media/prototype/learner.webp" alt="" fill sizes="(max-width: 760px) 42vw, 300px" loading="eager" />}
         </div>

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { Plus_Jakarta_Sans, IBM_Plex_Sans_Arabic, Playfair_Display, Poppins, Cairo } from "next/font/google";
+import { Plus_Jakarta_Sans, IBM_Plex_Sans_Arabic, Playfair_Display, Poppins, Cairo, Tajawal } from "next/font/google";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -32,6 +32,14 @@ const cairo = Cairo({
   variable: "--font-cairo",
   weight: ["600", "700"],
   display: "swap",
+});
+
+const tajawal = Tajawal({
+  subsets: ["arabic"],
+  variable: "--font-public-arabic",
+  weight: ["400", "500", "700", "800"],
+  display: "swap",
+  preload: false,
 });
 
 function getMetadataBase(): URL {
@@ -99,7 +107,7 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
     <html
       lang={locale}
       dir={locale === "ar" ? "rtl" : "ltr"}
-      className={`${plusJakartaSans.variable} ${ibmPlexSansArabic.variable} ${playfairDisplay.variable} ${poppins.variable} ${cairo.variable}`}
+      className={`${plusJakartaSans.variable} ${ibmPlexSansArabic.variable} ${playfairDisplay.variable} ${poppins.variable} ${cairo.variable} ${tajawal.variable}`}
       data-scroll-behavior="smooth"
     >
       <body>
