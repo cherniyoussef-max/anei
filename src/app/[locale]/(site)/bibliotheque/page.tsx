@@ -1,11 +1,16 @@
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
-import { PageHero } from "@/components/ui/PageHero";
+import Image from "next/image";
+import Link from "next/link";
+import "./library.css";
 import { ResourceCatalog, type CatalogResource } from "@/components/commerce/ResourceCatalog";
 import { searchPublishedResources, type ResourceSearchInput } from "@/server/queries/catalog";
 import { getPaymentCapabilities } from "@/server/payments";
 import { resources as resourceTranslations } from "@/lib/data";
 import { publicDataOr } from "@/server/queries/public-fallback";
+
+const AUTISM_GUIDE = "guide-complet-autisme-accompagnement-scolaire-anei";
+const GUIDE_DOCUMENT = `/documents/${AUTISM_GUIDE}`;
 
 type SearchParams = Record<string, string | string[] | undefined>;
 function one(value: string | string[] | undefined) { return Array.isArray(value) ? value[0] : value; }
@@ -54,6 +59,9 @@ export default async function LibraryPage({ params, searchParams }: { params: Pr
   });
   const items: CatalogResource[] = data.items.map((resource) => {
     const translated = resourceTranslations.find((item) => item.title.fr === resource.titleFr);
+    const isPublicGuide = resource.priceMillimes === 0
+      && (resource.slug === AUTISM_GUIDE || resource.downloadUrl === `${GUIDE_DOCUMENT}.pdf`);
+    const publicDownload = resource.downloadUrl?.match(/^(?:https?:\/\/|\/(?!\/))/i) ? resource.downloadUrl : null;
 
     return {
       id: resource.id,
@@ -71,44 +79,47 @@ export default async function LibraryPage({ params, searchParams }: { params: Pr
       type: resource.type,
       level: resource.level,
       priceMillimes: resource.priceMillimes,
-      coverImageUrl: resource.coverImageUrl,
-      downloadUrl: resource.downloadUrl,
+      coverImageUrl: isPublicGuide ? "/images/resources/autisme-guide-cover.webp" : resource.coverImageUrl,
+      downloadUrl: isPublicGuide ? `${GUIDE_DOCUMENT}.pdf` : publicDownload,
+      previewUrl: isPublicGuide ? `${GUIDE_DOCUMENT}.html` : null,
     };
   });
-  const breadcrumbs = [
-    { label: ar ? "الرئيسية" : "Accueil", href: `/${locale}` },
-    { label: ar ? "المكتبة" : "Bibliothèque" },
-  ];
+  const library = ar ? "المكتبة البيداغوجية" : en ? "Resource library" : "Bibliothèque pédagogique";
 
   return (
-    <>
-      <PageHero
-        breadcrumbLabel={ar ? "مسار التنقل" : "Fil d’Ariane"}
-        breadcrumbs={breadcrumbs}
-        eyebrow={ar ? "المكتبة الرقمية" : en ? "Resource library" : "Bibliothèque pédagogique"}
-        title={ar ? "موارد مهنية موثوقة وقابلة للتحميل" : en ? "Reliable resources for inclusive practice" : "Des ressources prêtes à utiliser en classe"}
-        description={
-          ar
-            ? "أدلة وشبكات تقييم وأدوات عمل ميدانية قابلة للتحميل مباشرة لدعم الممارسة الدامجة."
-            : en
-            ? "Practical guides, assessment rubrics, and field toolkits available for instant download to support inclusive practice."
-            : "Guides méthodologiques, grilles d'évaluation et fiches pratiques téléchargeables pour accompagner la scolarisation inclusive."
-        }
-      />
-      <section className="section">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <ResourceCatalog
-            locale={locale}
-            resources={items}
-            capabilities={getPaymentCapabilities()}
-            types={data.types}
-            filters={filters}
-            page={data.page}
-            totalPages={data.totalPages}
-            total={data.total}
-          />
+    <div className="anei-library">
+      <header className="anei-library-header">
+        <div className="anei-library-shell anei-library-intro">
+          <div>
+            <nav className="anei-library-breadcrumb" aria-label={ar ? "مسار التنقل" : en ? "Breadcrumb" : "Fil d’Ariane"}>
+              <Link href={`/${locale}`}>{ar ? "الرئيسية" : en ? "Home" : "Accueil"}</Link>
+              <span aria-hidden="true">/</span>
+              <span aria-current="page">{library}</span>
+            </nav>
+            <h1>{library}</h1>
+            <p>{ar
+              ? "أدلة وشبكات تقييم وأدوات عمل لمرافقة التلاميذ وتكييف الممارسات داخل القسم."
+              : en
+                ? "Practical guides, assessment rubrics and tools for inclusive classrooms."
+                : "Guides pratiques, grilles d’évaluation et outils pour accompagner les élèves et adapter les pratiques en classe."}</p>
+          </div>
+          <div className="anei-library-photo">
+            <Image src="/media/home-photography/library.webp" alt="" fill sizes="(min-width: 75rem) 390px, (min-width: 48rem) 33vw, 100vw" />
+          </div>
         </div>
-      </section>
-    </>
+      </header>
+      <div className="anei-library-shell anei-library-body">
+        <ResourceCatalog
+          locale={locale}
+          resources={items}
+          capabilities={getPaymentCapabilities()}
+          types={data.types}
+          filters={filters}
+          page={data.page}
+          totalPages={data.totalPages}
+          total={data.total}
+        />
+      </div>
+    </div>
   );
 }
