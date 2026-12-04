@@ -118,7 +118,7 @@
    -------------------------------------------------------------------------- */
 .top {
   position: relative;
-  min-height: clamp(690px, 84svh, 800px);
+  min-height: max(660px, calc(100svh - 76px));
   display: flex;
   align-items: center;
   background: linear-gradient(120deg, #ffffff 0%, #fbfdff 45%, #f1f7fd 100%);
@@ -777,11 +777,6 @@
 }
 
 @media (max-width: 700px) {
-  .academy-home .top {
-    min-height: 0;
-    padding-block: 76px 52px;
-  }
-
   .opts {
     grid-template-columns: 1fr;
   }

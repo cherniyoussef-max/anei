@@ -355,7 +355,7 @@ export default async function CourseRoomPage({
                 )}
               </div>
 
-              {/* COURSERA-STYLE STEP ACTION BAR */}
+              {/* Lesson completion and navigation */}
               <div className="course-step-action-bar">
                 <div className="course-step-prev">
                   {previousLesson ? (
@@ -371,15 +371,13 @@ export default async function CourseRoomPage({
                     lessonId={activeLesson.id}
                     initiallyCompleted={activeProgress?.completed ?? false}
                     locale={locale}
-                    nextHref={nextLesson ? lessonHref(nextLesson.id) : assessmentHref}
-                    hasNextLesson={Boolean(nextLesson)}
                   />
                 </div>
 
                 <div className="course-step-next">
                   {nextLesson ? (
                     <Link href={lessonHref(nextLesson.id)} className="course-btn-nav-next">
-                      <span className="truncate max-w-[200px]">{c.next}: {ar ? nextLesson.titleAr : nextLesson.titleFr}</span>
+                      <span className="min-w-0 wrap-anywhere">{c.next}: {ar ? nextLesson.titleAr : nextLesson.titleFr}</span>
                       <ChevronRight size={16} className="rtl:rotate-180 flex-none" />
                     </Link>
                   ) : assessmentHref ? (

@@ -21,3 +21,9 @@ The admin overview image repeats on the desktop learner overview, learner profil
 The existing admin audit entry redirects to the overview. The CRM entry redirects to the WhatsApp workspace and the learner live entry redirects to the live-session index.
 
 The public homepage and authentication screens already shared much of the reference composition. This pass brings the homepage proportions, live-webinar banner, navigation, and mobile signup actions closer to the reference. The reference webinar, course, article, person, and dashboard counts describe captured data states. Production uses current records and displays the banner when an actual broadcast is active.
+
+## Extracted folder verification
+
+The extracted folder matched the ZIP file by file. Playwright loaded all 159 HTML artboards, including the 23 public alternatives, and followed the homepage hotspot into the catalog. The two earlier public designs have different hero compositions and navigation. The main entry point and final bilingual screens govern this implementation.
+
+Using the rendered references, the follow-up reduces the mobile homepage’s top spacing, restores the desktop photograph and headline proportions, fits the Arabic live banner into a single mobile row, and gives the learner lesson toolbar one next action. The existing homepage palette, rounded controls, and image treatment follow the supplied design.

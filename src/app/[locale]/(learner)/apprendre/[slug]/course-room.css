@@ -201,13 +201,12 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 38px;
+  min-height: 44px;
   padding: 8px 14px;
   font-size: 0.82rem;
   font-weight: 600;
   border-radius: 8px;
-  transition: all 140ms ease;
-  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .course-btn-nav-prev {
@@ -896,6 +895,10 @@
     width: 100%;
   }
 
+  .course-step-prev:empty {
+    display: none;
+  }
+
   .course-step-center > div {
     width: 100%;
   }
@@ -905,6 +908,7 @@
   .course-btn-nav-assessment {
     width: 100%;
     justify-content: center;
+    text-align: center;
   }
 
   .course-lesson-header {
