@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { type PointerEvent, useState, useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Locale } from "@/types";
 
@@ -10,6 +10,22 @@ const emptySubscribe = () => () => {};
 
 const educator = { src: "/media/prototype/educator.webp", width: 467, height: 751 };
 const schoolSupport = { src: "/media/prototype/support.webp", width: 680, height: 804 };
+
+function followHeroPointer({ currentTarget, pointerType, clientX, clientY }: PointerEvent<HTMLElement>) {
+  if (pointerType !== "mouse") return;
+
+  const { left, top, width, height } = currentTarget.getBoundingClientRect();
+  const x = (clientX - left) / width * 2 - 1;
+  const y = (clientY - top) / height * 2 - 1;
+
+  currentTarget.style.setProperty("--hero-pointer-x", x.toFixed(3));
+  currentTarget.style.setProperty("--hero-pointer-y", y.toFixed(3));
+}
+
+function resetHeroPointer({ currentTarget }: PointerEvent<HTMLElement>) {
+  currentTarget.style.removeProperty("--hero-pointer-x");
+  currentTarget.style.removeProperty("--hero-pointer-y");
+}
 
 const slides = [
   {
@@ -42,7 +58,13 @@ export function PrototypeHomeHero({ locale }: { locale: Locale }) {
   const changeSlide = (direction: number) => setActive((current) => (current + direction + slides.length) % slides.length);
 
   return (
-    <section className="prototype-home-hero" aria-label={ar ? "اكتشف الأكاديمية" : en ? "Discover ANEI" : "Découvrir ANEI"}>
+    <section
+      className="prototype-home-hero"
+      aria-label={ar ? "اكتشف الأكاديمية" : en ? "Discover ANEI" : "Découvrir ANEI"}
+      onPointerMove={followHeroPointer}
+      onPointerLeave={resetHeroPointer}
+      onPointerCancel={resetHeroPointer}
+    >
       <div className="prototype-home-inner">
         <div className="prototype-home-copy" aria-live="polite">
           <h1><span>{title}</span><em>{emphasis}</em><span>{suffix}</span></h1>

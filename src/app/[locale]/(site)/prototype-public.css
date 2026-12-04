@@ -205,6 +205,7 @@
 }
 .prototype-symbol-book {
   --symbol: url("/media/prototype/education-icons/book-open.svg");
+  --symbol-travel: 13px;
   inset-block-start: 29%;
   inset-inline-start: 0;
   color: #597195;
@@ -212,6 +213,7 @@
 }
 .prototype-symbol-cap {
   --symbol: url("/media/prototype/education-icons/graduation-cap.svg");
+  --symbol-travel: 10px;
   inset-block-start: 4%;
   inset-inline-end: 18%;
   color: var(--prototype-gold);
@@ -219,6 +221,7 @@
 }
 .prototype-symbol-care {
   --symbol: url("/media/prototype/education-icons/hand-heart.svg");
+  --symbol-travel: 17px;
   inset-block-end: 23%;
   inset-inline-end: 0;
   color: #597195;
@@ -231,6 +234,18 @@
   @keyframes prototype-symbol-enter {
     from { opacity: 0; translate: 0 8px; }
     to { opacity: .62; translate: 0 0; }
+  }
+}
+@media (any-hover: hover) and (any-pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .prototype-home-symbol {
+    transform: translate(
+      calc(var(--hero-pointer-x, 0) * var(--symbol-travel)),
+      calc(var(--hero-pointer-y, 0) * var(--symbol-travel))
+    );
+    transition: transform 380ms var(--public-ease-out, ease-out);
+  }
+  .prototype-home-hero:hover .prototype-home-symbol {
+    transition-duration: 140ms;
   }
 }
 @media (max-width: 719px) {
