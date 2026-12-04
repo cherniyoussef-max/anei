@@ -4,7 +4,7 @@ for (const locale of ["fr", "ar"] as const) {
   const ar = locale === "ar";
 
   test(`the homepage routes visitors to learning and account access [${locale}]`, async ({ page }) => {
-    await page.goto(`/${locale}`, { waitUntil: "domcontentloaded" });
+    await page.goto(`/${locale}`, { waitUntil: "load" });
     const hero = page.locator(".prototype-home-hero");
     await expect(hero.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(hero.getByRole("link", { name: ar ? "ابدأ الآن" : "Commencer maintenant" }))
@@ -16,7 +16,7 @@ for (const locale of ["fr", "ar"] as const) {
     await expect(page).toHaveURL(new RegExp(`/${locale}/connexion$`));
     await expect(page.getByRole("main")).toHaveCount(1);
 
-    await page.goto(`/${locale}`, { waitUntil: "domcontentloaded" });
+    await page.goto(`/${locale}`, { waitUntil: "load" });
     const discovery = page.locator("#domaines");
     for (const route of ["formations", "bibliotheque", "avs", "webinaires"]) {
       await expect(discovery.locator(`a[href="/${locale}/${route}"]`)).toBeVisible();
@@ -25,8 +25,9 @@ for (const locale of ["fr", "ar"] as const) {
 
   test(`mobile public navigation opens, restores focus, and preserves locale [${locale}]`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto(`/${locale}`, { waitUntil: "domcontentloaded" });
+    await page.goto(`/${locale}`, { waitUntil: "load" });
     const menu = page.getByRole("button", { name: ar ? "فتح القائمة" : "Ouvrir le menu" });
+    await expect(menu).toBeEnabled();
     await menu.focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog");

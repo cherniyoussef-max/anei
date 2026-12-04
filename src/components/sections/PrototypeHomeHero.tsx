@@ -2,9 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Locale } from "@/types";
+
+const emptySubscribe = () => () => {};
 
 const slides = [
   {
@@ -29,6 +31,7 @@ const slides = [
 
 export function PrototypeHomeHero({ locale }: { locale: Locale }) {
   const [active, setActive] = useState(0);
+  const interactive = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const slide = slides[active];
   const [title, emphasis, suffix, description, action] = slide[locale];
   const ar = locale === "ar";
@@ -53,8 +56,8 @@ export function PrototypeHomeHero({ locale }: { locale: Locale }) {
           {active === 0 && <Image className="prototype-home-child" src="/media/prototype/learner.webp" alt="" fill sizes="(max-width: 760px) 42vw, 300px" loading="eager" />}
         </div>
       </div>
-      <button type="button" className="prototype-slide-control prototype-slide-previous" onClick={() => changeSlide(-1)} aria-label={ar ? "الشريحة السابقة" : en ? "Previous slide" : "Diapositive précédente"}><ChevronLeft className="rtl:rotate-180" size={20} aria-hidden="true" /></button>
-      <button type="button" className="prototype-slide-control prototype-slide-next" onClick={() => changeSlide(1)} aria-label={ar ? "الشريحة التالية" : en ? "Next slide" : "Diapositive suivante"}><ChevronRight className="rtl:rotate-180" size={20} aria-hidden="true" /></button>
+      <button type="button" className="prototype-slide-control prototype-slide-previous" disabled={!interactive} onClick={() => changeSlide(-1)} aria-label={ar ? "الشريحة السابقة" : en ? "Previous slide" : "Diapositive précédente"}><ChevronLeft className="rtl:rotate-180" size={20} aria-hidden="true" /></button>
+      <button type="button" className="prototype-slide-control prototype-slide-next" disabled={!interactive} onClick={() => changeSlide(1)} aria-label={ar ? "الشريحة التالية" : en ? "Next slide" : "Diapositive suivante"}><ChevronRight className="rtl:rotate-180" size={20} aria-hidden="true" /></button>
     </section>
   );
 }

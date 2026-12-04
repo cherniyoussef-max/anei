@@ -104,6 +104,7 @@ export function MobileMenu({ locale }: { locale: Locale }) {
     <div className="mobile-menu-wrap">
       <button
         ref={triggerRef}
+        disabled={!mounted}
         className="inline-flex items-center justify-center w-11 h-11 rounded-xl text-[#0b1f4b] hover:bg-[#eef4fc] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1f4b]"
         type="button"
         onClick={() => setOpen((value) => !value)}
