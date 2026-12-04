@@ -1,9 +1,8 @@
 import { chromium } from "playwright";
 import crypto from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
 import { db, pool } from "@/server/db";
-import { user, session, authSessionAssurance, courses, lessons, courseModules, liveSessions, videoAssets } from "@/server/db/schema";
+import { user, session, authSessionAssurance, liveSessions, videoAssets } from "@/server/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { issueSudoToken, SUDO_COOKIE_NAME } from "@/server/auth/sudo";
 
@@ -32,8 +31,12 @@ async function main() {
   console.log("================================================================================\n");
 
   // Step 0: Ensure Super Admin is ready
-  const targetEmail = "ycherni496@gmail.com";
-  let [adminUser] = await db.select().from(user).where(eq(user.email, targetEmail)).limit(1);
+  const targetEmail = process.env.ANEI_VERIFY_ADMIN_EMAIL;
+  const targetPassword = process.env.ANEI_VERIFY_ADMIN_PASSWORD;
+  if (!targetEmail || !targetPassword) {
+    throw new Error("Set ANEI_VERIFY_ADMIN_EMAIL and ANEI_VERIFY_ADMIN_PASSWORD for the local test account.");
+  }
+  const [adminUser] = await db.select().from(user).where(eq(user.email, targetEmail)).limit(1);
   if (!adminUser) {
     throw new Error(`Super admin ${targetEmail} not found`);
   }
@@ -48,7 +51,7 @@ async function main() {
       Origin: BASE_URL,
       "x-forwarded-for": clientIp,
     },
-    body: JSON.stringify({ email: targetEmail, password: "SuperAdmin@Anei2026!" }),
+    body: JSON.stringify({ email: targetEmail, password: targetPassword }),
   });
 
   if (!signInResponse.ok) {

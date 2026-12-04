@@ -1,19 +1,10 @@
-import "dotenv/config";
-import pg from "pg";
 import { chromium, type BrowserContext } from "playwright";
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
-import { execSync } from "node:child_process";
 
-const PROD_URL = "https://anei-six.vercel.app";
-const NEON_CONNECTION = "postgresql://neondb_owner:npg_a2UINoAvCL0S@ep-falling-feather-b2yii3w9-pooler.c-6.eu-central-1.aws.neon.tech/neondb?sslmode=require";
-const BASE_OUT_DIR = path.resolve(process.cwd(), "claude-design-audit");
+const baseUrl = new URL(process.env.ANEI_VISUAL_BASE_URL ?? "http://localhost:3000").origin;
+const BASE_OUT_DIR = path.resolve(process.env.ANEI_VISUAL_OUTPUT_DIR ?? "claude-design-audit");
 const SCREENSHOTS_DIR = path.join(BASE_OUT_DIR, "screenshots");
-const ARTIFACT_DIR = "/home/youssef/.gemini/antigravity/brain/5d213403-e7a7-4dbf-a122-47378099408e";
-const ARTIFACT_SCREENSHOTS_DIR = path.join(ARTIFACT_DIR, "claude-design-screenshots");
-
-const pool = new pg.Pool({ connectionString: NEON_CONNECTION });
 
 interface RouteItem {
   category: string;
@@ -522,7 +513,6 @@ async function main() {
   console.log("================================================================================\n");
 
   fs.mkdirSync(SCREENSHOTS_DIR, { recursive: true });
-  fs.mkdirSync(ARTIFACT_SCREENSHOTS_DIR, { recursive: true });
   for (const cat of [
     "01-public-site",
     "02-auth-journey",
@@ -535,63 +525,21 @@ async function main() {
     "09-admin-console",
   ]) {
     fs.mkdirSync(path.join(SCREENSHOTS_DIR, cat), { recursive: true });
-    fs.mkdirSync(path.join(ARTIFACT_SCREENSHOTS_DIR, cat), { recursive: true });
   }
 
-  // Step 1: Sign in as Super Admin and ensure active assurance
-  const adminEmail = "ycherni496@gmail.com";
-  const userRes = await pool.query("SELECT id FROM \"user\" WHERE email = $1", [adminEmail]);
-  if (userRes.rows.length === 0) throw new Error("Super admin not found");
-  const userId = userRes.rows[0].id;
-
-  const signInRes = await fetch(`${PROD_URL}/api/auth/sign-in/email`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Origin: PROD_URL },
-    body: JSON.stringify({ email: adminEmail, password: "SuperAdmin@Anei2026!" }),
-  });
-  if (!signInRes.ok) throw new Error("Failed to sign in as super admin");
-  const rawCookies = signInRes.headers.getSetCookie();
-
-  // Assurance
-  const sessionRes = await pool.query(
-    "SELECT id, expires_at FROM session WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1",
-    [userId]
-  );
-  if (sessionRes.rows.length > 0) {
-    const s = sessionRes.rows[0];
-    await pool.query(
-      `INSERT INTO auth_session_assurance (id, session_id, user_id, method, verified_at, completed_at, expires_at, created_at, updated_at)
-       VALUES ($1, $2, $3, 'EMAIL', now(), now(), $4, now(), now())
-       ON CONFLICT (session_id) DO UPDATE SET verified_at = now(), completed_at = now()`,
-      [crypto.randomUUID(), s.id, userId, s.expires_at]
-    );
+  const storageState = process.env.ANEI_VISUAL_STORAGE_STATE;
+  if (!storageState) {
+    throw new Error("Set ANEI_VISUAL_STORAGE_STATE to an authenticated Playwright storage state for the target origin.");
   }
-  console.log("✓ Authentic session initialized for Super Admin (has all personas)");
 
-  // Launch Playwright
   const browser = await chromium.launch({ headless: true });
-
-  const authCookies = rawCookies.map((cookieStr) => {
-    const parts = cookieStr.split(";").map((p) => p.trim());
-    const [nameVal] = parts;
-    const eqIdx = nameVal.indexOf("=");
-    return {
-      name: nameVal.slice(0, eqIdx),
-      value: nameVal.slice(eqIdx + 1),
-      domain: "anei-six.vercel.app",
-      path: "/",
-      httpOnly: true,
-      secure: true,
-      sameSite: "Lax" as const,
-    };
-  });
 
   // Setup contexts
   const desktopAuthContext = await browser.newContext({
+    storageState,
     viewport: { width: 1440, height: 900 },
     deviceScaleFactor: 2,
   });
-  await desktopAuthContext.addCookies(authCookies);
 
   const desktopAnonContext = await browser.newContext({
     viewport: { width: 1440, height: 900 },
@@ -599,11 +547,11 @@ async function main() {
   });
 
   const mobileAuthContext = await browser.newContext({
+    storageState,
     viewport: { width: 375, height: 812 },
     deviceScaleFactor: 2,
     isMobile: true,
   });
-  await mobileAuthContext.addCookies(authCookies);
 
   const mobileAnonContext = await browser.newContext({
     viewport: { width: 375, height: 812 },
@@ -644,10 +592,8 @@ async function main() {
       }).catch(() => {});
 
       const targetPath = path.join(SCREENSHOTS_DIR, outSubdir, filename);
-      const artifactTargetPath = path.join(ARTIFACT_SCREENSHOTS_DIR, outSubdir, filename);
 
       await page.screenshot({ path: targetPath, fullPage: true });
-      fs.copyFileSync(targetPath, artifactTargetPath);
 
       capturedRecords.push({
         category: meta.category,
@@ -661,8 +607,8 @@ async function main() {
       });
       totalScreenshots++;
       console.log(`  ✓ Saved: ${filename}`);
-    } catch (err: any) {
-      console.error(`  ❌ Failed to capture ${targetUrl}:`, err.message);
+    } catch (error: unknown) {
+      console.error(`  ❌ Failed to capture ${targetUrl}:`, error instanceof Error ? error.message : "Unknown error");
     } finally {
       await page.close();
     }
@@ -678,7 +624,7 @@ async function main() {
     const frDesktopFile = `${item.name}-fr-desktop.png`;
     await capturePage(
       desktopCtx,
-      `${PROD_URL}${item.frPath}`,
+      `${baseUrl}${item.frPath}`,
       item.category,
       frDesktopFile,
       item.description,
@@ -689,7 +635,7 @@ async function main() {
     const arDesktopFile = `${item.name}-ar-desktop.png`;
     await capturePage(
       desktopCtx,
-      `${PROD_URL}${item.arPath}`,
+      `${baseUrl}${item.arPath}`,
       item.category,
       arDesktopFile,
       item.description,
@@ -701,7 +647,7 @@ async function main() {
       const frMobileFile = `${item.name}-fr-mobile.png`;
       await capturePage(
         mobileCtx,
-        `${PROD_URL}${item.frPath}`,
+        `${baseUrl}${item.frPath}`,
         item.category,
         frMobileFile,
         item.description,
@@ -711,7 +657,7 @@ async function main() {
       const arMobileFile = `${item.name}-ar-mobile.png`;
       await capturePage(
         mobileCtx,
-        `${PROD_URL}${item.arPath}`,
+        `${baseUrl}${item.arPath}`,
         item.category,
         arMobileFile,
         item.description,
@@ -747,7 +693,6 @@ async function main() {
   }
 
   fs.writeFileSync(path.join(BASE_OUT_DIR, "DESIGN_AUDIT_CATALOG.md"), catalogMd, "utf-8");
-  fs.writeFileSync(path.join(ARTIFACT_DIR, "DESIGN_AUDIT_CATALOG.md"), catalogMd, "utf-8");
 
   // Generate CLAUDE_DESIGN_SYSTEM_PROMPT.md
   console.log("Generating Claude Master Prompt & Design System Guide...");
@@ -801,32 +746,14 @@ Analyse cette interface selon 4 axes :
 `;
 
   fs.writeFileSync(path.join(BASE_OUT_DIR, "CLAUDE_DESIGN_SYSTEM_PROMPT.md"), promptMd, "utf-8");
-  fs.writeFileSync(path.join(ARTIFACT_DIR, "CLAUDE_DESIGN_SYSTEM_PROMPT.md"), promptMd, "utf-8");
-
-  // Create Zip Archive
-  console.log("Packaging into anei-claude-design-kit.zip...");
-  const zipPath = path.resolve(process.cwd(), "anei-claude-design-kit.zip");
-  const artifactZipPath = path.join(ARTIFACT_DIR, "anei-claude-design-kit.zip");
-
-  try {
-    execSync(`zip -r "${zipPath}" claude-design-audit/ -x "*.DS_Store"`, { stdio: "ignore" });
-    fs.copyFileSync(zipPath, artifactZipPath);
-    console.log(`✓ Zip archive created successfully: ${zipPath} (${(fs.statSync(zipPath).size / (1024 * 1024)).toFixed(2)} MB)`);
-  } catch (err: any) {
-    console.warn("Could not create zip archive automatically:", err.message);
-  }
 
   console.log("\n================================================================================");
   console.log(`🎉 ALL AUDIT TASKS FINISHED SUCCESSFULLY! Total captures: ${totalScreenshots}`);
   console.log(`Output Directory: ${BASE_OUT_DIR}`);
-  console.log(`Artifact Directory: ${ARTIFACT_DIR}`);
   console.log("================================================================================\n");
 }
 
-main().catch((err) => {
-  console.error("Audit capture script failed:", err);
-  process.exit(1);
-}).then(() => {
-  pool.end();
-  process.exit(0);
+main().catch((error: unknown) => {
+  console.error("Audit capture script failed:", error instanceof Error ? error.message : "Unknown error");
+  process.exitCode = 1;
 });
