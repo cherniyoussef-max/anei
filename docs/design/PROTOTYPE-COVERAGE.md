@@ -18,4 +18,6 @@ All paths below follow the locale prefix (`/fr` or `/ar`). Desktop and mobile ar
 
 The admin overview image repeats on the desktop learner overview, learner profile, verification method, profile completion, and audit artboards. It also repeats on the mobile learner overview. These routes use their own working layouts and content.
 
+The existing admin audit entry redirects to the overview. The CRM entry redirects to the WhatsApp workspace and the learner live entry redirects to the live-session index.
+
 The public homepage and authentication screens already shared much of the reference composition. This pass brings the homepage proportions, live-webinar banner, navigation, and mobile signup actions closer to the reference. The reference webinar, course, article, person, and dashboard counts describe captured data states. Production uses current records and displays the banner when an actual broadcast is active.

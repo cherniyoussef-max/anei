@@ -28,7 +28,7 @@ for (const locale of ["fr", "ar"] as const) {
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("link", { name: ar ? "التكوين" : "Formations" })).toBeVisible();
+    await expect(dialog.getByRole("link", { name: ar ? "التكوين" : "Formations", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(menu).toBeFocused();
