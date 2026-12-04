@@ -325,12 +325,12 @@ export default async function CourseRoomPage({
                   />
                 ) : activeLesson.mediaProvider === "cloudflare_stream" && activeLesson.mediaRef ? (
                   <StreamLessonPlayer
+                    key={activeLesson.id}
                     lessonId={activeLesson.id}
                     title={ar ? activeLesson.titleAr : activeLesson.titleFr}
                     locale={locale}
                     initialSeconds={activeProgress?.watchedSeconds ?? 0}
                     initiallyCompleted={activeProgress?.completed ?? false}
-                    nextLessonHref={nextLesson ? lessonHref(nextLesson.id) : undefined}
                   />
                 ) : activeLesson.videoUrl ? (
                   <VideoLessonPlayer
@@ -367,11 +367,13 @@ export default async function CourseRoomPage({
                 </div>
 
                 <div className="course-step-center">
+                  {(activeLesson.mediaProvider === "youtube" || (!activeLesson.videoUrl && !activeLesson.mediaRef)) && (
                   <MarkLessonCompleteButton
                     lessonId={activeLesson.id}
                     initiallyCompleted={activeProgress?.completed ?? false}
                     locale={locale}
                   />
+                  )}
                 </div>
 
                 <div className="course-step-next">
@@ -633,6 +635,7 @@ export default async function CourseRoomPage({
                 </p>
               </div>
               <LessonValidationQuiz
+                key={activeLesson?.id}
                 lessonId={activeLesson?.id ?? ""}
                 questions={learningData.quizQuestions}
                 bestAttempt={learningData.bestQuizAttempt}

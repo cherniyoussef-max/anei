@@ -30,6 +30,7 @@ import {
   searchPublishedResources,
 } from "@/server/queries/catalog";
 import { PersonaMetricCard, PersonaPanel } from "@/modules/personas/components/PersonaPages";
+import { BookingNotifications } from "@/components/practitioner/BookingNotifications";
 import { AddChildButton } from "@/components/parent/AddChildButton";
 import { UnlinkChildButton } from "@/components/parent/UnlinkChildButton";
 
@@ -91,6 +92,7 @@ export default async function ParentPortalPage({
 
   return (
     <div className="space-y-6">
+      <BookingNotifications userId={session.user.id} locale={locale} workspace="requester" />
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>

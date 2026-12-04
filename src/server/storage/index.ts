@@ -41,60 +41,35 @@ function safeDispositionFilename(filename: string) {
   return (normalized || "resource").slice(0, 120);
 }
 
-/** Generate a short-lived entitlement-gated object download URL. */
-export async function signedDownloadUrl(objectKey: string, filename: string) {
-  if (!objectKey) {
+function assertPrivateObjectKey(key: string) {
+  if (!/^[a-zA-Z0-9._/-]{1,1024}$/.test(key) || key.split("/").some(segment => !segment || segment === "." || segment === "..")) {
     throw new Error("INVALID_PRIVATE_OBJECT_KEY");
   }
-  if (objectKey.startsWith("http://") || objectKey.startsWith("https://") || objectKey.startsWith("/")) {
-    return objectKey;
-  }
-  const isLocalEndpoint = !env.STORAGE_ENDPOINT || env.STORAGE_ENDPOINT.includes("127.0.0.1") || env.STORAGE_ENDPOINT.includes("localhost");
-  if (env.STORAGE_PROVIDER !== "s3-compatible" || isLocalEndpoint) {
-    return `/api/storage/files/${objectKey}`;
-  }
-  try {
-    return await getSignedUrl(
-      client(),
-      new GetObjectCommand({
-        Bucket: env.STORAGE_BUCKET!,
-        Key: objectKey,
-        ResponseContentDisposition: `attachment; filename="${safeDispositionFilename(filename)}"`,
-      }),
-      { expiresIn: env.STORAGE_DOWNLOAD_URL_TTL_SECONDS },
-    );
-  } catch {
-    return `/api/storage/files/${objectKey}`;
-  }
+}
+
+/** Generate a short-lived entitlement-gated object download URL. */
+export async function signedDownloadUrl(objectKey: string, filename: string) {
+  assertPrivateObjectKey(objectKey);
+  return getSignedUrl(
+    client(),
+    new GetObjectCommand({
+      Bucket: env.STORAGE_BUCKET!,
+      Key: objectKey,
+      ResponseContentDisposition: `attachment; filename="${safeDispositionFilename(filename)}"`,
+    }),
+    { expiresIn: env.STORAGE_DOWNLOAD_URL_TTL_SECONDS },
+  );
 }
 
 /** Short-lived inline URL for entitlement-gated course media. */
 export async function signedMediaUrl(objectKey: string) {
-  if (!objectKey) {
-    throw new Error("INVALID_PRIVATE_OBJECT_KEY");
-  }
-  if (objectKey.startsWith("http://") || objectKey.startsWith("https://") || objectKey.startsWith("/")) {
-    return objectKey;
-  }
-  const isLocalEndpoint = !env.STORAGE_ENDPOINT || env.STORAGE_ENDPOINT.includes("127.0.0.1") || env.STORAGE_ENDPOINT.includes("localhost");
-  if (env.STORAGE_PROVIDER !== "s3-compatible" || isLocalEndpoint) {
-    return `/api/storage/files/${objectKey}`;
-  }
-  try {
-    return await getSignedUrl(
-      client(),
-      new GetObjectCommand({
-        Bucket: env.STORAGE_BUCKET!,
-        Key: objectKey,
-        ResponseContentDisposition: "inline",
-      }),
-      { expiresIn: env.STORAGE_MEDIA_URL_TTL_SECONDS },
-    );
-  } catch {
-    return `/api/storage/files/${objectKey}`;
-  }
+  assertPrivateObjectKey(objectKey);
+  return getSignedUrl(
+    client(),
+    new GetObjectCommand({ Bucket: env.STORAGE_BUCKET!, Key: objectKey, ResponseContentDisposition: "inline" }),
+    { expiresIn: env.STORAGE_MEDIA_URL_TTL_SECONDS },
+  );
 }
-
 function maxUploadSizeForContentType(contentType: string): number {
   if (contentType === "video/mp4") return 500 * 1024 * 1024; // 500 MB
   if (contentType === "application/pdf") return 100 * 1024 * 1024; // 100 MB for educational manuals & slide decks

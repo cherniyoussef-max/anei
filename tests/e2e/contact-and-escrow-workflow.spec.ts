@@ -34,7 +34,7 @@ async function loginAsAdmin(page: import("@playwright/test").Page) {
   await assureCurrentTestSession(page);
 }
 
-test.describe.serial("Full ANEI Contact, AVS Escrow & Privacy Workflows", () => {
+test.describe.serial("ANEI contact and appointment administration", () => {
   test.beforeEach(async () => {
     const { Client } = await import("pg");
     const client = new Client({ connectionString: process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL });
@@ -80,78 +80,7 @@ test.describe.serial("Full ANEI Contact, AVS Escrow & Privacy Workflows", () => 
     await expect(page.locator("text=مترو الخط 2").first()).toBeVisible();
   });
 
-  test("2. AVS Booking Gate: unauthenticated user cannot book and sees auth modal gate", async ({ page }) => {
-    await page.goto("/fr/avs/salma-karray");
-    await expect(page.locator("h1")).toContainText("Salma");
-
-    // Click booking button
-    const bookBtn = page.locator('button:has-text("Prendre ce rendez-vous")').first();
-    await bookBtn.click();
-
-    // Verify Auth Gate in modal
-    const modal = page.locator(".avs-booking-modal");
-    await expect(modal).toBeVisible();
-    await expect(modal.locator("text=Connexion obligatoire pour réserver")).toBeVisible();
-    await expect(modal.locator('a[href*="/login"]')).toBeVisible();
-    await expect(modal.locator('a[href*="/register"]')).toBeVisible();
-  });
-
-  test("3. Authenticated Flow: Escrow payment booking and private Parent Dashboard RDV", async ({ page }) => {
-    await loginAsAdmin(page);
-
-    // Now go to AVS profile as authenticated user
-    await page.goto("/fr/avs/aymen-chaabane");
-    const bookBtn = page.locator('button:has-text("Prendre ce rendez-vous")').first();
-    await bookBtn.click();
-
-    const modal = page.locator(".avs-booking-modal");
-    await expect(modal).toBeVisible();
-
-    // Step 1: Slot and format
-    await expect(modal.locator("text=1. Choisissez le jour")).toBeVisible();
-    const nextBtn = modal.locator('button:has-text("Suivant")');
-    await nextBtn.click();
-
-    // Step 2: Child details
-    await expect(modal.locator("text=Nom et prénom de l'élève")).toBeVisible();
-    await modal.locator('input[placeholder*="Ex: Rayan"]').fill("Yassine Trabelsi");
-    await modal.locator("textarea").fill("Besoin d'un accompagnement personnalisé en classe de CE1 pour gestion de l'attention.");
-    
-    const toPaymentBtn = modal.locator('button:has-text("Passer au paiement sous séquestre")');
-    await toPaymentBtn.click();
-
-    // Step 3: Third-Party Escrow Payment
-    await expect(modal.locator("text=Garantie Tiers de Confiance ANEI")).toBeVisible();
-    await expect(modal.locator("text=Total à régler sous séquestre")).toBeVisible();
-
-    // Select test escrow simulation payment
-    const testPaymentBtn = modal.locator('button:has-text("Test Séquestre")');
-    await testPaymentBtn.click();
-
-    // Fill parent contact details
-    await modal.locator('input[type="tel"]').fill("+216 22 334 455");
-    const parentNameInput = modal.locator('div:has(> label:has-text("Parent titulaire")) input');
-    if ((await parentNameInput.inputValue()) === "") {
-      await parentNameInput.fill("Salma Mansouri");
-    }
-    const parentEmailInput = modal.locator('div:has(> label:has-text("Email de confirmation")) input');
-    if ((await parentEmailInput.inputValue()) === "") {
-      await parentEmailInput.fill("admin@anei.local");
-    }
-
-    const submitPaymentBtn = modal.locator('button[type="submit"]');
-    await submitPaymentBtn.click();
-
-    // Step 4: Confirmed Escrow Certificate
-    await expect(modal.locator("text=Votre rendez-vous est confirmé")).toBeVisible({ timeout: 10000 });
-    await expect(modal.locator("text=Réf. Séquestre :")).toBeVisible();
-
-    // Visit Parent Dashboard: rendezvous page is deprecated and redirects to dashboard
-    await page.goto("/fr/dashboard/rendez-vous");
-    await expect.poll(() => new URL(page.url()).pathname).toBe("/fr/dashboard");
-  });
-
-  test("4. Admin Console: Contacts & AVS Escrow Management", async ({ page }) => {
+  test("2. Admin Console: Contacts and appointment records", async ({ page }) => {
     await loginAsAdmin(page);
 
     // 1. Admin Contacts Manager
@@ -169,12 +98,11 @@ test.describe.serial("Full ANEI Contact, AVS Escrow & Privacy Workflows", () => 
 
     // Verify 4 Escrow KPI summary cards
     await expect(page.locator("text=Réservations").first()).toBeVisible();
-    await expect(page.locator("text=Fonds sous Séquestre ANEI").first()).toBeVisible();
-    await expect(page.locator("text=Commissions ANEI (10%)").first()).toBeVisible();
-    await expect(page.locator("text=Fonds versés aux AVS").first()).toBeVisible();
+    await expect(page.locator("text=Séquestre historique à vérifier").first()).toBeVisible();
+    await expect(page.locator("text=Frais estimés").first()).toBeVisible();
+    await expect(page.locator("text=Versements historiques à vérifier").first()).toBeVisible();
 
-    // Verify escrow table contains escrow references and action buttons
-    await expect(page.locator("text=Séquestre & Paiement").first()).toBeVisible();
-    await expect(page.locator("text=Gestion Séquestre").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Débloquer AVS" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Rembourser" })).toHaveCount(0);
   });
 });

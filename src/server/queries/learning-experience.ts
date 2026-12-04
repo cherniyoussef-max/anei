@@ -69,9 +69,6 @@ export type LessonLearningData = {
     promptAr: string;
     type: string;
     options: Array<{ id: string; textFr: string; textAr: string }>;
-    correctOptionIds: string[];
-    explanationFr: string;
-    explanationAr: string;
     timestampSeconds: number | null;
     position: number;
   }>;
@@ -194,14 +191,11 @@ export async function getLessonLearningData(
         promptAr: lessonQuizQuestions.promptAr,
         type: lessonQuizQuestions.type,
         options: lessonQuizQuestions.options,
-        correctOptionIds: lessonQuizQuestions.correctOptionIds,
-        explanationFr: lessonQuizQuestions.explanationFr,
-        explanationAr: lessonQuizQuestions.explanationAr,
         timestampSeconds: lessonQuizQuestions.timestampSeconds,
         position: lessonQuizQuestions.position,
       })
       .from(lessonQuizQuestions)
-      .where(eq(lessonQuizQuestions.lessonId, lessonId))
+      .where(and(eq(lessonQuizQuestions.lessonId, lessonId), eq(lessonQuizQuestions.isDraft, false)))
       .orderBy(asc(lessonQuizQuestions.position)),
 
     // 9. Best Quiz Attempt

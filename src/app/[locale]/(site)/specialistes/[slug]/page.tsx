@@ -1,3 +1,4 @@
+import { hasActivePersona } from "@/server/queries/personas";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -310,7 +311,7 @@ export default async function SpecialistDetailPage({
                 governorate: ar ? profile.governorateAr : profile.governorateFr,
                 initials,
                 phone: profile.showPhonePublicly ? profile.contactPhone : null,
-                availabilityStatusLabel: profile.availabilityStatusLabel,
+                availabilityStatusLabel: profile.userId && await hasActivePersona(profile.userId, "SPECIALIST") ? profile.availabilityStatusLabel : "UNAVAILABLE",
                 acceptedModalities: profile.acceptedModalities,
                 availableLocationsText: profile.availableLocationsText,
                 weeklySchedule: profile.weeklySchedule as Record<string, { enabled: boolean; slots: string[] }>,

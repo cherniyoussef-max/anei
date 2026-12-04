@@ -1,5 +1,28 @@
 import { NextResponse } from "next/server";
+import { and, eq, inArray, or } from "drizzle-orm";
+import { db } from "@/server/db";
+import { courses, enrollments, lessons } from "@/server/db/schema";
+import { getSession } from "@/server/auth/session";
+import { getAdminSessionFor } from "@/server/auth/admin";
 import { getFileMetadata, getFileSlice, getFullFileData } from "@/server/storage/app-storage";
+
+const privateCache = "private, no-store";
+
+async function canPlayStoredVideo(objectKey: string) {
+  const session = await getSession();
+  if (session?.user.role === "ADMIN" || session?.user.role === "SUPER_ADMIN") {
+    if (await getAdminSessionFor("courses.update")) return true;
+  }
+  const [match] = await db.select({ id: lessons.id }).from(lessons)
+    .innerJoin(courses, eq(courses.id, lessons.courseId))
+    .leftJoin(enrollments, and(eq(enrollments.courseId, courses.id),
+      eq(enrollments.userId, session?.user.id ?? ""), inArray(enrollments.status, ["active", "completed"])))
+    .where(and(
+      eq(lessons.videoUrl, `/api/storage/files/${objectKey}`),
+      or(and(eq(lessons.preview, true), eq(courses.published, true)), eq(enrollments.userId, session?.user.id ?? "")),
+    )).limit(1);
+  return Boolean(match);
+}
 
 export async function GET(
   request: Request,
@@ -17,6 +40,11 @@ export async function GET(
     return NextResponse.json({ error: "FILE_NOT_FOUND" }, { status: 404 });
   }
 
+  const isVideo = objectKey.startsWith("video/") || meta.contentType.startsWith("video/");
+  if (isVideo && !await canPlayStoredVideo(objectKey)) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": privateCache } });
+  }
+
   const rangeHeader = request.headers.get("range");
   const totalSize = meta.fileSize;
 
@@ -26,7 +54,7 @@ export async function GET(
     const start = parseInt(rangeParts[0], 10);
     let end = rangeParts[1] ? parseInt(rangeParts[1], 10) : totalSize - 1;
 
-    if (isNaN(start) || start >= totalSize || start < 0) {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || start >= totalSize || start < 0) {
       return new NextResponse(null, {
         status: 416,
         headers: {
@@ -58,19 +86,20 @@ export async function GET(
         "Accept-Ranges": "bytes",
         "Content-Length": String(sliceBuffer.length),
         "Content-Type": meta.contentType || "video/mp4",
-        "Cache-Control": "public, max-age=3600",
+        "Cache-Control": isVideo ? privateCache : "public, max-age=3600",
       },
     });
   }
 
-  // Full file request (PDF documents, images, downloadables)
+  if (isVideo && rangeHeader) {
+    return new NextResponse(null, { status: 416, headers: { "Content-Range": `bytes */${totalSize}`, "Cache-Control": privateCache } });
+  }
+
   const fullData = await getFullFileData(objectKey);
   if (!fullData) {
     return NextResponse.json({ error: "READ_ERROR" }, { status: 500 });
   }
 
-  const isPdf = meta.contentType === "application/pdf" || objectKey.endsWith(".pdf");
-  const disposition = isPdf ? "inline" : "inline";
 
   return new NextResponse(new Uint8Array(fullData), {
     status: 200,
@@ -78,8 +107,8 @@ export async function GET(
       "Content-Type": meta.contentType || "application/octet-stream",
       "Content-Length": String(totalSize),
       "Accept-Ranges": "bytes",
-      "Content-Disposition": `${disposition}; filename="${encodeURIComponent(meta.filename)}"`,
-      "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+      "Content-Disposition": `inline; filename="${encodeURIComponent(meta.filename)}"`,
+      "Cache-Control": isVideo ? privateCache : "public, max-age=86400, stale-while-revalidate=604800",
     },
   });
 }
@@ -96,12 +125,18 @@ export async function HEAD(
     return new NextResponse(null, { status: 404 });
   }
 
+  const isVideo = objectKey.startsWith("video/") || meta.contentType.startsWith("video/");
+  if (isVideo && !await canPlayStoredVideo(objectKey)) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": privateCache } });
+  }
+
   return new NextResponse(null, {
     status: 200,
     headers: {
       "Content-Type": meta.contentType || "application/octet-stream",
       "Content-Length": String(meta.fileSize),
       "Accept-Ranges": "bytes",
+      ...(isVideo ? { "Cache-Control": privateCache } : {}),
     },
   });
 }

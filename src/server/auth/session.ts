@@ -199,7 +199,7 @@ export async function requireAdminPermission(locale: Locale, permission: AdminPe
 export async function requireActivePersona(locale: Locale, persona: Persona) {
   const portalPath = `/${locale}${personaPortalPath[persona]}`;
   const current = await requireUser(locale, portalPath);
-  if (["ADMIN", "SUPER_ADMIN"].includes(String(current.user.role))) return current;
+  if (["ADMIN", "SUPER_ADMIN"].includes(String(current.user.role))) redirect(`/${locale}/admin`);
   const memberships = await getUserPersonas(current.user.id);
   const membership = memberships.find((row) => row.persona === persona);
   if (!membership) {

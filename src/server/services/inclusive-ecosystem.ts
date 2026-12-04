@@ -11,7 +11,7 @@ import {
   specialistClassroomTips,
   newsPosts,
 } from "@/server/db/schema";
-import { eq, desc, asc } from "drizzle-orm";
+import { and, eq, desc, asc, inArray, isNull, or } from "drizzle-orm";
 import {
   computeRecommendedAdaptations,
   DifficultyKey,
@@ -497,32 +497,7 @@ export async function getOrCreatePartnerEstablishment(managerUserId: string) {
 /**
  * Returns full workspace data for the Specialist view.
  */
-export async function getSpecialistWorkspaceData(specialistUserId?: string) {
-  // Ensure at least one establishment exists system-wide for the specialist overview
-  const [existingEst] = await db
-    .select({ id: partnerEstablishments.id })
-    .from(partnerEstablishments)
-    .limit(1)
-    .catch(() => [null]);
-
-  if (!existingEst) {
-    let seedUserId = specialistUserId;
-    if (!seedUserId) {
-      const [firstUser] = await db.select({ id: user.id }).from(user).limit(1).catch(() => [null]);
-      seedUserId = firstUser?.id;
-    }
-    if (seedUserId) {
-      await getOrCreatePartnerEstablishment(seedUserId).catch(() => null);
-    }
-  }
-
-  // Fetch all establishments
-  const allEstablishments = await db
-    .select()
-    .from(partnerEstablishments)
-    .catch(() => []);
-
-  // Fetch all service requests
+export async function getSpecialistWorkspaceData(specialistUserId: string) {
   const requests = await db
     .select({
       id: establishmentServiceRequests.id,
@@ -546,130 +521,40 @@ export async function getSpecialistWorkspaceData(specialistUserId?: string) {
       partnerEstablishments,
       eq(establishmentServiceRequests.establishmentId, partnerEstablishments.id)
     )
+    .where(or(
+      eq(establishmentServiceRequests.assignedSpecialistUserId, specialistUserId),
+      and(isNull(establishmentServiceRequests.assignedSpecialistUserId), eq(establishmentServiceRequests.stage, 1)),
+    ))
     .orderBy(desc(establishmentServiceRequests.createdAt))
+    .limit(100)
     .catch(() => []);
 
-  const allMessages = await db
-    .select()
-    .from(serviceRequestMessages)
-    .orderBy(asc(serviceRequestMessages.createdAt))
-    .catch(() => []);
-
-  const messagesByRequestId = allMessages.reduce<Record<string, ServiceMessage[]>>((acc, msg) => {
-    if (!acc[msg.requestId]) acc[msg.requestId] = [];
-    acc[msg.requestId].push(msg);
-    return acc;
-  }, {});
-
-  // Fetch or seed default tips
-  let tips = await db
-    .select()
-    .from(specialistClassroomTips)
-    .orderBy(desc(specialistClassroomTips.createdAt))
-    .catch(() => []);
-
-  if (tips.length === 0) {
-    let authorId = specialistUserId;
-    if (authorId) {
-      const [u] = await db.select({ id: user.id }).from(user).where(eq(user.id, authorId)).limit(1).catch(() => [null]);
-      if (!u) authorId = undefined;
-    }
-    if (!authorId) {
-      const [u] = await db.select({ id: user.id }).from(user).limit(1).catch(() => [null]);
-      authorId = u?.id;
-    }
-
-    if (authorId) {
-      await db.insert(specialistClassroomTips).values([
-        {
-          authorSpecialistUserId: authorId,
-          authorName: "Dr. Amel Bouazizi (Psychologue scolaire)",
-          difficultyKey: "tsa",
-          situationTitle: "L'élève panique lors d'un changement imprévu d'activité",
-          whatToDo: "Prévenir 5 minutes à l'avance, afficher l'emploi du temps visuel sur son bureau, prévoir un coin calme.",
-          whatToAvoid: "Modifier le programme de manière abrupte ou hausser le ton devant l'angoisse.",
-          isPublished: true,
-        },
-        {
-          authorSpecialistUserId: authorId,
-          authorName: "Karim Mansouri (Orthophoniste Référent)",
-          difficultyKey: "dys",
-          situationTitle: "L'élève refuse catégoriquement d'écrire en cours",
-          whatToDo: "Alléger l'écrit, autoriser la dictée vocale ou un camarade scribe, valoriser la logique et les idées.",
-          whatToAvoid: "Forcer la copie au tableau sous peine de retenue ou de mauvaise note.",
-          isPublished: true,
-        },
-      ]).catch(() => null);
-
-      tips = await db
-        .select()
-        .from(specialistClassroomTips)
-        .orderBy(desc(specialistClassroomTips.createdAt))
-        .catch(() => []);
-    }
+  const assigned = requests.filter(request => request.assignedSpecialistUserId === specialistUserId);
+  const [messages, establishments, tips] = await Promise.all([
+    assigned.length ? db.select().from(serviceRequestMessages)
+      .where(inArray(serviceRequestMessages.requestId, assigned.map(request => request.id)))
+      .orderBy(asc(serviceRequestMessages.createdAt)) : [],
+    assigned.length ? db.select().from(partnerEstablishments)
+      .where(inArray(partnerEstablishments.id, assigned.map(request => request.establishmentId))) : [],
+    db.select().from(specialistClassroomTips)
+      .where(or(eq(specialistClassroomTips.isPublished, true), eq(specialistClassroomTips.authorSpecialistUserId, specialistUserId)))
+      .orderBy(desc(specialistClassroomTips.createdAt)).limit(100),
+  ]);
+  const byRequest = new Map<string, ServiceMessage[]>();
+  for (const message of messages) {
+    const thread = byRequest.get(message.requestId) ?? [];
+    thread.push(message);
+    byRequest.set(message.requestId, thread);
   }
-
-  // Fallback demo establishments if database is completely empty
-  const safeEstablishments = allEstablishments.length > 0
-    ? allEstablishments
-    : [
-        {
-          id: "demo-est-1",
-          managerUserId: specialistUserId || "demo-manager",
-          name: "Collège Ibn Khaldoun",
-          level: "Collège",
-          region: "Tunis",
-          studentCount: 480,
-          needsBreakdownJson: { dys: 12, tdah: 8, vis: 2, aud: 1, tsa: 5, comp: 14 },
-          existingResourcesJson: ["salle"],
-          constraintsJson: ["mat", "forme"],
-          partnershipStage: 2,
-          conventionSignedAt: null,
-          selfEvalAnswersJson: null,
-          selfEvalScorePercent: null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-      ];
-
   return {
-    establishments: safeEstablishments,
-    requests: requests.map((r) => ({
-      ...r,
-      messages: messagesByRequestId[r.id] || [],
-    })),
+    establishments,
+    requests: requests.map(request => {
+      if (request.assignedSpecialistUserId === specialistUserId) return { ...request, messages: byRequest.get(request.id) ?? [] };
+      return {
+        ...request, establishmentId: "", establishmentName: null, establishmentLevel: null,
+        establishmentRegion: null, situationDescription: "", scheduledRdvJson: null, messages: [],
+      };
+    }),
     tips,
   };
 }
-
-/**
- * Public showcase getters for accessible preview routes (/espace-enseignant, /espace-etablissement, /espace-specialiste)
- */
-async function getShowcaseFallbackUserId(): Promise<string> {
-  const [firstUser] = await db.select({ id: user.id }).from(user).limit(1).catch(() => [null]);
-  return firstUser?.id || "demo-showcase-user";
-}
-
-export async function getShowcaseTeacherClassroom() {
-  const existing = await db.select().from(teacherClassrooms).limit(1).catch(() => []);
-  if (existing.length > 0) {
-    return getOrCreateTeacherClassroom(existing[0].teacherUserId);
-  }
-  const fallbackId = await getShowcaseFallbackUserId();
-  return getOrCreateTeacherClassroom(fallbackId);
-}
-
-export async function getShowcaseEstablishmentProfile() {
-  const existing = await db.select().from(partnerEstablishments).limit(1).catch(() => []);
-  if (existing.length > 0) {
-    return getOrCreatePartnerEstablishment(existing[0].managerUserId);
-  }
-  const fallbackId = await getShowcaseFallbackUserId();
-  return getOrCreatePartnerEstablishment(fallbackId);
-}
-
-export async function getShowcaseSpecialistWorkspaceData() {
-  const fallbackId = await getShowcaseFallbackUserId();
-  return getSpecialistWorkspaceData(fallbackId);
-}
-

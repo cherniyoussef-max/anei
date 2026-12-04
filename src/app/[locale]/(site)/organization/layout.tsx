@@ -24,6 +24,7 @@ export default async function OrganizationLayout({ children, params }: {
     base={`/${locale}/organization`}
     items={[
       { href: `/${locale}/organization`, icon: "LayoutDashboard", fr: "Vue d’ensemble", ar: "نظرة عامة" },
+      { href: `/${locale}/organization/partenariat`, icon: "Contact", fr: "Partenariat", ar: "الشراكة" },
     ]}
   >{children}</PersonaShell>;
 }

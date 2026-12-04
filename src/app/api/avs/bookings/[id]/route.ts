@@ -1,16 +1,15 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
-import { db } from "@/server/db";
-import { avsBookingRequests, avsProfiles } from "@/server/db/schema";
-import { auth } from "@/server/auth";
+import { getSession } from "@/server/auth/session";
+import { isImpersonationActive } from "@/server/auth/impersonation";
+import { changePractitionerBooking } from "@/server/services/practitioner-bookings";
 import { consumeRateLimit, requestFingerprint } from "@/server/security/rate-limit";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 
 const updateSchema = z.object({
-  status: z.enum(["PENDING", "CONFIRMED", "DECLINED", "COMPLETED"]),
+  status: z.enum(["CONFIRMED", "DECLINED", "COMPLETED"]),
   notes: z.string().trim().max(1000).optional(),
 });
 
@@ -28,7 +27,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 
   const { id } = await params;
-  const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
+  const session = await getSession();
   if (!session?.user) {
     return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
   }
@@ -39,39 +38,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ ok: false, error: "INVALID_INPUT", issues: parsed.error.flatten() }, { status: 400 });
   }
 
-  const [booking] = await db
-    .select()
-    .from(avsBookingRequests)
-    .where(eq(avsBookingRequests.id, id))
-    .limit(1);
-
-  if (!booking) {
-    return NextResponse.json({ ok: false, error: "BOOKING_NOT_FOUND" }, { status: 404 });
+  if (await isImpersonationActive(await headers())) {
+    return NextResponse.json({ ok: false, error: "MUTATION_BLOCKED_IN_IMPERSONATION" }, { status: 403 });
   }
-
-  // Check authorization: must be admin or the assigned AVS
-  const isAdmin = session.user.role === "ADMIN" || session.user.role === "SUPER_ADMIN";
-  if (!isAdmin) {
-    const [ownedProfile] = await db
-      .select({ id: avsProfiles.id })
-      .from(avsProfiles)
-      .where(and(eq(avsProfiles.id, booking.avsProfileId), eq(avsProfiles.userId, session.user.id)))
-      .limit(1);
-
-    if (!ownedProfile) {
-      return NextResponse.json({ ok: false, error: "FORBIDDEN" }, { status: 403 });
-    }
-  }
-
-  const [updated] = await db
-    .update(avsBookingRequests)
-    .set({
-      status: parsed.data.status,
-      notes: parsed.data.notes !== undefined ? parsed.data.notes : booking.notes,
-      updatedAt: new Date(),
-    })
-    .where(eq(avsBookingRequests.id, id))
-    .returning();
-
-  return NextResponse.json({ ok: true, booking: updated });
+  const result = await changePractitionerBooking({
+    id, actorId: session.user.id, status: parsed.data.status, notes: parsed.data.notes,
+  });
+  if (result.kind === "missing") return NextResponse.json({ ok: false, error: "BOOKING_NOT_FOUND" }, { status: 404 });
+  if (result.kind === "forbidden") return NextResponse.json({ ok: false, error: "FORBIDDEN" }, { status: 403 });
+  if (result.kind !== "ok") return NextResponse.json({ ok: false, error: result.kind.toUpperCase() }, { status: 409 });
+  return NextResponse.json({ ok: true, booking: { id, status: result.status } });
 }

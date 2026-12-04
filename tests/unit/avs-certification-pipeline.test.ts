@@ -97,7 +97,7 @@ describe("AVS Zero-Trust Certification & Habilitation Pipeline", () => {
   });
 
   describe("Qualifying Course Identification", () => {
-    it("recognizes qualifying AVS and special needs courses", () => {
+    it("requires explicit AVS accreditation instead of matching course titles", () => {
       const courseTsa = {
         titleFr: "Accompagnement de l'élève avec Trouble du Spectre de l'Autisme (TSA)",
         titleAr: "مرافقة التلميذ ذي طيف التوحد",
@@ -125,8 +125,8 @@ describe("AVS Zero-Trust Certification & Habilitation Pipeline", () => {
         qualifyingTargetType: "AVS",
       } as unknown as CourseRow;
 
-      assert.equal(isQualifyingAvsCourse(courseTsa), true);
-      assert.equal(isQualifyingAvsCourse(courseTdah), true);
+      assert.equal(isQualifyingAvsCourse(courseTsa), false);
+      assert.equal(isQualifyingAvsCourse(courseTdah), false);
       assert.equal(isQualifyingAvsCourse(courseExplicit), true);
     });
 

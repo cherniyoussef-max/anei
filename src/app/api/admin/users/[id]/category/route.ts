@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
-import { getAdminSession, adminMutationRateLimit } from "@/server/auth/admin";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { getSuperAdminSession, adminMutationRateLimit } from "@/server/auth/admin";
 import { isImpersonationActive } from "@/server/auth/impersonation";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import { db } from "@/server/db";
-import { auditLogs, avsProfiles, personaMembership, user, userProfile } from "@/server/db/schema";
+import { auditLogs, avsCertificationsLog, avsProfiles, personaMembership, user, userProfile } from "@/server/db/schema";
 import { invalidateAdminUserCaches } from "@/server/cache/admin-users";
 
 const categorySchema = z.object({
@@ -24,7 +24,7 @@ export async function PATCH(
     return NextResponse.json({ ok: false, error: "UNTRUSTED_ORIGIN" }, { status: 403 });
   }
 
-  const session = await getAdminSession();
+  const session = await getSuperAdminSession();
   if (!session) {
     return NextResponse.json({ ok: false, error: "FORBIDDEN" }, { status: 403 });
   }
@@ -64,7 +64,7 @@ export async function PATCH(
   const now = new Date();
 
   const result = await db.transaction(async (tx) => {
-    // 1. Verify target user exists
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${targetUserId}))`);
     const [targetUser] = await tx
       .select({
         id: user.id,
@@ -100,65 +100,62 @@ export async function PATCH(
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
 
+    const directoryType = category === "LEARNER" ? null : category;
     const [existingAvs] = await tx
       .select({ id: avsProfiles.id, contactPhone: avsProfiles.contactPhone, category: avsProfiles.category, specialtyFr: avsProfiles.specialtyFr })
       .from(avsProfiles)
-      .where(eq(avsProfiles.userId, targetUserId))
+      .where(and(eq(avsProfiles.userId, targetUserId), directoryType ? eq(avsProfiles.directoryType, directoryType) : undefined))
       .limit(1);
+
+    if (category === "AVS") {
+      const [proof] = await tx.select({ id: avsCertificationsLog.id })
+        .from(avsCertificationsLog)
+        .where(and(eq(avsCertificationsLog.userId, targetUserId), eq(avsCertificationsLog.avsProfileId, existingAvs?.id ?? "")))
+        .limit(1);
+      if (!proof) return { kind: "certification_required" as const };
+    }
+    const persona = category === "LEARNER" ? "STUDENT" : category;
+    await tx.update(personaMembership).set({ isPrimary: false, updatedAt: now })
+      .where(and(eq(personaMembership.userId, targetUserId), eq(personaMembership.isPrimary, true)));
+    if (category === "LEARNER") {
+      await tx.update(personaMembership).set({ status: "SUSPENDED", updatedAt: now }).where(and(
+        eq(personaMembership.userId, targetUserId), inArray(personaMembership.persona, ["AVS", "SPECIALIST"]),
+      ));
+    }
+    await tx.insert(personaMembership).values({ userId: targetUserId, persona, status: "ACTIVE", isPrimary: true })
+      .onConflictDoUpdate({
+        target: [personaMembership.userId, personaMembership.persona],
+        set: { isPrimary: true, status: "ACTIVE", updatedAt: now },
+      });
 
     if (category === "LEARNER") {
       // Demote to Learner: profileType STUDENT, professionalPostStatus LEARNER_ONLY, hide public directory profile
       await tx
         .update(user)
         .set({
-          profileType: "STUDENT",
+          profileType: "learner",
           professionalPostStatus: "LEARNER_ONLY",
           updatedAt: now,
         })
         .where(eq(user.id, targetUserId));
 
-      if (existingAvs) {
         await tx
           .update(avsProfiles)
           .set({
             visible: false,
             updatedAt: now,
           })
-          .where(eq(avsProfiles.id, existingAvs.id));
-      }
+          .where(eq(avsProfiles.userId, targetUserId));
     } else if (category === "AVS") {
       // Promote / Switch to AVS: profileType AVS, professionalPostStatus APPROVED_AVS, activate directory profile
       await tx
         .update(user)
         .set({
-          profileType: "AVS",
+          profileType: "avs",
           professionalPostStatus: "APPROVED_AVS",
           updatedAt: now,
         })
         .where(eq(user.id, targetUserId));
-
-      // Ensure AVS persona membership
-      const [existingMembership] = await tx
-        .select({ id: personaMembership.id })
-        .from(personaMembership)
-        .where(eq(personaMembership.userId, targetUserId))
-        .limit(1);
-
-      if (existingMembership) {
-        await tx
-          .update(personaMembership)
-          .set({ persona: "AVS", status: "ACTIVE", updatedAt: now })
-          .where(eq(personaMembership.id, existingMembership.id));
-      } else {
-        await tx.insert(personaMembership).values({
-          userId: targetUserId,
-          persona: "AVS",
-          status: "ACTIVE",
-          isPrimary: true,
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
 
       if (existingAvs) {
         await tx
@@ -176,29 +173,6 @@ export async function PATCH(
             updatedAt: now,
           })
           .where(eq(avsProfiles.id, existingAvs.id));
-      } else {
-        await tx.insert(avsProfiles).values({
-          userId: targetUserId,
-          displayName,
-          slug: `${slugBase}-${targetUserId.slice(0, 6)}`,
-          directoryType: "AVS",
-          category: "AVS",
-          cityFr: targetProfile?.city || "Tunis",
-          cityAr: targetProfile?.city || "تونس",
-          governorateFr: targetProfile?.governorate || "Tunis",
-          governorateAr: targetProfile?.governorate || "تونس",
-          specialtyFr: "Accompagnant de Vie Scolaire (AVS)",
-          specialtyAr: "مرافق حياة مدرسية",
-          contactPhone: effectivePhone,
-          phone: effectivePhone,
-          certified: true,
-          visible: true,
-          hourlyRateMillimes: 25000,
-          availabilityFr: "Disponible (Sur rendez-vous)",
-          availabilityAr: "متاح (بموعد مسبق)",
-          createdAt: now,
-          updatedAt: now,
-        });
       }
     } else if (category === "SPECIALIST") {
       // Promote / Switch to Specialist: profileType SPECIALIST, professionalPostStatus APPROVED_SPECIALIST
@@ -206,34 +180,11 @@ export async function PATCH(
       await tx
         .update(user)
         .set({
-          profileType: "SPECIALIST",
+          profileType: "specialist",
           professionalPostStatus: "APPROVED_SPECIALIST",
           updatedAt: now,
         })
         .where(eq(user.id, targetUserId));
-
-      // Ensure SPECIALIST persona membership
-      const [existingMembership] = await tx
-        .select({ id: personaMembership.id })
-        .from(personaMembership)
-        .where(eq(personaMembership.userId, targetUserId))
-        .limit(1);
-
-      if (existingMembership) {
-        await tx
-          .update(personaMembership)
-          .set({ persona: "SPECIALIST", status: "ACTIVE", updatedAt: now })
-          .where(eq(personaMembership.id, existingMembership.id));
-      } else {
-        await tx.insert(personaMembership).values({
-          userId: targetUserId,
-          persona: "SPECIALIST",
-          status: "ACTIVE",
-          isPrimary: true,
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
 
       if (existingAvs) {
         await tx
@@ -246,7 +197,6 @@ export async function PATCH(
             specialtyAr: specialty || existingAvs.specialtyFr || "تقويم النطق والتخاطب",
             contactPhone: effectivePhone || existingAvs.contactPhone,
             phone: effectivePhone || existingAvs.contactPhone,
-            certified: true,
             visible: true,
             updatedAt: now,
           })
@@ -266,7 +216,7 @@ export async function PATCH(
           specialtyAr: specialty || "تقويم النطق والتخاطب",
           contactPhone: effectivePhone,
           phone: effectivePhone,
-          certified: true,
+          certified: false,
           visible: true,
           inPersonPriceMillimes: 40000,
           onlineVisioPriceMillimes: 35000,
@@ -296,6 +246,10 @@ export async function PATCH(
 
   if (result.kind === "not_found") {
     return NextResponse.json({ ok: false, error: "NOT_FOUND" }, { status: 404 });
+  }
+
+  if (result.kind === "certification_required") {
+    return NextResponse.json({ ok: false, error: "CERTIFICATION_REQUIRED" }, { status: 409 });
   }
 
   await invalidateAdminUserCaches(targetUserId);

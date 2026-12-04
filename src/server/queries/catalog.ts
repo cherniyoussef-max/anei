@@ -218,8 +218,11 @@ export async function getPublishedCourse(slug: string) {
   const publicLessons = await Promise.all(courseLessons.map(async (lesson) => ({
     ...lesson,
     videoUrl: lesson.preview && lesson.videoUrl
-      ? env.STORAGE_PROVIDER === "s3-compatible" ? await signedMediaUrl(lesson.videoUrl).catch(() => null) : lesson.videoUrl
+      ? lesson.videoUrl.startsWith("/api/storage/files/video/")
+        ? lesson.videoUrl
+        : env.STORAGE_PROVIDER === "s3-compatible" ? await signedMediaUrl(lesson.videoUrl).catch(() => null) : null
       : null,
+    mediaRef: lesson.preview ? lesson.mediaRef : null,
     documentUrl: null,
   })));
   return { course, lessons: publicLessons, modules };

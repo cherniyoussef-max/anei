@@ -4,7 +4,9 @@ import { requireAdminPermission } from "@/server/auth/session";
 import { AdminPageHeader } from "@/modules/admin/components/AdminPageHeader";
 import { AdminFooter } from "@/modules/admin/components/AdminFooter";
 import { AdminInstitutionsTable } from "@/components/admin/AdminInstitutionsTable";
-import { getSpecialistWorkspaceData } from "@/server/services/inclusive-ecosystem";
+import { desc, eq } from "drizzle-orm";
+import { db } from "@/server/db";
+import { establishmentServiceRequests, partnerEstablishments, specialistClassroomTips } from "@/server/db/schema";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +20,14 @@ export default async function AdminInstitutionsPage({
 
   await requireAdminPermission(locale, "organizations.manage");
 
-  const { establishments, requests, tips } = await getSpecialistWorkspaceData();
+  const [establishments, requests, tips] = await Promise.all([
+    db.select().from(partnerEstablishments).orderBy(desc(partnerEstablishments.createdAt)).limit(100),
+    db.select({ request: establishmentServiceRequests, establishmentName: partnerEstablishments.name })
+      .from(establishmentServiceRequests)
+      .innerJoin(partnerEstablishments, eq(partnerEstablishments.id, establishmentServiceRequests.establishmentId))
+      .orderBy(desc(establishmentServiceRequests.createdAt)).limit(100),
+    db.select().from(specialistClassroomTips).orderBy(desc(specialistClassroomTips.createdAt)).limit(100),
+  ]);
   const ar = locale === "ar";
 
   const formattedEstablishments = establishments.map((e) => ({
@@ -33,10 +42,10 @@ export default async function AdminInstitutionsPage({
     createdAt: e.createdAt,
   }));
 
-  const formattedRequests = requests.map((r) => ({
+  const formattedRequests = requests.map(({ request: r, establishmentName }) => ({
     id: r.id,
     referenceCode: r.referenceCode,
-    establishmentName: r.establishmentName || "Établissement",
+    establishmentName: establishmentName || "Établissement",
     serviceType: r.serviceType,
     urgency: r.urgency,
     concernedCount: r.concernedCount,

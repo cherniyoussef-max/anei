@@ -3,9 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import { user, userOnboardingAnalytics, userProfile } from "@/server/db/schema";
 import { auth } from "@/server/auth";
-import { getSessionAssurance } from "@/server/auth/assurance";
-import { getUserPersonas } from "@/server/queries/personas";
-import { resolveUserHomePath } from "@/lib/security/safe-redirect";
+import { onboardingPathFor, resolveOnboardingState } from "@/server/auth/onboarding";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import { consumeRateLimit } from "@/server/security/rate-limit";
@@ -98,45 +96,12 @@ export async function POST(request: Request) {
       .onConflictDoNothing();
   }
 
-  // 2. Privilege & Assurance check
-  const role = String(session.user.role || "");
-  const isAdmin = role === "ADMIN" || role === "SUPER_ADMIN";
-
-  if (isAdmin) {
-    const assurance = await getSessionAssurance(session.session.id);
-    if (!assurance) {
-      return NextResponse.json({
-        ok: true,
-        requiresAssurance: true,
-        destination: `/${locale}/verification-channel${explicitNext ? `?next=${encodeURIComponent(explicitNext)}` : ""}`,
-      });
-    }
-    return NextResponse.json({
-      ok: true,
-      requiresAssurance: false,
-      redirectUrl: explicitNext || `/${locale}/admin`,
-    });
-  }
-
-  // 3. Resolve destination for regular practitioners and learners
-  const memberships = await getUserPersonas(session.user.id);
-  const primary = memberships.find((m) => m.isPrimary);
-  const persona = primary?.persona;
-
-  let redirectUrl: string;
-  if (persona === "AVS" || persona === "SPECIALIST") {
-    redirectUrl = explicitNext || `/${locale}/dashboard/praticien`;
-  } else {
-    redirectUrl = resolveUserHomePath(locale, {
-      role: "USER",
-      primaryPersona: persona || null,
-      profileType: session.user.profileType as string,
-    }, explicitNext);
-  }
-
+  const state = await resolveOnboardingState();
+  const destination = onboardingPathFor(locale, state, explicitNext);
   return NextResponse.json({
     ok: true,
-    requiresAssurance: false,
-    redirectUrl,
+    requiresAssurance: state.state === "ASSURANCE_REQUIRED",
+    destination,
+    redirectUrl: destination,
   });
 }

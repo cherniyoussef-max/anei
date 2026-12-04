@@ -65,6 +65,19 @@ test("Zero-Trust AVS Certification Pipeline Integration Test", async (t) => {
       );
       assert.equal(resAfterFail.rows.length, 0, "No certified profile should be created on failing score");
 
+      const withoutExam = await checkAndGrantAvsCertification(testUserId, testCourseId, 88);
+      assert.equal(withoutExam.reason, "FINAL_ASSESSMENT_REQUIRED");
+      const enrollmentId = crypto.randomUUID();
+      const examId = crypto.randomUUID();
+      await client.query(`insert into enrollments (id, user_id, course_id, status, progress_percent, enrolled_at, completed_at)
+        values ($1, $2, $3, 'completed', 100, now(), now())`, [enrollmentId, testUserId, testCourseId]);
+      await client.query(`insert into learning_assessment (id, course_id, title_fr, title_ar, published, created_at, updated_at)
+        values ($1, $2, 'Épreuve finale', 'الاختبار النهائي', true, now(), now())`, [examId, testCourseId]);
+      await client.query(`insert into learning_attempt (id, assessment_id, user_id, enrollment_id, attempt_number,
+        status, started_at, expires_at, submitted_at, raw_points, max_points, percentage, passed)
+        values ($1, $2, $3, $4, 1, 'GRADED', now(), now(), now(), 88, 100, 88, true)`,
+        [crypto.randomUUID(), examId, testUserId, enrollmentId]);
+
       // 3. Attempt with score >= 80% (88%) -> Must grant certification
       const successResult = await checkAndGrantAvsCertification(testUserId, testCourseId, 88);
       assert.equal(successResult.granted, true);
@@ -82,7 +95,9 @@ test("Zero-Trust AVS Certification Pipeline Integration Test", async (t) => {
 
       assert.equal(profileRow.certified, true);
       assert.equal(profileRow.verification_status, "CERTIFIED_ACTIVE");
-      assert.equal(profileRow.visible, true);
+      assert.equal(profileRow.visible, false);
+      const membership = await client.query("select status, is_primary from persona_membership where user_id=$1 and persona='AVS'", [testUserId]);
+      assert.deepEqual(membership.rows, [{ status: "PENDING_REVIEW", is_primary: false }]);
       assert.equal(profileRow.unique_identifier, successResult.uniqueIdentifier);
       assert.ok(profileRow.verified_at);
 
@@ -116,7 +131,8 @@ test("Zero-Trust AVS Certification Pipeline Integration Test", async (t) => {
         [testUserId, testCourseId]
       );
       assert.equal(updatedLogRes.rows.length, 1);
-      assert.equal(updatedLogRes.rows[0].score_percent, 95);
+      assert.equal(updatedLogRes.rows[0].score_percent, 88);
+      assert.equal(secondResult.certificateHash, successResult.certificateHash);
     } finally {
       // Cleanup
       await client.query(`delete from avs_certifications_log where user_id = $1`, [testUserId]);

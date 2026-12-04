@@ -162,7 +162,7 @@ export default async function AdminUsers({
                       <AdminUserCategorySelect
                         userId={item.id}
                         currentCategory={item.professional_post_status || item.profile_type || "LEARNER"}
-                        canEdit={canEdit}
+                        canEdit={String(session.user.role) === "SUPER_ADMIN"}
                         locale={locale}
                         compact
                       />

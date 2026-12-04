@@ -104,13 +104,11 @@ export function AdminCloudflareVideoUploader({
   const [uploadPercent, setUploadPercent] = useState<number>(isInitiallyReady ? 100 : 0);
   const [bytesUploaded, setBytesUploaded] = useState<number>(0);
   const [totalBytes, setTotalBytes] = useState<number>(0);
+  const [encodingTimedOut, setEncodingTimedOut] = useState(false);
   const [encodingProgress, setEncodingProgress] = useState<number>(0);
   const [errorMessage, setErrorMessage] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState(false);
-  const [_currentAssetId, setCurrentAssetId] = useState<string | null>(null);
-  const [showAdvanced, setShowAdvanced] = useState(
-    initialMediaProvider === "youtube" || initialMediaProvider === "internal",
-  );
+  const [currentAssetId, setCurrentAssetId] = useState<string | null>(null);
   const [youtubeInput, setYoutubeInput] = useState<string>(
     initialMediaProvider === "youtube" ? initialMediaRef || "" : "",
   );
@@ -125,8 +123,11 @@ export function AdminCloudflareVideoUploader({
   // Poll video status during Phase 2 (Optimization / Processing)
   async function pollStatus(assetId: string, attempts = 0) {
     if (attempts > 60) {
-      // After 3 minutes, assume ready or background processing
-      setState("ready");
+      setEncodingTimedOut(true);
+      setState("error");
+      setErrorMessage(ar
+        ? "لا يزال ترميز الفيديو جارياً. تحقق من حالة الملف قبل إرفاقه بالدرس."
+        : "L’encodage continue. Vérifiez l’état du fichier avant de l’associer à la leçon.");
       return;
     }
 
@@ -147,7 +148,7 @@ export function AdminCloudflareVideoUploader({
         }
 
         if (data.isReady || data.status === "READY") {
-          const dur = data.durationSeconds || 720;
+          const dur = data.durationSeconds ?? 0;
           setDurationSeconds(dur);
           if (data.thumbnailUrl) setThumbnailUrl(data.thumbnailUrl);
           if (data.cloudflareUid) setMediaRef(data.cloudflareUid);
@@ -201,6 +202,7 @@ export function AdminCloudflareVideoUploader({
   // Handle video file selected
   async function handleFileSelected(file: File) {
     if (!file) return;
+    if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
 
     const validExtensions = /\.(mp4|mov|webm|mkv|m4v)$/i;
     if (!file.type.startsWith("video/") && !validExtensions.test(file.name)) {
@@ -261,6 +263,9 @@ export function AdminCloudflareVideoUploader({
         error?: string;
       };
 
+      if (sessionRes.status === 413) {
+        throw new Error(ar ? "يتجاوز الفيديو حد الرفع المباشر (200 ميغابايت)." : "Le fichier dépasse la limite de l’envoi direct (200 Mo).");
+      }
       if (!sessionRes.ok || !sessionData.uploadUrl || !sessionData.assetId) {
         throw new Error(sessionData.error || "UPLOAD_SESSION_INIT_FAILED");
       }
@@ -322,15 +327,16 @@ export function AdminCloudflareVideoUploader({
           setBytesUploaded(end);
 
           if (chunkData.complete) {
-            finalFileUrl = chunkData.fileUrl || `/api/storage/files/video/${uploadId}.mp4`;
+            finalFileUrl = chunkData.fileUrl ?? "";
           }
         }
 
+        if (!finalFileUrl) throw new Error("VIDEO_UPLOAD_NOT_FINALIZED");
         setUploadPercent(100);
         setBytesUploaded(file.size);
 
         const finalUid = uploadId.replace(/-/g, "").slice(0, 32);
-        const finalDur = detectedDuration || 720;
+        const finalDur = detectedDuration ?? 0;
         setMediaRef(finalUid);
         setVideoUrl(finalFileUrl);
         setDurationSeconds(finalDur);
@@ -724,13 +730,21 @@ export function AdminCloudflareVideoUploader({
           {/* STATE 5: ERROR */}
           {state === "error" && (
             <div className="p-5 rounded-xl border border-red-200 bg-red-50 text-center space-y-3">
-              <p className="text-xs font-semibold text-red-700">{errorMessage}</p>
+              <p role="alert" className="text-xs font-semibold text-red-700">{errorMessage}</p>
               <button
                 type="button"
-                onClick={handleReset}
+                onClick={() => {
+                  if (encodingTimedOut && currentAssetId) {
+                    setEncodingTimedOut(false);
+                    setState("processing");
+                    void pollStatus(currentAssetId);
+                  } else {
+                    handleReset();
+                  }
+                }}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-red-700 border border-red-300 shadow-xs hover:bg-red-50 transition"
               >
-                <span>{ar ? "إعادة المحاولة" : "Réessayer"}</span>
+                <span>{encodingTimedOut ? ar ? "تحقّق من الترميز" : "Vérifier l’encodage" : ar ? "إعادة المحاولة" : "Réessayer"}</span>
               </button>
             </div>
           )}

@@ -80,31 +80,10 @@ export function AccountActions({ locale, initialUser = null, publicStyle }: { lo
   const firstName = user.name?.trim().split(/\s+/)[0] || (ar ? "حسابي" : en ? "Account" : "Compte");
   const initial = firstName.charAt(0).toLocaleUpperCase(locale);
   const isAdmin = ["ADMIN", "SUPER_ADMIN"].includes(String(user.role));
-  const userProfileType = (user as { profileType?: string }).profileType;
-
-  const portalPath = isAdmin
-    ? `/${locale}/admin`
-    : userProfileType === "parent"
-      ? `/${locale}/parent`
-      : userProfileType === "teacher"
-        ? `/${locale}/teacher`
-        : userProfileType === "avs"
-          ? `/${locale}/avs/espace`
-          : userProfileType === "specialist"
-            ? `/${locale}/specialist`
-            : userProfileType === "institution"
-              ? `/${locale}/organization`
-              : `/${locale}/dashboard`;
-
+  const portalPath = isAdmin ? `/${locale}/admin` : `/${locale}/dashboard`;
   const portalLabel = isAdmin
     ? (ar ? "لوحة الإدارة" : en ? "Admin Console" : "Console d’administration")
-    : userProfileType === "parent"
-      ? (ar ? "مساحة الولي" : en ? "Parent space" : "Espace parent")
-      : userProfileType === "teacher"
-        ? (ar ? "مساحة المكوّن" : en ? "Teacher space" : "Espace formateur")
-        : userProfileType === "avs"
-          ? (ar ? "مساحة المرافق" : en ? "AVS space" : "Espace AVS")
-          : (ar ? "مساحتي التعليمية" : en ? "My learning" : "Mon espace");
+    : (ar ? "مساحتي" : en ? "My space" : "Mon espace");
 
   async function logout() {
     if (loggingOut) return;

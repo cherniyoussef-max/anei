@@ -16,9 +16,6 @@ const profileSchema = z
     email: z.string().trim().email().max(150).optional(),
     emailVerified: z.boolean().optional(),
     locale: z.enum(["fr", "ar"]).optional(),
-    profileType: z
-      .enum(["learner", "teacher", "avs", "parent", "specialist", "institution"])
-      .optional(),
     phoneNumber: z.string().trim().max(30).nullable().optional(),
     phoneVerified: z.boolean().optional(),
     governorate: z.string().trim().max(50).nullable().optional(),
@@ -97,7 +94,7 @@ export async function PATCH(
     if (canonicalPhone !== undefined) userUpdatePayload.phone = canonicalPhone;
     if (updates.emailVerified !== undefined) userUpdatePayload.emailVerified = updates.emailVerified;
     if (updates.locale !== undefined) userUpdatePayload.locale = updates.locale;
-    if (updates.profileType !== undefined) userUpdatePayload.profileType = updates.profileType;
+
 
     const [updatedUser] = await tx
       .update(user)

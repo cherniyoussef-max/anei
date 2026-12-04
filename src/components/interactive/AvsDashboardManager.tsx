@@ -17,6 +17,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
   const [activeTab, setActiveTab] = useState<"bookings" | "calendar" | "profile">("bookings");
   const [bookings, setBookings] = useState<AvsBookingRequestRow[]>(initialBookings);
   const [profile, setProfile] = useState<AvsProfileRow | null>(initialProfile);
+  const [bookingError, setBookingError] = useState("");
   const [bookingFilter, setBookingFilter] = useState<"ALL" | "PENDING" | "CONFIRMED" | "DECLINED">("ALL");
 
   // Profile form state
@@ -61,6 +62,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
 
   // Action on booking
   async function updateBookingStatus(bookingId: string, status: "CONFIRMED" | "DECLINED" | "COMPLETED") {
+    setBookingError("");
     try {
       const res = await fetch(`/api/avs/bookings/${bookingId}`, {
         method: "PATCH",
@@ -68,13 +70,10 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
         body: JSON.stringify({ status }),
       });
       const data = await res.json();
-      if (res.ok && data.ok) {
-        setBookings((prev) =>
-          prev.map((b) => (b.id === bookingId ? { ...b, status } : b))
-        );
-      }
+      if (!res.ok || !data.ok) throw new Error(data.error);
+      setBookings(previous => previous.map(booking => booking.id === bookingId ? { ...booking, status } : booking));
     } catch {
-      // silently handle
+      setBookingError(ar ? "تعذّر تحديث الموعد." : "Le rendez-vous n’a pas pu être mis à jour.");
     }
   }
 
@@ -249,6 +248,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
 
   return (
     <div className="space-y-6">
+      {bookingError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{bookingError}</p>}
       {/* Tabs navigation */}
       <div className="flex border-b border-slate-200">
         <button
@@ -450,6 +450,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                           <>
                             <button
                               type="button"
+                              disabled={b.paymentStatus === "PENDING_PAYMENT"}
                               onClick={() => updateBookingStatus(b.id, "CONFIRMED")}
                               className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all shadow-xs flex items-center gap-1"
                             >

@@ -1,3 +1,4 @@
+import { hasActivePersona } from "@/server/queries/personas";
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
@@ -17,6 +18,7 @@ export default async function AvsPortalLayout({ children, params }: {
   if (!isLocale(locale)) notFound();
   const session = await requireActivePersona(locale, "AVS");
   const ar = locale === "ar";
+  const canStudy = await hasActivePersona(session.user.id, "STUDENT");
   return <PersonaShell
     locale={locale}
     roleLabel={ar ? "مساحة مرافق الحياة المدرسية" : "Espace AVS"}
@@ -26,6 +28,7 @@ export default async function AvsPortalLayout({ children, params }: {
     items={[
       { href: `/${locale}/avs/espace`, icon: "LayoutDashboard", fr: "Vue d’ensemble", ar: "نظرة عامة" },
       { href: `/${locale}/avs`, icon: "Contact", fr: "Annuaire public", ar: "الدليل العام" },
+      ...(canStudy ? [{ href: `/${locale}/dashboard?view=learner`, icon: "GraduationCap" as const, fr: "Mes formations", ar: "تعلّمي" }] : []),
     ]}
   >{children}</PersonaShell>;
 }

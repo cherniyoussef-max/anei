@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { Users, User, CalendarDays, Mail } from "lucide-react";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
 import { getAssignedStudentsForAvs } from "@/server/queries/relationships";
@@ -10,6 +10,7 @@ import { LearnerEmptyState } from "@/components/student/LearnerPages";
 import { PersonaMetricCard, PersonaPanel, PersonaRow } from "@/modules/personas/components/PersonaPages";
 import { db } from "@/server/db";
 import { avsBookingRequests, avsProfiles } from "@/server/db/schema";
+import { BookingNotifications } from "@/components/practitioner/BookingNotifications";
 import { AvsDashboardManager } from "@/components/interactive/AvsDashboardManager";
 
 export default async function AvsPortalPage({ params }: { params: Promise<{ locale: string }> }) {
@@ -22,7 +23,7 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
     getAssignedStudentsForAvs(session.user.id),
     getUpcomingAppointmentsForAssignee(session.user.id),
     getAvsProfileForUser(session.user.id),
-    db.select().from(avsProfiles).where(eq(avsProfiles.userId, session.user.id)).limit(1),
+    db.select().from(avsProfiles).where(and(eq(avsProfiles.userId, session.user.id), eq(avsProfiles.directoryType, "AVS"))).limit(1),
   ]);
 
   const bookingRequests = publicProfile
@@ -70,6 +71,8 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
           value={upcomingAppointments.length}
         />
       </div>
+
+      <BookingNotifications userId={session.user.id} locale={locale} workspace="avs" />
 
       {/* Main Interactive Manager: Incoming Bookings & Public Profile */}
       <AvsDashboardManager

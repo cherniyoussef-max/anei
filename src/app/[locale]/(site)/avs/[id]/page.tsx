@@ -1,3 +1,4 @@
+import { hasActivePersona } from "@/server/queries/personas";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -344,8 +345,8 @@ export default async function AvsProfileDetailPage({
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
                 {ar
-                  ? "جميع المواعيد والاتفاقيات تتبع إطار الميثاق الوطني للمرافقة المدرسية لضمان التنسيق الإيجابي بين الأسرة والمدرسة والمختصين مع حماية الدفع المالي تحت نظام الضمان التابع للأكاديمية."
-                  : "Chaque mise en relation s'inscrit dans le cadre déontologique de l'ANEI. Un suivi coordonné entre la famille, l'équipe éducative et les spécialistes de santé, avec protection financière sous séquestre de l'Académie."}
+                  ? "يُرسل طلب الموعد إلى المرافق. يمكنك متابعة الرد في مساحتك."
+                  : "La demande de rendez-vous est transmise à l’accompagnant. Vous pouvez suivre sa réponse dans votre espace."}
               </p>
             </div>
           </div>
@@ -363,10 +364,9 @@ export default async function AvsProfileDetailPage({
                 hourlyRateTnd,
                 initials,
                 domains: localizedDomains,
-                phone: profile.contactPhone || profile.phone,
-                email: profile.email,
+                phone: profile.showPhonePublicly ? profile.contactPhone || profile.phone : null,
                 availability: ar ? profile.availabilityAr : profile.availabilityFr,
-                availabilityStatusLabel: profile.availabilityStatusLabel,
+                availabilityStatusLabel: profile.userId && await hasActivePersona(profile.userId, "AVS") ? profile.availabilityStatusLabel : "UNAVAILABLE",
                 acceptedModalities: profile.acceptedModalities,
                 availableLocationsText: profile.availableLocationsText,
                 weeklySchedule: profile.weeklySchedule as Record<string, { enabled: boolean; slots: string[] }>,

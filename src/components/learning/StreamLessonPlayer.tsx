@@ -1,402 +1,192 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import {
-  CheckCircle2,
-  FastForward,
-  RotateCcw,
-  Sparkles,
-  ArrowRight,
-} from "lucide-react";
+import type Hls from "hls.js";
 import type { Locale } from "@/types";
 
-type PlaybackState =
-  | { status: "loading" }
-  | {
-      status: "ready";
-      iframeUrl?: string;
-      videoUrl?: string;
-      hlsUrl?: string;
-      durationSeconds?: number;
-      token?: string;
-      isDirectVideo: boolean;
-    }
-  | { status: "unauthorized" }
-  | { status: "unavailable" };
+type Playback =
+  | { status: "loading" | "forbidden" | "unavailable" }
+  | { status: "ready"; hlsUrl?: string; iframeUrl?: string; videoUrl?: string };
 
-interface StreamLessonPlayerProps {
+export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0, initiallyCompleted = false }: {
   lessonId: string;
   title: string;
   locale: Locale;
   initialSeconds?: number;
   initiallyCompleted?: boolean;
-  nextLessonHref?: string;
-}
-
-const PLAYBACK_RATES = [1, 1.25, 1.5, 2, 0.75] as const;
-
-export function StreamLessonPlayer({
-  lessonId,
-  title,
-  locale,
-  initialSeconds = 0,
-  initiallyCompleted = false,
-  nextLessonHref,
-}: StreamLessonPlayerProps) {
+}) {
   const router = useRouter();
   const ar = locale === "ar";
-  const en = locale === "en";
-
-  const iframeRef = useRef<HTMLIFrameElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<PlaybackState>({ status: "loading" });
-  const [completed, setCompleted] = useState(initiallyCompleted);
-  const [saving, setSaving] = useState(false);
-  const [playbackRateIndex, setPlaybackRateIndex] = useState(0);
-  const [watchedSeconds, setWatchedSeconds] = useState(initialSeconds);
-  const [duration, setDuration] = useState(0);
+  const playerRef = useRef<Hls | null>(null);
+  const position = useRef(initialSeconds);
+  const savedPosition = useRef(initialSeconds);
+  const saving = useRef(false);
+  const complete = useRef(initiallyCompleted);
+  const [playback, setPlayback] = useState<Playback>({ status: "loading" });
+  const [request, setRequest] = useState(0);
+  const [fallback, setFallback] = useState(false);
+  const [qualities, setQualities] = useState<{ label: string; index: number }[]>([]);
+  const [quality, setQuality] = useState(-1);
+  const [saveError, setSaveError] = useState(false);
 
-  const currentRate = PLAYBACK_RATES[playbackRateIndex];
-
-  // Request short-lived signed playback from server
   useEffect(() => {
-    let cancelled = false;
-
-    async function loadPlayback() {
+    const controller = new AbortController();
+    async function load() {
       try {
-        // Preferred endpoint
-        let response = await fetch(`/api/learning/video/${lessonId}/playback`);
-        if (!response.ok && response.status === 404) {
-          // Fallback legacy endpoint
-          response = await fetch(`/api/lessons/${lessonId}/playback`, { method: "POST" });
-        }
-
-        if (cancelled) return;
-        if (response.status === 401 || response.status === 403) {
-          return setState({ status: "unauthorized" });
-        }
-        if (!response.ok) {
-          return setState({ status: "unavailable" });
-        }
-
-        const data = (await response.json()) as {
-          iframeUrl?: string;
-          hlsUrl?: string;
-          videoUrl?: string;
-          localUrl?: string;
-          durationSeconds?: number;
-          token?: string;
-        };
-
-        const isCloudflare =
-          Boolean(data.iframeUrl) &&
-          (data.iframeUrl!.startsWith("https://customer-") ||
-            data.iframeUrl!.includes("cloudflarestream.com") ||
-            data.iframeUrl!.includes("videodelivery.net"));
-
-        const directVideoUrl =
-          data.videoUrl || data.localUrl || (!isCloudflare ? "/demo/video.mp4" : undefined);
-
-        if (!isCloudflare && !directVideoUrl) {
-          return setState({ status: "unavailable" });
-        }
-
-        let finalUrl = data.iframeUrl;
-        if (finalUrl && initialSeconds > 0) {
-          const sep = finalUrl.includes("?") ? "&" : "?";
-          finalUrl = `${finalUrl}${sep}startTime=${Math.floor(initialSeconds)}s`;
-        }
-
-        const dur = data.durationSeconds || 120;
-        setDuration(dur);
-        setState({
-          status: "ready",
-          iframeUrl: isCloudflare ? finalUrl : undefined,
-          videoUrl: directVideoUrl,
-          hlsUrl: data.hlsUrl,
-          durationSeconds: dur,
-          token: data.token,
-          isDirectVideo: !isCloudflare,
-        });
+        const response = await fetch(`/api/learning/video/${lessonId}/playback`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (response.status === 401 || response.status === 403) return setPlayback({ status: "forbidden" });
+        if (!response.ok) return setPlayback({ status: "unavailable" });
+        const { hlsUrl, iframeUrl, videoUrl } = await response.json() as Omit<Extract<Playback, { status: "ready" }>, "status">;
+        if (controller.signal.aborted) return;
+        setPlayback(hlsUrl || iframeUrl || videoUrl
+          ? { status: "ready", hlsUrl, iframeUrl, videoUrl }
+          : { status: "unavailable" });
       } catch {
-        if (!cancelled) setState({ status: "unavailable" });
+        if (!controller.signal.aborted) setPlayback({ status: "unavailable" });
       }
     }
+    void load();
+    return () => controller.abort();
+  }, [lessonId, request]);
 
-    void loadPlayback();
-    return () => {
-      cancelled = true;
-    };
-  }, [lessonId, attempt, initialSeconds]);
-
-  // Save progress & complete at 90%
-  const saveProgress = useCallback(
-    async (secondsToSave?: number, markCompleted?: boolean) => {
-      const sec = typeof secondsToSave === "number" ? secondsToSave : watchedSeconds;
-      setSaving(true);
-      try {
-        const response = await fetch("/api/progress", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            lessonId,
-            watchedSeconds: Math.max(0, Math.floor(sec)),
-            completed: Boolean(markCompleted || completed),
-          }),
-        });
-        if (response.ok) {
-          const result = (await response.json().catch(() => null)) as {
-            lessonCompleted?: boolean;
-          } | null;
-          if (result?.lessonCompleted || markCompleted) {
-            setCompleted(true);
-            router.refresh();
-          }
-        }
-      } finally {
-        setSaving(false);
-      }
-    },
-    [completed, lessonId, router, watchedSeconds],
-  );
-
-  // Listen for Cloudflare Stream Player postMessage events
+  const hlsUrl = playback.status === "ready" ? playback.hlsUrl : undefined;
   useEffect(() => {
-    function handleMessage(event: MessageEvent) {
-      // Cloudflare Stream messages
-      const data = event.data as {
-        event?: string;
-        currentTime?: number;
-        duration?: number;
-        percent?: number;
-      } | null;
+    const video = videoRef.current;
+    if (!video || !hlsUrl || fallback) return;
+    let disposed = false;
 
-      if (!data || typeof data !== "object") return;
-
-      if (data.currentTime && typeof data.currentTime === "number") {
-        setWatchedSeconds(data.currentTime);
-      }
-      if (data.duration && typeof data.duration === "number") {
-        setDuration(data.duration);
-      }
-
-      // Auto-completion at 90% of video
-      const pct = data.percent ?? (data.duration ? (data.currentTime || 0) / data.duration : 0);
-      if (pct >= 0.9 && !completed) {
-        setCompleted(true);
-        void saveProgress(data.currentTime, true);
-      } else if (data.event === "ended" && !completed) {
-        setCompleted(true);
-        void saveProgress(data.duration || data.currentTime, true);
+    async function connect(media: HTMLVideoElement, url: string) {
+      try {
+        const { default: Player } = await import("hls.js");
+        if (disposed) return;
+        if (!Player.isSupported()) {
+          if (media.canPlayType("application/vnd.apple.mpegurl")) media.src = url;
+          else setFallback(true);
+          return;
+        }
+        const player = new Player({ enableWorker: false, startPosition: position.current });
+        playerRef.current = player;
+        player.on(Player.Events.MANIFEST_PARSED, (_, manifest) => {
+          const resolutions = new Map<number, number>();
+          manifest.levels.forEach((level, index) => { if (level.height > 0) resolutions.set(level.height, index); });
+          setQualities([...resolutions].sort(([left], [right]) => right - left).map(([height, index]) => ({ label: `${height}p`, index })));
+        });
+        player.on(Player.Events.ERROR, (_, error) => {
+          if (error.fatal) setFallback(true);
+        });
+        player.attachMedia(media);
+        player.loadSource(url);
+      } catch {
+        if (!disposed) setFallback(true);
       }
     }
 
-    window.addEventListener("message", handleMessage);
-    return () => window.removeEventListener("message", handleMessage);
-  }, [completed, saveProgress]);
+    void connect(video, hlsUrl);
+    return () => {
+      disposed = true;
+      playerRef.current?.destroy();
+      playerRef.current = null;
+    };
+  }, [hlsUrl, fallback, request]);
 
-  // Adjust playback rate via postMessage or native video element
-  function cyclePlaybackRate() {
-    const nextIndex = (playbackRateIndex + 1) % PLAYBACK_RATES.length;
-    const nextRate = PLAYBACK_RATES[nextIndex];
-    setPlaybackRateIndex(nextIndex);
+  useEffect(() => {
+    function seek(event: Event) {
+      const seconds: unknown = (event as CustomEvent<{ seconds?: number }>).detail?.seconds;
+      const video = videoRef.current;
+      if (video && typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0) {
+        video.currentTime = Math.min(seconds, video.duration || seconds);
+        video.scrollIntoView({ block: "nearest" });
+      }
+    }
+    window.addEventListener("anei:seek-video", seek);
+    return () => window.removeEventListener("anei:seek-video", seek);
+  }, []);
 
-    if (state.status === "ready" && state.isDirectVideo && videoRef.current) {
-      videoRef.current.playbackRate = nextRate;
-    } else if (iframeRef.current?.contentWindow) {
-      // Send command to Cloudflare Stream iframe
-      iframeRef.current.contentWindow.postMessage(
-        JSON.stringify({ method: "playbackRate", value: nextRate }),
-        "*",
-      );
+  async function saveProgress(watched: number) {
+    const seconds = Math.floor(watched);
+    if (saving.current || complete.current || seconds <= savedPosition.current) return;
+    saving.current = true;
+    try {
+      const response = await fetch("/api/progress", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lessonId, watchedSeconds: seconds }),
+      });
+      if (!response.ok) throw new Error("PROGRESS_FAILED");
+      const result = await response.json() as { lessonCompleted: boolean };
+      savedPosition.current = seconds;
+      complete.current = result.lessonCompleted;
+      setSaveError(false);
+      if (result.lessonCompleted) router.refresh();
+    } catch {
+      setSaveError(true);
+    } finally {
+      saving.current = false;
     }
   }
 
-  // Fast-Forward & Complete button
-  async function markCompletedAndContinue() {
-    setCompleted(true);
-    await saveProgress(duration || 300, true);
-    router.refresh();
+  function retry() {
+    setQualities([]);
+    setQuality(-1);
+    setFallback(false);
+    setPlayback({ status: "loading" });
+    setRequest(previous => previous + 1);
   }
 
-  if (state.status === "loading") {
+  if (playback.status !== "ready" || (fallback && !playback.iframeUrl)) {
     return (
-      <div className="relative aspect-video w-full flex flex-col items-center justify-center rounded-2xl bg-slate-900 text-white p-6 shadow-md">
-        <div className="h-10 w-10 animate-spin rounded-full border-3 border-blue-500 border-t-transparent mb-3" />
-        <p className="text-xs font-semibold text-slate-300">
-          {ar ? "جارٍ إعداد بث الفيديو عالي الدقة..." : en ? "Loading HD secure stream..." : "Chargement du flux vidéo sécurisé..."}
-        </p>
+      <div className="grid min-h-48 place-content-center gap-3 rounded-xl bg-slate-900 p-5 text-center text-white">
+        <p role="status">{playback.status === "loading" ? ar ? "جارٍ تحميل الفيديو…" : "Chargement de la vidéo…"
+          : playback.status === "forbidden" ? ar ? "يتطلّب الفيديو التسجيل في الدورة." : "L’inscription à la formation est requise."
+            : ar ? "الفيديو غير متاح حاليًا." : "La vidéo est actuellement indisponible."}</p>
+        {playback.status !== "loading" && playback.status !== "forbidden" &&
+          <button type="button" className="min-h-11 rounded border border-white/60 px-3" onClick={retry}>{ar ? "أعد المحاولة" : "Réessayer"}</button>}
       </div>
     );
   }
 
-  if (state.status === "unauthorized") {
-    return (
-      <div className="relative aspect-video w-full flex flex-col items-center justify-center rounded-2xl bg-slate-900 text-white p-6 text-center shadow-md">
-        <p className="text-sm font-semibold text-red-400 mb-2">
-          {ar
-            ? "غير مصرح لك بمشاهدة هذا الدرس. يرجى التأكد من التسجيل في الدورة."
-            : en
-            ? "You are not authorized to view this lesson. Please enroll first."
-            : "Vous n'êtes pas autorisé à visionner cette leçon. Veuillez vous inscrire au parcours."}
-        </p>
-      </div>
-    );
-  }
-
-  if (state.status === "unavailable") {
-    return (
-      <div className="relative aspect-video w-full flex flex-col items-center justify-center rounded-2xl bg-slate-900 text-white p-6 text-center shadow-md space-y-3">
-        <p className="text-sm font-medium text-slate-300">
-          {ar
-            ? "تعذر تحميل الفيديو حاليًا. تحقق من اتصالك بالإنترنت."
-            : en
-            ? "The video is temporarily unavailable. Check your connection."
-            : "La vidéo est temporairement indisponible. Vérifiez votre connexion."}
-        </p>
-        <button
-          type="button"
-          onClick={() => setAttempt((v) => v + 1)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition cursor-pointer"
-        >
-          <RotateCcw size={14} />
-          <span>{ar ? "إعادة المحاولة" : en ? "Retry" : "Réessayer"}</span>
-        </button>
-      </div>
-    );
-  }
-
+  const iframeUrl = playback.iframeUrl;
   return (
-    <div className="w-full space-y-3" dir={ar ? "rtl" : "ltr"}>
-      {/* Stream Video Player Container */}
-      <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-xl">
-        {state.isDirectVideo ? (
-          <video
-            ref={videoRef}
-            src={state.videoUrl || "/demo/video.mp4"}
-            poster="/demo/video-poster.svg"
-            controls
-            playsInline
-            className="h-full w-full object-contain bg-black"
-            onLoadedMetadata={(e) => {
-              if (initialSeconds > 0 && e.currentTarget.currentTime < initialSeconds) {
-                e.currentTarget.currentTime = initialSeconds;
-              }
-              if (e.currentTarget.duration) {
-                setDuration(e.currentTarget.duration);
-              }
-            }}
-            onTimeUpdate={(e) => {
-              const current = e.currentTarget.currentTime;
-              setWatchedSeconds(current);
-              const dur = e.currentTarget.duration || duration;
-              if (dur && current >= dur * 0.9 && !completed) {
-                setCompleted(true);
-                void saveProgress(current, true);
-              }
-            }}
-            onEnded={() => {
-              if (!completed) {
-                setCompleted(true);
-                void saveProgress(duration || watchedSeconds, true);
-              }
-            }}
-          />
-        ) : (
-          <iframe
-            ref={iframeRef}
-            className="h-full w-full border-0"
-            src={state.iframeUrl}
-            title={title}
-            loading="eager"
-            allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;"
-            allowFullScreen
-          />
-        )}
-
-        {/* Floating Top Controls Overlay */}
-        <div className="absolute top-3 inset-x-3 flex items-center justify-between pointer-events-none">
-          <div className="pointer-events-auto flex items-center gap-2">
-            {completed && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-950/80 px-3 py-1 text-xs font-semibold text-emerald-300 backdrop-blur-md">
-                <CheckCircle2 size={13} />
-                <span>{ar ? "تم إكمال الدرس" : "Leçon validée"}</span>
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1 rounded-full border border-blue-400/30 bg-blue-950/70 px-2.5 py-0.5 text-[11px] font-medium text-blue-200 backdrop-blur-md">
-              <Sparkles size={11} className="text-blue-400" />
-              <span>{state.status === "ready" && state.isDirectVideo ? (ar ? "مشغل الفيديو عالي الدقة" : "Lecteur Vidéo HD") : "Cloudflare Stream HD"}</span>
-            </span>
-          </div>
-
-          <div className="pointer-events-auto flex items-center gap-2">
-            {/* Playback speed toggle */}
-            <button
-              type="button"
-              onClick={cyclePlaybackRate}
-              className="rounded-full border border-white/25 bg-black/60 px-3 py-1 text-xs font-semibold text-white backdrop-blur-md hover:bg-black/80 transition cursor-pointer"
-              title={ar ? "سرعة التشغيل" : "Vitesse de lecture"}
-            >
-              {currentRate}x
-            </button>
-
-            {/* Quick pass / validate button */}
-            {!completed && (
-              <button
-                type="button"
-                onClick={markCompletedAndContinue}
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3.5 py-1 text-xs font-semibold text-white shadow-md backdrop-blur-md hover:bg-blue-600 transition cursor-pointer"
-                title={ar ? "تأكيد إكمال الدرس والانتقال للتالي" : "Valider la leçon"}
-              >
-                <FastForward size={13} className="text-amber-400" />
-                <span>{ar ? "إكمال الدرس" : "Valider"}</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Meta Bar below player */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {completed
-              ? ar
-                ? "تم إكمال هذا الدرس بنجاح"
-                : "Leçon complétée"
-              : ar
-              ? "يتم تتبع تقدمك وحفظ المشاهدة تلقائياً عبر السحابة"
-              : "Progression enregistrée automatiquement en temps réel"}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {!completed ? (
-            <button
-              type="button"
-              onClick={markCompletedAndContinue}
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition cursor-pointer"
-            >
-              <FastForward size={14} className="text-amber-300" />
-              <span>{ar ? "تأكيد إكمال الدرس" : "Marquer comme terminé"}</span>
-            </button>
-          ) : nextLessonHref ? (
-            <Link
-              href={nextLessonHref}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-slate-900 shadow-xs hover:bg-amber-400 transition"
-            >
-              <span>{ar ? "الدرس التالي" : "Leçon suivante"}</span>
-              <ArrowRight size={14} className="rtl:rotate-180" />
-            </Link>
-          ) : null}
-        </div>
-      </div>
+    <div className="space-y-2">
+      {fallback || (iframeUrl && !hlsUrl && !playback.videoUrl) ? (
+        <iframe src={iframeUrl} title={title} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen className="aspect-video w-full rounded-xl border-0" />
+      ) : (
+        <video
+          ref={videoRef}
+          src={hlsUrl ? undefined : playback.videoUrl}
+          className="aspect-video w-full rounded-xl bg-slate-900"
+          aria-label={title}
+          controls
+          playsInline
+          preload="metadata"
+          onLoadedMetadata={event => { if (position.current > 0) event.currentTarget.currentTime = Math.min(position.current, event.currentTarget.duration || position.current); }}
+          onTimeUpdate={event => {
+            position.current = event.currentTarget.currentTime;
+            if (position.current - savedPosition.current >= 30) void saveProgress(position.current);
+          }}
+          onPause={event => void saveProgress(event.currentTarget.currentTime)}
+          onEnded={event => void saveProgress(event.currentTarget.currentTime)}
+          onError={() => setFallback(true)}
+        />
+      )}
+      {!fallback && qualities.length > 1 && (
+        <label className="inline-flex min-h-11 items-center gap-2 text-sm font-medium">
+          {ar ? "جودة الفيديو" : "Qualité vidéo"}
+          <select className="min-h-11 rounded-md border border-slate-400 bg-white px-2 text-slate-900" value={quality}
+            onChange={event => {
+              const level = Number(event.currentTarget.value);
+              if (playerRef.current) playerRef.current.currentLevel = level;
+              setQuality(level);
+            }}>
+            <option value={-1}>{ar ? "تلقائية" : "Automatique"}</option>
+            {qualities.map(level => <option value={level.index} key={level.index}>{level.label}</option>)}
+          </select>
+        </label>
+      )}
+      {saveError && <p role="status" className="text-sm text-red-800">{ar ? "تعذّر حفظ تقدّم المشاهدة." : "La progression de lecture n’a pas pu être enregistrée."}</p>}
     </div>
   );
 }

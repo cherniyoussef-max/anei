@@ -138,6 +138,10 @@ export async function POST(request: Request) {
     );
   }
 
+  if (parsed.data.qualifiesForProfessionalPromotion && session.user.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ error: "ACCREDITATION_FORBIDDEN" }, { status: 403 });
+  }
+
   try {
     const { coverImageObjectKey, finalAssessment, ...input } = parsed.data;
 

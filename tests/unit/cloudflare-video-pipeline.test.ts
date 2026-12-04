@@ -85,8 +85,9 @@ test("Learner video playback route validates entitlement, rate limits, and issue
   assert.ok(route.includes("getSession()"), "Must fetch authenticated session");
   assert.ok(route.includes("getLessonForPlayback"), "Must check lesson entitlement");
   assert.ok(route.includes("consumeRateLimit"), "Must rate limit playback requests");
-  assert.ok(route.includes("generateSignedPlaybackToken"), "Must issue signed token");
-  assert.ok(route.includes("iframeUrl"), "Must return secure iframeUrl");
+  assert.ok(route.includes("getStreamPlayback(lesson.mediaRef)"), "Must use the signed playback service");
+  assert.ok(route.includes("iframeUrl") && route.includes("hlsUrl"), "Must return signed player sources");
+  assert.ok(!route.includes("/demo/video.mp4"), "No production demo fallback");
 });
 
 test("PDF upload allows up to 100MB and rejects oversized documents", async () => {

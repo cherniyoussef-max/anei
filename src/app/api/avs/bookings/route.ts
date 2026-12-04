@@ -1,20 +1,19 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { z } from "zod";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/server/db";
-import { avsBookingRequests, avsProfiles, liveSessions, user } from "@/server/db/schema";
-import { auth } from "@/server/auth";
+import { avsBookingRequests, avsProfiles, notifications, personaMembership, user } from "@/server/db/schema";
+import { hasActivePersona } from "@/server/queries/personas";
+import { getSession } from "@/server/auth/session";
+import { isImpersonationActive } from "@/server/auth/impersonation";
 import { consumeRateLimit } from "@/server/security/rate-limit";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
-import { sendBookingEscrowNotification, sendPractitionerNewBookingAlert } from "@/server/services/mailer";
-import { logger } from "@/server/security/logger";
 
 const bookingSchema = z.object({
   avsProfileId: z.string().min(1).max(64),
   parentName: z.string().trim().min(2).max(120).optional(),
-  parentEmail: z.string().trim().email().max(200).optional(),
   parentPhone: z.string().trim().min(6).max(30),
   parentLocation: z.string().trim().max(120).optional(),
   childName: z.string().trim().min(2).max(120),
@@ -36,7 +35,7 @@ export async function POST(request: Request) {
   }
 
   // Enforce authentication: parent MUST have an account and be logged in
-  const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
+  const session = await getSession();
   if (!session?.user) {
     return NextResponse.json(
       {
@@ -46,6 +45,10 @@ export async function POST(request: Request) {
       },
       { status: 401 }
     );
+  }
+
+  if (await isImpersonationActive(await headers())) {
+    return NextResponse.json({ ok: false, error: "MUTATION_BLOCKED_IN_IMPERSONATION" }, { status: 403 });
   }
 
   const rate = await consumeRateLimit(`avs-booking:${session.user.id}`, 10, 3600);
@@ -77,7 +80,6 @@ export async function POST(request: Request) {
       acceptedModalities: avsProfiles.acceptedModalities,
       availabilityStatusLabel: avsProfiles.availabilityStatusLabel,
       weeklySchedule: avsProfiles.weeklySchedule,
-      email: avsProfiles.email,
     })
     .from(avsProfiles)
     .where(and(eq(avsProfiles.id, parsed.data.avsProfileId), eq(avsProfiles.visible, true)))
@@ -89,125 +91,56 @@ export async function POST(request: Request) {
 
   const isOnline = parsed.data.meetingType === "ONLINE" || parsed.data.meetingType === "ONLINE_VISIO";
   const isSpecialist = profile.directoryType === "SPECIALIST";
-  if (isSpecialist) {
-    const { requestedDate, requestedTimeSlot, meetingType } = parsed.data;
-    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Tunis" }).format(new Date());
-    const date = new Date(`${requestedDate}T12:00:00Z`);
-    const schedule = profile.weeklySchedule?.[String(date.getUTCDay())];
-    const validDate = Number.isFinite(date.getTime()) && date.toISOString().startsWith(requestedDate) && requestedDate > today;
-    const duration = profile.consultationDurationMinutes || 45;
-    const validSlot = schedule?.enabled && Array.isArray(schedule.slots) && schedule.slots.some(slot => requestedTimeSlot === `${slot} (${duration}m)`);
-    const validMode = meetingType !== "HOME" && (isOnline ? profile.acceptedModalities !== "IN_PERSON_ONLY" : profile.acceptedModalities !== "ONLINE_ONLY");
-    if (!validDate || !validSlot || !validMode || profile.availabilityStatusLabel === "UNAVAILABLE") {
-      return NextResponse.json({ ok: false, error: "SLOT_UNAVAILABLE" }, { status: 422 });
-    }
+  const practitionerId = profile.userId;
+  const persona = isSpecialist ? "SPECIALIST" : "AVS";
+  if (!practitionerId || practitionerId === session.user.id) {
+    return NextResponse.json({ ok: false, error: "PRACTITIONER_UNAVAILABLE" }, { status: 409 });
+  }
+  const { requestedDate, requestedTimeSlot, meetingType } = parsed.data;
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Tunis" }).format(new Date());
+  const date = new Date(`${requestedDate}T12:00:00Z`);
+  const schedule = profile.weeklySchedule?.[String(date.getUTCDay())];
+  const slot = requestedTimeSlot.match(/^([01]\d|2[0-3]):[0-5]\d/)?.[0];
+  const storedSlot = isSpecialist ? `${slot} (${profile.consultationDurationMinutes || 45}m)` : `${slot} - 1h`;
+  const validDate = Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === requestedDate && requestedDate > today;
+  const validSlot = slot && requestedTimeSlot === storedSlot && schedule?.enabled
+    && Array.isArray(schedule.slots) && schedule.slots.includes(slot);
+  const validMode = (!isSpecialist || meetingType !== "HOME")
+    && (isOnline ? profile.acceptedModalities !== "IN_PERSON_ONLY" : profile.acceptedModalities !== "ONLINE_ONLY");
+  if (!validDate || !validSlot || !validMode || profile.availabilityStatusLabel === "UNAVAILABLE") {
+    return NextResponse.json({ ok: false, error: "SLOT_UNAVAILABLE" }, { status: 422 });
   }
 
-  // Prevent double booking on identical practitioner, date and timeslot
-  const [existingConflict] = await db
-    .select({ id: avsBookingRequests.id })
-    .from(avsBookingRequests)
-    .where(
-      and(
-        eq(avsBookingRequests.avsProfileId, parsed.data.avsProfileId),
-        eq(avsBookingRequests.requestedDate, parsed.data.requestedDate),
-        eq(avsBookingRequests.requestedTimeSlot, parsed.data.requestedTimeSlot),
-        inArray(avsBookingRequests.status, ["AWAITING_PRACTITIONER_CONFIRMATION", "PENDING", "CONFIRMED"])
-      )
-    )
-    .limit(1);
-
-  if (existingConflict) {
-    return NextResponse.json(
-      { ok: false, error: "SLOT_ALREADY_BOOKED", message: "Ce créneau horaire est déjà réservé pour cette date." },
-      { status: 409 }
-    );
-  }
-
-  let paymentMode: "PAY_ON_SITE" | "PLATFORM_ESCROW" = "PLATFORM_ESCROW";
-  let platformCommissionPercent = 10;
-  let platformFeeMillimes = 0;
-  let totalAmountMillimes = 0;
-  let avsPayoutMillimes = 0;
-  let escrowStatus: "NOT_APPLICABLE" | "HELD_IN_ESCROW" | "RELEASED_TO_PRACTITIONER" | "REFUNDED" = "HELD_IN_ESCROW";
-  let paymentStatus = "HELD_IN_ESCROW";
-
-  if (!isOnline && (isSpecialist || parsed.data.paymentMethod === "PAY_ON_SITE")) {
-    // In-person cabinet: 0% platform fee, paid directly on site
-    const baseRate = profile.inPersonPriceMillimes > 0 ? profile.inPersonPriceMillimes : (profile.hourlyRateMillimes > 0 ? profile.hourlyRateMillimes : 40000);
-    paymentMode = "PAY_ON_SITE";
-    platformCommissionPercent = 0;
-    platformFeeMillimes = 0;
-    totalAmountMillimes = baseRate;
-    avsPayoutMillimes = baseRate;
-    escrowStatus = "NOT_APPLICABLE";
-    paymentStatus = "PAY_ON_SITE";
-  } else if (isOnline) {
-    // Online Visio: 15% platform commission for specialists (10% for AVS) under ANEI escrow
-    const baseRate = profile.onlineVisioPriceMillimes > 0 ? profile.onlineVisioPriceMillimes : (profile.hourlyRateMillimes > 0 ? profile.hourlyRateMillimes : 35000);
-    paymentMode = "PLATFORM_ESCROW";
-    platformCommissionPercent = isSpecialist ? 15 : 10;
-    platformFeeMillimes = Math.round(baseRate * (platformCommissionPercent / 100));
-    totalAmountMillimes = baseRate + platformFeeMillimes;
-    avsPayoutMillimes = baseRate;
-    escrowStatus = "HELD_IN_ESCROW";
-    paymentStatus = "HELD_IN_ESCROW";
-  } else {
-    // Standard AVS in-person escrow booking (preserves existing escrow workflow)
-    const baseRate = profile.hourlyRateMillimes > 0 ? profile.hourlyRateMillimes : 35000;
-    paymentMode = "PLATFORM_ESCROW";
-    platformCommissionPercent = 10;
-    platformFeeMillimes = Math.round(baseRate * 0.10);
-    totalAmountMillimes = baseRate + platformFeeMillimes;
-    avsPayoutMillimes = baseRate;
-    escrowStatus = "HELD_IN_ESCROW";
-    paymentStatus = "HELD_IN_ESCROW";
-  }
-
-  // A specialist request does not verify a payment. Do not mark funds as held.
-  if (isSpecialist && isOnline) {
-    paymentStatus = "PENDING_PAYMENT";
-    escrowStatus = "NOT_APPLICABLE";
-  }
-
-  // Keep the existing AVS video workflow. Specialist video needs verified payment.
-  let liveSessionId: string | null = null;
-  if (isOnline && !isSpecialist) {
-    try {
-      const meetingCode = `anei-visio-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
-      const [sessionRow] = await db
-        .insert(liveSessions)
-        .values({
-          titleFr: `Téléconsultation - ${profile.displayName} & ${parsed.data.childName}`,
-          titleAr: `استشارة عن بعد - ${profile.displayName} و ${parsed.data.childName}`,
-          descriptionFr: `Consultation individuelle sécurisée. Praticien : ${profile.displayName}.`,
-          descriptionAr: `استشارة فردية مشفرة ومؤمنة مع ${profile.displayName}.`,
-          provider: "JITSI",
-          externalMeetingUrl: `https://meet.jit.si/${meetingCode}`,
-          embedMode: "PORTAL_LAUNCH",
-          scope: "COURSE_SPECIFIC",
-          status: "SCHEDULED",
-          scheduledStartAt: new Date(parsed.data.requestedDate),
-          durationMinutes: profile.consultationDurationMinutes || 45,
-          createdById: session.user.id,
-        })
-        .returning({ id: liveSessions.id });
-      liveSessionId = sessionRow.id;
-    } catch (jitsiErr) {
-      logger.error("avs.booking.live_session_provision_error", { error: jitsiErr });
-    }
-  }
-
-  const escrowRef = escrowStatus === "HELD_IN_ESCROW"
-    ? `ESC-2026-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`
-    : null;
+  const onSite = !isOnline && (isSpecialist || parsed.data.paymentMethod === "PAY_ON_SITE");
+  const listedRate = isOnline ? profile.onlineVisioPriceMillimes : profile.inPersonPriceMillimes;
+  const fallbackRate = profile.hourlyRateMillimes > 0 ? profile.hourlyRateMillimes : isOnline ? 35000 : 40000;
+  const avsPayoutMillimes = isSpecialist && listedRate > 0 ? listedRate : fallbackRate;
+  const platformCommissionPercent = onSite ? 0 : isSpecialist ? 15 : 10;
+  const platformFeeMillimes = Math.round(avsPayoutMillimes * platformCommissionPercent / 100);
+  const totalAmountMillimes = avsPayoutMillimes + platformFeeMillimes;
+  const paymentMode = onSite ? "PAY_ON_SITE" : "PLATFORM_ESCROW";
+  const paymentStatus = onSite ? "PAY_ON_SITE" : "PENDING_PAYMENT";
 
   const parentName = parsed.data.parentName || session.user.name || "Parent";
-  const parentEmail = parsed.data.parentEmail || session.user.email || "";
+  const parentEmail = session.user.email;
 
-  let booking: typeof avsBookingRequests.$inferSelect;
+  let booking: typeof avsBookingRequests.$inferSelect | "unavailable" | null;
   try {
-    const [inserted] = await db
+    booking = await db.transaction(async (tx) => {
+      const [membership] = await tx.select({ status: personaMembership.status }).from(personaMembership)
+        .where(and(eq(personaMembership.userId, practitionerId), eq(personaMembership.persona, persona))).for("share");
+      if (membership?.status !== "ACTIVE") return "unavailable" as const;
+      // Serialize across legacy duration strings for the same practitioner and day.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`booking:${profile.id}:${requestedDate}`}, 0))`);
+      const [existing] = await tx.select({ id: avsBookingRequests.id }).from(avsBookingRequests)
+        .where(and(
+          eq(avsBookingRequests.avsProfileId, profile.id), eq(avsBookingRequests.requestedDate, requestedDate),
+          sql`left(${avsBookingRequests.requestedTimeSlot}, 5) = ${slot}`,
+          inArray(avsBookingRequests.status, ["AWAITING_PRACTITIONER_CONFIRMATION", "PENDING", "CONFIRMED"]),
+        )).limit(1);
+      if (existing) return null;
+
+      const [inserted] = await tx
       .insert(avsBookingRequests)
       .values({
         avsProfileId: parsed.data.avsProfileId,
@@ -222,7 +155,7 @@ export async function POST(request: Request) {
         needDescription: parsed.data.needDescription,
         interventionDomain: parsed.data.interventionDomain || null,
         requestedDate: parsed.data.requestedDate,
-        requestedTimeSlot: parsed.data.requestedTimeSlot,
+        requestedTimeSlot: storedSlot,
         meetingType: parsed.data.meetingType,
         status: "AWAITING_PRACTITIONER_CONFIRMATION",
         notes: parsed.data.notes || null,
@@ -232,18 +165,25 @@ export async function POST(request: Request) {
         paymentMode,
         platformCommissionPercent,
         netPractitionerPayoutMillimes: avsPayoutMillimes,
-        liveSessionId,
-        escrowStatus,
+        escrowStatus: "NOT_APPLICABLE",
         paymentStatus,
-        paymentMethod: parsed.data.paymentMethod,
-        paymentReference: escrowRef,
-        paidAt: escrowStatus === "HELD_IN_ESCROW" ? new Date() : null,
+        paymentMethod: onSite ? "PAY_ON_SITE" : "AWAITING_PROVIDER",
       })
       .returning();
-    booking = inserted;
+      const [owner] = await tx.select({ locale: user.locale }).from(user).where(eq(user.id, practitionerId));
+      const locale = owner?.locale === "ar" ? "ar" : "fr";
+      await tx.insert(notifications).values({
+        userId: practitionerId,
+        type: "booking_requested",
+        title: locale === "ar" ? "طلب موعد جديد" : "Nouvelle demande de rendez-vous",
+        body: locale === "ar" ? "راجع الطلب في مساحة المواعيد." : "Consultez la demande dans votre espace de rendez-vous.",
+        href: isSpecialist ? `/${locale}/specialist/consultations` : `/${locale}/avs/espace`,
+      });
+      return inserted;
+    });
   } catch (err: unknown) {
-    const dbErr = err as { code?: string; message?: string };
-    if (dbErr?.code === "23505" || dbErr?.message?.includes("avs_booking_slot_unique")) {
+    const dbErr = err as { code?: string; message?: string; cause?: { code?: string } };
+    if (dbErr?.cause?.code === "23505" || dbErr?.code === "23505" || dbErr?.message?.includes("avs_booking_slot_unique")) {
       return NextResponse.json(
         { ok: false, error: "SLOT_ALREADY_BOOKED", message: "Ce créneau horaire est déjà réservé pour cette date." },
         { status: 409 }
@@ -252,57 +192,11 @@ export async function POST(request: Request) {
     throw err;
   }
 
-  // 1. Send automatic Notification Alert Email to the Practitioner
-  let practitionerEmail = profile.email;
-  if (!practitionerEmail && profile.userId) {
-    const [pUser] = await db.select({ email: user.email }).from(user).where(eq(user.id, profile.userId)).limit(1);
-    if (pUser?.email) practitionerEmail = pUser.email;
+  if (booking === "unavailable") {
+    return NextResponse.json({ ok: false, error: "PRACTITIONER_UNAVAILABLE" }, { status: 409 });
   }
-
-  if (practitionerEmail) {
-    try {
-      await sendPractitionerNewBookingAlert({
-        practitionerEmail,
-        practitionerName: profile.displayName,
-        requesterName: parentName,
-        requesterEmail: parentEmail,
-        requesterPhone: parsed.data.parentPhone,
-        requesterLocation: parsed.data.parentLocation,
-        childName: parsed.data.childName,
-        childAge: parsed.data.childAge,
-        requestedDate: parsed.data.requestedDate,
-        requestedTimeSlot: parsed.data.requestedTimeSlot,
-        meetingType: parsed.data.meetingType,
-        needDescription: parsed.data.needDescription,
-        notes: parsed.data.notes,
-        bookingId: booking.id,
-        locale: parsed.data.locale,
-      });
-      logger.info("avs.booking.practitioner_alert_sent", { bookingId: booking.id, practitionerEmail });
-    } catch (mailErr) {
-      logger.error("avs.booking.practitioner_alert_error", { error: mailErr });
-    }
-  }
-
-  // 2. Send automatic Escrow Confirmation Email to Parent if escrow is active
-  if (escrowRef) {
-    try {
-      await sendBookingEscrowNotification({
-        parentName,
-        parentEmail,
-        avsName: profile.displayName,
-        childName: parsed.data.childName,
-        requestedDate: parsed.data.requestedDate,
-        requestedTimeSlot: parsed.data.requestedTimeSlot,
-        meetingType: parsed.data.meetingType,
-        amountTnd: Math.round(totalAmountMillimes / 1000),
-        escrowRef,
-        locale: parsed.data.locale,
-      });
-      logger.info("avs.booking.escrow_email_sent", { bookingId: booking.id, escrowRef });
-    } catch (mailErr) {
-      logger.error("avs.booking.mail_error", { error: mailErr });
-    }
+  if (!booking) {
+    return NextResponse.json({ ok: false, error: "SLOT_ALREADY_BOOKED" }, { status: 409 });
   }
 
   return NextResponse.json(
@@ -316,14 +210,7 @@ export async function POST(request: Request) {
         requestedTimeSlot: booking.requestedTimeSlot,
         status: booking.status,
         paymentStatus,
-        escrow: escrowRef ? {
-          reference: escrowRef,
-          amountTnd: totalAmountMillimes / 1000,
-          platformFeeTnd: platformFeeMillimes / 1000,
-          avsPayoutTnd: avsPayoutMillimes / 1000,
-          status: "HELD_IN_ESCROW",
-          guarantee: "Garantie Tiers de Confiance ANEI — Fonds sous séquestre sécurisé",
-        } : null,
+        escrow: null,
       },
     },
     { status: 201 }
@@ -331,19 +218,19 @@ export async function POST(request: Request) {
 }
 
 export async function GET() {
-  const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
+  const session = await getSession();
   if (!session?.user) {
     return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
   }
 
   // Check if user is an AVS
   const [avsProfile] = await db
-    .select({ id: avsProfiles.id })
+    .select({ id: avsProfiles.id, directoryType: avsProfiles.directoryType })
     .from(avsProfiles)
     .where(eq(avsProfiles.userId, session.user.id))
     .limit(1);
 
-  if (avsProfile) {
+  if (avsProfile && await hasActivePersona(session.user.id, avsProfile.directoryType === "SPECIALIST" ? "SPECIALIST" : "AVS")) {
     const requests = await db
       .select({
         id: avsBookingRequests.id,
@@ -369,7 +256,7 @@ export async function GET() {
       .where(eq(avsBookingRequests.avsProfileId, avsProfile.id))
       .orderBy(desc(avsBookingRequests.createdAt));
 
-    return NextResponse.json({ ok: true, role: "AVS", requests });
+    return NextResponse.json({ ok: true, role: avsProfile.directoryType, requests });
   }
 
   // Otherwise return parent's requests with Escrow details

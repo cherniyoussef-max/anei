@@ -328,7 +328,7 @@ export async function submitLearningAttempt(
         .innerJoin(lessons, eq(lessonProgress.lessonId, lessons.id))
         .where(and(eq(lessonProgress.enrollmentId, attempt.enrollmentId), eq(lessonProgress.completed, true)));
 
-      if (totalLessons === 0 || doneLessons >= totalLessons) {
+      if (assessment.moduleId === null && (totalLessons === 0 || doneLessons >= totalLessons)) {
         courseCompleted = true;
         await tx
           .update(enrollments)
@@ -438,7 +438,7 @@ export async function submitLearningAttempt(
   // Zero-Trust LMS-to-AVS certification: automatically grant accredited AVS status if score >= 80%
   if (
     result.kind === "ok" &&
-    !result.idempotent &&
+    result.courseCompleted &&
     result.attempt.passed &&
     typeof result.attempt.percentage === "number" &&
     result.attempt.percentage >= 80 &&

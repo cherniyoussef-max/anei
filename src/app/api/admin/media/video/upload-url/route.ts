@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getAdminSessionFor, adminMutationRateLimit } from "@/server/auth/admin";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
+import { cloudflareStreamConfigured } from "@/server/env";
 import { createDirectUploadSession } from "@/server/media/cloudflare-stream";
 import { logger } from "@/server/security/logger";
 
@@ -36,15 +37,14 @@ export async function POST(request: Request) {
     );
   }
 
-  let body = {};
-  try {
-    body = (await readLimitedJson(request)) || {};
-  } catch {
-    // optional payload
+  const parsed = uploadPayloadSchema.safeParse(await readLimitedJson(request).catch(() => null));
+  if (!parsed.success || (parsed.data.mimeType && !parsed.data.mimeType.startsWith("video/"))) {
+    return NextResponse.json({ error: "INVALID_VIDEO_UPLOAD" }, { status: 400, headers: noStore });
   }
-
-  const parsed = uploadPayloadSchema.safeParse(body);
-  const data = parsed.success ? parsed.data : {};
+  const data = parsed.data;
+  if (cloudflareStreamConfigured && (data.fileSizeBytes ?? 0) > 200 * 1_000_000) {
+    return NextResponse.json({ error: "STREAM_DIRECT_UPLOAD_TOO_LARGE" }, { status: 413, headers: noStore });
+  }
 
   try {
     const sessionResult = await createDirectUploadSession({

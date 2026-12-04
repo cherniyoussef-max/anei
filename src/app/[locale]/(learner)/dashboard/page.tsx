@@ -8,6 +8,8 @@ import { personaPortalPath, type Persona } from "@/modules/personas/domain/permi
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/server/db";
 import { avsBookingRequests, avsProfiles } from "@/server/db/schema";
+import Link from "next/link";
+import { BookingNotifications } from "@/components/practitioner/BookingNotifications";
 import { StudentDashboard } from "@/components/student/StudentDashboard";
 import { getLearnerDailyReviewSummary } from "@/server/queries/learning-experience";
 
@@ -36,9 +38,10 @@ export default async function DashboardPage({
   if (!isAdmin) {
     const memberships = await getUserPersonas(session.user.id);
     const primary = memberships.find((row) => row.isPrimary);
-    if (primary && primary.persona !== "STUDENT") {
-      if (primary.status === "ACTIVE") redirect(`/${locale}${personaPortalPath[primary.persona as Persona]}`);
-      redirect(`/${locale}/pending-review`);
+    const approvedLearnerView = search?.view === "learner" && memberships.some(row => row.persona === "STUDENT" && row.status === "ACTIVE");
+    if (primary && primary.status !== "ACTIVE" && !approvedLearnerView) redirect(`/${locale}/pending-review`);
+    if (primary && primary.persona !== "STUDENT" && !approvedLearnerView) {
+      redirect(`/${locale}${personaPortalPath[primary.persona as Persona]}`);
     }
   }
 
@@ -74,7 +77,7 @@ export default async function DashboardPage({
     getLearnerDailyReviewSummary(session.user.id),
   ]);
 
-  const continueRow = data.enrollmentRows.find(({ enrollment }) => enrollment.progressPercent < 100) ?? data.enrollmentRows[0];
+  const continueRow = data.enrollmentRows.find(({ enrollment }) => enrollment.progressPercent < 100);
   const averageProgress = data.enrollmentRows.length
     ? Math.round(data.enrollmentRows.reduce((total, row) => total + row.enrollment.progressPercent, 0) / data.enrollmentRows.length)
     : 0;
@@ -96,8 +99,10 @@ export default async function DashboardPage({
         const currentModule = currentLesson ? activeCourseData.modules.find((m) => m.id === currentLesson.moduleId) : null;
         const totalLessonsCount = activeCourseData.lessons.length;
         const completedLessonsCount = completedSet.size;
-        const remainingCount = Math.max(0, totalLessonsCount - completedLessonsCount);
-        const remainingMinutes = remainingCount > 0 ? remainingCount * 12 : undefined;
+        const remainingSeconds = activeCourseData.lessons
+          .filter(lesson => !completedSet.has(lesson.id))
+          .reduce((total, lesson) => total + lesson.durationSeconds, 0);
+        const remainingMinutes = remainingSeconds > 0 ? Math.ceil(remainingSeconds / 60) : undefined;
 
         activeDetails = {
           moduleTitle: currentModule ? (ar ? currentModule.titleAr : currentModule.titleFr) : undefined,
@@ -113,6 +118,9 @@ export default async function DashboardPage({
   }
 
   return (
+    <>
+      {parentBookings.length > 0 && <Link className="inline-flex min-h-11 items-center px-4 text-sm font-semibold underline" href={`/${locale}/mes-rendez-vous`}>{ar ? "مواعيدي" : "Mes rendez-vous"}</Link>}
+      <BookingNotifications userId={session.user.id} locale={locale} workspace="requester" />
     <StudentDashboard
       locale={locale}
       userName={session.user.name}
@@ -215,5 +223,6 @@ export default async function DashboardPage({
         date: formatDate(certificate.issuedAt, locale),
       }))}
     />
+    </>
   );
 }

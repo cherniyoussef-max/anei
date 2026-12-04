@@ -218,7 +218,8 @@ export async function syncVideoAssetStatus(identifier: { assetId?: string; cloud
           const res = payload.result;
           const state = res.status?.state;
 
-          if (state === "ready") {
+          const progress = res.status?.pctComplete === undefined ? null : Number(res.status.pctComplete);
+          if (state === "ready" && (progress === null || progress >= 100) && (res.duration ?? 0) > 0) {
             const duration = Math.max(1, Math.round(res.duration ?? 0));
             const customerCode = env.CLOUDFLARE_STREAM_CUSTOMER_CODE || "customer";
             const thumbnail =
@@ -245,18 +246,6 @@ export async function syncVideoAssetStatus(identifier: { assetId?: string; cloud
               .where(eq(videoAssets.id, asset.id))
               .returning();
 
-            // Auto-attach to lesson if linked
-            if (updatedAsset.lessonId) {
-              await db
-                .update(lessons)
-                .set({
-                  mediaProvider: "cloudflare_stream",
-                  mediaRef: updatedAsset.cloudflareUid,
-                  durationSeconds: duration,
-                })
-                .where(eq(lessons.id, updatedAsset.lessonId));
-            }
-
             return {
               asset: updatedAsset,
               isReady: true,
@@ -267,7 +256,7 @@ export async function syncVideoAssetStatus(identifier: { assetId?: string; cloud
             };
           }
 
-          if (state === "inprogress" || state === "queued") {
+          if (state === "inprogress" || state === "queued" || state === "ready") {
             const pct = Math.min(99, Math.max(5, Math.round(Number(res.status?.pctComplete) || 50)));
             const [updatedAsset] = await db
               .update(videoAssets)
@@ -461,40 +450,14 @@ export async function generateSignedPlaybackToken(
     };
   }
 
-  // Local Dev Fallback Engine: resolve asset from database if present
-  const exp = Math.floor(Date.now() / 1000) + expiresInSeconds;
-  let resolvedUrl = "/demo/video.mp4";
-  try {
-    const [asset] = await db
-      .select({ playbackHlsUrl: videoAssets.playbackHlsUrl })
-      .from(videoAssets)
-      .where(eq(videoAssets.cloudflareUid, cloudflareUid))
-      .limit(1);
-    if (asset?.playbackHlsUrl && asset.playbackHlsUrl.trim()) {
-      resolvedUrl = asset.playbackHlsUrl;
-    }
-  } catch {
-    // ignore lookup error
-  }
-
-  return {
-    provider: "local_dev" as const,
-    token: `local_dev_token_${viewerUserId}`,
-    iframeUrl: "",
-    hlsUrl: resolvedUrl,
-    localUrl: resolvedUrl,
-    expiresAt: new Date(exp * 1000).toISOString(),
-  };
+  throw new MediaConfigurationError("Cloudflare Stream is not configured");
 }
 
 /**
  * Backward-compatible helper for getStreamPlayback
  */
 export async function getStreamPlayback(videoUid: string) {
-  if (!cloudflareStreamConfigured) {
-    return generateSignedPlaybackToken(videoUid, "learner", env.STORAGE_MEDIA_URL_TTL_SECONDS);
-  }
-  if (!isValidStreamUid(videoUid)) throw new MediaProviderError("INVALID_STREAM_UID");
+  if (!cloudflareStreamConfigured) throw new MediaConfigurationError("Cloudflare Stream is not configured");
   return generateSignedPlaybackToken(videoUid, "learner", env.STORAGE_MEDIA_URL_TTL_SECONDS);
 }
 

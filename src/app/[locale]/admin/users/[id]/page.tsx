@@ -88,7 +88,7 @@ export default async function AdminUserDetail({ params, searchParams }: {
           <AdminUserCategorySelect
             userId={id}
             currentCategory={data.user.professional_post_status || data.user.profile_type || "LEARNER"}
-            canEdit={hasAdminPermission(String(session.user.role), "users.manage")}
+            canEdit={hasAdminPermission(String(session.user.role), "personas.manage")}
             locale={locale}
           />
           <AdminUserRole userId={id} role={data.user.role} canEdit={String(session.user.role)==="SUPER_ADMIN"}/>

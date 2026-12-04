@@ -1,4 +1,4 @@
-import { count, eq } from "drizzle-orm";
+import { and, count, eq, isNull, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminSessionFor, adminMutationRateLimit } from "@/server/auth/admin";
@@ -9,6 +9,7 @@ import {
   courses,
   enrollments,
   learningAssessment,
+  learningAttempt,
   learningQuestion,
   learningQuestionOption,
 } from "@/server/db/schema";
@@ -110,45 +111,34 @@ export async function PATCH(
     );
   }
 
-  // If publishing course, ensure course has a valid assessment
-  if (parsed.data.published === true && !parsed.data.finalAssessment) {
-    const [existingAssessment] = await db
-      .select({ id: learningAssessment.id })
-      .from(learningAssessment)
-      .where(eq(learningAssessment.courseId, id.data))
-      .limit(1);
-
-    if (existingAssessment) {
-      const [{ value: questionCount }] = await db
-        .select({ value: count() })
-        .from(learningQuestion)
-        .where(eq(learningQuestion.assessmentId, existingAssessment.id));
-
-      if (questionCount === 0) {
-        return NextResponse.json(
-          {
-            error: "ASSESSMENT_QCM_REQUIRED",
-            message:
-              "Chaque formation doit obligatoirement inclure un QCM d'évaluation finale chronométré avec au moins 1 question avant d'être publiée.",
-          },
-          { status: 400 }
-        );
-      }
-    } else {
-      return NextResponse.json(
-        {
-          error: "ASSESSMENT_QCM_REQUIRED",
-          message:
-            "Chaque formation doit obligatoirement inclure un QCM d'évaluation finale chronométré avant d'être enregistrée ou publiée.",
-        },
-        { status: 400 }
-      );
-    }
-  }
-
   const { coverImageObjectKey, finalAssessment, ...rest } = parsed.data;
 
   const course = await db.transaction(async (tx) => {
+    const [current] = await tx.select().from(courses).where(eq(courses.id, id.data)).for("update");
+    if (!current) return { error: "NOT_FOUND" } as const;
+    const accreditationChanged =
+      (rest.qualifiesForProfessionalPromotion !== undefined && rest.qualifiesForProfessionalPromotion !== current.qualifiesForProfessionalPromotion)
+      || (rest.qualifyingTargetType !== undefined && rest.qualifyingTargetType !== current.qualifyingTargetType)
+      || (rest.qualifyingTargetCategory !== undefined && rest.qualifyingTargetCategory !== current.qualifyingTargetCategory);
+    if (accreditationChanged && session.user.role !== "SUPER_ADMIN") return { error: "ACCREDITATION_FORBIDDEN" } as const;
+
+    const [existingAssessment] = await tx.select({ id: learningAssessment.id, published: learningAssessment.published })
+      .from(learningAssessment).where(and(eq(learningAssessment.courseId, id.data), isNull(learningAssessment.moduleId)))
+      .orderBy(learningAssessment.createdAt).limit(1);
+    if (existingAssessment && (finalAssessment || rest.published === true)) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${existingAssessment.id}, 0))`);
+    }
+    if (existingAssessment && finalAssessment) {
+      const [attempt] = await tx.select({ id: learningAttempt.id }).from(learningAttempt)
+        .where(eq(learningAttempt.assessmentId, existingAssessment.id)).limit(1);
+      if (attempt) return { error: "ASSESSMENT_HAS_ATTEMPTS" } as const;
+    }
+    if (rest.published === true && !finalAssessment) {
+      const [question] = existingAssessment?.published ? await tx.select({ id: learningQuestion.id }).from(learningQuestion)
+        .where(eq(learningQuestion.assessmentId, existingAssessment.id)).limit(1) : [];
+      if (!question) return { error: "ASSESSMENT_QCM_REQUIRED" } as const;
+    }
+
     const update = {
       ...rest,
       ...(coverImageObjectKey !== undefined
@@ -163,16 +153,10 @@ export async function PATCH(
       .where(eq(courses.id, id.data))
       .returning();
 
-    if (!updatedCourse) return null;
+    if (!updatedCourse) return { error: "NOT_FOUND" } as const;
 
     // If final assessment payload is provided, upsert assessment and questions
     if (finalAssessment) {
-      const [existingAssessment] = await tx
-        .select({ id: learningAssessment.id })
-        .from(learningAssessment)
-        .where(eq(learningAssessment.courseId, id.data))
-        .limit(1);
-
       let assessmentId: string;
       if (existingAssessment) {
         assessmentId = existingAssessment.id;
@@ -182,6 +166,7 @@ export async function PATCH(
             timeLimitSeconds: finalAssessment.timeLimitMinutes * 60,
             passingScore: finalAssessment.passingScorePercent,
             revealAnswersAfterPass: finalAssessment.revealAnswersAfterPass,
+            ...(rest.published === true ? { published: true } : {}),
             updatedAt: new Date(),
           })
           .where(eq(learningAssessment.id, assessmentId));
@@ -241,13 +226,16 @@ export async function PATCH(
       action: "course.update",
       entityType: "course",
       entityId: id.data,
-      metadata: parsed.data,
+      metadata: { changedFields: Object.keys(rest), finalAssessmentChanged: Boolean(finalAssessment) },
     });
 
     return updatedCourse;
   });
 
-  if (!course) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  if ("error" in course) {
+    const status = course.error === "NOT_FOUND" ? 404 : course.error === "ACCREDITATION_FORBIDDEN" ? 403 : 409;
+    return NextResponse.json({ error: course.error }, { status });
+  }
 
   // Auto-sync syndicated actualités news post
   await syncCourseToActualites(course.id, {

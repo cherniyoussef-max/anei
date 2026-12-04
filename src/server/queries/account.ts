@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, lt, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   appointment,
@@ -206,8 +206,8 @@ export async function getLearningCourse(userId: string, slug: string) {
   const resolvedLessons = env.STORAGE_PROVIDER === "s3-compatible"
     ? await Promise.all(courseLessons.map(async (lesson) => ({
         ...lesson,
-        videoUrl: lesson.videoUrl && !/^(?:https?:\/\/|\/)/.test(lesson.videoUrl) ? await signedMediaUrl(lesson.videoUrl) : lesson.videoUrl,
-        documentUrl: lesson.documentUrl && !/^(?:https?:\/\/|\/)/.test(lesson.documentUrl) ? await signedMediaUrl(lesson.documentUrl) : lesson.documentUrl,
+        videoUrl: lesson.videoUrl && !/^(?:https?:\/\/|\/)/.test(lesson.videoUrl) ? await signedMediaUrl(lesson.videoUrl).catch(() => null) : lesson.videoUrl,
+        documentUrl: lesson.documentUrl && !/^(?:https?:\/\/|\/)/.test(lesson.documentUrl) ? await signedMediaUrl(lesson.documentUrl).catch(() => null) : lesson.documentUrl,
       })))
     : courseLessons;
   const attempts = assessments.length ? await db.select().from(learningAttempt)
@@ -251,19 +251,19 @@ export async function getLearningCourses(userId: string) {
  */
 export async function getLessonForPlayback(userId: string | null, lessonId: string) {
   const [row] = await db
-    .select({ lesson: lessons, courseId: courses.id })
+    .select({ lesson: lessons, courseId: courses.id, published: courses.published })
     .from(lessons)
     .innerJoin(courses, eq(lessons.courseId, courses.id))
     .where(eq(lessons.id, lessonId))
     .limit(1);
   if (!row) return null;
-  if (row.lesson.preview) return { lesson: row.lesson, entitled: true };
+  if (row.lesson.preview && row.published) return { lesson: row.lesson, entitled: true };
   if (!userId) return { lesson: row.lesson, entitled: false };
 
   const [enrollment] = await db
     .select({ id: enrollments.id })
     .from(enrollments)
-    .where(and(eq(enrollments.userId, userId), eq(enrollments.courseId, row.courseId)))
+    .where(and(eq(enrollments.userId, userId), eq(enrollments.courseId, row.courseId), inArray(enrollments.status, ["active", "completed"])))
     .limit(1);
   return { lesson: row.lesson, entitled: Boolean(enrollment) };
 }
@@ -279,14 +279,8 @@ export async function getPurchasedResourceForDownload(userId: string, resourceId
   return row?.resource;
 }
 
-/**
- * Fetch all AVS bookings for a learner / parent, scoped strictly to their authenticated userId or verified email.
- */
-export async function getLearnerAvsBookings(userId: string, userEmail?: string | null) {
-  const condition = userEmail
-    ? or(eq(avsBookingRequests.parentUserId, userId), eq(avsBookingRequests.parentEmail, userEmail))
-    : eq(avsBookingRequests.parentUserId, userId);
-
+/** List appointment requests owned by the current account. */
+export async function getLearnerAvsBookings(userId: string) {
   return db
     .select({
       id: avsBookingRequests.id,
@@ -320,13 +314,13 @@ export async function getLearnerAvsBookings(userId: string, userEmail?: string |
       avsSpecialtyAr: avsProfiles.specialtyAr,
       avsCityFr: avsProfiles.cityFr,
       avsCityAr: avsProfiles.cityAr,
-      avsPhone: avsProfiles.phone,
+      avsPhone: sql<string | null>`case when ${avsProfiles.showPhonePublicly} then coalesce(${avsProfiles.contactPhone}, ${avsProfiles.phone}) end`,
       avsSlug: avsProfiles.slug,
       avsAvatarUrl: avsProfiles.image,
       directoryType: avsProfiles.directoryType,
     })
     .from(avsBookingRequests)
     .innerJoin(avsProfiles, eq(avsBookingRequests.avsProfileId, avsProfiles.id))
-    .where(condition)
+    .where(eq(avsBookingRequests.parentUserId, userId))
     .orderBy(desc(avsBookingRequests.createdAt));
 }

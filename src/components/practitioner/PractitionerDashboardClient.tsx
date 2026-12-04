@@ -18,12 +18,11 @@ export interface PractitionerBookingItem {
   requestedTimeSlot: string;
   meetingType: string;
   paymentMode: string;
+  paymentStatus: string;
   platformCommissionPercent: number;
   amountMillimes: number;
   netPractitionerPayoutMillimes: number;
   status: string;
-  escrowStatus: string;
-  liveSessionId: string | null;
   practitionerNotes?: string | null;
   createdAt: Date | string;
 }
@@ -53,22 +52,7 @@ export type PractitionerDashboardClientProps = {
     acceptedModalities?: string;
     availableLocationsText?: string;
     weeklySchedule?: Record<string, { enabled: boolean; slots: string[] }>;
-    certified?: boolean;
-    uniqueIdentifier?: string | null;
-    verificationStatus?: string | null;
-    verifiedAt?: Date | string | null;
-    educationLevel?: string | null;
-    specialtiesJson?: string[] | null;
-    methodsJson?: string[] | null;
-    coveredSchoolsOrZones?: string | null;
-    certifications?: Array<{
-      id: string;
-      courseTitleFr: string;
-      courseTitleAr: string;
-      scorePercent: number;
-      certificateHash: string;
-      issuedAt: Date | string;
-    }>;
+
   };
   initialBookings: PractitionerBookingItem[];
 };
@@ -152,6 +136,7 @@ export function PractitionerDashboardClient({
   const [profileMsg, setProfileMsg] = useState("");
   const [savingAvailability, setSavingAvailability] = useState(false);
   const [availabilityMsg, setAvailabilityMsg] = useState("");
+  const [bookingError, setBookingError] = useState("");
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
   // Financial Metrics
@@ -159,21 +144,14 @@ export function PractitionerDashboardClient({
   const inPersonCount = bookings.filter((b) => b.meetingType === "IN_PERSON" || b.paymentMode === "PAY_ON_SITE").length;
   const onlineVisioCount = bookings.filter((b) => b.meetingType === "ONLINE" || b.meetingType === "ONLINE_VISIO").length;
 
-  const totalNetEarningsTnd = Math.round(
-    completedBookings.reduce((sum, b) => sum + (b.netPractitionerPayoutMillimes || b.amountMillimes), 0) / 1000
-  );
-
-  const heldInEscrowTnd = Math.round(
-    bookings
-      .filter((b) => b.escrowStatus === "HELD_IN_ESCROW" && b.status !== "DECLINED")
-      .reduce((sum, b) => sum + (b.netPractitionerPayoutMillimes || b.amountMillimes), 0) / 1000
-  );
+  const pendingPayment = bookings.filter(booking => booking.paymentStatus === "PENDING_PAYMENT" && booking.status !== "DECLINED").length;
 
   const pendingBookings = bookings.filter(
     (b) => b.status === "AWAITING_PRACTITIONER_CONFIRMATION" || b.status === "PENDING"
   );
 
   async function handleBookingAction(bookingId: string, action: "CONFIRM" | "DECLINE" | "COMPLETE") {
+    setBookingError("");
     setActionLoadingId(bookingId);
     try {
       const res = await fetch(`/api/practitioner/bookings/${bookingId}`, {
@@ -182,21 +160,10 @@ export function PractitionerDashboardClient({
         body: JSON.stringify({ action }),
       });
       const data = await res.json();
-      if (res.ok && data.ok) {
-        setBookings((prev) =>
-          prev.map((b) =>
-            b.id === bookingId
-              ? {
-                  ...b,
-                  status: data.booking.status,
-                  escrowStatus: data.booking.escrowStatus,
-                }
-              : b
-          )
-        );
-      }
+      if (!res.ok || !data.ok) throw new Error(data.error);
+      setBookings(previous => previous.map(booking => booking.id === bookingId ? { ...booking, status: data.booking.status } : booking));
     } catch {
-      // Keep state
+      setBookingError(ar ? "تعذّر تحديث الموعد. أعد تحميل الصفحة وحاول مجددًا." : "Le rendez-vous n’a pas pu être mis à jour. Actualisez la page et réessayez.");
     } finally {
       setActionLoadingId(null);
     }
@@ -316,102 +283,22 @@ export function PractitionerDashboardClient({
 
   return (
     <div className="space-y-8" dir={ar ? "rtl" : "ltr"}>
-      {/* Zero-Trust Accreditation Banner */}
-      {profile.verificationStatus === "CERTIFIED_ACTIVE" || profile.certified ? (
-        <div className="bg-gradient-to-r from-emerald-950 via-[#0D3B2E] to-[#124233] text-white rounded-3xl p-6 sm:p-7 shadow-md border border-emerald-800/60 relative overflow-hidden">
-          <div className="absolute top-0 end-0 -mt-8 -me-8 w-48 h-48 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative">
-            <div className="flex items-start gap-4">
-              <span className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 flex items-center justify-center flex-none">
-                <Icon name="award" size={24} />
-              </span>
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                    {ar ? "اعتماد رسمي نشط" : "Habilitation Active — Zéro-Trust"}
-                  </span>
-                  {profile.uniqueIdentifier && (
-                    <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-white/10 text-white border border-white/20" dir="ltr">
-                      ID : {profile.uniqueIdentifier}
-                    </span>
-                  )}
-                </div>
-                <h2 className="text-lg sm:text-xl font-bold font-editorial-serif text-white">
-                  {ar ? "ملف مهني معتمد رسمياً لدى الأكاديمية الوطنية" : "Profil Professionnel Agréé & Validé par l'Académie"}
-                </h2>
-                <p className="text-xs sm:text-sm text-emerald-100/80 max-w-2xl leading-relaxed">
-                  {ar
-                    ? "لقد اجتزت بنجاح التقييمات المعيارية للأكاديمية (علامة 80% فما فوق). ملفك يظهر مع شارة التحقق الرسمية في الدليل العام ويضمن كفاءتك أمام الأولياء والمدارس."
-                    : "Votre accréditation Zero-Trust est active suite à votre réussite aux évaluations certifiantes (score ≥ 80%). Vos compétences sont garanties auprès des familles et établissements scolaires."}
-                </p>
-                {profile.certifications && profile.certifications.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-1 text-[11px] text-emerald-200">
-                    <span className="font-semibold text-white/90">
-                      {ar ? "المسارات المعتمدة :" : "Certifications :"}
-                    </span>
-                    {profile.certifications.map((c) => (
-                      <span key={c.id} className="px-2 py-0.5 rounded-md bg-emerald-900/60 border border-emerald-700/50">
-                        {ar ? c.courseTitleAr : c.courseTitleFr} ({c.scorePercent}%)
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 flex-none">
-              <Link
-                href={`/${locale}/certificats/${profile.uniqueIdentifier || profile.id}`}
-                className="py-2.5 px-4 rounded-xl bg-white hover:bg-emerald-50 text-emerald-950 text-xs font-bold transition-all shadow-sm inline-flex items-center gap-2"
-              >
-                <Icon name="check" size={14} className="text-emerald-700" />
-                <span>{ar ? "معاينة وتحميل الشهادة الرسمية" : "Voir mon certificat officiel"}</span>
-              </Link>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="bg-amber-50 rounded-3xl p-6 border border-amber-200 text-amber-950 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <span className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center flex-none font-bold text-lg">
-              !
-            </span>
-            <div className="space-y-1">
-              <h3 className="font-bold text-sm text-amber-950">
-                {ar ? "الاعتماد المهني في انتظار استكمال التقييم" : "Habilitation en attente de formation certifiante"}
-              </h3>
-              <p className="text-xs text-amber-900/80 max-w-2xl leading-relaxed">
-                {ar
-                  ? "للحصول على معرّفك الفريد (ID) وشارة الاعتماد الرسمي في الدليل، أكمل تكويناً معتمداً (طيف التوحد، صعوبات التعلم أو المرجعية البيداغوجية) مع نتيجة 80% على الأقل في الاختبار النهائي."
-                  : "Pour obtenir votre Identifiant Unique infalsifiable et arborer le badge 'Certifié ANEI' dans l'annuaire national, complétez une formation qualifiante (TSA, TDAH, Troubles DYS ou Référentiel AVS) avec au moins 80% au QCM final."}
-              </p>
-            </div>
-          </div>
-          <Link
-            href={`/${locale}/formations`}
-            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors inline-flex items-center gap-1.5 flex-none"
-          >
-            <span>{ar ? "استكشاف التكوينات المؤهلة" : "Accéder aux formations qualifiantes"}</span>
-            <Icon name="arrow" size={13} className="directional-icon" />
-          </Link>
-        </div>
-      )}
-
+      {bookingError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{bookingError}</p>}
       {/* Top Header */}
       <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 sm:p-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-6">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-[#082D55] text-xs font-bold mb-2">
               <Icon name="check" size={13} />
-              <span>{profile.directoryType === "SPECIALIST" ? (ar ? "فضاء الأخصائي المعتمد" : "Console Praticien Agréé") : (ar ? "فضاء المرافق المدرسي" : "Console AVS Certifié")}</span>
+              <span>{profile.directoryType === "SPECIALIST" ? (ar ? "فضاء الأخصائي" : "Espace spécialiste") : (ar ? "فضاء المرافق المدرسي" : "Espace AVS")}</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
               {profile.displayName}
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
               {ar
-                ? "إدارة مواعيد الاستشارات الحضورية (0% عمولة) والجلسات المرئية المؤمنة تحت الضمان المالي."
-                : "Pilotage de vos consultations en cabinet (0% frais) et téléconsultations sécurisées."}
+                ? "إدارة طلبات الاستشارات الحضورية وعن بعد."
+                : "Consultez vos demandes de rendez-vous en cabinet et à distance."}
             </p>
           </div>
 
@@ -448,31 +335,28 @@ export function PractitionerDashboardClient({
               {onlineVisioCount}
             </div>
             <span className="text-[11px] text-slate-500 font-medium mt-0.5 block">
-              {ar ? "15% عمولة تحت الضمان" : "15% frais de séquestre"}
+              {ar ? "طلبات عن بعد" : "Demandes à distance"}
             </span>
           </div>
 
           <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-100">
             <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
-              {ar ? "إجمالي المقابيض الصافية" : "Gains nets perçus"}
+              {ar ? "الجلسات المكتملة" : "Séances terminées"}
             </span>
             <div className="text-2xl font-bold text-emerald-900 mt-1">
-              {totalNetEarningsTnd} <span className="text-sm font-normal text-emerald-700">DT</span>
+              {completedBookings.length}
             </div>
-            <span className="text-[11px] text-emerald-700 font-medium mt-0.5 block">
-              {ar ? "حصص مكتملة" : `${completedBookings.length} séance(s) validée(s)`}
-            </span>
           </div>
 
           <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-100">
             <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-              {ar ? "تحت الضمان (Séquestre)" : "Fonds sous séquestre"}
+              {ar ? "الدفع قيد الانتظار" : "Paiement en attente"}
             </span>
             <div className="text-2xl font-bold text-amber-900 mt-1">
-              {heldInEscrowTnd} <span className="text-sm font-normal text-amber-700">DT</span>
+              {pendingPayment}
             </div>
             <span className="text-[11px] text-amber-700 font-medium mt-0.5 block">
-              {ar ? "يُصرَف فور إنهاء الحصة" : "Déblocage après séance"}
+              {ar ? "طلبات تحتاج إلى تحقق الدفع" : "Demandes en attente de paiement"}
             </span>
           </div>
         </div>
@@ -483,7 +367,7 @@ export function PractitionerDashboardClient({
         <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center font-bold text-lg shrink-0 shadow-xs">
-              ⏳
+              <Icon name="calendar" size={18} />
             </div>
             <div>
               <h3 className="text-sm sm:text-base font-bold text-amber-950">
@@ -580,6 +464,7 @@ export function PractitionerDashboardClient({
                 const isPending =
                   booking.status === "AWAITING_PRACTITIONER_CONFIRMATION" || booking.status === "PENDING";
                 const isLoading = actionLoadingId === booking.id;
+                const paymentPending = booking.paymentStatus === "PENDING_PAYMENT";
 
                 return (
                   <div
@@ -667,7 +552,8 @@ export function PractitionerDashboardClient({
                         <div className="text-xs text-slate-500">
                           {booking.paymentMode === "PAY_ON_SITE"
                             ? ar ? "الدفع مباشر على عين المكان" : "Paiement direct sur place"
-                            : ar ? "تحت الضمان (Séquestre)" : "Paiement sous séquestre"}
+                            : paymentPending ? ar ? "الدفع قيد الانتظار" : "Paiement en attente"
+                              : ar ? "دفع عبر المنصة" : "Paiement via la plateforme"}
                         </div>
                         <div className="text-base font-bold text-slate-900">
                           {Math.round((booking.netPractitionerPayoutMillimes || booking.amountMillimes) / 1000)} DT net
@@ -680,7 +566,7 @@ export function PractitionerDashboardClient({
                           <>
                             <button
                               type="button"
-                              disabled={isLoading}
+                              disabled={isLoading || paymentPending}
                               onClick={() => handleBookingAction(booking.id, "CONFIRM")}
                               className="py-2 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-all disabled:opacity-50"
                             >
@@ -702,17 +588,6 @@ export function PractitionerDashboardClient({
                         {/* Actions for CONFIRMED requests */}
                         {isConfirmed && (
                           <>
-                            {isOnline && (
-                              <a
-                                href={`https://meet.jit.si/anei-visio-${booking.id.slice(0, 8)}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="py-2 px-3.5 bg-[#082D55] hover:bg-[#0E3B6C] text-white text-xs font-bold rounded-xl shadow-2xs flex items-center gap-1.5 transition-all"
-                              >
-                                <Icon name="video" size={13} />
-                                <span>{ar ? "دخول قاعة الفيديو" : "Rejoindre la visio"}</span>
-                              </a>
-                            )}
                             <button
                               type="button"
                               disabled={isLoading}
@@ -721,14 +596,6 @@ export function PractitionerDashboardClient({
                             >
                               <Icon name="check" size={13} />
                               <span>{ar ? "تأكيد إتمام الحصة" : "Séance effectuée"}</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isLoading}
-                              onClick={() => handleBookingAction(booking.id, "DECLINE")}
-                              className="py-2 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition-all disabled:opacity-50"
-                            >
-                              <span>{ar ? "إلغاء" : "Annuler"}</span>
                             </button>
                           </>
                         )}
@@ -999,7 +866,7 @@ export function PractitionerDashboardClient({
 
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                {ar ? "سعر الاستشارة المرئية (DT) — 15% ضمان" : "Tarif Téléconsultation Visio (DT) — 15% séquestre"}
+                {ar ? "سعر الاستشارة المرئية (د.ت)" : "Tarif de téléconsultation (DT)"}
               </label>
               <input
                 type="number"

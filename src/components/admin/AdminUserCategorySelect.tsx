@@ -24,9 +24,9 @@ export function AdminUserCategorySelect({
 
   // Normalize currentCategory
   const normalizedCategory: UserCategory =
-    currentCategory === "AVS" || currentCategory === "APPROVED_AVS"
+    currentCategory.toUpperCase() === "AVS" || currentCategory === "APPROVED_AVS"
       ? "AVS"
-      : currentCategory === "SPECIALIST" || currentCategory === "APPROVED_SPECIALIST"
+      : currentCategory.toUpperCase() === "SPECIALIST" || currentCategory === "APPROVED_SPECIALIST"
       ? "SPECIALIST"
       : "LEARNER";
 
@@ -84,7 +84,9 @@ export function AdminUserCategorySelect({
         setTimeout(() => setFeedback(null), 3000);
       } else {
         const err = await res.json().catch(() => ({}));
-        setFeedback(err.message || (ar ? "فشل التحديث" : "Échec"));
+        setFeedback(err.error === "CERTIFICATION_REQUIRED"
+          ? ar ? "يلزم نجاح المترشح والحصول على شهادة AVS." : "Une certification AVS est requise."
+          : ar ? "فشل التحديث" : "Échec de la mise à jour.");
         setTimeout(() => setFeedback(null), 4000);
       }
     } catch {

@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/server/db";
 import { avsProfiles } from "@/server/db/schema";
-import { auth } from "@/server/auth";
+import { getSession } from "@/server/auth/session";
+import { hasActivePersona } from "@/server/queries/personas";
+import { isImpersonationActive } from "@/server/auth/impersonation";
 import { consumeRateLimit, requestFingerprint } from "@/server/security/rate-limit";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
@@ -34,15 +36,17 @@ const profileSchema = z.object({
 });
 
 export async function GET() {
-  const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
+  const session = await getSession();
   if (!session?.user) {
     return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
   }
 
+  if (!await hasActivePersona(session.user.id, "AVS")) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+
   const [profile] = await db
     .select()
     .from(avsProfiles)
-    .where(eq(avsProfiles.userId, session.user.id))
+    .where(and(eq(avsProfiles.userId, session.user.id), eq(avsProfiles.directoryType, "AVS")))
     .limit(1);
 
   return NextResponse.json({ ok: true, profile: profile ?? null });
@@ -61,9 +65,13 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
+  const session = await getSession();
   if (!session?.user) {
     return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
+  }
+
+  if (!await hasActivePersona(session.user.id, "AVS") || await isImpersonationActive(await headers())) {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
 
   const body = await readLimitedJson(request).catch(() => null);
@@ -75,7 +83,7 @@ export async function PATCH(request: Request) {
   const [existing] = await db
     .select()
     .from(avsProfiles)
-    .where(eq(avsProfiles.userId, session.user.id))
+    .where(and(eq(avsProfiles.userId, session.user.id), eq(avsProfiles.directoryType, "AVS")))
     .limit(1);
 
   const hourlyRateMillimes = parsed.data.hourlyRateTnd !== undefined ? Math.round(parsed.data.hourlyRateTnd * 1000) : undefined;
@@ -121,7 +129,7 @@ export async function PATCH(request: Request) {
         userId: session.user.id,
         slug,
         certified: false,
-        visible: true,
+        visible: false,
       })
       .returning();
   }

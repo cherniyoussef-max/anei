@@ -10,9 +10,6 @@ export type QuizQuestionItem = {
   promptAr: string;
   type: string;
   options: Array<{ id: string; textFr: string; textAr: string }>;
-  correctOptionIds: string[];
-  explanationFr: string;
-  explanationAr: string;
   timestampSeconds: number | null;
   position: number;
 };
@@ -46,7 +43,8 @@ export function LessonValidationQuiz({
   onPassed,
 }: LessonValidationQuizProps) {
   const isAr = locale === "ar";
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string>>({});
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string[]>>({});
+  const [error, setError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<{
     scorePercentage: number;
@@ -60,45 +58,44 @@ export function LessonValidationQuiz({
     addedToReviewQueueCount: number;
   } | null>(null);
 
-  const handleSelectOption = (questionId: string, optionId: string) => {
-    if (result) return; // locked after submission until retry
-    setSelectedAnswers((prev) => ({ ...prev, [questionId]: optionId }));
+  const handleSelectOption = (question: QuizQuestionItem, optionId: string) => {
+    if (result || submitting) return;
+    setSelectedAnswers(previous => {
+      const selected = previous[question.id] ?? [];
+      const next = question.type !== "MULTIPLE_CHOICE" ? [optionId]
+        : selected.includes(optionId) ? selected.filter(id => id !== optionId) : [...selected, optionId];
+      return { ...previous, [question.id]: next };
+    });
   };
 
   const handleSeekVideo = (seconds: number) => {
     window.dispatchEvent(new CustomEvent("anei:seek-video", { detail: { seconds } }));
   };
 
-  const allAnswered = questions.every((q) => Boolean(selectedAnswers[q.id]));
+  const allAnswered = questions.every((q) => Boolean(selectedAnswers[q.id]?.length));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!allAnswered || submitting) return;
 
+    setError(false);
     setSubmitting(true);
     try {
-      // Map responses to array format expected by endpoint
-      const formattedResponses: Record<string, string[]> = {};
-      for (const [qId, optId] of Object.entries(selectedAnswers)) {
-        formattedResponses[qId] = [optId];
-      }
-
       const res = await fetch("/api/learning/quiz-attempt", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           lessonId,
-          responses: formattedResponses,
+          responses: selectedAnswers,
         }),
       });
 
-      if (res.ok) {
-        const json = await res.json();
-        setResult(json);
-        if (json.passed && onPassed) {
-          onPassed();
-        }
-      }
+      if (!res.ok) throw new Error("QUIZ_SUBMISSION_FAILED");
+      const json = await res.json();
+      setResult(json);
+      if (json.passed) onPassed?.();
+    } catch {
+      setError(true);
     } finally {
       setSubmitting(false);
     }
@@ -199,11 +196,14 @@ export function LessonValidationQuiz({
 
       {/* Questions Form */}
       <form onSubmit={handleSubmit} className="space-y-6">
+        {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+          {isAr ? "تعذّر إرسال الإجابات. حاول مرة أخرى." : "L’envoi des réponses a échoué. Réessayez."}
+        </p>}
         {questions.map((question, qIdx) => {
           const prompt = isAr ? question.promptAr : question.promptFr;
           const qResult = result?.questionResults[question.id];
           const isCorrect = qResult?.isCorrect;
-          const userSelectedOption = selectedAnswers[question.id];
+          const userSelectedOptions = selectedAnswers[question.id] ?? [];
 
           return (
             <div
@@ -248,38 +248,36 @@ export function LessonValidationQuiz({
               <div className="space-y-2 ps-0 sm:ps-8">
                 {question.options.map((opt) => {
                   const optText = isAr ? opt.textAr : opt.textFr;
-                  const isChecked = userSelectedOption === opt.id;
-                  const isThisCorrect = question.correctOptionIds.includes(opt.id);
+                  const isChecked = userSelectedOptions.includes(opt.id);
+                  const isThisCorrect = qResult?.correctOptionIds.includes(opt.id);
 
                   let optionBorder = "border-slate-200 hover:border-[#0056D2] bg-white";
-                  let optionBadge = "bg-slate-100 text-slate-700";
 
                   if (result) {
                     if (isThisCorrect) {
                       optionBorder = "border-emerald-500 bg-emerald-50 text-emerald-950 font-medium";
-                      optionBadge = "bg-emerald-600 text-white";
                     } else if (isChecked && !isThisCorrect) {
                       optionBorder = "border-red-300 bg-red-50 text-red-900";
-                      optionBadge = "bg-red-500 text-white";
                     } else {
                       optionBorder = "border-slate-100 bg-slate-50/50 text-slate-400 opacity-60";
                     }
                   } else if (isChecked) {
                     optionBorder = "border-[#0056D2] bg-[#F0F6FF] text-[#0056D2] font-semibold";
-                    optionBadge = "bg-[#0056D2] text-white";
                   }
 
                   return (
                     <label
                       key={opt.id}
-                      onClick={() => handleSelectOption(question.id, opt.id)}
                       className={`flex items-center gap-3 p-3 rounded-xl border text-xs sm:text-sm cursor-pointer transition-all select-none ${optionBorder}`}
                     >
-                      <span
-                        className={`h-4 w-4 rounded-full border flex items-center justify-center flex-none ${optionBadge}`}
-                      >
-                        {isChecked && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
-                      </span>
+                      <input
+                        type={question.type === "MULTIPLE_CHOICE" ? "checkbox" : "radio"}
+                        name={`quiz-${question.id}`}
+                        checked={isChecked}
+                        onChange={() => handleSelectOption(question, opt.id)}
+                        disabled={Boolean(result) || submitting}
+                        className="size-5 flex-none accent-[#0056D2]"
+                      />
                       <span className="flex-1">{optText}</span>
                     </label>
                   );
@@ -293,7 +291,7 @@ export function LessonValidationQuiz({
                     <strong className="block text-[#0A192F] font-semibold mb-1">
                       {isAr ? "التفسير البيداغوجي والسريري:" : "Explication pédagogique :"}
                     </strong>
-                    {isAr ? question.explanationAr : question.explanationFr}
+                    {isAr ? qResult?.explanationAr : qResult?.explanationFr}
                   </div>
 
                   {question.timestampSeconds !== null && (

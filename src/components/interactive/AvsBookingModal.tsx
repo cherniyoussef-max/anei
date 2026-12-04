@@ -97,22 +97,19 @@ export function AvsBookingModal({
   const [interventionDomain, setInterventionDomain] = useState(avs.domains?.[0] || "");
   const [needDescription, setNeedDescription] = useState("");
   const [parentName, setParentName] = useState<string | null>(null);
-  const [parentEmail, setParentEmail] = useState<string | null>(null);
   const [parentPhone, setParentPhone] = useState<string | null>(null);
   const [parentLocation, setParentLocation] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"CARD_ESCROW" | "FLOUCI" | "ESCROW_SIMULATION">("CARD_ESCROW");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [confirmedBookingId, setConfirmedBookingId] = useState("");
-  const [escrowRef, setEscrowRef] = useState("");
 
   const uPhone = (user as { phone?: string | null })?.phone;
   const uCity = (user as { city?: string | null })?.city;
 
   const effectiveParentName = parentName !== null ? parentName : (user?.name || "");
-  const effectiveParentEmail = parentEmail !== null ? parentEmail : (user?.email || "");
+  const effectiveParentEmail = user?.email ?? "";
   const effectiveParentPhone = parentPhone !== null ? parentPhone : (uPhone || "+216 ");
   const effectiveParentLocation = parentLocation !== null ? parentLocation : (uCity || "");
 
@@ -132,10 +129,10 @@ export function AvsBookingModal({
   if (!isOpen) return null;
 
   const isSpecialist = specialistRateMillimes !== undefined;
-  const paysOnSite = isSpecialist && meetingType === "IN_PERSON";
+  const paysOnSite = meetingType !== "ONLINE";
   const sessionRateTnd = avs.hourlyRateTnd && avs.hourlyRateTnd > 0 ? avs.hourlyRateTnd : 35;
   const baseMillimes = specialistRateMillimes ?? sessionRateTnd * 1000;
-  const feeMillimes = paysOnSite ? 0 : isSpecialist ? Math.round(baseMillimes * 0.15) : Math.round(sessionRateTnd * 0.1) * 1000;
+  const feeMillimes = paysOnSite ? 0 : isSpecialist ? Math.round(baseMillimes * 0.15) : Math.round(baseMillimes * 0.1);
   const amountText = formatMillimes(baseMillimes + feeMillimes, locale);
 
   async function handlePaymentAndSubmit(e: React.FormEvent) {
@@ -157,7 +154,6 @@ export function AvsBookingModal({
         body: JSON.stringify({
           avsProfileId: avs.id,
           parentName: effectiveParentName || "Parent",
-          parentEmail: effectiveParentEmail || "",
           parentPhone: effectiveParentPhone,
           parentLocation: effectiveParentLocation || undefined,
           childName,
@@ -169,7 +165,7 @@ export function AvsBookingModal({
           requestedTimeSlot: selectedSlot,
           meetingType,
           notes,
-          paymentMethod: paysOnSite ? "PAY_ON_SITE" : paymentMethod,
+          paymentMethod: paysOnSite ? "PAY_ON_SITE" : "FLOUCI",
           locale,
         }),
       });
@@ -179,9 +175,13 @@ export function AvsBookingModal({
         if (data.error === "AUTH_REQUIRED") {
           throw new Error(
             ar
-              ? "يجب تسجيل الدخول لحجز موعد مرافقة وتأمين الضمان."
-              : "Connexion requise pour réserver et sécuriser les fonds sous séquestre."
+              ? "سجّل الدخول لإرسال طلب الموعد."
+              : "Connectez-vous pour envoyer votre demande de rendez-vous."
           );
+        }
+        if (data.error === "PRACTITIONER_UNAVAILABLE") {
+          setErrorMessage(ar ? "هذا الممارس لا يستقبل طلبات المواعيد حاليًا." : "Ce praticien ne reçoit pas de demandes de rendez-vous pour le moment.");
+          return;
         }
         if (data.error === "SLOT_UNAVAILABLE" || data.error === "SLOT_ALREADY_BOOKED") {
           throw new Error(ar ? "هذا الموعد غير متاح. اختر توقيتًا آخر." : "Ce créneau n’est pas disponible. Choisissez un autre horaire.");
@@ -190,7 +190,6 @@ export function AvsBookingModal({
       }
 
       setConfirmedBookingId(data.booking.id);
-      setEscrowRef(data.booking.escrow?.reference ?? "");
       setStep(4);
       if (onSuccess) onSuccess();
     } catch (err: unknown) {
@@ -229,7 +228,7 @@ export function AvsBookingModal({
             <div>
               <div className="text-xs uppercase tracking-wider text-blue-100 font-semibold flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-blue-200" />
-                <span>{isSpecialist ? ar ? "موعد مع أخصائي" : "Rendez-vous spécialiste" : ar ? "حجز موعد مع ضمان طرف ثالث ANEI" : "Rendez-vous AVS & Tiers de Confiance ANEI"}</span>
+                <span>{isSpecialist ? ar ? "موعد مع أخصائي" : "Rendez-vous spécialiste" : ar ? "طلب موعد مرافقة" : "Rendez-vous AVS & Tiers de Confiance ANEI"}</span>
               </div>
               <h2 id="booking-modal-title" className="text-lg font-bold break-words !text-white">
                 <bdi>{avs.name}</bdi>
@@ -512,7 +511,7 @@ export function AvsBookingModal({
                         <strong>{formatMillimes(feeMillimes, locale)}</strong>
                       </div>
                     )}
-                    {isSpecialist && !paysOnSite && <p>{ar ? "لا يُخصم أي مبلغ عند إرسال الطلب. يبقى الدفع قيد الانتظار." : "Aucun montant n’est prélevé à l’envoi de la demande. Le paiement reste en attente."}</p>}
+                    {!paysOnSite && <p>{ar ? "لا يُخصم أي مبلغ عند إرسال الطلب. يبقى الدفع قيد الانتظار." : "Aucun montant n’est prélevé à l’envoi de la demande. Le paiement reste en attente."}</p>}
                     <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 pt-2 font-bold">
                       <span>{ar ? "الإجمالي" : "Total"}</span><span>{amountText}</span>
                     </div>
@@ -535,14 +534,14 @@ export function AvsBookingModal({
                     </div>
                     <div>
                       <label htmlFor="avs-booking-parent-email" className="block font-semibold text-slate-700 mb-1">
-                        {ar ? "البريد الإلكتروني *" : "Email de confirmation *"}
+                        {ar ? "بريد الحساب" : "Adresse du compte"}
                       </label>
                       <input
                         type="email"
                         required
                         id="avs-booking-parent-email"
                         value={effectiveParentEmail}
-                        onChange={(e) => setParentEmail(e.target.value)}
+                        readOnly
                         className="w-full p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C] font-medium"
                       />
                     </div>
@@ -573,36 +572,6 @@ export function AvsBookingModal({
                       />
                     </div>
                   </div>
-
-                  {/* Payment Method Selector */}
-                  {!isSpecialist && <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                      {ar ? "طريقة الدفع تحت الضمان" : "Mode de règlement sous séquestre"}
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(
-                        [
-                          { id: "CARD_ESCROW", label: ar ? "بطاقة بنكية" : "Carte Bancaire", icon: "wallet" as const },
-                          { id: "FLOUCI", label: "Flouci", icon: "wallet" as const },
-                          { id: "ESCROW_SIMULATION", label: ar ? "محاكاة فورية" : "Test Séquestre", icon: "check" as const },
-                        ] as const
-                      ).map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => setPaymentMethod(m.id)}
-                          className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                            paymentMethod === m.id
-                              ? "bg-[#1B3A5C] border-[#1B3A5C] text-white shadow-xs"
-                              : "bg-white border-slate-200 hover:border-slate-300 text-slate-700"
-                          }`}
-                        >
-                          <Icon name={m.icon} size={15} />
-                          <span>{m.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>}
 
                   <div>
                     <label htmlFor="avs-booking-notes" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -660,10 +629,6 @@ export function AvsBookingModal({
                   </div>
 
                   <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4 text-xs text-slate-700 max-w-md mx-auto text-start space-y-2">
-                    {escrowRef && <div className="flex justify-between border-b border-slate-200 pb-2">
-                      <span className="text-slate-500">{ar ? "مرجع الطلب" : "Référence"}</span>
-                      <strong className="font-mono text-[#1B3A5C]">{escrowRef}</strong>
-                    </div>}
                     {confirmedBookingId && (
                       <div className="flex justify-between border-b border-slate-200 pb-2 text-[11px] text-slate-500">
                         <span>{ar ? "معرّف الموعد :" : "N° de dossier :"}</span>
@@ -686,11 +651,11 @@ export function AvsBookingModal({
 
                   <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-3">
                     <Link
-                      href={`/${locale}/dashboard`}
+                      href={`/${locale}/mes-rendez-vous`}
                       className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#1B3A5C] hover:bg-[#24476E] text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-xs transition-all"
                     >
                       <Icon name="calendar" size={15} />
-                      <span>{ar ? "عرض في مساحتي (لوحة التحكم)" : "Gérer dans mon espace Parent"}</span>
+                      <span>{ar ? "عرض مواعيدي" : "Voir mes rendez-vous"}</span>
                     </Link>
                     <button
                       type="button"

@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/server/db";
-import { auditLogs, personaMembership, referralCode, referralConversion } from "@/server/db/schema";
+import { auditLogs, avsCertificationsLog, avsProfiles, personaMembership, referralCode, referralConversion } from "@/server/db/schema";
 import {
   defaultStatusFor,
   legacyPersonaFromProfileType,
@@ -92,7 +92,7 @@ export async function ensureStudentPersonaMembership(tx: DbClient, userId: strin
 
 type PersonaMutationResult =
   | { kind: "ok"; from: PersonaStatus | null }
-  | { kind: "not_found" };
+  | { kind: "not_found" | "certification_required" };
 
 type OnboardingPersonaResult = { kind: "ok" } | { kind: "locked" };
 
@@ -176,6 +176,15 @@ export async function adminSetPersonaStatus(
   status: PersonaStatus,
 ): Promise<PersonaMutationResult> {
   return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${targetUserId}))`);
+    if (persona === "AVS" && status === "ACTIVE") {
+      const [proof] = await tx.select({ id: avsCertificationsLog.id }).from(avsCertificationsLog)
+        .innerJoin(avsProfiles, eq(avsProfiles.id, avsCertificationsLog.avsProfileId))
+        .where(and(eq(avsCertificationsLog.userId, targetUserId), eq(avsProfiles.directoryType, "AVS"),
+          eq(avsProfiles.userId, targetUserId), eq(avsProfiles.verificationStatus, "CERTIFIED_ACTIVE")));
+      if (!proof) return { kind: "certification_required" as const };
+    }
+
     const [existing] = await tx
       .select({ status: personaMembership.status })
       .from(personaMembership)
@@ -210,11 +219,12 @@ export async function adminSetPrimaryPersona(actorUserId: string, targetUserId: 
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${targetUserId}))`);
     const [existing] = await tx
-      .select({ id: personaMembership.id })
+      .select({ id: personaMembership.id, status: personaMembership.status })
       .from(personaMembership)
       .where(and(eq(personaMembership.userId, targetUserId), eq(personaMembership.persona, persona)))
       .limit(1);
     if (!existing) return { kind: "not_found" as const };
+    if (existing.status !== "ACTIVE") return { kind: "persona_inactive" as const };
 
     await tx
       .update(personaMembership)

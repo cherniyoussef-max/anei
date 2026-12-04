@@ -1,6 +1,7 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/server/db";
-import { certificates, enrollments, learningAssessment, learningAttempt, lessonProgress, lessons } from "@/server/db/schema";
+import { certificates, enrollments, learningAssessment, learningAttempt, lessonProgress, lessons, courses } from "@/server/db/schema";
+import { checkAndGrantAvsCertification } from "@/server/services/avs-certification-engine";
 import { grantPoints, POINT_VALUES } from "@/server/services/points";
 
 /**
@@ -10,13 +11,14 @@ import { grantPoints, POINT_VALUES } from "@/server/services/points";
  * request forgery from issuing certificates.
  */
 export async function updateLessonProgress(input: { userId: string; lessonId: string; watchedSeconds: number; completed?: boolean }) {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [owned] = await tx
       .select({ enrollment: enrollments, lesson: lessons })
       .from(lessons)
       .innerJoin(enrollments, eq(enrollments.courseId, lessons.courseId))
       .where(and(eq(lessons.id, input.lessonId), eq(enrollments.userId, input.userId), eq(enrollments.status, "active")))
-      .limit(1);
+      .limit(1)
+      .for("update", { of: enrollments });
     if (!owned) throw new Error("LESSON_NOT_ACCESSIBLE");
 
     const [previous] = await tx
@@ -25,14 +27,13 @@ export async function updateLessonProgress(input: { userId: string; lessonId: st
       .where(and(eq(lessonProgress.enrollmentId, owned.enrollment.id), eq(lessonProgress.lessonId, input.lessonId)))
       .limit(1);
 
-    const targetDuration = owned.lesson.durationSeconds || input.watchedSeconds;
-    const bounded = Math.max(0, Math.min(input.watchedSeconds, targetDuration));
-    const watchedSeconds = input.completed
-      ? (targetDuration || 1)
-      : Math.max(previous?.watchedSeconds ?? 0, bounded);
-    const lessonCompleted = Boolean(input.completed) || (owned.lesson.durationSeconds > 0
-      ? watchedSeconds >= Math.ceil(owned.lesson.durationSeconds * 0.9)
-      : Boolean(previous?.completed));
+    const targetDuration = owned.lesson.durationSeconds;
+    const watchedSeconds = Math.max(previous?.watchedSeconds ?? 0,
+      targetDuration > 0 ? Math.min(input.watchedSeconds, targetDuration) : input.watchedSeconds);
+    const hasVideo = owned.lesson.mediaProvider !== "youtube" && Boolean(owned.lesson.videoUrl || owned.lesson.mediaRef);
+    const lessonCompleted = Boolean(previous?.completed) || (hasVideo && targetDuration > 0
+      ? watchedSeconds >= Math.ceil(targetDuration * 0.9)
+      : Boolean(input.completed));
 
     await tx
       .insert(lessonProgress)
@@ -53,34 +54,22 @@ export async function updateLessonProgress(input: { userId: string; lessonId: st
       .innerJoin(lessons, eq(lessonProgress.lessonId, lessons.id))
       .where(and(eq(lessonProgress.enrollmentId, owned.enrollment.id), eq(lessonProgress.completed, true)));
 
-    // Check if the course requires a mandatory published assessment
-    const [publishedAssessment] = await tx
-      .select({ id: learningAssessment.id })
-      .from(learningAssessment)
-      .where(and(eq(learningAssessment.courseId, owned.lesson.courseId), eq(learningAssessment.published, true)))
-      .limit(1);
-
-    let hasPassedAssessment = false;
-    if (publishedAssessment) {
-      const [passedAttempt] = await tx
-        .select({ id: learningAttempt.id })
-        .from(learningAttempt)
-        .where(
-          and(
-            eq(learningAttempt.assessmentId, publishedAssessment.id),
-            eq(learningAttempt.userId, input.userId),
-            eq(learningAttempt.passed, true)
-          )
-        )
-        .limit(1);
-      hasPassedAssessment = Boolean(passedAttempt);
-    }
+    const [course] = await tx.select({ qualifies: courses.qualifiesForProfessionalPromotion, target: courses.qualifyingTargetType })
+      .from(courses).where(eq(courses.id, owned.lesson.courseId));
+    const [finalAssessment] = await tx.select({ id: learningAssessment.id }).from(learningAssessment)
+      .where(and(eq(learningAssessment.courseId, owned.lesson.courseId), eq(learningAssessment.published, true), isNull(learningAssessment.moduleId))).limit(1);
+    const [passedAttempt] = finalAssessment
+      ? await tx.select({ percentage: learningAttempt.percentage }).from(learningAttempt).where(and(
+        eq(learningAttempt.assessmentId, finalAssessment.id), eq(learningAttempt.enrollmentId, owned.enrollment.id),
+        eq(learningAttempt.passed, true),
+      )).orderBy(desc(learningAttempt.percentage)).limit(1)
+      : [];
 
     const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
-    const allLessonsDone = percent === 100;
-    const courseCompleted = allLessonsDone && (!publishedAssessment || hasPassedAssessment);
-    // When all lessons are done but the final assessment is not passed yet, keep progress at 95%
-    const progressPercent = allLessonsDone && publishedAssessment && !hasPassedAssessment ? 95 : percent;
+    const allLessonsDone = done === total && total > 0;
+    const needsFinalAssessment = Boolean(finalAssessment || course?.qualifies);
+    const courseCompleted = allLessonsDone && (!needsFinalAssessment || Boolean(passedAttempt));
+    const progressPercent = courseCompleted ? 100 : allLessonsDone ? 95 : Math.min(99, percent);
 
     await tx
       .update(enrollments)
@@ -108,6 +97,14 @@ export async function updateLessonProgress(input: { userId: string; lessonId: st
       }
     }
 
-    return { percent: progressPercent, lessonCompleted, courseCompleted, certificateCode };
+    return {
+      response: { percent: progressPercent, lessonCompleted, courseCompleted, certificateCode },
+      professionalGrade: courseCompleted && course?.qualifies && course.target === "AVS" ? passedAttempt?.percentage : null,
+      courseId: owned.lesson.courseId,
+    };
   });
+  if (typeof result.professionalGrade === "number" && result.professionalGrade >= 80) {
+    await checkAndGrantAvsCertification(input.userId, result.courseId, result.professionalGrade);
+  }
+  return result.response;
 }

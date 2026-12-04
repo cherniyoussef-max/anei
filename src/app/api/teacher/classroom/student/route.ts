@@ -4,7 +4,8 @@ import { z } from "zod";
 import { eq, and } from "drizzle-orm";
 import { db } from "@/server/db";
 import { teacherClassroomStudents } from "@/server/db/schema";
-import { auth } from "@/server/auth";
+import { getSession } from "@/server/auth/session";
+import { hasActivePersona } from "@/server/queries/personas";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import { isImpersonationActive } from "@/server/auth/impersonation";
@@ -26,9 +27,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "UNTRUSTED_ORIGIN" }, { status: 403 });
   }
 
-  const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
+  const session = await getSession();
   if (!session?.user) {
     return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
+  }
+  if (!(await hasActivePersona(session.user.id, "TEACHER"))) {
+    return NextResponse.json({ ok: false, error: "FORBIDDEN" }, { status: 403 });
   }
 
   if (await isImpersonationActive(await headers())) {
@@ -113,9 +117,12 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ ok: false, error: "UNTRUSTED_ORIGIN" }, { status: 403 });
   }
 
-  const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
+  const session = await getSession();
   if (!session?.user) {
     return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
+  }
+  if (!(await hasActivePersona(session.user.id, "TEACHER"))) {
+    return NextResponse.json({ ok: false, error: "FORBIDDEN" }, { status: 403 });
   }
 
   if (await isImpersonationActive(await headers())) {

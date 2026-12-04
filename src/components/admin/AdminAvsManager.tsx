@@ -145,31 +145,11 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
   // Booking & Escrow Actions
   async function handleBookingAction(
     bookingId: string,
-    action: "release_escrow" | "refund" | "CONFIRMED" | "DECLINED" | "COMPLETED"
+    action: "CONFIRMED" | "DECLINED" | "COMPLETED"
   ) {
-    if (action === "release_escrow") {
-      const confirmRelease = window.confirm(
-        ar
-          ? "هل أنت متأكد من الإفراج عن المبلغ وتحويله لحساب المرافق (AVS)؟"
-          : "Confirmer la libération des fonds séquestrés vers le compte de l'AVS ?"
-      );
-      if (!confirmRelease) return;
-    }
-    if (action === "refund") {
-      const confirmRefund = window.confirm(
-        ar
-          ? "هل أنت متأكد من استرجاع المبلغ بالكامل لحساب الولي؟"
-          : "Confirmer le remboursement intégral des fonds au parent ?"
-      );
-      if (!confirmRefund) return;
-    }
-
     setActionLoadingId(bookingId);
     try {
-      const payload =
-        action === "release_escrow" || action === "refund"
-          ? { action }
-          : { action: "update_status", status: action };
+      const payload = { action: "update_status", status: action };
       const res = await fetch(`/api/admin/avs/bookings/${bookingId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -192,11 +172,11 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
 
   // Financial Escrow Calculations
   const totalHeldMillimes = bookings
-    .filter((b) => (b.paymentStatus || "HELD_IN_ESCROW") === "HELD_IN_ESCROW")
+    .filter((b) => (b.paymentStatus) === "HELD_IN_ESCROW")
     .reduce((sum, b) => sum + (b.amountMillimes || 0), 0);
 
   const totalFeesMillimes = bookings
-    .filter((b) => (b.paymentStatus || "HELD_IN_ESCROW") !== "REFUNDED_TO_PARENT")
+    .filter((b) => (b.paymentStatus) !== "REFUNDED_TO_PARENT")
     .reduce((sum, b) => sum + (b.platformFeeMillimes || 0), 0);
 
   const totalReleasedMillimes = bookings
@@ -207,7 +187,7 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
   const filteredBookings = bookings.filter((b) => {
     if (bookingStatusFilter !== "ALL" && b.status !== bookingStatusFilter) return false;
     if (escrowFilter !== "ALL") {
-      const bPayStatus = b.paymentStatus || "HELD_IN_ESCROW";
+      const bPayStatus = b.paymentStatus;
       if (bPayStatus !== escrowFilter) return false;
     }
     if (bookingSearch.trim()) {
@@ -246,7 +226,7 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
   });
 
   const totalCertified = profiles.filter((p) => p.certified).length;
-  const totalPendingBookings = bookings.filter((b) => b.status === "PENDING").length;
+  const totalPendingBookings = bookings.filter((b) => (b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION")).length;
 
   return (
     <div className="space-y-6">
@@ -481,7 +461,7 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
             <div className="bg-white p-5 rounded-2xl border border-emerald-200 bg-emerald-50/20 shadow-2xs">
               <div className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
                 <Icon name="shield" size={14} className="text-emerald-600" />
-                <span>{ar ? "أموال تحت حراسة ANEI" : "Fonds sous Séquestre ANEI"}</span>
+                <span>{ar ? "أموال تحت حراسة ANEI" : "Séquestre historique à vérifier"}</span>
               </div>
               <div className="text-2xl font-extrabold text-emerald-700 mt-1">
                 {(totalHeldMillimes / 1000).toFixed(3)} <span className="text-sm font-semibold">TND</span>
@@ -493,25 +473,25 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
 
             <div className="bg-white p-5 rounded-2xl border border-blue-200 bg-blue-50/20 shadow-2xs">
               <div className="text-xs font-bold text-[#082D55] uppercase tracking-wider">
-                {ar ? "عمولات المنصة (10%)" : "Commissions ANEI (10%)"}
+                {ar ? "الرسوم المقدّرة" : "Frais estimés"}
               </div>
               <div className="text-2xl font-extrabold text-[#082D55] mt-1">
                 {(totalFeesMillimes / 1000).toFixed(3)} <span className="text-sm font-semibold">TND</span>
               </div>
               <div className="text-[11px] text-slate-500 mt-1">
-                {ar ? "أتعاب الوساطة والإشراف القانوني" : "Frais de tiers de confiance & supervision"}
+                {ar ? "أتعاب الوساطة والإشراف القانوني" : "Montants prévus dans les demandes"}
               </div>
             </div>
 
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
               <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                {ar ? "أموال محوّلة للمرافقين" : "Fonds versés aux AVS"}
+                {ar ? "أموال محوّلة للمرافقين" : "Versements historiques à vérifier"}
               </div>
               <div className="text-2xl font-extrabold text-indigo-700 mt-1">
                 {(totalReleasedMillimes / 1000).toFixed(3)} <span className="text-sm font-semibold">TND</span>
               </div>
               <div className="text-[11px] text-slate-500 mt-1">
-                {ar ? "مبالغ تم تحويلها بعد انتهاء الحصة" : "Montants réglés après réalisation de séance"}
+                {ar ? "مبالغ تم تحويلها بعد انتهاء الحصة" : "Montants inscrits au registre historique"}
               </div>
             </div>
           </div>
@@ -539,6 +519,8 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
                 className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-700 bg-white"
               >
                 <option value="ALL">{ar ? "كل الحالات المالية" : "Tous les statuts financiers"}</option>
+                <option value="PENDING_PAYMENT">{ar ? "الدفع قيد الانتظار" : "Paiement en attente"}</option>
+                <option value="PAY_ON_SITE">{ar ? "الدفع على عين المكان" : "Paiement sur place"}</option>
                 <option value="HELD_IN_ESCROW">{ar ? "أموال تحت الحراسة (Escrow)" : "Fonds sous séquestre"}</option>
                 <option value="RELEASED_TO_AVS">{ar ? "محوّلة للمرافق (Débloqués)" : "Versés à l'AVS"}</option>
                 <option value="REFUNDED_TO_PARENT">{ar ? "مسترجعة للولي (Remboursés)" : "Remboursés au parent"}</option>
@@ -569,13 +551,13 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
               <table className="w-full text-start text-xs">
                 <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                   <tr>
-                    <th className="py-3 px-4 text-start">{ar ? "الضمان المالي (Séquestre ANEI)" : "Séquestre & Paiement"}</th>
+                    <th className="py-3 px-4 text-start">{ar ? "حالة الدفع" : "Statut du paiement"}</th>
                     <th className="py-3 px-4 text-start">{ar ? "المرافق" : "Accompagnant (AVS)"}</th>
                     <th className="py-3 px-4 text-start">{ar ? "ولي الأمر" : "Parent / Contact"}</th>
                     <th className="py-3 px-4 text-start">{ar ? "التلميذ والحاجة" : "Élève & Besoin"}</th>
                     <th className="py-3 px-4 text-start">{ar ? "الموعد المطلوب" : "Date & Créneau"}</th>
                     <th className="py-3 px-4 text-start">{ar ? "حالة الموعد" : "Statut RDV"}</th>
-                    <th className="py-3 px-4 text-start">{ar ? "إجراءات الحراسة المالية" : "Gestion Séquestre"}</th>
+                    <th className="py-3 px-4 text-start">{ar ? "إدارة المواعيد" : "Gestion du rendez-vous"}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -587,22 +569,22 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
                     </tr>
                   ) : (
                     filteredBookings.map((b) => {
-                      const payStatus = b.paymentStatus || "HELD_IN_ESCROW";
+                      const payStatus = b.paymentStatus;
                       const isHeld = payStatus === "HELD_IN_ESCROW";
                       const isReleased = payStatus === "RELEASED_TO_AVS";
                       const isRefunded = payStatus === "REFUNDED_TO_PARENT";
                       const isLoading = actionLoadingId === b.id;
 
-                      const amountTnd = b.amountMillimes ? (b.amountMillimes / 1000).toFixed(3) : "38.500";
-                      const feeTnd = b.platformFeeMillimes ? (b.platformFeeMillimes / 1000).toFixed(3) : "3.500";
-                      const payoutTnd = b.avsPayoutMillimes ? (b.avsPayoutMillimes / 1000).toFixed(3) : "35.000";
+                      const amountTnd = (b.amountMillimes / 1000).toFixed(3);
+                      const feeTnd = (b.platformFeeMillimes / 1000).toFixed(3);
+                      const payoutTnd = (b.avsPayoutMillimes / 1000).toFixed(3);
 
                       return (
                         <tr key={b.id} className="hover:bg-slate-50/70 transition-colors">
                           {/* ESCROW PAYMENT DETAILS */}
                           <td className="py-3 px-4">
                             <div className="font-mono text-[11px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md inline-block">
-                              {b.paymentReference || `ESC-${b.id.slice(0, 8).toUpperCase()}`}
+                              {b.paymentReference || b.id.slice(0, 8).toUpperCase()}
                             </div>
                             <div className="mt-1 font-bold text-slate-900 text-sm">
                               {amountTnd} <span className="text-[11px] font-normal text-slate-500">TND</span>
@@ -611,6 +593,8 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
                               {ar ? `عمولة ANEI: ${feeTnd} د.ت` : `Frais ANEI: ${feeTnd} TND`}
                             </div>
                             <div className="mt-1.5">
+                              {payStatus === "PENDING_PAYMENT" && <span>{ar ? "الدفع قيد الانتظار" : "Paiement en attente"}</span>}
+                              {payStatus === "PAY_ON_SITE" && <span>{ar ? "الدفع على عين المكان" : "Paiement sur place"}</span>}
                               {isHeld && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
                                   <Icon name="shield" size={11} className="text-emerald-700" />
@@ -688,7 +672,7 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
                                   : "bg-amber-100 text-amber-900 border border-amber-300"
                               }`}
                             >
-                              {b.status === "PENDING"
+                              {(b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION")
                                 ? ar ? "قيد الانتظار" : "En attente"
                                 : b.status === "CONFIRMED"
                                 ? ar ? "مؤكد" : "Confirmé"
@@ -701,35 +685,10 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
                           {/* ACTIONS */}
                           <td className="py-3 px-4">
                             <div className="flex flex-col gap-1.5 min-w-[140px]">
-                              {isHeld && (
-                                <>
-                                  <button
-                                    type="button"
-                                    disabled={isLoading}
-                                    onClick={() => handleBookingAction(b.id, "release_escrow")}
-                                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition flex items-center justify-center gap-1 shadow-xs disabled:opacity-50"
-                                    title={ar ? "تحويل مستحقات المرافق وإنهاء الحجز" : "Libérer les fonds séquestrés vers l'AVS"}
-                                  >
-                                    <Icon name="check" size={12} />
-                                    <span>{ar ? "صرف للمرافق" : "Débloquer AVS"}</span>
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    disabled={isLoading}
-                                    onClick={() => handleBookingAction(b.id, "refund")}
-                                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white text-rose-700 border border-rose-300 hover:bg-rose-50 transition flex items-center justify-center gap-1 disabled:opacity-50"
-                                    title={ar ? "إرجاع كامل المبلغ لحساب الولي" : "Rembourser intégralement le parent"}
-                                  >
-                                    <span>{ar ? "استرجاع للولي" : "Rembourser"}</span>
-                                  </button>
-                                </>
-                              )}
-
-                              {b.status === "PENDING" && (
+                              {(b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION") && (
                                 <button
                                   type="button"
-                                  disabled={isLoading}
+                                  disabled={isLoading || b.paymentStatus === "PENDING_PAYMENT"}
                                   onClick={() => handleBookingAction(b.id, "CONFIRMED")}
                                   className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition text-center disabled:opacity-50"
                                 >

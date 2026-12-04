@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/server/db";
 import { establishmentServiceRequests, serviceRequestMessages } from "@/server/db/schema";
-import { auth } from "@/server/auth";
+import { getSession } from "@/server/auth/session";
+import { hasActivePersona } from "@/server/queries/personas";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import { isImpersonationActive } from "@/server/auth/impersonation";
@@ -27,9 +28,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "UNTRUSTED_ORIGIN" }, { status: 403 });
   }
 
-  const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
+  const session = await getSession();
   if (!session?.user) {
     return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
+  }
+  if (!(await hasActivePersona(session.user.id, "SPECIALIST"))) {
+    return NextResponse.json({ ok: false, error: "FORBIDDEN" }, { status: 403 });
   }
 
   if (await isImpersonationActive(await headers())) {
@@ -49,73 +53,35 @@ export async function POST(request: Request) {
 
   const { requestId, action, rdv } = parsed.data;
 
-  const [targetReq] = await db
-    .select()
-    .from(establishmentServiceRequests)
-    .where(eq(establishmentServiceRequests.id, requestId))
-    .limit(1);
-
-  if (!targetReq) {
-    return NextResponse.json({ ok: false, error: "REQUEST_NOT_FOUND" }, { status: 404 });
-  }
-
-  const specialistName = session.user.name || "Spécialiste Référent";
-
-  if (action === "acc") {
-    // Transition to stage 2 (En cours)
-    await db
-      .update(establishmentServiceRequests)
+  if (action === "rdv" && !rdv) return NextResponse.json({ ok: false, error: "MISSING_RDV_DETAILS" }, { status: 400 });
+  const expectedStage = { acc: 1, rdv: 2, done: 3 }[action];
+  const specialistName = session.user.name || "Spécialiste référent";
+  const result = await db.transaction(async (tx) => {
+    const [updated] = await tx.update(establishmentServiceRequests)
       .set({
-        stage: 2,
+        stage: expectedStage + 1,
         assignedSpecialistUserId: session.user.id,
+        scheduledRdvJson: action === "rdv" ? rdv : undefined,
         updatedAt: new Date(),
       })
-      .where(eq(establishmentServiceRequests.id, requestId));
-
-    await db.insert(serviceRequestMessages).values({
-      requestId,
+      .where(and(
+        eq(establishmentServiceRequests.id, requestId),
+        eq(establishmentServiceRequests.stage, expectedStage),
+        action === "acc"
+          ? isNull(establishmentServiceRequests.assignedSpecialistUserId)
+          : eq(establishmentServiceRequests.assignedSpecialistUserId, session.user.id),
+      ))
+      .returning({ id: establishmentServiceRequests.id });
+    if (!updated) return false;
+    await tx.insert(serviceRequestMessages).values({
+      requestId: updated.id,
       senderRole: "Spécialiste",
       senderName: specialistName,
-      body: "Demande prise en charge. Je prépare l'intervention et reviens vers vous rapidement.",
+      body: action === "acc" ? "Demande prise en charge." : action === "rdv" ? "Un rendez-vous a été proposé." : "Demande clôturée.",
     });
-  } else if (action === "rdv") {
-    if (!rdv) {
-      return NextResponse.json({ ok: false, error: "MISSING_RDV_DETAILS" }, { status: 400 });
-    }
-    // Transition to stage 3 (Rendez-vous fixé)
-    await db
-      .update(establishmentServiceRequests)
-      .set({
-        stage: 3,
-        scheduledRdvJson: rdv,
-        assignedSpecialistUserId: session.user.id,
-        updatedAt: new Date(),
-      })
-      .where(eq(establishmentServiceRequests.id, requestId));
-
-    await db.insert(serviceRequestMessages).values({
-      requestId,
-      senderRole: "Spécialiste",
-      senderName: specialistName,
-      body: `Rendez-vous proposé le ${rdv.d} à ${rdv.h} (${rdv.mo.toLowerCase()}).`,
-    });
-  } else if (action === "done") {
-    // Transition to stage 4 (Traitée)
-    await db
-      .update(establishmentServiceRequests)
-      .set({
-        stage: 4,
-        updatedAt: new Date(),
-      })
-      .where(eq(establishmentServiceRequests.id, requestId));
-
-    await db.insert(serviceRequestMessages).values({
-      requestId,
-      senderRole: "Spécialiste",
-      senderName: specialistName,
-      body: "Demande clôturée et traitée. Compte-rendu disponible au dossier.",
-    });
-  }
-
-  return NextResponse.json({ ok: true });
+    return true;
+  });
+  return result
+    ? NextResponse.json({ ok: true })
+    : NextResponse.json({ ok: false, error: "REQUEST_UNAVAILABLE" }, { status: 409 });
 }

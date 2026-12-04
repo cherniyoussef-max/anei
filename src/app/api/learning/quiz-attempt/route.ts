@@ -4,6 +4,8 @@ import crypto from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
+  enrollments,
+  lessons,
   lessonQuizQuestions,
   learnerQuizAttempts,
   lessonFlashcards,
@@ -15,8 +17,10 @@ import { consumeRateLimit } from "@/server/security/rate-limit";
 import { readLimitedJson } from "@/server/security/request-body";
 
 const quizAttemptSchema = z.object({
-  lessonId: z.string().min(1),
-  responses: z.record(z.string(), z.array(z.string())),
+  lessonId: z.string().min(1).max(64),
+  responses: z.record(z.string().min(1).max(64), z.array(z.string().min(1).max(64)).min(1).max(20))
+    .refine(value => Object.keys(value).length <= 100),
+
 });
 
 export async function POST(request: Request) {
@@ -48,22 +52,37 @@ export async function POST(request: Request) {
 
   const { lessonId, responses } = parsed.data;
 
-  // Fetch all questions for this lesson
+  const [enrollment] = await db.select({ id: enrollments.id }).from(enrollments)
+    .innerJoin(lessons, eq(lessons.courseId, enrollments.courseId))
+    .where(and(eq(lessons.id, lessonId), eq(enrollments.userId, session.user.id),
+      inArray(enrollments.status, ["active", "completed"]))).limit(1);
+  if (!enrollment) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+
+  // Only published practice questions participate in scoring.
   const questions = await db
     .select({
       id: lessonQuizQuestions.id,
+      options: lessonQuizQuestions.options,
+      type: lessonQuizQuestions.type,
       correctOptionIds: lessonQuizQuestions.correctOptionIds,
       explanationFr: lessonQuizQuestions.explanationFr,
       explanationAr: lessonQuizQuestions.explanationAr,
       position: lessonQuizQuestions.position,
     })
     .from(lessonQuizQuestions)
-    .where(eq(lessonQuizQuestions.lessonId, lessonId))
+    .where(and(eq(lessonQuizQuestions.lessonId, lessonId), eq(lessonQuizQuestions.isDraft, false)))
     .orderBy(asc(lessonQuizQuestions.position));
 
   if (!questions.length) {
     return NextResponse.json({ error: "NO_QUESTIONS_FOUND" }, { status: 404 });
   }
+
+  if (Object.keys(responses).length !== questions.length || questions.some(question => {
+    const selected = responses[question.id];
+    return !selected || new Set(selected).size !== selected.length
+      || (question.type !== "MULTIPLE_CHOICE" && selected.length !== 1)
+      || selected.some(id => !question.options.some(option => option.id === id));
+  })) return NextResponse.json({ error: "INVALID_ANSWERS" }, { status: 400 });
 
   let correctCount = 0;
   const missedQuestionIds: string[] = [];
@@ -108,7 +127,8 @@ export async function POST(request: Request) {
 
   // Insert quiz attempt record
   const attemptId = crypto.randomUUID();
-  await db.insert(learnerQuizAttempts).values({
+  const addedToReviewQueueCount = await db.transaction(async (tx) => {
+    await tx.insert(learnerQuizAttempts).values({
     id: attemptId,
     userId: session.user.id,
     lessonId,
@@ -118,52 +138,18 @@ export async function POST(request: Request) {
     completedAt: new Date(),
   });
 
-  // If learner missed questions, auto-queue related flashcards for spaced repetition
-  let addedToReviewQueueCount = 0;
-  if (missedQuestionIds.length > 0) {
-    const flashcards = await db
-      .select({ id: lessonFlashcards.id })
-      .from(lessonFlashcards)
+    if (!missedQuestionIds.length) return 0;
+    const flashcards = await tx.select({ id: lessonFlashcards.id }).from(lessonFlashcards)
       .where(eq(lessonFlashcards.lessonId, lessonId));
-
-    if (flashcards.length > 0) {
-      const existingReviews = await db
-        .select({ cardId: learnerFlashcardReviews.cardId })
-        .from(learnerFlashcardReviews)
-        .where(
-          and(
-            eq(learnerFlashcardReviews.userId, session.user.id),
-            inArray(
-              learnerFlashcardReviews.cardId,
-              flashcards.map((f) => f.id)
-            )
-          )
-        );
-
-      const existingSet = new Set(existingReviews.map((r) => r.cardId));
-      const cardsToSchedule = flashcards.filter((f) => !existingSet.has(f.id));
-
-      if (cardsToSchedule.length > 0) {
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-
-        await db.insert(learnerFlashcardReviews).values(
-          cardsToSchedule.map((c) => ({
-            id: crypto.randomUUID(),
-            userId: session.user.id,
-            cardId: c.id,
-            easeFactor: 2.5,
-            intervalDays: 1,
-            repetitionCount: 0,
-            nextReviewDate: tomorrow,
-            lastReviewedAt: null,
-            lastGrade: null,
-          }))
-        );
-        addedToReviewQueueCount = cardsToSchedule.length;
-      }
-    }
-  }
+    if (!flashcards.length) return 0;
+    const tomorrow = new Date();
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    const scheduled = await tx.insert(learnerFlashcardReviews).values(
+      flashcards.map(card => ({ userId: session.user.id, cardId: card.id, nextReviewDate: tomorrow })),
+    ).onConflictDoNothing({ target: [learnerFlashcardReviews.userId, learnerFlashcardReviews.cardId] })
+      .returning({ id: learnerFlashcardReviews.id });
+    return scheduled.length;
+  });
 
   return NextResponse.json({
     attemptId,

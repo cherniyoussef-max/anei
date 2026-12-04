@@ -48,6 +48,7 @@
     "better-auth": "1.6.25",
     "canvas-confetti": "^1.9.3",
     "drizzle-orm": "0.45.2",
+    "hls.js": "1.7.4",
     "jszip": "^3.10.2",
     "lucide-react": "^0.545.0",
     "next": "16.3.8",

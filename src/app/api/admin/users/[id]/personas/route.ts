@@ -1,3 +1,5 @@
+import { headers } from "next/headers";
+import { isImpersonationActive } from "@/server/auth/impersonation";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { adminMutationRateLimit, getAdminSessionFor } from "@/server/auth/admin";
@@ -15,20 +17,19 @@ const schema = z
     makePrimary: z.boolean().optional(),
   })
   .strict()
-  .refine((data) => data.status !== undefined || data.makePrimary === true, {
-    message: "status or makePrimary required",
+  .refine((data) => (data.status !== undefined) !== (data.makePrimary === true), {
+    message: "provide either status or makePrimary",
   });
 
 /**
  * Admin persona management: status changes (approve/reject/suspend/reactivate)
  * and primary-persona reassignment. Gated by the "personas.manage" permission
- * (both ADMIN and SUPER_ADMIN, unlike role changes which are privilege-
- * escalation and stay SUPER_ADMIN-only). Always audited; DB is authoritative.
+ * (SUPER_ADMIN only). Always audited; DB is authoritative.
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
   const session = await getAdminSessionFor("personas.manage");
-  if (!session) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  if (!session || await isImpersonationActive(await headers())) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   const rate = await adminMutationRateLimit(session.user.id);
   if (!rate.allowed) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });
 
@@ -39,10 +40,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (parsed.data.status) {
     const result = await adminSetPersonaStatus(session.user.id, id.data, parsed.data.persona, parsed.data.status);
     if (result.kind === "not_found") return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    if (result.kind !== "ok") return NextResponse.json({ error: result.kind.toUpperCase() }, { status: 409 });
   }
   if (parsed.data.makePrimary) {
     const result = await adminSetPrimaryPersona(session.user.id, id.data, parsed.data.persona);
     if (result.kind === "not_found") return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    if (result.kind !== "ok") return NextResponse.json({ error: result.kind.toUpperCase() }, { status: 409 });
   }
 
   await invalidateAdminUserCaches(id.data);

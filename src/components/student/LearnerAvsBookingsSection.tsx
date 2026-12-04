@@ -4,15 +4,12 @@ import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
-  ShieldCheck,
   Calendar,
   Clock,
   MapPin,
   Phone,
   HelpCircle,
   ExternalLink,
-  CheckCircle2,
-  AlertCircle,
   UserCheck,
   X,
 } from "lucide-react";
@@ -38,12 +35,12 @@ export function LearnerAvsBookingsSection({
           <UserCheck size={26} strokeWidth={1.75} />
         </div>
         <h3 className="mt-4 font-[family-name:var(--font-fraunces)] text-lg font-semibold text-[#082D55] sm:text-xl">
-          {ar ? "لا توجد مواعيد مرافقة مدرسية (AVS) حاليًا" : "Aucun rendez-vous AVS en cours"}
+          {ar ? "لا توجد طلبات مواعيد حاليًا" : "Aucune demande de rendez-vous"}
         </h3>
         <p className="mx-auto mt-2 max-w-lg text-sm text-[#7a7261]">
           {ar
-            ? "هل يحتاج طفلك إلى مرافقة مدرسية متخصصة (طيف توحد، فرط حركة، صعوبات تعلم)؟ تصفح دليل ANEI الوطني واحجز جلسة آمنة تحت ضمان المنصة."
-            : "Votre enfant a besoin d'un accompagnant scolaire spécialisé (TSA, TDAH, DYS) ? Consultez notre annuaire national certifié et réservez une première séance sous protection séquestre ANEI."}
+            ? "ابحث عن مرافق مدرسي أو أخصائي في أدلة ANEI."
+            : "Retrouvez un accompagnant scolaire ou un spécialiste dans les annuaires ANEI."}
         </p>
         <div className="mt-5">
           <Link
@@ -60,45 +57,20 @@ export function LearnerAvsBookingsSection({
 
   return (
     <div className="space-y-6">
-      {/* SECTION HEADER & ESCROW GUARANTEE CALLOUT */}
-      <div className="overflow-hidden rounded-3xl border border-[#D5E2EE] bg-gradient-to-br from-white via-[#F7FAFC] to-[#EFF6FF] p-6 shadow-xs sm:p-8">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
-              <ShieldCheck size={15} className="text-emerald-600" />
-              <span>{ar ? "ضمان الطرف الثالث المالي (Séquestre ANEI)" : "Séquestre Tiers de Confiance ANEI"}</span>
-            </div>
-            <h2 className="mt-2 font-[family-name:var(--font-fraunces)] text-xl font-bold tracking-tight text-[#082D55] sm:text-2xl">
-              {ar ? "مواعيدكم مع المرافقين المدرسيين" : "Vos rendez-vous avec les AVS"}
-            </h2>
-            <p className="mt-1 text-xs text-[#526477] sm:text-sm">
-              {ar
-                ? "أموالكم محفوظة بأمان لدى منصة ANEI كطرف ثالث محايد، ولا يتم صرفها للمرافق إلا بعد إتمام الجلسة ورضاكم."
-                : "Vos paiements sont consignés en séquestre sécurisé par ANEI. Les fonds ne sont débloqués à l'AVS qu'après confirmation de tenue de la séance."}
-            </p>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <Link
-              href={`/${locale}/avs`}
-              className="inline-flex items-center gap-2 rounded-full border border-[#082D55] bg-white px-4 py-2 text-xs font-bold text-[#082D55] transition hover:bg-[#082D55] hover:text-white"
-            >
-              <span>{ar ? "حجز موعد جديد" : "Réserver un autre AVS"}</span>
-              <ExternalLink size={14} />
-            </Link>
-          </div>
-        </div>
-      </div>
+      <nav aria-label={ar ? "أدلة المواعيد" : "Annuaires de rendez-vous"} className="flex flex-wrap gap-3">
+        <Link className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold" href={`/${locale}/avs`}>
+          {ar ? "دليل المرافقين" : "Annuaire AVS"}
+        </Link>
+        <Link className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold" href={`/${locale}/specialistes`}>
+          {ar ? "دليل الأخصائيين" : "Annuaire des spécialistes"}
+        </Link>
+      </nav>
 
       {/* BOOKINGS LIST */}
       <div className="space-y-4">
         {bookings.map((b) => {
           const payStatus = b.paymentStatus;
-          const isHeld = payStatus === "HELD_IN_ESCROW";
-          const isReleased = payStatus === "RELEASED_TO_AVS";
-          const isRefunded = payStatus === "REFUNDED_TO_PARENT";
-
-          const amountTnd = (b.amountMillimes / 1000).toFixed(3);
+          const isHistoricPayment = ["HELD_IN_ESCROW", "RELEASED_TO_AVS", "REFUNDED_TO_PARENT"].includes(payStatus);
           const feeTnd = (b.platformFeeMillimes / 1000).toFixed(3);
           const avsShareTnd = (b.avsPayoutMillimes / 1000).toFixed(3);
 
@@ -111,25 +83,7 @@ export function LearnerAvsBookingsSection({
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
                 {/* ESCROW BADGE */}
                 <div className="flex flex-wrap items-center gap-2">
-                  {isHeld && (
-                    <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
-                      <ShieldCheck size={15} className="text-emerald-600" />
-                      <span>{ar ? `أموال تحت الحراسة: ${amountTnd} د.ت` : `Fonds sous séquestre : ${amountTnd} TND`}</span>
-                    </div>
-                  )}
-                  {isReleased && (
-                    <div className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-800">
-                      <CheckCircle2 size={15} className="text-blue-600" />
-                      <span>{ar ? "تم تحويل المستحقات للمرافق" : "Séance réalisée — Fonds débloqués"}</span>
-                    </div>
-                  )}
-                  {isRefunded && (
-                    <div className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-bold text-rose-800">
-                      <AlertCircle size={15} className="text-rose-600" />
-                      <span>{ar ? "تم استرجاع المبلغ لحسابكم" : "Montant remboursé au parent"}</span>
-                    </div>
-                  )}
-
+                  {isHistoricPayment && <span>{ar ? "معاملة سابقة · التحقق مطلوب" : "Paiement historique · vérification requise"}</span>}
                   {payStatus === "PENDING_PAYMENT" && <span>{ar ? "الدفع قيد الانتظار" : "Paiement en attente"}</span>}
                   {payStatus === "PAY_ON_SITE" && <span>{ar ? "الدفع في العيادة" : "Paiement au cabinet"}</span>}
                   {b.paymentReference && <span className="font-mono text-xs font-semibold text-slate-500">Réf. {b.paymentReference}</span>}
@@ -212,7 +166,7 @@ export function LearnerAvsBookingsSection({
                   </div>
                   <div className="pt-1">
                     <span className="inline-block rounded-md bg-white px-2 py-0.5 font-bold text-slate-800 shadow-2xs border border-slate-200">
-                      {ar ? `نوع الحصة: ${b.meetingType}` : `Format : ${b.meetingType}`}
+                      {b.meetingType === "ONLINE" || b.meetingType === "ONLINE_VISIO" ? ar ? "عن بعد" : "En ligne" : ar ? "حضوري" : "En personne"}
                     </span>
                   </div>
                 </div>
@@ -295,7 +249,7 @@ export function LearnerAvsBookingsSection({
                 </div>
                 <div>
                   <h3 className="font-bold text-base text-[#082D55]">
-                    {ar ? "مركز المساعدة وحماية المواعيد" : "Assistance & Protection Réservation"}
+                    {ar ? "المساعدة بشأن الموعد" : "Assistance pour ce rendez-vous"}
                   </h3>
                   <p className="text-[11px] text-slate-500 font-mono">
                     Réf: {selectedBookingForHelp.paymentReference || selectedBookingForHelp.id}
@@ -310,18 +264,6 @@ export function LearnerAvsBookingsSection({
               >
                 <X size={18} />
               </button>
-            </div>
-
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs text-emerald-900 space-y-1.5">
-              <div className="flex items-center gap-2 font-bold text-emerald-800">
-                <ShieldCheck size={16} className="text-emerald-700" />
-                <span>{ar ? "ضمان الحراسة المالية ساري المفعول" : "Garantie Séquestre ANEI Active"}</span>
-              </div>
-              <p className="text-emerald-800/90 leading-relaxed">
-                {ar
-                  ? "مبلغ الحجز محفوظ كليًا في حساب الحراسة. إذا تعذر على المرافق الحضور أو لم تكن راضيًا عن الخدمة، يمكنك طلب استرجاع فوري للمبلغ أو استبدال الموعد."
-                  : "Votre règlement est consigné sous séquestre. En cas d'indisponibilité de l'accompagnant ou de désaccord, vous pouvez demander le remboursement intégral ou la reprogrammation de la séance."}
-              </p>
             </div>
 
             <div className="space-y-3 text-xs text-slate-700">
@@ -351,7 +293,7 @@ export function LearnerAvsBookingsSection({
                   </a>
 
                   <Link
-                    href={`/${locale}/contact?motif=rdv_avs&ref=${selectedBookingForHelp.paymentReference || selectedBookingForHelp.id}&avs=${encodeURIComponent(selectedBookingForHelp.avsName)}`}
+                    href={`/${locale}/contact?motif=rdv_avs&ref=${selectedBookingForHelp.paymentReference || selectedBookingForHelp.id}`}
                     onClick={() => setSelectedBookingForHelp(null)}
                     className="flex items-center justify-center gap-2 rounded-xl bg-[#082D55] text-white py-2.5 font-bold hover:bg-[#0A3D74] transition"
                   >

@@ -1,4 +1,4 @@
-import { and, desc, eq, or } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, or, sql } from "drizzle-orm";
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { db } from "@/server/db";
@@ -7,7 +7,11 @@ import {
   avsCertificationsLog,
   avsProfiles,
   courses,
+  enrollments,
+  learningAssessment,
+  learningAttempt,
   user,
+  personaMembership,
   type CourseRow,
 } from "@/server/db/schema";
 import { logger } from "@/server/security/logger";
@@ -53,28 +57,7 @@ export function computeCertificateHash(params: {
  * Determines whether a course is part of the professional AVS / Special Needs qualification program.
  */
 export function isQualifyingAvsCourse(course: CourseRow): boolean {
-  if (course.qualifiesForProfessionalPromotion) return true;
-  if (course.qualifyingTargetType === "AVS" || course.qualifyingTargetType === "SPECIALIST") {
-    return true;
-  }
-
-  const textToScan = `${course.titleFr} ${course.titleAr} ${course.slug} ${course.category}`.toLowerCase();
-  const qualifyingKeywords = [
-    "avs",
-    "accompagnant",
-    "autisme",
-    "tsa",
-    "tdah",
-    "dys",
-    "inclusion",
-    "handicap",
-    "scolair",
-    "pei",
-    "pps",
-    "sensoriel",
-  ];
-
-  return qualifyingKeywords.some((kw) => textToScan.includes(kw));
+  return course.qualifiesForProfessionalPromotion && course.qualifyingTargetType === "AVS";
 }
 
 export interface AvsCertificationResult {
@@ -97,11 +80,11 @@ export async function checkAndGrantAvsCertification(
   userId: string,
   courseId: string,
   finalScorePercent: number,
-  options?: { adminBypass?: boolean; adminUserId?: string }
+  options?: { adminUserId?: string }
 ): Promise<AvsCertificationResult> {
   try {
     // 1. Strict Score Gate: Must achieve >= 80% on the final assessment
-    if (!options?.adminBypass && finalScorePercent < 80) {
+    if (!Number.isFinite(finalScorePercent) || finalScorePercent < 80 || finalScorePercent > 100) {
       logger.info("avs_certification.rejected_score", {
         userId,
         courseId,
@@ -126,19 +109,38 @@ export async function checkAndGrantAvsCertification(
       return { granted: false, reason: "COURSE_NOT_FOUND" };
     }
 
-    if (!options?.adminBypass && !isQualifyingAvsCourse(course)) {
+    if (!isQualifyingAvsCourse(course)) {
       return { granted: false, reason: "NOT_QUALIFYING_AVS_COURSE" };
     }
 
     const issuedAt = new Date();
 
     const certification = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+      const [evidence] = await tx.select({ percentage: learningAttempt.percentage }).from(learningAttempt)
+        .innerJoin(learningAssessment, eq(learningAssessment.id, learningAttempt.assessmentId))
+        .innerJoin(enrollments, eq(enrollments.id, learningAttempt.enrollmentId))
+        .where(and(
+          eq(learningAttempt.userId, userId), eq(enrollments.userId, userId),
+          eq(enrollments.courseId, courseId), eq(enrollments.status, "completed"),
+          eq(learningAssessment.courseId, courseId), isNull(learningAssessment.moduleId),
+          eq(learningAttempt.status, "GRADED"), eq(learningAttempt.passed, true),
+          gte(learningAttempt.percentage, 80),
+        )).orderBy(desc(learningAttempt.percentage)).limit(1);
+      if (evidence?.percentage == null) return null;
+      const earnedScore = evidence.percentage;
+      const [existingLog] = await tx.select().from(avsCertificationsLog)
+        .where(and(eq(avsCertificationsLog.userId, userId), eq(avsCertificationsLog.courseId, courseId))).limit(1);
       // 3. Find or create user's AVS profile
       let [profile] = await tx
         .select()
         .from(avsProfiles)
-        .where(eq(avsProfiles.userId, userId))
+        .where(and(eq(avsProfiles.userId, userId), eq(avsProfiles.directoryType, "AVS")))
         .limit(1);
+
+      if (existingLog && profile?.uniqueIdentifier && profile.id === existingLog.avsProfileId) {
+        return { uniqueIdentifier: profile.uniqueIdentifier, certificateHash: existingLog.certificateHash, avsProfileId: profile.id, scorePercent: existingLog.scorePercent, alreadyCertified: true };
+      }
 
       let uniqueIdentifier = profile?.uniqueIdentifier;
       if (!uniqueIdentifier) {
@@ -149,7 +151,7 @@ export async function checkAndGrantAvsCertification(
         userId,
         courseId,
         uniqueIdentifier,
-        scorePercent: finalScorePercent,
+        scorePercent: earnedScore,
         issuedAt,
       });
 
@@ -173,7 +175,6 @@ export async function checkAndGrantAvsCertification(
             verificationStatus: "CERTIFIED_ACTIVE",
             verifiedAt: issuedAt,
             verifiedByAdminId: options?.adminUserId ?? profile.verifiedByAdminId ?? null,
-            visible: true,
             educationLevel: profile.educationLevel || "Formation Certifiante Académie ANEI",
             specialtiesJson: newSpecialties,
             methodsJson: newMethods,
@@ -217,7 +218,7 @@ export async function checkAndGrantAvsCertification(
             coveredSchoolsOrZones: "Grand Tunis et établissements scolaires partenaires",
             verificationStatus: "CERTIFIED_ACTIVE",
             certified: true,
-            visible: true,
+            visible: false,
             verifiedAt: issuedAt,
             verifiedByAdminId: options?.adminUserId ?? null,
             availabilityFr: "Disponible temps plein",
@@ -230,37 +231,14 @@ export async function checkAndGrantAvsCertification(
         profile = created;
       }
 
-      // 4. Record into avs_certifications_log (idempotent on certificateHash)
-      const [existingLog] = await tx
-        .select()
-        .from(avsCertificationsLog)
-        .where(
-          and(
-            eq(avsCertificationsLog.userId, userId),
-            eq(avsCertificationsLog.courseId, courseId)
-          )
-        )
-        .limit(1);
+      // Record eligibility without switching an existing primary workspace.
+      await tx.insert(personaMembership)
+        .values({ userId, persona: "AVS", status: "PENDING_REVIEW", isPrimary: false })
+        .onConflictDoNothing();
 
-      if (existingLog) {
-        await tx
-          .update(avsCertificationsLog)
-          .set({
-            scorePercent: Math.max(existingLog.scorePercent, finalScorePercent),
-            certificateHash,
-            issuedAt,
-          })
-          .where(eq(avsCertificationsLog.id, existingLog.id));
-      } else {
-        await tx.insert(avsCertificationsLog).values({
-          userId,
-          avsProfileId,
-          courseId,
-          scorePercent: finalScorePercent,
-          certificateHash,
-          issuedAt,
-        });
-      }
+      await tx.insert(avsCertificationsLog).values({
+        userId, avsProfileId, courseId, scorePercent: earnedScore, certificateHash, issuedAt,
+      });
 
       // 5. Audit Log
       await tx.insert(auditLogs).values({
@@ -281,8 +259,12 @@ export async function checkAndGrantAvsCertification(
         uniqueIdentifier,
         certificateHash,
         avsProfileId,
+        scorePercent: earnedScore,
+        alreadyCertified: false,
       };
     });
+
+    if (!certification) return { granted: false, reason: "FINAL_ASSESSMENT_REQUIRED" };
 
     // 6. Invalidate Next.js cache so the newly certified AVS appears live in the public directory
     try {
@@ -308,7 +290,8 @@ export async function checkAndGrantAvsCertification(
       granted: true,
       uniqueIdentifier: certification.uniqueIdentifier,
       certificateHash: certification.certificateHash,
-      scorePercent: finalScorePercent,
+      scorePercent: certification.scorePercent,
+      alreadyCertified: certification.alreadyCertified,
       avsProfileId: certification.avsProfileId,
     };
   } catch (error) {

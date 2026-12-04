@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getSession } from "@/server/auth/session";
+import { getFreshSession, getSession } from "@/server/auth/session";
 import { getLessonForPlayback } from "@/server/queries/account";
-import { generateSignedPlaybackToken } from "@/server/media/cloudflare-stream";
+import { getStreamPlayback, MediaConfigurationError } from "@/server/media/cloudflare-stream";
 import { consumeRateLimit } from "@/server/security/rate-limit";
 import { isTrustedMutation } from "@/server/security/origin";
 import { logger } from "@/server/security/logger";
@@ -10,7 +10,7 @@ import { logger } from "@/server/security/logger";
 const noStore = { "Cache-Control": "private, no-store" } as const;
 
 export async function GET(
-  request: Request,
+  _request: Request,
   { params }: { params: Promise<{ lessonId: string }> },
 ) {
   const session = await getSession();
@@ -21,7 +21,6 @@ export async function GET(
   }
 
   const userId = session?.user?.id ?? null;
-  const isAdmin = session?.user?.role === "ADMIN" || session?.user?.role === "SUPER_ADMIN";
 
   if (userId) {
     const rate = await consumeRateLimit(`lesson-playback:${userId}`, 60, 60);
@@ -38,9 +37,9 @@ export async function GET(
     return NextResponse.json({ error: "LESSON_NOT_FOUND" }, { status: 404, headers: noStore });
   }
 
-  // Entitlement: preview lesson OR active enrollment OR admin role
-  const isEntitled = record.entitled || isAdmin;
-  if (!isEntitled) {
+  const potentialAdmin = session?.user.role === "ADMIN" || session?.user.role === "SUPER_ADMIN";
+  const fresh = !record.entitled && potentialAdmin ? await getFreshSession() : null;
+  if (!record.entitled && fresh?.user.role !== "ADMIN" && fresh?.user.role !== "SUPER_ADMIN") {
     return NextResponse.json(
       { error: "FORBIDDEN", message: "Enrolment required to access this lesson." },
       { status: 403, headers: noStore },
@@ -49,31 +48,25 @@ export async function GET(
 
   const lesson = record.lesson;
 
+  if (lesson.videoUrl?.startsWith("/api/storage/files/video/")) {
+    return NextResponse.json({ provider: "internal", videoUrl: lesson.videoUrl, durationSeconds: lesson.durationSeconds }, { headers: noStore });
+  }
+
   // Cloudflare Stream video
   if (lesson.mediaProvider === "cloudflare_stream" && lesson.mediaRef) {
     try {
-      const tokenResult = await generateSignedPlaybackToken(lesson.mediaRef, userId || "preview-user");
-      const isExternalIframe =
-        tokenResult.provider === "cloudflare_stream" &&
-        Boolean(tokenResult.iframeUrl && tokenResult.iframeUrl.startsWith("https://"));
-
-      return NextResponse.json(
-        {
-          provider: tokenResult.provider,
-          mediaRef: lesson.mediaRef,
-          iframeUrl: isExternalIframe ? tokenResult.iframeUrl : undefined,
-          hlsUrl: tokenResult.hlsUrl,
-          videoUrl:
-            lesson.videoUrl ||
-            ("localUrl" in tokenResult ? (tokenResult as { localUrl?: string }).localUrl : null) ||
-            "/demo/video.mp4",
-          token: tokenResult.token,
-          durationSeconds: lesson.durationSeconds,
-          expiresAt: tokenResult.expiresAt,
-        },
-        { headers: noStore },
-      );
+      const result = await getStreamPlayback(lesson.mediaRef);
+      return NextResponse.json({
+        provider: result.provider,
+        iframeUrl: result.iframeUrl,
+        hlsUrl: result.hlsUrl,
+        durationSeconds: lesson.durationSeconds,
+        expiresAt: result.expiresAt,
+      }, { headers: noStore });
     } catch (err) {
+      if (err instanceof MediaConfigurationError) {
+        return NextResponse.json({ error: "PROVIDER_NOT_CONFIGURED" }, { status: 503, headers: noStore });
+      }
       logger.error("learning_video_playback.token_generation_failed", {
         lessonId,
         mediaRef: lesson.mediaRef,
@@ -81,18 +74,6 @@ export async function GET(
       });
       return NextResponse.json({ error: "PLAYBACK_GENERATION_FAILED" }, { status: 502, headers: noStore });
     }
-  }
-
-  // Standard video url
-  if (lesson.videoUrl) {
-    return NextResponse.json(
-      {
-        provider: "internal",
-        videoUrl: lesson.videoUrl,
-        durationSeconds: lesson.durationSeconds,
-      },
-      { headers: noStore },
-    );
   }
 
   // YouTube preview

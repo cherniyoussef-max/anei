@@ -25,6 +25,7 @@ export default async function ParentLayout({ children, params }: {
       { href: `/${locale}/parent/formations`, icon: "GraduationCap", fr: "Formations", ar: "الدورات والورشات" },
       { href: `/${locale}/parent/bibliotheque`, icon: "BookOpen", fr: "Bibliothèque", ar: "المكتبة التربوية" },
       { href: `/${locale}/parent/specialistes`, icon: "Users", fr: "Spécialistes", ar: "المختصون" },
+      { href: `/${locale}/mes-rendez-vous`, icon: "Inbox", fr: "Mes rendez-vous", ar: "مواعيدي" },
       { href: `/${locale}/parent/messages`, icon: "MessageSquare", fr: "Messagerie", ar: "الرسائل" },
     ]}
   >{children}</PersonaShell>;
