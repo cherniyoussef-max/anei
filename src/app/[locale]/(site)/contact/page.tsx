@@ -77,6 +77,7 @@ export default async function ContactPage({ params }: { params: Promise<{ locale
   return (
     <>
       <PageHero
+        breadcrumbLabel={ar ? "مسار التنقل" : "Fil d’Ariane"}
         breadcrumbs={breadcrumbs}
         eyebrow={ar ? "الاتصال والمقر الوطني" : en ? "Contact & Placement" : "Contact & Implantations ANEI"}
         title={ar ? "لنتحدث عن احتياجاتكم في التربية الدامجة" : en ? "Connect with the National Inclusive Academy" : "Parlons de vos besoins d'accompagnement"}

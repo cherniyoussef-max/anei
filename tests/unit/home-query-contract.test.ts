@@ -9,23 +9,15 @@ function functionBody(source: string, name: string) {
   return source.slice(start, nextExportOffset > -1 ? nextExportOffset : undefined);
 }
 
-test("homepage uses dedicated bounded/projected queries instead of the shared catalog lists", async () => {
-  const [pageSource, catalogSource] = await Promise.all([
+test("homepage loads the bounded news feed used by the prototype", async () => {
+  const [pageSource, newsSource] = await Promise.all([
     readFile("src/app/[locale]/(site)/page.tsx", "utf8"),
-    readFile("src/server/queries/catalog.ts", "utf8"),
+    readFile("src/server/queries/news.ts", "utf8"),
   ]);
 
-  assert.equal(pageSource.includes("listHomeCourses()"), true);
-  assert.equal(pageSource.includes("listHomeWebinars()"), true);
-  assert.equal(pageSource.includes("listHomeAvs()"), true);
-  // The shared, larger-projection functions remain untouched for CRM/list-page callers.
-  assert.equal(pageSource.includes("listPublishedCourses()"), false);
-  assert.equal(pageSource.includes("listPublishedWebinars()"), false);
-  assert.equal(pageSource.includes("listVisibleAvs()"), false);
-
-  assert.equal(catalogSource.includes("export async function listHomeCourses"), true);
-  assert.equal(catalogSource.includes("export async function listHomeWebinars"), true);
-  assert.equal(catalogSource.includes("export async function listHomeAvs"), true);
+  assert.match(pageSource, /publicDataOr\("home-news", listHomeNews, \[\]\)/);
+  assert.doesNotMatch(pageSource, /listHomeCourses|listHomeWebinars|listHomeAvs/);
+  assert.match(newsSource, /export function listHomeNews\(\) {[\s\S]*?\.limit\(4\)/);
 });
 
 test("home query projections stay bounded and skip unused heavy columns", async () => {

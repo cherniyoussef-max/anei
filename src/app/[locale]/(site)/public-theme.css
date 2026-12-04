@@ -988,3 +988,8 @@
   background: linear-gradient(135deg, #142B47, #0D1E33) !important;
   color: #ffffff !important;
 }
+
+/* Catalog search is also a destination from the public header. */
+.public-experience #course-search {
+  scroll-margin-block-start: 12rem;
+}

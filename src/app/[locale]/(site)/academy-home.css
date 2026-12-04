@@ -118,7 +118,7 @@
    -------------------------------------------------------------------------- */
 .top {
   position: relative;
-  min-height: calc(100vh - 76px);
+  min-height: clamp(690px, 84svh, 800px);
   display: flex;
   align-items: center;
   background: linear-gradient(120deg, #ffffff 0%, #fbfdff 45%, #f1f7fd 100%);
@@ -143,7 +143,7 @@
   z-index: 0;
 }
 
-/* SVG Waves with Golden animated stroke */
+/* Gold lines from the homepage artboard */
 .sw {
   position: absolute;
   inset: 0;
@@ -157,14 +157,10 @@
   stroke: var(--gold);
   stroke-width: 1.6;
   stroke-opacity: 0.55;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: draw 3.2s 0.3s ease forwards;
 }
 .sw .s2 {
   stroke-opacity: 0.3;
   stroke-width: 1;
-  animation-delay: 0.8s;
 }
 
 /* Watermarks */
@@ -285,7 +281,7 @@
   gap: 14px;
   padding: 20px 22px;
   border-radius: 24px;
-  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: box-shadow 180ms ease-out, border-color 180ms ease-out;
   position: relative;
   box-shadow: 0 16px 40px rgba(11, 31, 75, 0.14);
   text-decoration: none;
@@ -315,11 +311,9 @@
   margin-top: 4px;
   opacity: 0.85;
 }
-.opt em {
-  font-style: normal;
-  font-size: 22px;
+.opt-arrow {
+  flex: none;
   margin-inline-start: auto;
-  transition: transform 0.3s ease;
 }
 .o1 {
   background: rgba(255, 255, 255, 0.88);
@@ -332,7 +326,7 @@
   color: var(--navy);
 }
 .o1 small,
-.o1 em {
+.o1 .opt-arrow {
   color: var(--gold);
 }
 
@@ -345,21 +339,13 @@
   color: var(--gold2);
 }
 .o2 small,
-.o2 em {
+.o2 .opt-arrow {
   color: var(--gold2);
 }
 
 .opt:hover {
-  transform: translateY(-6px);
-  box-shadow: 0 24px 50px rgba(11, 31, 75, 0.26);
+  box-shadow: 0 18px 38px rgba(11, 31, 75, 0.19);
 }
-.opt:hover em {
-  transform: translateX(6px);
-}
-[dir="rtl"] .opt:hover em {
-  transform: translateX(-6px);
-}
-
 /* Floating Glass Badges */
 .glass {
   position: absolute;
@@ -791,6 +777,11 @@
 }
 
 @media (max-width: 700px) {
+  .academy-home .top {
+    min-height: 0;
+    padding-block: 76px 52px;
+  }
+
   .opts {
     grid-template-columns: 1fr;
   }
@@ -799,5 +790,20 @@
 @media (max-width: 600px) {
   .ngrid {
     grid-template-columns: 1fr;
+  }
+}
+
+.academy-home .news-empty {
+  margin-block: 0;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-white);
+  color: var(--text-700);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .academy-home :is(.opt, .card, .card .bg, .nc, .ni, .btn) {
+    transition: none;
   }
 }

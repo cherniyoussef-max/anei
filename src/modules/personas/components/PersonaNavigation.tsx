@@ -29,7 +29,7 @@ export function PersonaNavigation({ locale, items, base, variant }: { locale: Lo
 
   if (variant === "mobile") {
     return (
-      <nav className="flex items-center gap-1 overflow-x-auto border-t border-[#E2E8F0] bg-white px-2 py-2 md:hidden shadow-lg sticky bottom-0 z-30" aria-label={ar ? "التنقل" : "Navigation"}>
+      <nav className="sticky bottom-0 z-30 flex min-w-0 shrink-0 items-stretch gap-1 overflow-x-auto overscroll-x-contain border-t border-[#E2E8F0] bg-white px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:hidden" aria-label={ar ? "التنقل" : "Navigation"}>
         {items.map((item) => {
           const active = isCurrent(pathname, item.href, base);
           const ItemIcon = PERSONA_ICONS[item.icon];
@@ -39,11 +39,11 @@ export function PersonaNavigation({ locale, items, base, variant }: { locale: Lo
               href={item.href}
               aria-current={active ? "page" : undefined}
               className={active
-                ? "flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg bg-[#F0F6FF] px-2 py-2 text-[11px] font-bold text-[#0056D2]"
-                : "flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg px-2 py-2 text-[11px] font-medium text-[#64748B] hover:text-[#0F172A]"}
+                ? "flex min-h-12 min-w-[3.5rem] flex-1 flex-col items-center justify-center gap-1 rounded-lg bg-[#F0F6FF] px-2 py-2 text-[11px] font-bold text-[#0056D2]"
+                : "flex min-h-12 min-w-[3.5rem] flex-1 flex-col items-center justify-center gap-1 rounded-lg px-2 py-2 text-[11px] font-medium text-[#64748B] hover:text-[#0F172A]"}
             >
-              <ItemIcon size={19} strokeWidth={active ? 2.2 : 1.75} className={active ? "text-[#0056D2]" : "text-[#718096]"} />
-              <span className="max-w-full truncate">{ar ? item.ar : item.fr}</span>
+              <ItemIcon aria-hidden="true" size={19} strokeWidth={active ? 2.2 : 1.75} className={active ? "text-[#0056D2]" : "text-[#718096]"} />
+              <span className="max-w-[7rem] text-center leading-tight">{ar ? item.ar : item.fr}</span>
             </Link>
           );
         })}
@@ -65,7 +65,7 @@ export function PersonaNavigation({ locale, items, base, variant }: { locale: Lo
               ? "flex items-center gap-3 rounded-lg border-s-4 border-[#0056D2] bg-[#F0F6FF] py-2.5 ps-3 pe-3 text-sm font-semibold text-[#0056D2] transition-colors shadow-xs"
               : "flex items-center gap-3 rounded-lg border-s-4 border-transparent py-2.5 ps-3 pe-3 text-sm font-medium text-[#64748B] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A]"}
           >
-            <ItemIcon size={19} strokeWidth={active ? 2.2 : 1.75} className={active ? "text-[#0056D2]" : "text-[#64748B]"} />
+            <ItemIcon aria-hidden="true" size={19} strokeWidth={active ? 2.2 : 1.75} className={active ? "text-[#0056D2]" : "text-[#64748B]"} />
             <span>{ar ? item.ar : item.fr}</span>
           </Link>
         );

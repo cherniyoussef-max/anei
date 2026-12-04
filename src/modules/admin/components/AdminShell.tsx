@@ -29,7 +29,6 @@ import {
   Building2,
   Activity,
   FileText,
-  ChevronsUpDown,
   ChevronRight,
   Sparkles,
   Globe,
@@ -62,6 +61,7 @@ export function AdminShell({
 }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const drawerRef = useRef<HTMLDialogElement>(null);
   const ar = locale === "ar";
   const base = `/${locale}/admin`;
 
@@ -138,16 +138,15 @@ export function AdminShell({
   }, [activeGroup, activeHref]);
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && mobileOpen) {
-        setMobileOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileOpen]);
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    function closeOnDesktop(event: MediaQueryListEvent) {
+      if (event.matches) drawerRef.current?.close();
+    }
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
 
-  const sidebarInner = (
+  const sidebarInner = (mobile: boolean) => (
     <div className="h-full flex flex-col min-h-0">
       {/* 1. Top Account Switcher */}
       <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200/80 bg-white/70 shrink-0">
@@ -158,11 +157,20 @@ export function AdminShell({
               ANEI Console
             </span>
             <span className="text-[10.5px] text-slate-400 truncate">
-              {user.email || "admin@anei.tn"}
+              {user.email}
             </span>
           </div>
         </Link>
-        <ChevronsUpDown className="h-3.5 w-3.5 text-slate-400 shrink-0 ms-1" />
+        {mobile ? (
+          <button
+            type="button"
+            onClick={() => drawerRef.current?.close()}
+            className="grid size-11 shrink-0 place-items-center rounded-md text-slate-600 hover:bg-slate-100"
+            aria-label={ar ? "إغلاق القائمة" : "Fermer le menu"}
+          >
+            <X className="size-5" aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
 
       {/* 2. Navigation Groups */}
@@ -183,8 +191,9 @@ export function AdminShell({
                     key={item.href}
                     href={item.href}
                     prefetch={true}
-                    onClick={() => setMobileOpen(false)}
-                    className={`group flex items-center justify-between rounded-md px-2.5 py-1.5 text-[13px] transition-colors ${
+                    onClick={mobile ? () => drawerRef.current?.close() : undefined}
+                    aria-current={active ? "page" : undefined}
+                    className={`group flex min-h-11 items-center justify-between rounded-md px-2.5 py-1.5 text-[13px] transition-colors lg:min-h-0 ${
                       active
                         ? "bg-slate-200/75 text-[#0A192F] font-semibold"
                         : "text-slate-600 font-normal hover:bg-slate-200/40 hover:text-[#0A192F]"
@@ -233,45 +242,41 @@ export function AdminShell({
     <div className="min-h-screen bg-[#F8FAFC]" dir={ar ? "rtl" : "ltr"}>
       {/* Desktop Fixed Sidebar */}
       <aside className="hidden lg:flex fixed inset-y-0 start-0 z-30 w-64 h-screen bg-slate-50/95 border-e border-slate-200 flex-col select-none">
-        {sidebarInner}
+        {sidebarInner(false)}
       </aside>
 
-      {/* Mobile Drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-2xs transition-opacity"
-            onClick={() => setMobileOpen(false)}
-          />
-          <div className="relative w-64 max-w-[85vw] bg-slate-50 h-full z-10 shadow-2xl flex flex-col">
-            <div className="absolute top-3 end-3 z-20">
-              <button
-                type="button"
-                onClick={() => setMobileOpen(false)}
-                className="p-1 rounded-md text-slate-500 hover:bg-slate-100"
-                aria-label={ar ? "إغلاق القائمة" : "Fermer le menu"}
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            {sidebarInner}
-          </div>
-        </div>
-      )}
+      <dialog
+        id="admin-navigation-drawer"
+        ref={drawerRef}
+        onClose={() => setMobileOpen(false)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) event.currentTarget.close();
+        }}
+        aria-label={ar ? "التنقل الإداري" : "Navigation d’administration"}
+        className="fixed inset-y-0 start-0 end-auto m-0 h-dvh max-h-none w-72 max-w-[85vw] border-0 bg-slate-50 p-0 text-slate-900 shadow-xl backdrop:bg-slate-900/40 lg:hidden"
+      >
+        {sidebarInner(true)}
+      </dialog>
 
       {/* Main Column offset by sidebar width on desktop */}
       <div className="lg:ps-64 flex flex-col min-h-screen min-w-0">
         {/* Top Header Bar */}
-        <header className="sticky top-0 z-20 h-14 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between select-none">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 select-none sm:px-6">
           {/* Left: Hamburger (mobile) + Breadcrumbs */}
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
-              onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-1.5 -ms-1.5 rounded-md text-slate-600 hover:bg-slate-100 focus:outline-none"
+              onClick={() => {
+                drawerRef.current?.showModal();
+                setMobileOpen(true);
+              }}
+              className="grid size-11 shrink-0 place-items-center -ms-2 rounded-md text-slate-600 hover:bg-slate-100 lg:hidden"
+              aria-controls="admin-navigation-drawer"
+              aria-expanded={mobileOpen}
+              aria-haspopup="dialog"
               aria-label={ar ? "فتح القائمة" : "Ouvrir le menu"}
             >
-              <Menu className="h-5 w-5" />
+              <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
 
             <nav className="flex items-center gap-1.5 text-[13px] min-w-0" aria-label={ar ? "مسار التنقل" : "Fil d’Ariane"}>
@@ -298,6 +303,7 @@ export function AdminShell({
             {/* Assistant IA */}
             <Link
               href={`${base}/system`}
+              aria-label={ar ? "المساعد الذكي" : "Assistant IA"}
               className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-700 hover:text-[#0056D2] px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors"
             >
               <Sparkles className="h-3.5 w-3.5 text-[#0056D2]" />
@@ -308,7 +314,7 @@ export function AdminShell({
             <Link
               href={`/${locale}`}
               className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 hover:text-[#0A192F] px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors"
-              title={ar ? "العودة إلى المنصة" : "Retour à la plateforme"}
+              aria-label={ar ? "العودة إلى المنصة" : "Retour à la plateforme"}
             >
               <Globe className="h-3.5 w-3.5" />
               <span className="hidden md:inline">{ar ? "المنصة" : "Plateforme"}</span>

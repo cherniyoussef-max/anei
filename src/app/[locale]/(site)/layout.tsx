@@ -25,7 +25,7 @@ export default async function SiteLayout({ children, params }: Readonly<{ childr
   const isProfessionalPortal = portalPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 
   if (isProfessionalPortal) {
-    return <main className="persona-experience" id="main-content" tabIndex={-1}>{children}</main>;
+    return <div className="persona-experience">{children}</div>;
   }
 
   let initialUser: InitialAccountUser = null;
@@ -69,8 +69,10 @@ export default async function SiteLayout({ children, params }: Readonly<{ childr
 
   return (
     <div className="public-experience">
-      <GlobalWebinarBanner locale={locale as Locale} initialSessions={pushedWebinars} />
-      <SiteHeader locale={locale} initialUser={initialUser} />
+      <div className="sticky top-0 z-50">
+        <GlobalWebinarBanner locale={locale as Locale} initialSessions={pushedWebinars} placement="public" />
+        <SiteHeader locale={locale} initialUser={initialUser} />
+      </div>
       <main id="main-content" tabIndex={-1}>{children}</main>
       <SiteFooter locale={locale} />
     </div>

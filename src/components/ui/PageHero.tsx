@@ -8,12 +8,14 @@ export type BreadcrumbItem = {
 };
 
 export function PageHero({
+  breadcrumbLabel = "Fil d’Ariane",
   eyebrow,
   title,
   description,
   breadcrumbs,
   children,
 }: {
+  breadcrumbLabel?: string;
   eyebrow?: string;
   title: string;
   description?: string;
@@ -34,8 +36,8 @@ export function PageHero({
       </div>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 subpage-hero-container relative z-10">
         {breadcrumbs && breadcrumbs.length > 0 && (
-          <nav aria-label="Fil d'Ariane" className="subpage-hero-breadcrumbs">
-            <ol className="flex items-center gap-2 text-xs text-slate-500 mb-3.5">
+          <nav aria-label={breadcrumbLabel} className="subpage-hero-breadcrumbs">
+            <ol className="flex items-center gap-2 flex-wrap text-xs text-slate-600 mb-3.5">
               {breadcrumbs.map((crumb, idx) => (
                 <li key={idx} className="flex items-center gap-2">
                   {idx > 0 && <span className="text-slate-300 text-[11px]" aria-hidden="true">/</span>}
@@ -44,7 +46,7 @@ export function PageHero({
                       {crumb.label}
                     </Link>
                   ) : (
-                    <span className="text-[#142B47] font-semibold">{crumb.label}</span>
+                    <span className="text-[#142B47] font-semibold" aria-current="page">{crumb.label}</span>
                   )}
                 </li>
               ))}

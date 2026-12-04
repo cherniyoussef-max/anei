@@ -35,7 +35,7 @@ export function SiteHeader({ locale, initialUser }: { locale: Locale; initialUse
   const frTarget = frSegments.join("/") || "/fr";
 
   return (
-    <header className="navbar-root sticky top-0 z-50 h-[76px] bg-white/95 backdrop-blur-md border-b border-[#dde9f8] transition-all">
+    <header className="navbar-root h-[76px] bg-white border-b border-[#dde9f8] xl:h-16">
       <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center justify-between gap-3 sm:gap-4">
         {/* Left: Always visible Logo + Navigation links */}
         <div className="flex items-center gap-4 xl:gap-7 shrink-0">
@@ -85,9 +85,9 @@ export function SiteHeader({ locale, initialUser }: { locale: Locale; initialUse
         {/* Right: Search, Divider, AR | FR, User account icon */}
         <div className="navbar-actions flex items-center gap-2.5 sm:gap-3.5 shrink-0 z-10">
           <Link
-            href={`/${locale}/formations`}
+            href={`/${locale}/formations#course-search`}
             prefetch={true}
-            className="navbar-search-btn hidden sm:inline-flex p-2 rounded-full text-[#0b1f4b] hover:bg-[#eef4fc] transition-colors shrink-0"
+            className="navbar-search-btn hidden sm:inline-flex h-11 w-11 items-center justify-center rounded-full text-[#0b1f4b] hover:bg-[#eef4fc] transition-colors shrink-0"
             aria-label={ar ? "البحث عن دورة أو مورد" : "Rechercher une formation ou un sujet"}
           >
             <Search size={18} strokeWidth={1.8} />
@@ -97,33 +97,35 @@ export function SiteHeader({ locale, initialUser }: { locale: Locale; initialUse
 
           {/* AR | FR Language Switcher Pill */}
           <div
-            className="navbar-lang-switch flex items-center p-0.5 rounded-full bg-[#f1f5f9] border border-[#dde9f8] text-[12.5px] font-semibold text-[#5b6b90] shrink-0"
+            className="navbar-lang-switch flex min-h-10 items-center gap-0.5 p-0.5 rounded-full bg-[#f1f5f9] border border-[#dde9f8] text-[12.5px] font-semibold text-[#5b6b90] shrink-0"
+            role="group"
             aria-label={ar ? "تغيير اللغة" : "Changer de langue"}
             dir="ltr"
           >
             <Link
               href={arTarget}
               prefetch={true}
-              className={`px-2 py-0.5 rounded-full transition-all ${
+              className={`grid min-h-8 min-w-8 place-items-center px-1 rounded-full transition-colors ${
                 locale === "ar"
                   ? "bg-[#0b1f4b] text-white shadow-xs font-bold"
                   : "text-[#5b6b90] hover:text-[#0b1f4b]"
               }`}
               lang="ar"
+              hrefLang="ar"
               aria-current={locale === "ar" ? "true" : undefined}
             >
               AR
             </Link>
-            <span className="text-[#cbd5e1] text-[11px]" aria-hidden="true">|</span>
             <Link
               href={frTarget}
               prefetch={true}
-              className={`px-2 py-0.5 rounded-full transition-all ${
+              className={`grid min-h-8 min-w-8 place-items-center px-1 rounded-full transition-colors ${
                 locale === "fr"
                   ? "bg-[#0b1f4b] text-white shadow-xs font-bold"
                   : "text-[#5b6b90] hover:text-[#0b1f4b]"
               }`}
               lang="fr"
+              hrefLang="fr"
               aria-current={locale === "fr" ? "true" : undefined}
             >
               FR

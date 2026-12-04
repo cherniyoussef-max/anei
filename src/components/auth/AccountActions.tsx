@@ -53,7 +53,7 @@ export function AccountActions({ locale, initialUser = null }: { locale: Locale;
 
     return (
       <Link
-        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 sm:px-4.5 sm:py-2 rounded-full font-semibold text-[13px] bg-[#0b1f4b] text-white hover:bg-[#1b3a7a] transition-all shadow-xs hover:shadow-sm"
+        className="inline-flex items-center justify-center gap-1.5 min-h-10 min-w-11 px-3.5 sm:px-4.5 rounded-full font-semibold text-[13px] bg-[#0b1f4b] text-white hover:bg-[#1b3a7a] transition-all shadow-xs hover:shadow-sm"
         href={`/${locale}/connexion`}
         aria-label={ar ? "تسجيل الدخول / حسابي" : en ? "Sign in / My account" : "Se connecter / Mon compte"}
       >

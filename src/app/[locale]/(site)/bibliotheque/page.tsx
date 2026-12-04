@@ -83,6 +83,7 @@ export default async function LibraryPage({ params, searchParams }: { params: Pr
   return (
     <>
       <PageHero
+        breadcrumbLabel={ar ? "مسار التنقل" : "Fil d’Ariane"}
         breadcrumbs={breadcrumbs}
         eyebrow={ar ? "المكتبة الرقمية" : en ? "Resource library" : "Bibliothèque pédagogique"}
         title={ar ? "موارد مهنية موثوقة وقابلة للتحميل" : en ? "Reliable resources for inclusive practice" : "Des ressources professionnelles, utiles et accessibles"}

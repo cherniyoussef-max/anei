@@ -118,6 +118,7 @@ export default async function SitemapPage({
   return (
     <>
       <PageHero
+        breadcrumbLabel={ar ? "مسار التنقل" : "Fil d’Ariane"}
         breadcrumbs={breadcrumbs}
         eyebrow={ar ? "الهيكلة الرقمية" : "NAVIGATION RAPIDE"}
         title={ar ? "خريطة الموقع والاستكشاف السريع" : "Plan du site"}

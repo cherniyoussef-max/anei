@@ -37,9 +37,9 @@ export function PersonaShell({ children, locale, roleLabel, user, items, profile
           <CareNotificationCenter locale={locale} preferencesHref={profileHref} variant="light" />
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4">
+        <div className="flex-1 overflow-y-auto px-3 py-4">
           <PersonaNavigation locale={locale} items={items} base={base} variant="desktop" />
-        </nav>
+        </div>
 
         <div className="border-t border-[#E2E8F0] p-3 bg-[#F8FAFC]">
           <Link
@@ -62,8 +62,8 @@ export function PersonaShell({ children, locale, roleLabel, user, items, profile
         </div>
       </aside>
 
-      <div className="flex min-h-screen flex-1 flex-col md:ms-64">
-        <div className="flex h-16 items-center justify-between border-b border-[#E2E8F0] bg-white px-4 md:hidden">
+      <div className="flex min-h-dvh min-w-0 flex-1 flex-col md:ms-64">
+        <header className="flex h-16 shrink-0 items-center justify-between border-b border-[#E2E8F0] bg-white px-4 md:hidden">
           <Link className="flex items-center gap-2" href={items[0]?.href ?? `/${locale}`} aria-label={`ANEI, ${roleLabel}`}>
             <AneiLogo locale={locale} variant="mark" height={30} />
             <span className="flex flex-col leading-tight">
@@ -74,9 +74,9 @@ export function PersonaShell({ children, locale, roleLabel, user, items, profile
           <div className="flex items-center gap-2">
             <CareNotificationCenter locale={locale} preferencesHref={profileHref} variant="light" />
           </div>
-        </div>
+        </header>
 
-        <div className="flex-1 px-4 py-6 md:px-8 md:py-8">{children}</div>
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
         <div className="persona-mobile-signout md:hidden">
           <StudentSignOutButton locale={locale} />
         </div>

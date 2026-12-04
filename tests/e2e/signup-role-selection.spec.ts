@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test.describe("ANEI Sign-up Step 1 Role Selection UX/UI Upgrade", () => {
   test("Desktop 2-column grid layout and Option A SVG visual rendering (1440px)", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("http://localhost:3000/fr/inscription", { waitUntil: "networkidle" });
+    await page.goto("/fr/inscription", { waitUntil: "domcontentloaded" });
 
     // Progress bar check
     const progress = page.getByRole("progressbar");
@@ -52,7 +52,7 @@ test.describe("ANEI Sign-up Step 1 Role Selection UX/UI Upgrade", () => {
 
   test("Mobile layout (375px) has compact cards and sticky bottom Continue button", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto("http://localhost:3000/ar/inscription", { waitUntil: "networkidle" });
+    await page.goto("/ar/inscription", { waitUntil: "domcontentloaded" });
 
     // Check RTL direction
     const htmlDir = await page.getAttribute("html", "dir");
@@ -87,7 +87,7 @@ test.describe("ANEI Sign-up Step 1 Role Selection UX/UI Upgrade", () => {
 
   test("Editorial tag badges do not expose technical URLs and render cleanly in FR and AR", async ({ page }) => {
     // French checks
-    await page.goto("http://localhost:3000/fr/inscription", { waitUntil: "networkidle" });
+    await page.goto("/fr/inscription", { waitUntil: "domcontentloaded" });
     await expect(page.getByText("Référencement certifié AVS")).toBeVisible();
     await expect(page.getByText("Référencement cabinet & praticien")).toBeVisible();
     await expect(page.getByText("Certifications officielles ANEI")).toBeVisible();
@@ -96,14 +96,14 @@ test.describe("ANEI Sign-up Step 1 Role Selection UX/UI Upgrade", () => {
     await expect(page.locator("text=/specialistes").first()).not.toBeVisible();
 
     // Arabic checks
-    await page.goto("http://localhost:3000/ar/inscription", { waitUntil: "networkidle" });
+    await page.goto("/ar/inscription", { waitUntil: "domcontentloaded" });
     await expect(page.getByText("ظهور موثق في دليل AVS")).toBeVisible();
     await expect(page.getByText("ظهور مهني في دليل الأخصائيين")).toBeVisible();
     await expect(page.getByText("شهادات كفاءة معتمدة")).toBeVisible();
   });
 
   test("Keyboard arrow navigation between role cards in radiogroup", async ({ page }) => {
-    await page.goto("http://localhost:3000/fr/inscription", { waitUntil: "networkidle" });
+    await page.goto("/fr/inscription", { waitUntil: "domcontentloaded" });
 
     const radios = page.getByRole("radiogroup").getByRole("radio");
     // Initial selection is STUDENT (index 0)
@@ -127,7 +127,7 @@ test.describe("ANEI Sign-up Step 1 Role Selection UX/UI Upgrade", () => {
   });
 
   test("Role selection, transition to Step 2, and Back button preserving role state", async ({ page }) => {
-    await page.goto("http://localhost:3000/ar/inscription", { waitUntil: "networkidle" });
+    await page.goto("/ar/inscription", { waitUntil: "domcontentloaded" });
 
     const radios = page.getByRole("radiogroup").getByRole("radio");
 
@@ -154,22 +154,22 @@ test.describe("ANEI Sign-up Step 1 Role Selection UX/UI Upgrade", () => {
 
   test("URL parameter pre-selection (?role=specialist and ?role=avs)", async ({ page }) => {
     // Test ?role=specialist
-    await page.goto("http://localhost:3000/fr/inscription?role=specialist", { waitUntil: "networkidle" });
+    await page.goto("/fr/inscription?role=specialist", { waitUntil: "domcontentloaded" });
     const radios = page.getByRole("radiogroup").getByRole("radio");
     await expect(radios.nth(4)).toHaveAttribute("aria-checked", "true");
 
     // Test ?role=avs
-    await page.goto("http://localhost:3000/ar/inscription?role=avs", { waitUntil: "networkidle" });
+    await page.goto("/ar/inscription?role=avs", { waitUntil: "domcontentloaded" });
     const radiosAr = page.getByRole("radiogroup").getByRole("radio");
     await expect(radiosAr.nth(3)).toHaveAttribute("aria-checked", "true");
   });
 
   test("Regression check: /connexion and /login pages remain 100% operational and unchanged", async ({ page }) => {
-    await page.goto("http://localhost:3000/fr/connexion", { waitUntil: "networkidle" });
+    await page.goto("/fr/connexion", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("button", { name: /Google/i })).toBeVisible();
     await expect(page.getByPlaceholder("nom@exemple.com")).toBeVisible();
 
-    await page.goto("http://localhost:3000/ar/connexion", { waitUntil: "networkidle" });
+    await page.goto("/ar/connexion", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("button", { name: /Google/i })).toBeVisible();
   });
 });

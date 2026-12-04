@@ -1,77 +1,23 @@
-"use client";
-
-import { useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { GraduationCap, User } from "lucide-react";
+import { ArrowRight, GraduationCap, User } from "lucide-react";
 import type { Locale } from "@/types";
-import type { listHomeAvs, listHomeCourses, listHomeWebinars } from "@/server/queries/catalog";
 import type { listHomeNews } from "@/server/queries/news";
 
-type CourseRow = Awaited<ReturnType<typeof listHomeCourses>>[number];
-type WebinarRow = Awaited<ReturnType<typeof listHomeWebinars>>[number];
-type AvsRow = Awaited<ReturnType<typeof listHomeAvs>>[number];
 type NewsRow = Awaited<ReturnType<typeof listHomeNews>>[number];
 
-export interface TopFeaturedNewsItem {
-  id: string;
-  slug: string;
-  category: string;
-  coverImageUrl?: string | null;
-  tagFr: string;
-  tagAr: string;
-  titleFr: string;
-  titleAr: string;
-  excerptFr: string;
-  excerptAr: string;
-}
-
-export function AcademyHome({
-  locale,
-  courses: _courses = [],
-  webinars: _webinars = [],
-  avsProfiles: _avsProfiles = [],
-  hasPlayedIntro: _hasPlayedIntro = false,
-  initialUser = null,
-  topFeaturedNews: _topFeaturedNews = null,
-  recentNews = [],
-}: {
+export function AcademyHome({ locale, accountRole, recentNews }: {
   locale: Locale;
-  courses?: CourseRow[];
-  webinars?: WebinarRow[];
-  avsProfiles?: AvsRow[];
-  hasPlayedIntro?: boolean;
-  initialUser?: { id: string; role?: string } | null;
-  topFeaturedNews?: TopFeaturedNewsItem | null;
-  recentNews?: NewsRow[];
+  accountRole: string | null;
+  recentNews: NewsRow[];
 }) {
   const ar = locale === "ar";
 
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("in");
-            observer.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.12 }
-    );
-
-    document.querySelectorAll(".rv").forEach((el) => observer.observe(el));
-
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
-
-  const portalHref = initialUser
-    ? initialUser.role === "ADMIN" || initialUser.role === "SUPER_ADMIN"
+  const portalHref = accountRole
+    ? accountRole === "ADMIN" || accountRole === "SUPER_ADMIN"
       ? `/${locale}/admin`
       : `/${locale}/dashboard`
-    : `/${locale}/login`;
+    : `/${locale}/connexion`;
 
   return (
     <div className="academy-home">
@@ -79,7 +25,7 @@ export function AcademyHome({
           1. HERO SECTION (.top)
           ===================================================================== */}
       <header className="top">
-        {/* Animated Golden Lines Curve */}
+        {/* Decorative gold lines */}
         <svg className="sw" viewBox="0 0 1440 700" preserveAspectRatio="none" aria-hidden="true">
           <path pathLength="1" d="M-20 600C300 520 620 700 960 600S1300 470 1470 540" />
           <path pathLength="1" className="s2" d="M-20 640C320 570 640 730 980 640S1320 520 1470 580" />
@@ -144,7 +90,7 @@ export function AcademyHome({
                   <b>{ar ? "التكوين المستمر والمسارات" : "Formation continue & Certifications"}</b>
                   <span>{ar ? "اكتشف البرامج المعتمدة" : "Découvrir les programmes certifiants"}</span>
                 </div>
-                <em className="rtl:rotate-180">→</em>
+                <ArrowRight className="opt-arrow rtl:rotate-180" size={18} aria-hidden="true" />
               </Link>
 
               <Link href={portalHref} className="opt o2">
@@ -156,7 +102,7 @@ export function AcademyHome({
                   <b>{ar ? "بوابتكم الخاصة" : "Votre espace"}</b>
                   <span>{ar ? "الولوج إلى دوراتك وشهاداتك" : "Accédez à vos formations"}</span>
                 </div>
-                <em className="rtl:rotate-180">→</em>
+                <ArrowRight className="opt-arrow rtl:rotate-180" size={18} aria-hidden="true" />
               </Link>
             </div>
           </div>
@@ -183,11 +129,11 @@ export function AcademyHome({
         />
 
         <div className="wrap">
-          <div className="head rv">
+          <div className="head">
             <h2>{ar ? "من يستفيد من الأكاديمية؟" : "Qui peut bénéficier de l’Académie ?"}</h2>
           </div>
 
-          <div className="row rv">
+          <div className="row">
             {/* Card 1: Formations */}
             <Link href={`/${locale}/formations`} className="card">
               <div
@@ -316,7 +262,7 @@ export function AcademyHome({
           ===================================================================== */}
       <section className="news" id="actualites">
         <div className="wrap">
-          <div className="nhead rv">
+          <div className="nhead">
             <div>
               <small>{ar ? "الأخبار والمقالات" : "ACTUALITÉS"}</small>
               <h2>{ar ? "آخر المستجدات" : "Dernières publications"}</h2>
@@ -327,9 +273,9 @@ export function AcademyHome({
             </Link>
           </div>
 
-          <div className="ngrid rv">
-            {recentNews && recentNews.length > 0 ? (
-              recentNews.map((item, index) => {
+          {recentNews.length > 0 ? (
+            <div className="ngrid">
+              {recentNews.map((item, index) => {
                 const cover = item.coverImageUrl || `/media/home-v5/news-${(index % 4) + 1}.jpg`;
                 const tag = ar ? item.tagAr || "مقال" : item.tagFr || "Actualité";
                 const title = ar ? item.titleAr : item.titleFr;
@@ -341,11 +287,8 @@ export function AcademyHome({
                     })
                   : "";
                 return (
-                  <Link key={item.id || item.slug} href={`/${locale}/actualites/${item.slug}`} className="nc">
-                    <div
-                      className="ni"
-                      style={{ backgroundImage: `url(${cover})` }}
-                    >
+                  <Link key={item.id} href={`/${locale}/actualites/${item.slug}`} className="nc">
+                    <div className="ni" style={{ backgroundImage: `url(${cover})` }}>
                       <span className="bd f">{tag}</span>
                     </div>
                     <div className="nt">
@@ -355,79 +298,13 @@ export function AcademyHome({
                     </div>
                   </Link>
                 );
-              })
-            ) : (
-              <>
-                <Link href={`/${locale}/actualites/actualite-1`} className="nc">
-                  <div
-                    className="ni"
-                    style={{ backgroundImage: "url(/media/home-v5/news-1.jpg)" }}
-                  >
-                    <span className="bd f">{ar ? "تكوين" : "Formation"}</span>
-                  </div>
-                  <div className="nt">
-                    <small>{ar ? "دورة 2026" : "Rentrée 2026"}</small>
-                    <h3>
-                      {ar ? "فتح التسجيل في المسارات المهنية الدامجة" : "Ouverture des inscriptions aux parcours certifiants"}
-                    </h3>
-                    <span className="more">{ar ? "المزيد ←" : "En savoir plus →"}</span>
-                  </div>
-                </Link>
-
-                <Link href={`/${locale}/actualites/actualite-2`} className="nc">
-                  <div
-                    className="ni"
-                    style={{ backgroundImage: "url(/media/home-v5/news-2.jpg)" }}
-                  >
-                    <span className="bd f">{ar ? "اعتماد" : "Certification"}</span>
-                  </div>
-                  <div className="nt">
-                    <small>{ar ? "مرجع وطني" : "Référentiel officiel"}</small>
-                    <h3>
-                      {ar
-                        ? "مرجع جديد لاعتماد مرافقي الحياة المدرسية AVS"
-                        : "Nouveau référentiel de certification AVS"}
-                    </h3>
-                    <span className="more">{ar ? "المزيد ←" : "En savoir plus →"}</span>
-                  </div>
-                </Link>
-
-                <Link href={`/${locale}/actualites/actualite-3`} className="nc">
-                  <div
-                    className="ni"
-                    style={{ backgroundImage: "url(/media/home-v5/news-3.jpg)" }}
-                  >
-                    <span className="bd f">{ar ? "شراكة" : "Partenariat"}</span>
-                  </div>
-                  <div className="nt">
-                    <small>{ar ? "تعاون تربوي" : "Coopération"}</small>
-                    <h3>
-                      {ar
-                        ? "شراكة استراتيجية لإنتاج موارد تعليمية ميسرة"
-                        : "Partenariat pour l’accessibilité pédagogique"}
-                    </h3>
-                    <span className="more">{ar ? "المزيد ←" : "En savoir plus →"}</span>
-                  </div>
-                </Link>
-
-                <Link href={`/${locale}/actualites`} className="nc">
-                  <div
-                    className="ni"
-                    style={{ backgroundImage: "url(/media/home-v5/news-4.jpg)" }}
-                  >
-                    <span className="bd f">{ar ? "ميداني" : "Pratique"}</span>
-                  </div>
-                  <div className="nt">
-                    <small>{ar ? "أدلة صفية" : "Fiche pratique"}</small>
-                    <h3>
-                      {ar ? "تكييف الحصص والأنشطة في الفصل الدامج" : "Adapter ses séances en classe inclusive"}
-                    </h3>
-                    <span className="more">{ar ? "المزيد ←" : "En savoir plus →"}</span>
-                  </div>
-                </Link>
-              </>
-            )}
-          </div>
+              })}
+            </div>
+          ) : (
+            <p className="news-empty">
+              {ar ? "لا توجد أخبار منشورة حاليًا." : "Aucune publication pour le moment."}
+            </p>
+          )}
         </div>
       </section>
     </div>

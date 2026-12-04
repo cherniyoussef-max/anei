@@ -1995,12 +1995,12 @@ export function RegisterWizard({
         {/* ========================================================= */}
         {/* BOTTOM ACTION BAR                                         */}
         {/* ========================================================= */}
-        <div className="flex items-center justify-between pt-4 border-t border-slate-100">
+        <div className="sticky bottom-0 z-10 -mx-4 flex items-center justify-between gap-3 border-t border-slate-100 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:static sm:mx-0 sm:px-0 sm:pt-4 sm:pb-0">
           {step > 1 ? (
             <button
               type="button"
               onClick={() => setStep((prev) => (prev - 1) as 1 | 2 | 3 | 4)}
-              className="text-sm font-semibold text-slate-500 hover:text-[#0A192F] transition-colors flex items-center gap-1.5"
+              className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-slate-600 transition-colors hover:text-[#0A192F]"
             >
               <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
               <span>{ar ? "الرجوع" : "Retour"}</span>
@@ -2014,7 +2014,7 @@ export function RegisterWizard({
               type="button"
               disabled={step === 2 && (!canProceedStep2 || emailChecking || phoneChecking)}
               onClick={handleNextStep}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold text-sm px-7 py-3.5 shadow-xs transition-all disabled:opacity-40"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold text-sm px-7 py-3.5 shadow-xs transition-colors disabled:opacity-40 max-sm:flex-1"
             >
               {emailChecking || phoneChecking ? (
                 <>
@@ -2032,7 +2032,7 @@ export function RegisterWizard({
             <button
               type="submit"
               disabled={loading || !canProceedStep4}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold text-sm px-8 py-3.5 shadow-xs transition-all disabled:opacity-40"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold text-sm px-6 sm:px-8 py-3.5 shadow-xs transition-colors disabled:opacity-40 max-sm:flex-1"
             >
               {loading ? (
                 <>

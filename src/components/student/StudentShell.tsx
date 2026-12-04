@@ -75,9 +75,9 @@ export function StudentShell({
           </Link>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4">
+        <div className="flex-1 overflow-y-auto px-3 py-4">
           <StudentNavigation locale={locale} variant="desktop" />
-        </nav>
+        </div>
 
         <div className="border-t border-[#E2E8F0] p-3 bg-[#F8FAFC]">
           <Link
@@ -96,7 +96,7 @@ export function StudentShell({
         </div>
       </aside>
 
-      <div className="flex min-h-screen flex-1 flex-col md:ms-64">
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col md:ms-64">
         <div className="flex h-16 items-center gap-3 border-b border-[#E2E8F0] bg-white px-4 md:hidden">
           <Link className="flex items-center gap-2" href={`/${locale}/dashboard`} aria-label={ar ? "ANEI، مساحة المتعلم" : en ? "ANEI learning space" : "ANEI, espace apprenant"}>
             <AneiLogo locale={locale} variant="mark" height={32} />

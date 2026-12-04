@@ -159,6 +159,7 @@ export default async function AvsPage({
   return (
     <>
       <PageHero
+        breadcrumbLabel={ar ? "مسار التنقل" : "Fil d’Ariane"}
         breadcrumbs={breadcrumbs}
         eyebrow={ar ? "الشبكة الوطنية للمرافقة المدرسية" : en ? "National AVS Network" : "Réseau National des AVS"}
         title={

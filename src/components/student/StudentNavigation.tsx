@@ -75,27 +75,20 @@ export function StudentNavigation({ locale, variant }: { locale: Locale; variant
 
 function StudentMobileNavigation({ locale, items, pathname }: { locale: Locale; items: StudentNavItem[]; pathname: string }) {
   const [open, setOpen] = useState(false);
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDialogElement>(null);
   const ar = locale === "ar";
   const en = locale === "en";
   const base = `/${locale}/dashboard`;
   const primary = items.slice(0, 3);
 
   useEffect(() => {
-    if (!open) return;
-    const trigger = triggerRef.current;
-    const priorOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    closeRef.current?.focus();
-    function onKey(event: KeyboardEvent) { if (event.key === "Escape") setOpen(false); }
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = priorOverflow;
-      document.removeEventListener("keydown", onKey);
-      trigger?.focus();
-    };
-  }, [open]);
+    const desktop = window.matchMedia("(min-width: 768px)");
+    function closeOnDesktop(event: MediaQueryListEvent) {
+      if (event.matches) drawerRef.current?.close();
+    }
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
 
   return <>
     <nav className="student-mobile-nav" aria-label={ar ? "التنقل السريع" : en ? "Quick navigation" : "Navigation rapide"}>
@@ -104,18 +97,28 @@ function StudentMobileNavigation({ locale, items, pathname }: { locale: Locale; 
         const ItemIcon = item.icon;
         return <Link href={item.href} key={item.href} className={active ? "is-active" : undefined} aria-current={active ? "page" : undefined}><ItemIcon size={20} strokeWidth={1.75} /><span>{ar ? item.shortAr : en ? item.shortEn : item.shortFr}</span></Link>;
       })}
-      <button ref={triggerRef} type="button" onClick={() => setOpen(true)} aria-expanded={open} aria-controls="student-mobile-drawer"><Menu size={20} strokeWidth={1.75} /><span>{ar ? "القائمة" : "Menu"}</span></button>
+      <button type="button" onClick={() => {
+        drawerRef.current?.showModal();
+        setOpen(true);
+      }} aria-expanded={open} aria-controls="student-mobile-drawer" aria-haspopup="dialog"><Menu size={20} strokeWidth={1.75} /><span>{ar ? "القائمة" : "Menu"}</span></button>
     </nav>
-    {open ? <div className="student-drawer-layer" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) setOpen(false); }}>
-      <section id="student-mobile-drawer" className="student-mobile-drawer" role="dialog" aria-modal="true" aria-labelledby="student-drawer-title">
-        <header><div><strong id="student-drawer-title">{ar ? "مساحة المتعلم" : en ? "Learning space" : "Espace apprenant"}</strong><small>{ar ? "اختر وجهتك" : en ? "Choose a destination" : "Choisissez votre destination"}</small></div><button ref={closeRef} type="button" onClick={() => setOpen(false)} aria-label={ar ? "إغلاق القائمة" : en ? "Close menu" : "Fermer le menu"}><X size={22} strokeWidth={1.75} /></button></header>
+    <dialog
+      id="student-mobile-drawer"
+      ref={drawerRef}
+      className="student-mobile-drawer"
+      aria-labelledby="student-drawer-title"
+      onClose={() => setOpen(false)}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) event.currentTarget.close();
+      }}
+    >
+        <header><div><strong id="student-drawer-title">{ar ? "مساحة المتعلم" : en ? "Learning space" : "Espace apprenant"}</strong><small>{ar ? "اختر وجهتك" : en ? "Choose a destination" : "Choisissez votre destination"}</small></div><button type="button" onClick={() => drawerRef.current?.close()} aria-label={ar ? "إغلاق القائمة" : en ? "Close menu" : "Fermer le menu"}><X size={22} strokeWidth={1.75} /></button></header>
         <nav aria-label={ar ? "كل صفحات المتعلم" : en ? "All learner pages" : "Toutes les pages apprenant"}>{items.map((item) => {
           const active = isCurrent(pathname, item.href, base);
           const ItemIcon = item.icon;
-          return <Link href={item.href} key={item.href} onClick={() => setOpen(false)} className={active ? "is-active" : undefined} aria-current={active ? "page" : undefined}><ItemIcon size={21} strokeWidth={1.75} /><span>{ar ? item.ar : en ? item.en : item.fr}</span><ChevronRight className="student-directional-icon" size={17} strokeWidth={1.75} /></Link>;
+          return <Link href={item.href} key={item.href} onClick={() => drawerRef.current?.close()} className={active ? "is-active" : undefined} aria-current={active ? "page" : undefined}><ItemIcon size={21} strokeWidth={1.75} /><span>{ar ? item.ar : en ? item.en : item.fr}</span><ChevronRight className="student-directional-icon" size={17} strokeWidth={1.75} /></Link>;
         })}</nav>
         <StudentSignOutButton locale={locale} />
-      </section>
-    </div> : null}
+    </dialog>
   </>;
 }

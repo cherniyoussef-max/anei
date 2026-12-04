@@ -110,6 +110,7 @@ export default async function SpecialistesPage({
   return (
     <div className="min-h-screen bg-[#FDFDFC]">
       <PageHero
+        breadcrumbLabel={ar ? "مسار التنقل" : "Fil d’Ariane"}
         eyebrow={ar ? "الشبكة الوطنية للأخصائيين" : "Réseau National des Praticiens"}
         title={
           ar

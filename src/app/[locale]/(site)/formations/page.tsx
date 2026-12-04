@@ -92,6 +92,7 @@ export default async function CoursesPage({ params, searchParams }: { params: Pr
   return (
     <>
       <PageHero
+        breadcrumbLabel={ar ? "مسار التنقل" : "Fil d’Ariane"}
         breadcrumbs={breadcrumbs}
         eyebrow={ar ? "مسارات تكوينية" : en ? "Certificate course catalog" : "Catalogue certifiant"}
         title={ar ? "طوّر مهارات تصنع فرقًا في التربية الدامجة" : en ? "Build skills that make inclusion work" : "Développez des compétences qui transforment l’inclusion"}

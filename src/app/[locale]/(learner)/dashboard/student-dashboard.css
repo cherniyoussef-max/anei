@@ -1803,11 +1803,25 @@
 .learner-notification-list p { margin: 3px 0; color: var(--text-secondary); font-size: .82rem; }
 .learner-notification-list small { color: var(--text-muted); font-size: .72rem; }
 .learner-notification-list article > a { min-height: 42px; display: inline-flex; align-items: center; gap: 6px; color: var(--brand-cobalt-700); font-size: .78rem; font-weight: 700; }
-.student-drawer-layer { position: fixed; z-index: 80; inset: 0; display: flex; justify-content: flex-end; background: rgb(6 31 61 / 48%); }
-[dir="rtl"] .student-drawer-layer { justify-content: flex-start; }
-.student-mobile-drawer { width: min(92vw, 380px); min-height: 100dvh; display: flex; flex-direction: column; padding: 20px; background: var(--surface-card); box-shadow: var(--shadow-raised); animation: student-drawer-in 180ms var(--ease-student); }
+.student-mobile-drawer {
+  position: fixed;
+  inset: 0;
+  inset-inline-start: auto;
+  margin: 0;
+  padding: 20px;
+  inline-size: min(92vw, 380px);
+  block-size: 100dvh;
+  max-block-size: none;
+  border: 0;
+  color: var(--text-primary);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-raised);
+  overflow-y: auto;
+}
+.student-mobile-drawer::backdrop { background: rgb(6 31 61 / 48%); }
+.student-mobile-drawer[open] { display: flex; flex-direction: column; animation: student-drawer-in 180ms var(--ease-student); }
 @keyframes student-drawer-in { from { opacity: .7; transform: translateX(24px); } }
-[dir="rtl"] .student-mobile-drawer { animation-name: student-drawer-in-rtl; }
+[dir="rtl"] .student-mobile-drawer[open] { animation-name: student-drawer-in-rtl; }
 @keyframes student-drawer-in-rtl { from { opacity: .7; transform: translateX(-24px); } }
 .student-mobile-drawer > header { display: flex; justify-content: space-between; gap: 16px; padding-block-end: 18px; border-block-end: 1px solid var(--border-subtle); }
 .student-mobile-drawer header div { display: grid; gap: 3px; }
@@ -2089,7 +2103,7 @@
 @media (prefers-reduced-motion: reduce) {
   .student-dashboard-view,
   .student-skeleton,
-  .student-mobile-drawer { animation: none; }
+  .student-mobile-drawer[open], [dir="rtl"] .student-mobile-drawer[open] { animation: none; }
   .student-app :where(a, button, .student-progress-track) { transition-duration: 0.01ms; }
 }
 

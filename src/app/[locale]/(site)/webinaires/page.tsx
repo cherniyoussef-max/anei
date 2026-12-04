@@ -83,6 +83,7 @@ export default async function WebinarsPage({
   return (
     <>
       <PageHero
+        breadcrumbLabel={ar ? "مسار التنقل" : "Fil d’Ariane"}
         breadcrumbs={breadcrumbs}
         eyebrow={ar ? "ندوات تفاعلية وإعادات مباشرة" : en ? "Live webinars & replays" : "Webinaires & replays interactifs"}
         title={ar ? "تعلّم مباشرة، تبادل الخبرات وتطوّر" : en ? "Learn live, exchange and advance" : "Apprendre en direct, échanger et progresser"}

@@ -40,6 +40,7 @@ export default async function AccessibilityPage({
   return (
     <>
       <PageHero
+        breadcrumbLabel={ar ? "مسار التنقل" : "Fil d’Ariane"}
         breadcrumbs={breadcrumbs}
         eyebrow={ar ? "الالتزام المؤسساتي" : "ENGAGEMENT INSTITUTIONNEL"}
         title={
