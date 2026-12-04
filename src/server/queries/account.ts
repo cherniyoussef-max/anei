@@ -323,6 +323,7 @@ export async function getLearnerAvsBookings(userId: string, userEmail?: string |
       avsPhone: avsProfiles.phone,
       avsSlug: avsProfiles.slug,
       avsAvatarUrl: avsProfiles.image,
+      directoryType: avsProfiles.directoryType,
     })
     .from(avsBookingRequests)
     .innerJoin(avsProfiles, eq(avsBookingRequests.avsProfileId, avsProfiles.id))

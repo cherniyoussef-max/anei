@@ -93,14 +93,14 @@ export function LearnerAvsBookingsSection({
       {/* BOOKINGS LIST */}
       <div className="space-y-4">
         {bookings.map((b) => {
-          const payStatus = b.paymentStatus || "HELD_IN_ESCROW";
+          const payStatus = b.paymentStatus;
           const isHeld = payStatus === "HELD_IN_ESCROW";
           const isReleased = payStatus === "RELEASED_TO_AVS";
           const isRefunded = payStatus === "REFUNDED_TO_PARENT";
 
-          const amountTnd = b.amountMillimes ? (b.amountMillimes / 1000).toFixed(3) : "38.500";
-          const feeTnd = b.platformFeeMillimes ? (b.platformFeeMillimes / 1000).toFixed(3) : "3.500";
-          const avsShareTnd = b.avsPayoutMillimes ? (b.avsPayoutMillimes / 1000).toFixed(3) : "35.000";
+          const amountTnd = (b.amountMillimes / 1000).toFixed(3);
+          const feeTnd = (b.platformFeeMillimes / 1000).toFixed(3);
+          const avsShareTnd = (b.avsPayoutMillimes / 1000).toFixed(3);
 
           return (
             <article
@@ -130,9 +130,9 @@ export function LearnerAvsBookingsSection({
                     </div>
                   )}
 
-                  <span className="font-mono text-xs font-semibold text-slate-500">
-                    Réf: {b.paymentReference || `ESC-${b.id.slice(0, 8).toUpperCase()}`}
-                  </span>
+                  {payStatus === "PENDING_PAYMENT" && <span>{ar ? "الدفع قيد الانتظار" : "Paiement en attente"}</span>}
+                  {payStatus === "PAY_ON_SITE" && <span>{ar ? "الدفع في العيادة" : "Paiement au cabinet"}</span>}
+                  {b.paymentReference && <span className="font-mono text-xs font-semibold text-slate-500">Réf. {b.paymentReference}</span>}
                 </div>
 
                 {/* RDV STATUS */}
@@ -148,7 +148,7 @@ export function LearnerAvsBookingsSection({
                         : "bg-amber-100 text-amber-900 border border-amber-300"
                     }`}
                   >
-                    {b.status === "PENDING"
+                    {(b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION")
                       ? ar ? "قيد انتظار تأكيد المرافق" : "En attente de confirmation"
                       : b.status === "CONFIRMED"
                       ? ar ? "موعد مؤكد" : "Rendez-vous confirmé"
@@ -190,7 +190,7 @@ export function LearnerAvsBookingsSection({
                     </p>
                     {b.avsSlug && (
                       <Link
-                        href={`/${locale}/avs/${b.avsSlug}`}
+                        href={`/${locale}/${b.directoryType === "SPECIALIST" ? "specialistes" : "avs"}/${b.avsSlug}`}
                         className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#082D55] hover:underline"
                       >
                         <span>{ar ? "عرض الملف التعريفي" : "Voir profil complet"}</span>
@@ -247,12 +247,12 @@ export function LearnerAvsBookingsSection({
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs">
                 <div className="flex items-center gap-4 text-slate-600">
                   <span>
-                    {ar ? "أتعاب المرافق:" : "Séance AVS :"}{" "}
+                    {ar ? "أتعاب الجلسة" : "Honoraires"}{" "}
                     <strong className="text-slate-900">{avsShareTnd} TND</strong>
                   </span>
                   <span>•</span>
                   <span>
-                    {ar ? "ضمان وحراسة ANEI (10%):" : "Séquestre ANEI (10%) :"}{" "}
+                    {ar ? "رسوم المنصة" : "Frais de plateforme"}{" "}
                     <strong className="text-slate-900">{feeTnd} TND</strong>
                   </span>
                 </div>

@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { isLocale } from "@/lib/i18n";
+import "../avs/avs.css";
+import "./specialistes.css";
 import { PageHero } from "@/components/ui/PageHero";
 import { SpecialistFilter, type SpecialistProfileItem } from "@/components/interactive/SpecialistFilter";
 import { searchVisibleSpecialists } from "@/server/queries/catalog";
@@ -26,11 +28,11 @@ export async function generateMetadata({
   const ar = locale === "ar";
   return {
     title: ar
-      ? "دليل الأخصائيين المعتمدين في التربية الدامجة | ANEI"
+      ? "دليل الأخصائيين في التربية الدامجة | ANEI"
       : "Annuaire des Spécialistes du Développement et du Soutien Scolaire | ANEI",
     description: ar
-      ? "ابحث عن أخصائي تقويم نطق، أخصائي نفسي، علاج حركي أو وظيفي معتمد في تونس. استشارات بالعيادة أو عن بعد."
-      : "Consultez l'annuaire certifié ANEI d'orthophonistes, psychologues, psychomotriciens et ergothérapeutes en Tunisie.",
+      ? "ابحث حسب الاختصاص أو الولاية، وتعرّف على مسار حجز الاستشارة."
+      : "Consultez l'annuaire ANEI d’orthophonistes, psychologues, psychomotriciens et ergothérapeutes en Tunisie.",
   };
 }
 
@@ -46,12 +48,15 @@ export default async function SpecialistesPage({
   const ar = locale === "ar";
 
   const raw = await searchParams;
+  const rawMode = one(raw.mode);
+  const mode: "IN_PERSON" | "ONLINE_VISIO" | undefined = rawMode === "IN_PERSON" || rawMode === "ONLINE_VISIO" ? rawMode : undefined;
   const filters = {
     q: one(raw.q)?.slice(0, 100),
     category: one(raw.category)?.slice(0, 100),
     governorate: one(raw.governorate)?.slice(0, 100),
     city: one(raw.city)?.slice(0, 100),
-    certified: one(raw.certified) === "true",
+    certified: one(raw.certified) === "true" ? "true" : undefined,
+    mode,
   };
   const page = pageNumber(one(raw.page));
 
@@ -63,15 +68,16 @@ export default async function SpecialistesPage({
         category: filters.category,
         governorate: filters.governorate,
         city: filters.city,
-        certified: filters.certified,
+        certified: Boolean(filters.certified),
+        mode: filters.mode,
         page,
-        pageSize: 36,
+        pageSize: 12,
       }),
     {
       items: [],
       total: 0,
       page,
-      pageSize: 36,
+      pageSize: 12,
       totalPages: 1,
       governorates: [],
     },
@@ -81,30 +87,12 @@ export default async function SpecialistesPage({
     id: item.id,
     displayName: item.displayName,
     slug: item.slug,
-    directoryType: item.directoryType,
     category: item.category,
     cityFr: item.cityFr,
     cityAr: item.cityAr,
-    governorateFr: item.governorateFr,
-    governorateAr: item.governorateAr,
     specialtyFr: item.specialtyFr,
     specialtyAr: item.specialtyAr,
-    workplaceName: item.workplaceName,
-    workplaceAddress: item.workplaceAddress,
-    licenseOrOrderNumber: item.licenseOrOrderNumber,
-    universityDegree: item.universityDegree,
-    contactPhone: item.contactPhone,
-    whatsappPhone: item.whatsappPhone,
-    showPhonePublicly: item.showPhonePublicly,
-    inPersonPriceMillimes: item.inPersonPriceMillimes,
-    onlineVisioPriceMillimes: item.onlineVisioPriceMillimes,
-    consultationDurationMinutes: item.consultationDurationMinutes,
-    rating: item.rating,
-    reviewCount: item.reviewCount,
-    certified: item.certified,
-    image: item.image,
-    bioFr: item.bioFr,
-    bioAr: item.bioAr,
+    certified: item.certified && item.verificationStatus === "CERTIFIED_ACTIVE",
   }));
 
   return (
@@ -119,15 +107,19 @@ export default async function SpecialistesPage({
         }
         description={
           ar
-            ? "ابحث عن أخصائي تقويم نطق، أخصائي نفسي، علاج حركي أو وظيفي معتمد في تونس. احجز موعدك بالعيادة أو عبر استشارة مرئية آمنة."
-            : "Trouvez un orthophoniste, psychologue, psychomotricien ou ergothérapeute qualifié. Prenez rendez-vous en cabinet ou en téléconsultation sécurisée."
+            ? "ابحث حسب الاختصاص أو الولاية، وتعرّف على خطوات حجز موعد في العيادة أو عن بعد."
+            : "Filtrez par discipline, gouvernorat ou format de consultation. Explorez des exemples pour découvrir la prise de rendez-vous."
         }
       />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-16">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
         <SpecialistFilter
           locale={locale}
-          initialProfiles={profiles}
+          profiles={profiles}
+          filters={filters}
+          page={data.page}
+          total={data.total}
+          totalPages={data.totalPages}
           governorates={data.governorates}
         />
       </div>

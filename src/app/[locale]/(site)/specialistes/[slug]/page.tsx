@@ -1,6 +1,9 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import Link from "next/link";
+import "../../avs/avs.css";
+import "../specialistes.css";
+import { getSpecialistExample } from "@/lib/specialist-examples";
 import { isLocale } from "@/lib/i18n";
 import { getSpecialistByIdOrSlug } from "@/server/queries/catalog";
 import { Icon } from "@/components/ui/Icon";
@@ -15,6 +18,11 @@ export async function generateMetadata({
   params: Promise<{ locale: string; slug: string }>;
 }): Promise<Metadata> {
   const { locale, slug } = await params;
+  const example = getSpecialistExample(slug);
+  if (example) return {
+    title: example.title[isLocale(locale) ? locale : "fr"],
+    robots: { index: false, follow: true },
+  };
   const profile = await getSpecialistByIdOrSlug(slug);
   if (!profile) return { title: "Spécialiste introuvable | ANEI" };
 
@@ -38,14 +46,47 @@ export default async function SpecialistDetailPage({
   if (!isLocale(locale)) notFound();
   const ar = locale === "ar";
 
+  const example = getSpecialistExample(slug);
+  if (example) {
+    const category = getSpecialistCategoryMeta(example.category);
+    const specialty = ar ? category.labelAr : category.labelFr;
+    return (
+      <div className="anei-avs-profile">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <Link className="anei-specialist-back" href={`/${locale}/specialistes`}>{ar ? "العودة إلى دليل الاختصاصات" : "Retour à l’annuaire"}</Link>
+          <div className="anei-specialist-profile-layout">
+            <header className="anei-avs-profile-header">
+              <span className="anei-specialist-type">{ar ? "مثال خيالي" : "Exemple fictif"}</span>
+              <h1>{example.title[locale]}</h1>
+              <p>{example.description[locale]}</p>
+            </header>
+            <SpecialistProfileBookingSection
+              locale={locale}
+              isExample
+              avs={{
+                id: example.slug,
+                name: example.title[locale],
+                specialty,
+                city: example.governorate[ar ? "ar" : "fr"],
+                initials: "EX",
+                acceptedModalities: example.modes.length > 1 ? "BOTH" : "IN_PERSON_ONLY",
+              }}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
   const profile = await getSpecialistByIdOrSlug(slug);
   if (!profile) notFound();
 
   const catMeta = getSpecialistCategoryMeta(profile.category);
   const specialtyLabel = ar ? catMeta.labelAr : catMeta.labelFr;
   const bio = ar ? profile.bioAr || catMeta.descriptionAr : profile.bioFr || catMeta.descriptionFr;
-  const inPersonTnd = Math.round((profile.inPersonPriceMillimes || 45000) / 1000);
-  const onlineTnd = Math.round((profile.onlineVisioPriceMillimes || 40000) / 1000);
+  const inPersonMillimes = profile.inPersonPriceMillimes || profile.hourlyRateMillimes || 40000;
+  const inPersonTnd = inPersonMillimes / 1000;
+  const onlineMillimes = profile.onlineVisioPriceMillimes || profile.hourlyRateMillimes || 35000;
+  const onlineTnd = onlineMillimes / 1000;
   const initials = (profile.displayName || "")
     .trim()
     .split(/\s+/)
@@ -73,7 +114,7 @@ export default async function SpecialistDetailPage({
         </div>
       </div>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Main Info Column */}
           <div className="lg:col-span-7 space-y-6">
@@ -98,7 +139,7 @@ export default async function SpecialistDetailPage({
                     <span className="px-3 py-1 rounded-full bg-blue-50 text-[#082D55] text-xs font-bold border border-blue-100">
                       {specialtyLabel}
                     </span>
-                    {profile.certified && (
+                    {profile.certified && profile.verificationStatus === "CERTIFIED_ACTIVE" && (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200">
                         <Icon name="check" size={13} className="text-emerald-600" />
                         <span>{ar ? "أخصائي معتمد ANEI" : "Praticien Agréé ANEI"}</span>
@@ -135,7 +176,7 @@ export default async function SpecialistDetailPage({
                   <div className="flex items-center gap-2 text-xs text-slate-700">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                     <span className="font-semibold">
-                      {ar ? "رقم العيادة مفعل ومتاح للاتصال المباشر" : "Ligne directe du cabinet vérifiée"}
+                      {ar ? "معلومات الاتصال بالعيادة" : "Contact du cabinet"}
                     </span>
                   </div>
 
@@ -177,7 +218,7 @@ export default async function SpecialistDetailPage({
                     {ar ? "الشهادة الجامعية والكلية" : "Diplôme universitaire"}
                   </span>
                   <div className="font-semibold text-slate-800">
-                    {profile.universityDegree || (ar ? "دبلوم وطني في الاختصاص" : "Diplôme d'État reconnu")}
+                    {profile.universityDegree || (ar ? "غير مذكور" : "Non renseigné")}
                   </div>
                 </div>
 
@@ -186,7 +227,7 @@ export default async function SpecialistDetailPage({
                     {ar ? "رقم التسجيل بالعمادة / الاعتماد" : "N° Ordre / Agrément professionnel"}
                   </span>
                   <div className="font-mono font-semibold text-slate-800">
-                    {profile.licenseOrOrderNumber || "ANEI-TUN-PRO-2026"}
+                    {profile.licenseOrOrderNumber || (ar ? "غير مذكور" : "Non renseigné")}
                   </div>
                 </div>
 
@@ -248,8 +289,8 @@ export default async function SpecialistDetailPage({
                   </div>
                   <p className="text-xs text-slate-600 leading-relaxed">
                     {ar
-                      ? "سداد مؤمّن ومحمي عبر المنصة بواسطة الترتيب المالي (Séquestre) ورابط فيديو مشفر."
-                      : "Paiement sécurisé sous séquestre ANEI. Salle visio chiffrée provisionnée automatiquement."}
+                      ? "يمكن إرسال طلب استشارة مرئية. لا يُخصم مبلغ عند إرسال الطلب."
+                      : "Vous pouvez envoyer une demande de téléconsultation. Aucun montant n’est prélevé lors de l’envoi."}
                   </p>
                 </div>
               </div>
@@ -257,25 +298,18 @@ export default async function SpecialistDetailPage({
           </div>
 
           {/* Booking Widget Column */}
-          <div className="lg:col-span-5 lg:sticky lg:top-24">
+          <div className="lg:col-span-5 min-w-0">
             <SpecialistProfileBookingSection
               locale={locale}
-              specialist={{
+              specialist={{ inPersonMillimes, onlineMillimes, durationMinutes: profile.consultationDurationMinutes || 45 }}
+              avs={{
                 id: profile.id,
                 name: profile.displayName,
                 specialty: specialtyLabel,
                 city: ar ? profile.cityAr : profile.cityFr,
                 governorate: ar ? profile.governorateAr : profile.governorateFr,
-                inPersonPriceTnd: inPersonTnd,
-                onlinePriceTnd: onlineTnd,
-                consultationDurationMinutes: profile.consultationDurationMinutes || 45,
                 initials,
-                workplaceName: profile.workplaceName,
-                workplaceAddress: profile.workplaceAddress,
-                contactPhone: profile.contactPhone,
-                whatsappPhone: profile.whatsappPhone,
-                showPhonePublicly: profile.showPhonePublicly,
-                email: profile.email,
+                phone: profile.showPhonePublicly ? profile.contactPhone : null,
                 availabilityStatusLabel: profile.availabilityStatusLabel,
                 acceptedModalities: profile.acceptedModalities,
                 availableLocationsText: profile.availableLocationsText,
@@ -284,7 +318,7 @@ export default async function SpecialistDetailPage({
             />
           </div>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

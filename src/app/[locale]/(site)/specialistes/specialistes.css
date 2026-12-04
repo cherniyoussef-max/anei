@@ -1,0 +1,17 @@
+.anei-specialist-examples { margin-block-start: 2rem; }
+.anei-specialist-examples h2 { font-size: clamp(1.35rem, 2.4vw, 1.9rem); font-weight: 700; }
+.anei-specialist-examples > p,
+.anei-specialist-note { margin-block: .5rem 1rem; color: var(--prototype-muted); }
+.anei-specialist-example-grid { display: grid; gap: 1rem; }
+.anei-specialist-type { color: var(--prototype-gold); font-size: .875rem; font-weight: 700; }
+.anei-specialist-example h3 { margin-block-start: .25rem; }
+.anei-specialist-back { display: inline-flex; align-items: center; min-block-size: 44px; text-decoration: underline; text-underline-offset: .25em; }
+.anei-specialist-profile-layout { display: grid; gap: 1rem; align-items: start; margin-block-start: .75rem; }
+.anei-specialist-profile-layout h1 { margin: .35rem 0 .65rem; font-size: clamp(1.5rem, 3vw, 2.3rem); line-height: 1.25; font-weight: 700; }
+.anei-specialist-profile-layout header p { color: var(--prototype-muted); line-height: 1.6; }
+@media (min-width: 42rem) {
+  .anei-specialist-example-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 62rem) {
+  .anei-specialist-profile-layout { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+}

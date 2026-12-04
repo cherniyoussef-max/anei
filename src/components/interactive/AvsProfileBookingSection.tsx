@@ -8,6 +8,8 @@ import { AvsBookingModal } from "@/components/interactive/AvsBookingModal";
 
 export type AvsProfileBookingSectionProps = {
   locale: Locale;
+  isExample?: boolean;
+  specialist?: { inPersonMillimes: number; onlineMillimes: number; durationMinutes: number };
   avs: {
     id: string;
     name: string;
@@ -29,7 +31,7 @@ export type AvsProfileBookingSectionProps = {
 
 const SLOTS = ["08:30", "09:30", "10:30", "11:30", "14:00", "15:00", "16:00", "17:00"];
 
-export function AvsProfileBookingSection({ locale, avs }: AvsProfileBookingSectionProps) {
+export function AvsProfileBookingSection({ locale, avs, isExample = false, specialist }: AvsProfileBookingSectionProps) {
   const ar = locale === "ar";
   const dateLocale = ar ? "ar-TN" : locale === "en" ? "en-GB" : "fr-TN";
   // Interpret the calendar in Tunisia so server and browser agree on the booking date.
@@ -44,19 +46,19 @@ export function AvsProfileBookingSection({ locale, avs }: AvsProfileBookingSecti
 
   // 7 next days
   const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
+    const d = new Date(today);
     d.setUTCDate(today.getUTCDate() + i + 1);
     const dayOfWeek = String(d.getUTCDay());
     const dayConfig = schedule?.[dayOfWeek];
     const isDayActive = dayConfig !== undefined ? dayConfig.enabled : d.getUTCDay() !== 0;
-    const daySlots = dayConfig?.slots && dayConfig.slots.length > 0 ? dayConfig.slots : SLOTS;
+    const daySlots = dayConfig?.slots?.length ? dayConfig.slots : specialist ? [] : SLOTS;
 
     return {
       iso: d.toISOString().split("T")[0],
       dayName: d.toLocaleDateString(dateLocale, { weekday: "short", timeZone: "Africa/Tunis" }),
       dateText: d.toLocaleDateString(dateLocale, { day: "numeric", month: "numeric", timeZone: "Africa/Tunis" }),
       fullDate: d.toLocaleDateString(dateLocale, { weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Tunis" }),
-      isEnabled: isDayActive && !isUnavailable,
+      isEnabled: isDayActive && !isUnavailable && daySlots.length > 0,
       slots: daySlots,
     };
   });
@@ -71,6 +73,8 @@ export function AvsProfileBookingSection({ locale, avs }: AvsProfileBookingSecti
     modalities === "ONLINE_ONLY" ? "ONLINE" : "IN_PERSON"
   );
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [exampleComplete, setExampleComplete] = useState(false);
+  const specialistRate = specialist && (meetingType === "ONLINE" ? specialist.onlineMillimes : specialist.inPersonMillimes);
   const canBook = currentDayConfig.isEnabled && availableSlotsForDay.includes(selectedSlot) && (showInPerson || showOnline);
   const modeLabel = meetingType === "ONLINE"
     ? ar ? "عن بعد (فيديو)" : "En ligne (Visioconférence)"
@@ -78,6 +82,7 @@ export function AvsProfileBookingSection({ locale, avs }: AvsProfileBookingSecti
 
   function handleDateSelect(dateIso: string) {
     setSelectedDate(dateIso);
+    setExampleComplete(false);
     const dayObj = days.find((d) => d.iso === dateIso);
     if (dayObj && dayObj.slots.length > 0) {
       if (!dayObj.slots.includes(selectedSlot)) {
@@ -87,13 +92,15 @@ export function AvsProfileBookingSection({ locale, avs }: AvsProfileBookingSecti
   }
 
   return (
-    <section className="avs-booking-widget anei-avs-booking" id="avs-rendezvous" aria-labelledby="avs-booking-title">
+    <section className={`avs-booking-widget anei-avs-booking${specialist || isExample ? " specialist-booking-widget" : ""}`} id="avs-rendezvous" aria-labelledby="avs-booking-title">
       <header>
         <div className="anei-avs-booking-title">
           <span aria-hidden="true"><CalendarDays size={21} /></span>
-          <h2 id="avs-booking-title">{ar ? "حجز موعد" : "Planifier une rencontre"}</h2>
+          <h2 id="avs-booking-title">{isExample ? ar ? "تجربة موعد" : "Simuler un rendez-vous" : ar ? "حجز موعد" : "Planifier une rencontre"}</h2>
         </div>
-        <p>{ar ? "اختر صيغة اللقاء والموعد المناسب لك." : "Choisissez le format et le créneau qui vous conviennent."}</p>
+        <p>{isExample
+          ? ar ? "هذه تجربة تعليمية. لا يُرسل أي طلب ولا تُجمع بيانات شخصية." : "Cette simulation n’envoie aucune demande et ne collecte aucune donnée personnelle."
+          : ar ? "اختر صيغة اللقاء والموعد المناسب لك." : "Choisissez le format et le créneau qui vous conviennent."}</p>
         {!isUnavailable && avs.availability && <p className="anei-avs-availability"><Clock3 size={16} aria-hidden="true" />{avs.availability}</p>}
         {avs.availableLocationsText && <p className="anei-avs-location"><MapPin size={16} aria-hidden="true" />{avs.availableLocationsText}</p>}
       </header>
@@ -103,12 +110,12 @@ export function AvsProfileBookingSection({ locale, avs }: AvsProfileBookingSecti
             <legend>{ar ? "١. صيغة اللقاء" : "1. Format de la rencontre"}</legend>
             <div className="anei-avs-meeting-options">
               {showInPerson && (
-                <button type="button" aria-pressed={meetingType === "IN_PERSON"} onClick={() => setMeetingType("IN_PERSON")}>
+                <button type="button" aria-pressed={meetingType === "IN_PERSON"} onClick={() => { setMeetingType("IN_PERSON"); setExampleComplete(false); }}>
                   <MapPin size={17} aria-hidden="true" /> {ar ? "على عين المكان" : "Sur place (Présentiel)"}
                 </button>
               )}
               {showOnline && (
-                <button type="button" aria-pressed={meetingType === "ONLINE"} onClick={() => setMeetingType("ONLINE")}>
+                <button type="button" aria-pressed={meetingType === "ONLINE"} onClick={() => { setMeetingType("ONLINE"); setExampleComplete(false); }}>
                   <Video size={17} aria-hidden="true" /> {ar ? "عن بعد (فيديو)" : "En ligne (Visioconférence)"}
                 </button>
               )}
@@ -130,7 +137,7 @@ export function AvsProfileBookingSection({ locale, avs }: AvsProfileBookingSecti
             <legend>{ar ? "٣. التوقيت (بتوقيت تونس)" : "3. Horaire (heure de Tunis)"}</legend>
             <div className="anei-avs-time-options">
               {availableSlotsForDay.map((slot) => (
-                <button key={slot} type="button" dir="ltr" aria-pressed={selectedSlot === slot} onClick={() => setSelectedSlot(slot)}>
+                <button key={slot} type="button" dir="ltr" aria-pressed={selectedSlot === slot} onClick={() => { setSelectedSlot(slot); setExampleComplete(false); }}>
                   {slot}
                 </button>
               ))}
@@ -141,10 +148,14 @@ export function AvsProfileBookingSection({ locale, avs }: AvsProfileBookingSecti
               <span>{modeLabel}</span>
               <strong>{currentDayConfig.fullDate} · <bdi dir="ltr">{selectedSlot}</bdi></strong>
             </div>
-            <button type="button" className="anei-avs-primary" disabled={!canBook} onClick={() => setIsModalOpen(true)}>
-              <CalendarDays size={18} aria-hidden="true" />
-              {ar ? "متابعة الحجز" : "Prendre ce rendez-vous"}
-            </button>
+            {exampleComplete ? (
+              <p role="status" className="anei-avs-no-slots">{ar ? "اكتملت التجربة. لم يُحجز موعد ولم يُخصم أي مبلغ." : "Simulation terminée. Aucun rendez-vous n’a été réservé et aucun paiement n’a été effectué."}</p>
+            ) : (
+              <button type="button" className="anei-avs-primary" disabled={!canBook} onClick={() => isExample ? setExampleComplete(true) : setIsModalOpen(true)}>
+                <CalendarDays size={18} aria-hidden="true" />
+                {isExample ? ar ? "إكمال التجربة" : "Terminer la simulation" : ar ? "متابعة الحجز" : "Prendre ce rendez-vous"}
+              </button>
+            )}
           </div>
         </>
       ) : (
@@ -161,12 +172,13 @@ export function AvsProfileBookingSection({ locale, avs }: AvsProfileBookingSecti
         </details>
       )}
 
-      {isModalOpen && (
+      {isModalOpen && !isExample && (
         <AvsBookingModal
           locale={locale}
           avs={avs}
           initialDate={selectedDate}
-          initialTimeSlot={`${selectedSlot} - 1h`}
+          initialTimeSlot={specialist ? `${selectedSlot} (${specialist.durationMinutes}m)` : `${selectedSlot} - 1h`}
+          specialistRateMillimes={specialistRate}
           initialMeetingType={meetingType}
           lockSelection
           isOpen

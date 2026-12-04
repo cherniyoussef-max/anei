@@ -606,6 +606,7 @@ export type SpecialistSearchInput = {
   governorate?: string;
   city?: string;
   certified?: boolean;
+  mode?: "IN_PERSON" | "ONLINE_VISIO";
   page?: number;
   pageSize?: number;
 };
@@ -650,14 +651,24 @@ export async function searchVisibleSpecialists(input: SpecialistSearchInput = {}
   }
 
   if (input.certified) {
-    filters.push(eq(avsProfiles.certified, true));
+    filters.push(eq(avsProfiles.certified, true), eq(avsProfiles.verificationStatus, "CERTIFIED_ACTIVE"));
+  }
+  if (input.mode) {
+    filters.push(or(
+      isNull(avsProfiles.acceptedModalities),
+      eq(avsProfiles.acceptedModalities, "BOTH"),
+      eq(avsProfiles.acceptedModalities, input.mode === "IN_PERSON" ? "IN_PERSON_ONLY" : "ONLINE_ONLY"),
+    )!);
   }
 
   const where = and(...filters)!;
   const [[{ value: total }], items, governorates] = await Promise.all([
     db.select({ value: count() }).from(avsProfiles).where(where),
     db.select(publicPractitionerColumns).from(avsProfiles).where(where).orderBy(desc(avsProfiles.certified), desc(avsProfiles.rating), asc(avsProfiles.displayName)).limit(pageSize).offset(offset),
-    getVisibleAvsGovernorates(),
+    db.selectDistinct({ fr: avsProfiles.governorateFr, ar: avsProfiles.governorateAr })
+      .from(avsProfiles)
+      .where(and(eq(avsProfiles.visible, true), eq(avsProfiles.directoryType, "SPECIALIST")))
+      .orderBy(asc(avsProfiles.governorateFr)),
   ]);
 
   return {

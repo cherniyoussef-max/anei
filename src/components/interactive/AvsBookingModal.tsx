@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
-import { formatDate } from "@/lib/i18n";
+import { formatDate, formatMillimes } from "@/lib/i18n";
 import { useSession } from "@/lib/auth-client";
 
 export type AvsBookingModalProps = {
@@ -24,6 +24,7 @@ export type AvsBookingModalProps = {
   initialTimeSlot?: string;
   initialMeetingType?: "IN_PERSON" | "ONLINE" | "HOME";
   lockSelection?: boolean;
+  specialistRateMillimes?: number;
   isOpen: boolean;
   onClose: () => void;
   onSuccess?: () => void;
@@ -47,6 +48,7 @@ export function AvsBookingModal({
   initialTimeSlot,
   initialMeetingType,
   lockSelection = false,
+  specialistRateMillimes,
   isOpen,
   onClose,
   onSuccess,
@@ -129,10 +131,12 @@ export function AvsBookingModal({
 
   if (!isOpen) return null;
 
-  // Pricing calculations
+  const isSpecialist = specialistRateMillimes !== undefined;
+  const paysOnSite = isSpecialist && meetingType === "IN_PERSON";
   const sessionRateTnd = avs.hourlyRateTnd && avs.hourlyRateTnd > 0 ? avs.hourlyRateTnd : 35;
-  const platformFeeTnd = Math.round(sessionRateTnd * 0.1);
-  const totalEscrowTnd = sessionRateTnd + platformFeeTnd;
+  const baseMillimes = specialistRateMillimes ?? sessionRateTnd * 1000;
+  const feeMillimes = paysOnSite ? 0 : isSpecialist ? Math.round(baseMillimes * 0.15) : Math.round(sessionRateTnd * 0.1) * 1000;
+  const amountText = formatMillimes(baseMillimes + feeMillimes, locale);
 
   async function handlePaymentAndSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -165,7 +169,7 @@ export function AvsBookingModal({
           requestedTimeSlot: selectedSlot,
           meetingType,
           notes,
-          paymentMethod,
+          paymentMethod: paysOnSite ? "PAY_ON_SITE" : paymentMethod,
           locale,
         }),
       });
@@ -179,11 +183,14 @@ export function AvsBookingModal({
               : "Connexion requise pour réserver et sécuriser les fonds sous séquestre."
           );
         }
+        if (data.error === "SLOT_UNAVAILABLE" || data.error === "SLOT_ALREADY_BOOKED") {
+          throw new Error(ar ? "هذا الموعد غير متاح. اختر توقيتًا آخر." : "Ce créneau n’est pas disponible. Choisissez un autre horaire.");
+        }
         throw new Error(data.error || "Erreur lors de la réservation");
       }
 
       setConfirmedBookingId(data.booking.id);
-      setEscrowRef(data.booking.escrow?.reference || `ESC-2026-${Date.now().toString(36).toUpperCase()}`);
+      setEscrowRef(data.booking.escrow?.reference ?? "");
       setStep(4);
       if (onSuccess) onSuccess();
     } catch (err: unknown) {
@@ -222,7 +229,7 @@ export function AvsBookingModal({
             <div>
               <div className="text-xs uppercase tracking-wider text-blue-100 font-semibold flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-blue-200" />
-                <span>{ar ? "حجز موعد مع ضمان طرف ثالث ANEI" : "Rendez-vous AVS & Tiers de Confiance ANEI"}</span>
+                <span>{isSpecialist ? ar ? "موعد مع أخصائي" : "Rendez-vous spécialiste" : ar ? "حجز موعد مع ضمان طرف ثالث ANEI" : "Rendez-vous AVS & Tiers de Confiance ANEI"}</span>
               </div>
               <h2 id="booking-modal-title" className="text-lg font-bold break-words !text-white">
                 <bdi>{avs.name}</bdi>
@@ -232,7 +239,7 @@ export function AvsBookingModal({
                 <span>•</span>
                 <span>{avs.city}</span>
                 <span>•</span>
-                <span className="text-white font-semibold"><bdi>{sessionRateTnd} TND</bdi> {ar ? "للجلسة" : "/ séance"}</span>
+                <span className="text-white font-semibold"><bdi>{formatMillimes(baseMillimes, locale)}</bdi> {ar ? "للجلسة" : "/ séance"}</span>
               </div>
             </div>
           </div>
@@ -496,34 +503,18 @@ export function AvsBookingModal({
               {/* STEP 3: Third-Party Escrow Payment */}
               {step === 3 && (
                 <form onSubmit={handlePaymentAndSubmit} className="space-y-5">
-                  {/* Escrow Guarantee Pill */}
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-start gap-3 text-xs text-emerald-900">
-                    <ShieldCheck className="w-5 h-5 text-emerald-600 flex-none mt-0.5" />
-                    <div>
-                      <strong className="block font-bold text-emerald-950 mb-0.5">
-                        {ar ? "ضمان الطرف الثالث الموثوق (ANEI Séquestre)" : "Garantie Tiers de Confiance ANEI"}
-                      </strong>
-                      <p className="text-emerald-800 leading-relaxed">
-                        {ar
-                          ? "الأكاديمية الوطنية تضمن سلامة أموالكم: يبقى المبلغ محجوزاً في حساب الضمان الآمن ولا يُصرف للمرافق إلا بعد انعقاد الحصة وتأكيدها. في حال التعذر، يُسترجع كامل المبلغ فوراً."
-                          : "L'ANEI agit comme tiers de confiance neutre et sécurisé. Vos fonds sont bloqués sur un compte séquestre et ne sont reversés à l'AVS qu'une fois la séance effectuée. Remboursement intégral garanti en cas d'annulation."}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Financial Breakdown */}
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between text-slate-700">
-                      <span>{ar ? "أتعاب جلسة المرافقة (AVS) :" : "Honoraires de la séance AVS :"}</span>
-                      <strong className="font-mono text-slate-900">{sessionRateTnd}.000 TND</strong>
-                    </div>
-                    <div className="flex items-center justify-between text-slate-600">
-                      <span>{ar ? "رسوم الضمان والتأمين والمتابعة (ANEI 10%) :" : "Frais de séquestre & supervision (ANEI 10%) :"}</span>
-                      <span className="font-mono text-[#1B3A5C]">+{platformFeeTnd}.000 TND</span>
-                    </div>
-                    <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-sm font-bold text-[#0F172A]">
-                      <span>{ar ? "المجموع المودع تحت الضمان :" : "Total à régler sous séquestre :"}</span>
-                      <span className="font-mono text-base text-[#1B3A5C]">{totalEscrowTnd}.000 TND</span>
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5 text-sm">
+                    <p className="font-bold">{paysOnSite ? ar ? "الدفع مباشرة في العيادة" : "Paiement au cabinet" : ar ? "ملخص التكلفة" : "Récapitulatif des frais"}</p>
+                    <div className="flex flex-wrap justify-between gap-2"><span>{ar ? "سعر الاستشارة" : "Honoraires"}</span><strong>{formatMillimes(baseMillimes, locale)}</strong></div>
+                    {!paysOnSite && (
+                      <div className="flex flex-wrap justify-between gap-2">
+                        <span>{ar ? "رسوم المنصة" : "Frais de plateforme"} ({isSpecialist ? "15%" : "10%"})</span>
+                        <strong>{formatMillimes(feeMillimes, locale)}</strong>
+                      </div>
+                    )}
+                    {isSpecialist && !paysOnSite && <p>{ar ? "لا يُخصم أي مبلغ عند إرسال الطلب. يبقى الدفع قيد الانتظار." : "Aucun montant n’est prélevé à l’envoi de la demande. Le paiement reste en attente."}</p>}
+                    <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 pt-2 font-bold">
+                      <span>{ar ? "الإجمالي" : "Total"}</span><span>{amountText}</span>
                     </div>
                   </div>
 
@@ -584,7 +575,7 @@ export function AvsBookingModal({
                   </div>
 
                   {/* Payment Method Selector */}
-                  <div>
+                  {!isSpecialist && <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
                       {ar ? "طريقة الدفع تحت الضمان" : "Mode de règlement sous séquestre"}
                     </label>
@@ -611,7 +602,7 @@ export function AvsBookingModal({
                         </button>
                       ))}
                     </div>
-                  </div>
+                  </div>}
 
                   <div>
                     <label htmlFor="avs-booking-notes" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -635,14 +626,13 @@ export function AvsBookingModal({
                       className="w-full bg-[#1B3A5C] hover:bg-[#24476E] disabled:opacity-50 text-white py-3.5 px-4 rounded-xl text-sm font-bold shadow-xs transition-all flex items-center justify-center gap-2"
                     >
                       {isSubmitting ? (
-                        <span>{ar ? "جارٍ تسجيل الدفع والضمان..." : "Sécurisation des fonds sous séquestre..."}</span>
+                        <span>{ar ? "جارٍ إرسال الطلب…" : "Envoi de la demande…"}</span>
                       ) : (
                         <>
                           <ShieldCheck className="w-4 h-4 text-white shrink-0" />
                           <span>
-                            {ar
-                              ? `تأكيد الدفع وحجز الموعد (${totalEscrowTnd}.000 TND)`
-                              : `Régler et Sécuriser le RDV sous Séquestre (${totalEscrowTnd}.000 TND)`}
+                            {paysOnSite ? ar ? "إرسال طلب الموعد" : "Envoyer la demande"
+                              : ar ? `متابعة الطلب (${amountText})` : `Poursuivre la demande (${amountText})`}
                           </span>
                         </>
                       )}
@@ -659,23 +649,21 @@ export function AvsBookingModal({
                   </div>
                   <div>
                     <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full mb-2">
-                      {ar ? "مدفوع — الأموال تحت الضمان الآمن" : "Payé — Fonds protégés sous séquestre ANEI"}
+                      {ar ? "تم تسجيل الطلب" : "Demande enregistrée"}
                     </span>
                     <h3 className="text-xl font-bold text-[#0F172A]">
-                      {ar ? "تم تأكيد موعدكم بنجاح" : "Votre rendez-vous est confirmé"}
+                      {ar ? "تم إرسال طلب الموعد" : "Votre demande de rendez-vous a été envoyée"}
                     </h3>
                     <p className="text-xs text-slate-600 mt-1">
-                      {ar
-                        ? "تم إرسال إشعار وسند الضمان إلى بريدكم الإلكتروني. الموعد متاح الآن في لوحة تحكمكم."
-                        : "Un accusé de réception et le certificat de séquestre ont été transmis à votre adresse email."}
+                      {ar ? "يمكنك متابعة حالة الموعد من مساحتك." : "Vous pouvez suivre le statut du rendez-vous depuis votre espace."}
                     </p>
                   </div>
 
                   <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4 text-xs text-slate-700 max-w-md mx-auto text-start space-y-2">
-                    <div className="flex justify-between border-b border-slate-200 pb-2">
-                      <span className="text-slate-500">{ar ? "المرجع الآمن للضمان :" : "Réf. Séquestre :"}</span>
+                    {escrowRef && <div className="flex justify-between border-b border-slate-200 pb-2">
+                      <span className="text-slate-500">{ar ? "مرجع الطلب" : "Référence"}</span>
                       <strong className="font-mono text-[#1B3A5C]">{escrowRef}</strong>
-                    </div>
+                    </div>}
                     {confirmedBookingId && (
                       <div className="flex justify-between border-b border-slate-200 pb-2 text-[11px] text-slate-500">
                         <span>{ar ? "معرّف الموعد :" : "N° de dossier :"}</span>
@@ -691,8 +679,8 @@ export function AvsBookingModal({
                       <span>{selectedDate} ({selectedSlot})</span>
                     </div>
                     <div className="flex justify-between pt-1">
-                      <span className="text-slate-500">{ar ? "المبلغ المحفوظ تحت الضمان :" : "Montant sous séquestre :"}</span>
-                      <strong className="text-emerald-700 font-mono text-sm">{totalEscrowTnd}.000 TND</strong>
+                      <span className="text-slate-500">{ar ? "المجموع" : "Total"}</span>
+                      <strong className="text-emerald-700 font-mono text-sm">{amountText}</strong>
                     </div>
                   </div>
 
@@ -743,8 +731,8 @@ export function AvsBookingModal({
                 >
                   {step === 2
                     ? ar
-                      ? "المتابعة إلى الدفع والضمان →"
-                      : "Passer au paiement sous séquestre →"
+                      ? "مراجعة الطلب"
+                      : "Vérifier la demande"
                     : ar
                     ? "التالي →"
                     : "Suivant →"}

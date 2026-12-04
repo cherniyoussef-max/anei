@@ -42,7 +42,7 @@ export async function POST(request: Request) {
       {
         ok: false,
         error: "AUTH_REQUIRED",
-        message: "Veuillez créer un compte ou vous connecter pour réserver un rendez-vous AVS et sécuriser le paiement sous séquestre.",
+        message: "Veuillez créer un compte ou vous connecter pour envoyer une demande de rendez-vous.",
       },
       { status: 401 }
     );
@@ -74,6 +74,9 @@ export async function POST(request: Request) {
       inPersonPriceMillimes: avsProfiles.inPersonPriceMillimes,
       onlineVisioPriceMillimes: avsProfiles.onlineVisioPriceMillimes,
       consultationDurationMinutes: avsProfiles.consultationDurationMinutes,
+      acceptedModalities: avsProfiles.acceptedModalities,
+      availabilityStatusLabel: avsProfiles.availabilityStatusLabel,
+      weeklySchedule: avsProfiles.weeklySchedule,
       email: avsProfiles.email,
     })
     .from(avsProfiles)
@@ -82,6 +85,22 @@ export async function POST(request: Request) {
 
   if (!profile) {
     return NextResponse.json({ ok: false, error: "AVS_NOT_FOUND" }, { status: 404 });
+  }
+
+  const isOnline = parsed.data.meetingType === "ONLINE" || parsed.data.meetingType === "ONLINE_VISIO";
+  const isSpecialist = profile.directoryType === "SPECIALIST";
+  if (isSpecialist) {
+    const { requestedDate, requestedTimeSlot, meetingType } = parsed.data;
+    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Tunis" }).format(new Date());
+    const date = new Date(`${requestedDate}T12:00:00Z`);
+    const schedule = profile.weeklySchedule?.[String(date.getUTCDay())];
+    const validDate = Number.isFinite(date.getTime()) && date.toISOString().startsWith(requestedDate) && requestedDate > today;
+    const duration = profile.consultationDurationMinutes || 45;
+    const validSlot = schedule?.enabled && Array.isArray(schedule.slots) && schedule.slots.some(slot => requestedTimeSlot === `${slot} (${duration}m)`);
+    const validMode = meetingType !== "HOME" && (isOnline ? profile.acceptedModalities !== "IN_PERSON_ONLY" : profile.acceptedModalities !== "ONLINE_ONLY");
+    if (!validDate || !validSlot || !validMode || profile.availabilityStatusLabel === "UNAVAILABLE") {
+      return NextResponse.json({ ok: false, error: "SLOT_UNAVAILABLE" }, { status: 422 });
+    }
   }
 
   // Prevent double booking on identical practitioner, date and timeslot
@@ -104,9 +123,6 @@ export async function POST(request: Request) {
       { status: 409 }
     );
   }
-
-  const isOnline = parsed.data.meetingType === "ONLINE" || parsed.data.meetingType === "ONLINE_VISIO";
-  const isSpecialist = profile.directoryType === "SPECIALIST";
 
   let paymentMode: "PAY_ON_SITE" | "PLATFORM_ESCROW" = "PLATFORM_ESCROW";
   let platformCommissionPercent = 10;
@@ -148,9 +164,15 @@ export async function POST(request: Request) {
     paymentStatus = "HELD_IN_ESCROW";
   }
 
-  // Provision Jitsi live session if online
+  // A specialist request does not verify a payment. Do not mark funds as held.
+  if (isSpecialist && isOnline) {
+    paymentStatus = "PENDING_PAYMENT";
+    escrowStatus = "NOT_APPLICABLE";
+  }
+
+  // Keep the existing AVS video workflow. Specialist video needs verified payment.
   let liveSessionId: string | null = null;
-  if (isOnline) {
+  if (isOnline && !isSpecialist) {
     try {
       const meetingCode = `anei-visio-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
       const [sessionRow] = await db
@@ -176,7 +198,9 @@ export async function POST(request: Request) {
     }
   }
 
-  const escrowRef = `ESC-2026-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+  const escrowRef = escrowStatus === "HELD_IN_ESCROW"
+    ? `ESC-2026-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`
+    : null;
 
   const parentName = parsed.data.parentName || session.user.name || "Parent";
   const parentEmail = parsed.data.parentEmail || session.user.email || "";
@@ -213,7 +237,7 @@ export async function POST(request: Request) {
         paymentStatus,
         paymentMethod: parsed.data.paymentMethod,
         paymentReference: escrowRef,
-        paidAt: new Date(),
+        paidAt: escrowStatus === "HELD_IN_ESCROW" ? new Date() : null,
       })
       .returning();
     booking = inserted;
@@ -261,7 +285,7 @@ export async function POST(request: Request) {
   }
 
   // 2. Send automatic Escrow Confirmation Email to Parent if escrow is active
-  if (paymentMode === "PLATFORM_ESCROW") {
+  if (escrowRef) {
     try {
       await sendBookingEscrowNotification({
         parentName,
@@ -291,14 +315,15 @@ export async function POST(request: Request) {
         requestedDate: booking.requestedDate,
         requestedTimeSlot: booking.requestedTimeSlot,
         status: booking.status,
-        escrow: {
+        paymentStatus,
+        escrow: escrowRef ? {
           reference: escrowRef,
           amountTnd: totalAmountMillimes / 1000,
           platformFeeTnd: platformFeeMillimes / 1000,
           avsPayoutTnd: avsPayoutMillimes / 1000,
           status: "HELD_IN_ESCROW",
           guarantee: "Garantie Tiers de Confiance ANEI — Fonds sous séquestre sécurisé",
-        },
+        } : null,
       },
     },
     { status: 201 }
