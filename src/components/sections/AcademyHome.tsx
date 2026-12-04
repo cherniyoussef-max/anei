@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, BookOpen, GraduationCap, HandHeart, Mic, School, UsersRound } from "lucide-react";
 import { PrototypeHomeHero } from "@/components/sections/PrototypeHomeHero";
 import type { Locale } from "@/types";
 import type { listHomeNews } from "@/server/queries/news";
@@ -8,42 +8,42 @@ import type { listHomeNews } from "@/server/queries/news";
 type NewsRow = Awaited<ReturnType<typeof listHomeNews>>[number];
 
 const photoDirectory = "/media/home-photography";
-const domainSizes = "(min-width: 1280px) 210px, (min-width: 700px) 32vw, 48vw";
+const domainSizes = "(min-width: 1380px) 430px, (min-width: 1024px) 32vw, (min-width: 640px) 48vw, 30vw";
 const newsSizes = "(min-width: 1024px) 300px, (min-width: 640px) 48vw, 95vw";
 
 const domains = [
   {
-    href: "formations", photo: "workshop",
+    href: "formations", photo: "workshop", icon: GraduationCap,
     fr: ["Formations", "Des parcours certifiants à suivre à votre rythme."],
     ar: ["التكوين", "مسارات تكوين معتمدة يمكنك متابعتها حسب وقتك."],
     en: ["Courses", "Certificate courses you can follow at your own pace."],
   },
   {
-    href: "bibliotheque", photo: "library",
+    href: "bibliotheque", photo: "library", icon: BookOpen,
     fr: ["Librairie", "Guides, fiches et outils à utiliser en classe."],
     ar: ["المكتبة", "أدلة وبطاقات وأدوات عملية للاستخدام في القسم."],
     en: ["Library", "Practical guides and materials for the classroom."],
   },
   {
-    href: "avs", photo: "support",
+    href: "avs", photo: "support", icon: HandHeart,
     fr: ["Trouver un AVS", "Trouvez un accompagnant adapté aux besoins de votre enfant."],
     ar: ["المرافقون المدرسيون", "ابحث عن مرافق يناسب احتياجات طفلك في المدرسة."],
     en: ["Find a school aide", "Find a school aide who suits your child’s needs."],
   },
   {
-    href: "specialistes", photo: "tutoring",
+    href: "specialistes", photo: "tutoring", icon: UsersRound,
     fr: ["Spécialistes", "Trouvez des professionnels vérifiés près de chez vous."],
     ar: ["الأخصائيون", "تعرّف على أخصائيين موثّقين بالقرب منك."],
     en: ["Specialists", "Find verified professionals near you."],
   },
   {
-    href: "contact?type=school", photo: "school",
+    href: "contact?type=school", photo: "school", icon: School,
     fr: ["Établissements", "Des partenariats pour accompagner les écoles vers l’inclusion."],
     ar: ["المؤسسات التعليمية", "شراكات لدعم المدارس في مسار التربية الدامجة."],
     en: ["Schools", "Partnerships to help schools make education more inclusive."],
   },
   {
-    href: "webinaires", photo: "online-learning",
+    href: "webinaires", photo: "online-learning", icon: Mic,
     fr: ["Webinaires", "Échangez avec nos experts et revoyez les sessions."],
     ar: ["الندوات", "ناقش الخبراء مباشرة وشاهد تسجيلات الندوات."],
     en: ["Webinars", "Talk to experts live and watch session recordings."],
@@ -93,21 +93,29 @@ export function AcademyHome({ locale, recentNews }: {
 
         <div className="wrap">
           <h2 id="academy-domains-title">
-            {ar ? "من يستفيد من الأكاديمية؟" : en ? "Who can benefit from the Academy?" : "Qui peut bénéficier de l’Académie ?"}
+            {ar ? "استكشف فضاءات الأكاديمية" : en ? "Explore the Academy" : "Explorez les espaces de l’Académie"}
           </h2>
           <div className="academy-domain-grid">
             {domains.map((domain) => {
               const [title, description] = domain[locale];
+              const CategoryIcon = domain.icon;
               return (
-                <Link key={domain.href} href={`/${locale}/${domain.href}`} className="academy-domain-card">
-                  <Image src={`${photoDirectory}/${domain.photo}.webp`} alt="" fill sizes={domainSizes} />
+                <Link
+                  key={domain.href}
+                  href={`/${locale}/${domain.href}`}
+                  className={`academy-domain-card academy-domain-${domain.photo}`}
+                >
+                  <div className="academy-domain-media">
+                    <Image src={`${photoDirectory}/${domain.photo}.webp`} alt="" fill sizes={domainSizes} />
+                    <span className="academy-domain-icon" aria-hidden="true"><CategoryIcon size={20} /></span>
+                  </div>
                   <div className="academy-domain-copy">
                     <h3>{title}</h3>
                     <p>{description}</p>
+                    <span className="academy-domain-action" aria-hidden="true">
+                      <ArrowRight className="academy-card-arrow" size={18} />
+                    </span>
                   </div>
-                  <span className="academy-domain-action" aria-hidden="true">
-                    <ArrowRight className="academy-card-arrow" size={18} />
-                  </span>
                 </Link>
               );
             })}
