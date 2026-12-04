@@ -8,6 +8,9 @@ import type { Locale } from "@/types";
 
 const emptySubscribe = () => () => {};
 
+const educator = { src: "/media/prototype/educator.webp", width: 467, height: 751 };
+const schoolSupport = { src: "/media/prototype/support.webp", width: 680, height: 804 };
+
 const slides = [
   {
     fr: ["L’Académie Nationale", "de l’Éducation Inclusive", "en Tunisie", "Formations certifiantes, ressources pratiques et professionnels vérifiés pour que chaque enfant trouve sa place à l’école.", "Commencer maintenant"],
@@ -42,7 +45,7 @@ export function PrototypeHomeHero({ locale }: { locale: Locale }) {
     <section className="prototype-home-hero" aria-label={ar ? "اكتشف الأكاديمية" : en ? "Discover ANEI" : "Découvrir ANEI"}>
       <div className="prototype-home-inner">
         <div className="prototype-home-copy" aria-live="polite">
-          <h1>{title}<br /><em>{emphasis}</em><br />{suffix}</h1>
+          <h1><span>{title}</span><em>{emphasis}</em><span>{suffix}</span></h1>
           <p>{description}</p>
           <div className="prototype-home-actions">
             <Link href={`/${locale}/${slide.href}`} className="prototype-primary">{action}</Link>
@@ -51,9 +54,38 @@ export function PrototypeHomeHero({ locale }: { locale: Locale }) {
           <div className="prototype-slide-dots" aria-hidden="true">{slides.map(({ href }, index) => <span key={href + index} className={index === active ? "is-current" : undefined} />)}</div>
         </div>
         <div className={`prototype-home-media prototype-slide-${active}`} aria-hidden="true">
-          <Image className="prototype-home-emblem" src="/brand/anei-mark-trimmed.webp" alt="" fill sizes="(max-width: 760px) 85vw, 640px" loading="eager" />
-          <Image className="prototype-home-person" src={active === 1 ? "/media/prototype/support.webp" : "/media/prototype/educator.webp"} alt="" fill sizes="(max-width: 760px) 70vw, 520px" preload={active === 0} />
-          {active === 0 && <Image className="prototype-home-child" src="/media/prototype/learner.webp" alt="" fill sizes="(max-width: 760px) 42vw, 300px" loading="eager" />}
+          <Image
+            className="prototype-home-emblem"
+            src="/brand/anei-mark-trimmed.webp"
+            alt=""
+            width={2120}
+            height={1117}
+            sizes="(max-width: 719px) 85vw, 560px"
+            loading="eager"
+          />
+          <Image
+            className="prototype-home-person"
+            {...(active === 1 ? schoolSupport : educator)}
+            alt=""
+            sizes="(max-width: 719px) 65vw, 460px"
+            preload={active === 0}
+          />
+          {active === 0 && (
+            <Image
+              className="prototype-home-child"
+              src="/media/prototype/learner.webp"
+              alt=""
+              width={322}
+              height={733}
+              sizes="(max-width: 719px) 28vw, 180px"
+              loading="eager"
+            />
+          )}
+          <div className="prototype-home-symbols" key={active}>
+            <span className="prototype-home-symbol prototype-symbol-book" />
+            <span className="prototype-home-symbol prototype-symbol-cap" />
+            <span className="prototype-home-symbol prototype-symbol-care" />
+          </div>
         </div>
       </div>
       <button type="button" className="prototype-slide-control prototype-slide-previous" disabled={!interactive} onClick={() => changeSlide(-1)} aria-label={ar ? "الشريحة السابقة" : en ? "Previous slide" : "Diapositive précédente"}><ChevronLeft className="rtl:rotate-180" size={20} aria-hidden="true" /></button>

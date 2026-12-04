@@ -55,10 +55,10 @@ export function SiteHeader({ locale, initialUser }: { locale: Locale; initialUse
             aria-label={ar ? "الرئيسية ANEI" : "Accueil ANEI"}
           >
             <Image
-              src="/media/home-v5/logo-nav.png"
+              src={isHome ? "/brand/anei-mark-trimmed-2x.webp" : "/media/home-v5/logo-nav.png"}
               alt="ANEI"
-              width={160}
-              height={46}
+              width={isHome ? 304 : 420}
+              height={isHome ? 160 : 222}
               priority
               unoptimized
               className="h-[40px] sm:h-[44px] w-auto object-contain shrink-0"
