@@ -167,7 +167,7 @@ export default async function AvsPage({
             ? "اعثر على مرافق مدرسي معتمد واحجز موعدك مباشرة"
             : en
             ? "Find a certified AVS professional and book an appointment"
-            : "Trouvez un AVS certifié et réservez votre rendez-vous en ligne"
+            : "Trouvez un AVS certifié près de chez vous"
         }
         description={
           ar

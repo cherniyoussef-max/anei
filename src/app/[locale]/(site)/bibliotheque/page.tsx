@@ -86,7 +86,7 @@ export default async function LibraryPage({ params, searchParams }: { params: Pr
         breadcrumbLabel={ar ? "مسار التنقل" : "Fil d’Ariane"}
         breadcrumbs={breadcrumbs}
         eyebrow={ar ? "المكتبة الرقمية" : en ? "Resource library" : "Bibliothèque pédagogique"}
-        title={ar ? "موارد مهنية موثوقة وقابلة للتحميل" : en ? "Reliable resources for inclusive practice" : "Des ressources professionnelles, utiles et accessibles"}
+        title={ar ? "موارد مهنية موثوقة وقابلة للتحميل" : en ? "Reliable resources for inclusive practice" : "Des ressources prêtes à utiliser en classe"}
         description={
           ar
             ? "أدلة وشبكات تقييم وأدوات عمل ميدانية قابلة للتحميل مباشرة لدعم الممارسة الدامجة."

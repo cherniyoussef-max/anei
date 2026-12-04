@@ -218,6 +218,13 @@ export function MobileMenu({ locale }: { locale: Locale }) {
                     {ar ? "تسجيل الدخول" : "Connexion"}
                   </Link>
                   <Link
+                    href={`/${locale}/inscription`}
+                    onClick={closeMenu}
+                    className="w-full inline-flex items-center justify-center min-h-[46px] rounded-xl border border-slate-200 text-[#0b1f4b] font-semibold text-sm hover:bg-slate-50 transition-colors"
+                  >
+                    {ar ? "إنشاء حساب" : en ? "Create an account" : "Créer un compte"}
+                  </Link>
+                  <Link
                     href={`/${locale}/formations`}
                     onClick={closeMenu}
                     className="w-full inline-flex items-center justify-center min-h-[46px] rounded-xl border border-slate-200 text-[#0b1f4b] font-semibold text-sm hover:bg-slate-50 transition-colors"

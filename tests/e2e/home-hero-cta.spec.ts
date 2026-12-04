@@ -5,11 +5,14 @@ for (const locale of ["fr", "ar"] as const) {
 
   test(`the homepage routes visitors to learning and account access [${locale}]`, async ({ page }) => {
     await page.goto(`/${locale}`, { waitUntil: "domcontentloaded" });
-    const hero = page.locator(".academy-home .top");
+    const hero = page.locator(".prototype-home-hero");
     await expect(hero.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(hero.getByRole("link", { name: ar ? /التكوين المستمر/ : /Formation continue/ }))
+    await expect(hero.getByRole("link", { name: ar ? "ابدأ الآن" : "Commencer maintenant" }))
       .toHaveAttribute("href", `/${locale}/formations`);
-    await hero.getByRole("link", { name: ar ? /بوابتكم الخاصة/ : /Votre espace/ }).click();
+    await hero.getByRole("button", { name: ar ? "الشريحة التالية" : "Diapositive suivante" }).click();
+    await expect(hero.getByRole("link", { name: ar ? "ابحث عن مرافق" : "Trouver un AVS" }))
+      .toHaveAttribute("href", `/${locale}/avs`);
+    await page.locator("header").getByRole("link", { name: ar ? "تسجيل الدخول" : "Se connecter", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${locale}/connexion$`));
     await expect(page.getByRole("main")).toHaveCount(1);
 

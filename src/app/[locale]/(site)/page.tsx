@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import { AcademyHome } from "@/components/sections/AcademyHome";
 import { isLocale } from "@/lib/i18n";
 import { listHomeNews } from "@/server/queries/news";
-import { getSession } from "@/server/auth/session";
 import { publicDataOr } from "@/server/queries/public-fallback";
 
 export const dynamic = "force-dynamic";
@@ -33,10 +32,6 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
 export default async function HomePage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  const [recentNews, session] = await Promise.all([
-    publicDataOr("home-news", listHomeNews, []),
-    publicDataOr("home-session", getSession, null),
-  ]);
-
-  return <AcademyHome locale={locale} accountRole={session?.user?.role ?? null} recentNews={recentNews} />;
+  const recentNews = await publicDataOr("home-news", listHomeNews, []);
+  return <AcademyHome locale={locale} recentNews={recentNews} />;
 }

@@ -15,6 +15,7 @@ import "./public-reference.css";
 import "./public-home.css";
 import "./academy-home.css";
 import "./about/about-page.css";
+import "./prototype-public.css";
 
 export default async function SiteLayout({ children, params }: Readonly<{ children: React.ReactNode; params: Promise<{ locale: string }> }>) {
   const { locale } = await params;
@@ -70,7 +71,7 @@ export default async function SiteLayout({ children, params }: Readonly<{ childr
   return (
     <div className="public-experience">
       <div className="sticky top-0 z-50">
-        <GlobalWebinarBanner locale={locale as Locale} initialSessions={pushedWebinars} placement="public" />
+        <div className="prototype-public-live"><GlobalWebinarBanner locale={locale as Locale} initialSessions={pushedWebinars} placement="public" /></div>
         <SiteHeader locale={locale} initialUser={initialUser} />
       </div>
       <main id="main-content" tabIndex={-1}>{children}</main>

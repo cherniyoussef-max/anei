@@ -13,7 +13,7 @@ export function SiteHeader({ locale, initialUser }: { locale: Locale; initialUse
   const ar = locale === "ar";
   const isHome = pathname === `/${locale}` || pathname === `/${locale}/`;
 
-  const links = [
+  const homeLinks = [
     ["", ar ? "الرئيسية" : "Accueil"],
     ["formations", ar ? "التكوين" : "Formations"],
     ["bibliotheque", ar ? "المكتبة" : "Bibliothèque"],
@@ -23,6 +23,15 @@ export function SiteHeader({ locale, initialUser }: { locale: Locale; initialUse
     ["actualites", ar ? "الأخبار" : "Actualités"],
     ["contact", ar ? "اتصل بنا" : "Contact"],
   ] as const;
+
+  const links = isHome ? homeLinks : ([
+    ["formations", ar ? "التكوين" : "Formations"],
+    ["webinaires", ar ? "الندوات" : "Webinaires"],
+    ["bibliotheque", ar ? "الموارد" : "Ressources"],
+    ["avs", ar ? "اعثر على مرافق" : "Trouver un AVS"],
+    ["specialistes", ar ? "الأخصائيون" : "Spécialistes"],
+    ["actualites", ar ? "الأخبار" : "Actualités"],
+  ] as const);
 
   // Language switch target paths
   const currentSegments = pathname.split("/");
@@ -35,8 +44,8 @@ export function SiteHeader({ locale, initialUser }: { locale: Locale; initialUse
   const frTarget = frSegments.join("/") || "/fr";
 
   return (
-    <header className="navbar-root h-[76px] bg-white border-b border-[#dde9f8] xl:h-16">
-      <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center justify-between gap-3 sm:gap-4">
+    <header className={`navbar-root prototype-navbar bg-white ${isHome ? "prototype-navbar-home" : "prototype-navbar-editorial"}`}>
+      <div className="prototype-navbar-inner w-full mx-auto px-4 sm:px-6 h-full flex items-center justify-between gap-3">
         {/* Left: Always visible Logo + Navigation links */}
         <div className="flex items-center gap-4 xl:gap-7 shrink-0">
           <Link
@@ -54,10 +63,11 @@ export function SiteHeader({ locale, initialUser }: { locale: Locale; initialUse
               unoptimized
               className="h-[40px] sm:h-[44px] w-auto object-contain shrink-0"
             />
+            {!isHome && <span className="prototype-header-wordmark"><strong>ANEI</strong><small>{ar ? "التربية الدامجة" : "Éducation inclusive"}</small></span>}
           </Link>
 
           <nav
-            className="hidden xl:flex items-center gap-2.5 2xl:gap-4 shrink-0"
+            className="prototype-site-nav hidden xl:flex items-center gap-2.5 2xl:gap-4 shrink-0"
             aria-label={ar ? "التنقل الرئيسي" : "Navigation principale"}
           >
             {links.map(([segment, label]) => {
@@ -132,7 +142,7 @@ export function SiteHeader({ locale, initialUser }: { locale: Locale; initialUse
             </Link>
           </div>
 
-          <AccountActions locale={locale} initialUser={initialUser} />
+          <AccountActions locale={locale} initialUser={initialUser} publicStyle={isHome ? "home" : "editorial"} />
 
           <div className="xl:hidden shrink-0">
             <MobileMenu locale={locale} />

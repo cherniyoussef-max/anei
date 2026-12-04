@@ -1,122 +1,35 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, GraduationCap, User } from "lucide-react";
+import { PrototypeHomeHero } from "@/components/sections/PrototypeHomeHero";
 import type { Locale } from "@/types";
 import type { listHomeNews } from "@/server/queries/news";
 
 type NewsRow = Awaited<ReturnType<typeof listHomeNews>>[number];
 
-export function AcademyHome({ locale, accountRole, recentNews }: {
+export function AcademyHome({ locale, recentNews }: {
   locale: Locale;
-  accountRole: string | null;
   recentNews: NewsRow[];
 }) {
   const ar = locale === "ar";
-
-  const portalHref = accountRole
-    ? accountRole === "ADMIN" || accountRole === "SUPER_ADMIN"
-      ? `/${locale}/admin`
-      : `/${locale}/dashboard`
-    : `/${locale}/connexion`;
+  const en = locale === "en";
 
   return (
     <div className="academy-home">
-      {/* =====================================================================
-          1. HERO SECTION (.top)
-          ===================================================================== */}
-      <header className="top">
-        {/* Decorative gold lines */}
-        <svg className="sw" viewBox="0 0 1440 700" preserveAspectRatio="none" aria-hidden="true">
-          <path pathLength="1" d="M-20 600C300 520 620 700 960 600S1300 470 1470 540" />
-          <path pathLength="1" className="s2" d="M-20 640C320 570 640 730 980 640S1320 520 1470 580" />
-        </svg>
-
-        {/* Watermark Emblems */}
-        <Image
-          className="wm wm1"
-          src="/media/home-v5/logo-watermark.png"
-          alt=""
-          width={860}
-          height={430}
-          unoptimized
-          aria-hidden="true"
-        />
-        <Image
-          className="wm wm2"
-          src="/media/home-v5/logo-watermark-2.png"
-          alt=""
-          width={420}
-          height={210}
-          unoptimized
-          aria-hidden="true"
-        />
-
-        {/* Masked Hero Photograph */}
-        <div className="top-photo" aria-hidden="true" />
-
-        {/* Main Content */}
-        <div className="wrap top-in">
-          <div className="top-txt">
-            <div className="tag">
-              {ar ? "تعلم · تمكين · إدماج" : "APPRENDRE · OUTILLER · INCLURE"}
-            </div>
-
-            <h1>
-              {ar ? (
-                <>
-                  الدمج المدرسي، <em>قوة تكتسب</em>.
-                </>
-              ) : (
-                <>
-                  L’inclusion, <em>une force</em> qui s’apprend.
-                </>
-              )}
-            </h1>
-
-            <p>
-              {ar
-                ? "تكوينات وموارد وخبراء من أجل مدرسة يجد فيها كل طفل مكانه ويحقق إمكاناته."
-                : "Formations, ressources et experts pour une école où chaque enfant a sa place."}
-            </p>
-
-            {/* Dual Choices (.opts) */}
-            <div className="opts">
-              <Link href={`/${locale}/formations`} className="opt o1">
-                <i>
-                  <GraduationCap size={26} strokeWidth={1.8} />
-                </i>
-                <div>
-                  <small>{ar ? "استكشاف" : "EXPLORER"}</small>
-                  <b>{ar ? "التكوين المستمر والمسارات" : "Formation continue & Certifications"}</b>
-                  <span>{ar ? "اكتشف البرامج المعتمدة" : "Découvrir les programmes certifiants"}</span>
-                </div>
-                <ArrowRight className="opt-arrow rtl:rotate-180" size={18} aria-hidden="true" />
-              </Link>
-
-              <Link href={portalHref} className="opt o2">
-                <i>
-                  <User size={26} strokeWidth={1.8} />
-                </i>
-                <div>
-                  <small>{ar ? "فضاء المستخدم" : "CONNEXION"}</small>
-                  <b>{ar ? "بوابتكم الخاصة" : "Votre espace"}</b>
-                  <span>{ar ? "الولوج إلى دوراتك وشهاداتك" : "Accédez à vos formations"}</span>
-                </div>
-                <ArrowRight className="opt-arrow rtl:rotate-180" size={18} aria-hidden="true" />
-              </Link>
-            </div>
-          </div>
+      <PrototypeHomeHero locale={locale} />
+      <section className="prototype-home-project" id="projet" aria-labelledby="prototype-project-title">
+        <div>
+          <span className="prototype-eyebrow">{ar ? "مشروعنا" : en ? "Our work" : "Notre projet"}</span>
+          <h2 id="prototype-project-title">{ar ? "ما هي الأكاديمية؟" : en ? "What is ANEI?" : "Qu’est-ce que l’ANEI ?"}</h2>
+          <p>{ar
+            ? "تكوّن الأكاديمية المدرسين والمرافقين المدرسيين، وتوفر موارد للأسر، وتسهّل الوصول إلى المهنيين في التربية الدامجة."
+            : en
+            ? "ANEI trains teachers and school aides, provides practical resources for families, and helps people find inclusive education professionals."
+            : "L’ANEI forme les enseignants et les AVS, outille les familles et facilite l’accès aux professionnels de l’éducation inclusive."}</p>
+          <Link href={`/${locale}/about`} className="prototype-secondary">{ar ? "المزيد عن الأكاديمية" : en ? "About ANEI" : "À propos de l’ANEI"}</Link>
         </div>
+        <Image src="/media/prototype/academy-project.webp" alt="" width={1000} height={670} sizes="(max-width: 760px) 90vw, 560px" />
+      </section>
 
-        {/* Bottom Curved Wave Separator */}
-        <svg className="wave" viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M0 40C360 100 1080-20 1440 50V80H0Z" fill="#f7faff" />
-        </svg>
-      </header>
-
-      {/* =====================================================================
-          2. DOMAINS SECTION (.domains) - 6 Vertical Cards
-          ===================================================================== */}
       <section className="domains" id="domaines">
         <Image
           className="wm4"

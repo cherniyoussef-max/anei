@@ -108,14 +108,14 @@ export default async function SpecialistesPage({
   }));
 
   return (
-    <div className="min-h-screen bg-[#FDFDFC]">
+    <div className="min-h-screen">
       <PageHero
         breadcrumbLabel={ar ? "مسار التنقل" : "Fil d’Ariane"}
         eyebrow={ar ? "الشبكة الوطنية للأخصائيين" : "Réseau National des Praticiens"}
         title={
           ar
             ? "دليل الأخصائيين في التربية الدامجة وتأهيل الطفل"
-            : "Annuaire des Spécialistes du Développement & du Soutien Scolaire"
+            : "Trouvez le bon spécialiste pour votre enfant"
         }
         description={
           ar
@@ -124,13 +124,13 @@ export default async function SpecialistesPage({
         }
       />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-16">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-16">
         <SpecialistFilter
           locale={locale}
           initialProfiles={profiles}
           governorates={data.governorates}
         />
-      </main>
+      </div>
     </div>
   );
 }

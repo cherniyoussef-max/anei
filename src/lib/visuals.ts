@@ -9,6 +9,7 @@ export const courseVisuals = [
 ] as const;
 
 const COURSE_SLUG_MAP: Record<string, string> = {
+  "trouble-spectre-autisme-accompagnement-scolaire": "/media/prototype/autism-course.webp",
   "fondamentaux-education-inclusive": "/media/domain-pedagogie.webp",
   "avs-accompagnement-professionnel": "/media/domain-avs.webp",
   "tsa-classe-inclusive": "/media/alaune-classroom.webp",

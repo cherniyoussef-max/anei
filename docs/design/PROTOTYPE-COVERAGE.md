@@ -1,6 +1,6 @@
 # ANEI clickable prototype coverage
 
-The reference is the final sequence in the supplied ZIP: `Main.dc.html` and the public, authentication, learner, parent, AVS, specialist, establishment, teacher, and admin folders. It contains 136 artboards backed by 124 distinct screenshots. The separately labeled `ancien/` and `refonte/` folders are earlier explorations. The final HTML presents screenshot images and, on some pages, clickable hotspots. The Next.js app renders its own HTML and uses the existing platform data and actions.
+The original platform-wide reference was the final sequence in the supplied ZIP: `Main.dc.html` and the public, authentication, learner, parent, AVS, specialist, establishment, teacher, and admin folders. It contains 136 artboards backed by 124 distinct screenshots. The separately labeled `ancien/` and `refonte/` folders are earlier explorations. The final HTML presents screenshot images and, on some pages, clickable hotspots. The Next.js app renders its own HTML and uses the existing platform data and actions.
 
 All paths below follow the locale prefix (`/fr` or `/ar`). Desktop and mobile artboards map to the same responsive routes.
 
@@ -24,6 +24,11 @@ The public homepage and authentication screens already shared much of the refere
 
 ## Extracted folder verification
 
-The extracted folder matched the ZIP file by file. Playwright loaded all 159 HTML artboards, including the 23 public alternatives, and followed the homepage hotspot into the catalog. The two earlier public designs have different hero compositions and navigation. The main entry point and final bilingual screens govern this implementation.
+The extracted folder matched the ZIP file by file. Playwright loaded all 159 HTML artboards, including the 23 public alternatives, and followed the homepage hotspot into the catalog. The two earlier public designs have different hero compositions and navigation. The final bilingual artboards remain the references for the signed-in areas.
 
 Using the rendered references, the follow-up reduces the mobile homepage’s top spacing, restores the desktop photograph and headline proportions, fits the Arabic live banner into a single mobile row, and gives the learner lesson toolbar one next action. The existing homepage palette, rounded controls, and image treatment follow the supplied design.
+
+
+## Selected public references
+
+The latest public revision follows `ancien/Accueil.dc.html` for the homepage, and `refonte/Formations.dc.html` and `refonte/Formation.dc.html` for the learning catalog and detail. The corresponding `refonte` pages guide the shared public navigation, warm surfaces and editorial typography for resources, AVS, specialists, webinars, news, about and contact. Arabic uses the same layouts with mirrored direction and the platform’s Arabic type family. The supplied prototype photos are served as optimized local assets. Published courses, filters, prices, enrollment and the displayed live webinar come from ANEI.

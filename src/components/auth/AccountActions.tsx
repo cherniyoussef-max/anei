@@ -16,7 +16,7 @@ export type InitialAccountUser = {
   portalHref: string;
 } | null;
 
-export function AccountActions({ locale, initialUser = null }: { locale: Locale; initialUser?: InitialAccountUser }) {
+export function AccountActions({ locale, initialUser = null, publicStyle }: { locale: Locale; initialUser?: InitialAccountUser; publicStyle?: "home" | "editorial" }) {
   const { data, isPending } = useSession();
   const router = useRouter();
   const ar = locale === "ar";
@@ -48,6 +48,18 @@ export function AccountActions({ locale, initialUser = null }: { locale: Locale;
           }}
           aria-hidden="true"
         />
+      );
+    }
+
+    if (publicStyle) {
+      return (
+        <div className={`prototype-header-account prototype-account-${publicStyle}`}>
+          <Link className="prototype-header-login" href={`/${locale}/connexion`} aria-label={ar ? "تسجيل الدخول" : en ? "Sign in" : "Se connecter"}>
+            <span className="sm:hidden"><Icon name="user" size={17} /></span>
+            <span className="hidden sm:inline">{ar ? "تسجيل الدخول" : en ? "Sign in" : "Connexion"}</span>
+          </Link>
+          <Link className="prototype-header-register" href={`/${locale}/inscription`}>{ar ? "إنشاء حساب" : en ? "Create an account" : publicStyle === "home" ? "S’inscrire" : "Créer un compte"}</Link>
+        </div>
       );
     }
 

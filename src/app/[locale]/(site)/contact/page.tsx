@@ -90,7 +90,7 @@ export default async function ContactPage({ params }: { params: Promise<{ locale
         }
       />
 
-      <section className="section bg-white">
+      <section className="section prototype-contact-body">
         <div className="academy-container">
           <div className="contact-grid grid grid-cols-1 lg:grid-cols-12 gap-8 items-start mb-16">
             {/* Form Column */}
@@ -103,7 +103,7 @@ export default async function ContactPage({ params }: { params: Promise<{ locale
                   </span>
                 </div>
                 <h2 className="text-xl md:text-2xl font-bold text-slate-900 font-sans tracking-tight mt-1">
-                  {ar ? "أرسل رسالتك إلى إدارة الأكاديمية" : "Transmettez votre message à l'Académie"}
+                  {ar ? "أرسل رسالتك إلى إدارة الأكاديمية" : "Écrivez-nous"}
                 </h2>
                 <p className="text-sm text-[#3D4A5C] mt-1">
                   {ar
