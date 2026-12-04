@@ -14,16 +14,19 @@ test.describe("ANEI Brand Logo & Animated Intro", () => {
       const headerBrand = page.locator(".site-brand-link");
       await expect(headerBrand).toBeVisible();
 
-      // Check alt text on visible logo image
       const logoImg = headerBrand.locator("img:visible").first();
-      await expect(logoImg).toHaveAttribute("alt", expectedAlt);
+      await expect(logoImg).toHaveAttribute("alt", "ANEI");
 
-      // Footer Brand Crest
-      const footerCrest = page.locator(".footer-crest");
-      await footerCrest.scrollIntoViewIfNeeded();
-      await expect(footerCrest).toBeVisible();
-      const footerMarkImg = footerCrest.locator("img").first();
-      await expect(footerMarkImg).toHaveAttribute("alt", expectedAlt);
+      const footerBrand = page.getByRole("contentinfo").getByRole("link", {
+        name: isAr ? "الصفحة الرئيسية للأكاديمية" : "Accueil de l’ANEI",
+      });
+      await footerBrand.scrollIntoViewIfNeeded();
+      await expect(footerBrand).toBeVisible();
+      await expect(footerBrand).toHaveAttribute("href", `/${locale}`);
+      await expect(footerBrand.locator("img")).toHaveAttribute("src", /anei-mark-white-wing/);
+      await expect(footerBrand.locator("img")).toHaveAttribute("alt", "");
+      await expect(footerBrand.locator('bdi[lang="fr"]')).toContainText("Éducation Inclusive");
+      await expect(footerBrand.locator('bdi[lang="ar"]')).toContainText("الأكاديمية الوطنية للتربية الدامجة");
     });
 
     test(`${locale}: Homepage hero animated logo renders 5 layers and plays intro`, async ({ page }) => {

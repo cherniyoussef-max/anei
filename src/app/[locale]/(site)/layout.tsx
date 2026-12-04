@@ -16,6 +16,7 @@ import "./public-home.css";
 import "./academy-home.css";
 import "./about/about-page.css";
 import "./prototype-public.css";
+import "./public-footer.css";
 
 export default async function SiteLayout({ children, params }: Readonly<{ children: React.ReactNode; params: Promise<{ locale: string }> }>) {
   const { locale } = await params;

@@ -15,6 +15,15 @@ import { INSTITUTION } from "@/lib/config/institution";
 export function SiteFooter({ locale }: { locale: Locale }) {
   const ar = locale === "ar";
   const en = locale === "en";
+  const platformHeading = ar ? "المنصة" : en ? "Platform" : "Plateforme";
+  const servicesHeading = ar ? "المرافقة" : en ? "Services" : "Accompagnement";
+  const contactHeading = ar ? "اتصل بنا" : "Contact";
+  const [officeDays, officeTimes] = (ar ? INSTITUTION.generalHours.ar : INSTITUTION.generalHours.fr).split(" · ");
+  const socialLinks = [
+    { label: "LinkedIn", href: INSTITUTION.social.linkedin, Icon: Linkedin },
+    { label: "Facebook", href: INSTITUTION.social.facebook, Icon: Facebook },
+    { label: "YouTube", href: INSTITUTION.social.youtube, Icon: Youtube },
+  ].filter((link): link is typeof link & { href: string } => Boolean(link.href));
 
   const platformLinks = [
     { href: `/${locale}`, label: ar ? "الرئيسية" : en ? "Home" : "Accueil" },
@@ -39,183 +48,108 @@ export function SiteFooter({ locale }: { locale: Locale }) {
   ];
 
   return (
-    <footer className="footer-root v5-site-footer" role="contentinfo">
+    <footer className="anei-public-footer v5-site-footer">
+      <div className="anei-footer-shell">
+        <div className="anei-footer-identity">
+          <Link
+            href={`/${locale}`}
+            className="anei-footer-brand"
+            aria-label={ar ? "الصفحة الرئيسية للأكاديمية" : en ? "ANEI homepage" : "Accueil de l’ANEI"}
+          >
+            <Image
+              src="/brand/anei-mark-white-wing.webp"
+              alt=""
+              width={2120}
+              height={1115}
+              sizes="(min-width: 768px) 88px, 64px"
+            />
+            <span className="anei-footer-brand-names">
+              <bdi lang={ar ? "ar" : "fr"} className="anei-footer-brand-primary">
+                {ar ? INSTITUTION.legalName.ar : INSTITUTION.legalName.fr}
+              </bdi>
+              <bdi lang={ar ? "fr" : "ar"} className="anei-footer-brand-secondary">
+                {ar ? INSTITUTION.legalName.fr : INSTITUTION.legalName.ar}
+              </bdi>
+            </span>
+          </Link>
+          <p className="anei-footer-mission">
+            {ar
+              ? "تكوين وموارد ومرافقة للمهنيين والأسر من أجل تربية دامجة في تونس."
+              : en
+                ? "Training, resources and support for professionals and families advancing inclusive education in Tunisia."
+                : "Formations, ressources et accompagnement des professionnels et des familles pour une éducation inclusive en Tunisie."}
+          </p>
+        </div>
 
-      {/* =====================================================================
-          ÉTAGE 2 : CORPS DU FOOTER SOMBRE (NAVY BLEU #173B5D)
-          ===================================================================== */}
-      <div className="bg-[#0b1f4b] text-slate-200 py-14 lg:py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 lg:gap-8">
-            {/* Colonne 1 : Identité & Mission */}
-            <div className="lg:col-span-5 flex flex-col items-start pe-lg-6">
-              <Link
-                href={`/${locale}`}
-                className="footer-crest inline-flex items-center gap-3.5 group hover:opacity-95 transition-opacity"
-                aria-label={ar ? "الرئيسية ANEI" : "Accueil ANEI"}
-              >
-                <Image
-                  src="/media/home-v5/logo-footer.png"
-                  alt={ar ? "الأكاديمية الوطنية للتربية الدامجة" : "Académie Nationale de l’Éducation Inclusive"}
-                  width={140}
-                  height={44}
-                  unoptimized
-                  className="h-10 sm:h-11 w-auto object-contain shrink-0"
-                />
-                <div className="flex flex-col text-start">
-                  <span className="font-bold text-white text-[15px] sm:text-[16px] leading-snug tracking-tight">
-                    الأكاديمية الوطنية للتربية الدامجة
-                  </span>
-                  <span className="text-[11px] sm:text-[12px] font-semibold text-[#e3c776] leading-tight mt-0.5">
-                    L&apos;Académie Nationale de l&apos;Éducation Inclusive
-                  </span>
-                </div>
-              </Link>
+        <div className="anei-footer-directory">
+          <nav aria-labelledby="anei-footer-platform">
+            <h2 id="anei-footer-platform">{platformHeading}</h2>
+            <ul className="anei-footer-links">
+              {platformLinks.map((item) => (
+                <li key={item.href}><Link href={item.href}>{item.label}</Link></li>
+              ))}
+            </ul>
+          </nav>
 
-              <p className="mt-5 text-sm leading-[1.7] rtl:leading-[1.85] text-slate-300 max-w-md font-normal">
-                {ar
-                  ? "المنصة الأولى للتميز المتخصصة في التكوين والموارد ومرافقة المهنيين والأسر من أجل تربية دامجة وعادلة في تونس."
-                  : "Première plateforme d'excellence dédiée à la formation, aux ressources et à l'accompagnement des professionnels et familles pour une éducation inclusive en Tunisie."}
-              </p>
-            </div>
+          <nav aria-labelledby="anei-footer-services">
+            <h2 id="anei-footer-services">{servicesHeading}</h2>
+            <ul className="anei-footer-links">
+              {accompanimentLinks.map((item) => (
+                <li key={item.href}><Link href={item.href}>{item.label}</Link></li>
+              ))}
+            </ul>
+          </nav>
 
-            {/* Colonne 2 : Plateforme */}
-            <div className="lg:col-span-2 flex flex-col">
-              <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[#C5A059] mb-4">
-                {ar ? "المنصة" : en ? "Platform" : "Plateforme"}
-              </span>
-              <ul className="space-y-2.5">
-                {platformLinks.map((item, idx) => (
-                  <li key={idx}>
-                    <Link
-                      href={item.href}
-                      className="text-sm text-slate-300 hover:text-white transition-colors duration-150 inline-flex items-center gap-1 group"
-                    >
-                      <span>{item.label}</span>
-                    </Link>
+          <div className="anei-footer-contact">
+            <h2>{contactHeading}</h2>
+            <address className="anei-footer-address">
+              <div className="anei-footer-contact-row">
+                <MapPin size={18} aria-hidden="true" />
+                <span>{ar ? INSTITUTION.locations.tunis.addressAr : INSTITUTION.locations.tunis.addressFr}</span>
+              </div>
+              <a className="anei-footer-contact-row" href={`tel:${INSTITUTION.phones.national.replaceAll(" ", "")}`}>
+                <Phone size={18} aria-hidden="true" />
+                <bdi dir="ltr">{INSTITUTION.phones.national}</bdi>
+              </a>
+              <a className="anei-footer-contact-row" href={`mailto:${INSTITUTION.contactEmail}`}>
+                <Mail size={18} aria-hidden="true" />
+                <bdi dir="ltr">{INSTITUTION.contactEmail}</bdi>
+              </a>
+              <div className="anei-footer-contact-row">
+                <Clock size={18} aria-hidden="true" />
+                <span>{en ? "Mon–Fri" : officeDays} · <bdi dir="ltr">{officeTimes}</bdi></span>
+              </div>
+            </address>
+            {socialLinks.length > 0 && (
+              <ul className="anei-footer-social" aria-label={ar ? "شبكات التواصل الاجتماعي" : en ? "Social media" : "Réseaux sociaux"}>
+                {socialLinks.map(({ label, href, Icon }) => (
+                  <li key={label}>
+                    <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label}>
+                      <Icon size={18} aria-hidden="true" />
+                    </a>
                   </li>
                 ))}
               </ul>
-            </div>
-
-            {/* Colonne 3 : Accompagnement */}
-            <div className="lg:col-span-2 flex flex-col">
-              <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[#C5A059] mb-4">
-                {ar ? "المرافقة" : en ? "Services" : "Accompagnement"}
-              </span>
-              <ul className="space-y-2.5">
-                {accompanimentLinks.map((item, idx) => (
-                  <li key={idx}>
-                    <Link
-                      href={item.href}
-                      className="text-sm text-slate-300 hover:text-white transition-colors duration-150 inline-flex items-center gap-1 group"
-                    >
-                      <span>{item.label}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Colonne 4 : Contact & Réseaux Sociaux */}
-            <div className="lg:col-span-3 flex flex-col">
-              <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[#C5A059] mb-4">
-                {ar ? "التواصل" : en ? "Contact" : "Contact & Réseaux"}
-              </span>
-
-              <div className="space-y-3 text-sm text-slate-300">
-                <div className="flex items-start gap-2.5">
-                  <MapPin size={16} className="text-[#C5A059] shrink-0 mt-0.5" />
-                  <span className="leading-snug">
-                    {ar ? INSTITUTION.locations.tunis.addressAr : "Centre Urbain Nord, 1082 Tunis, Tunisie"}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <Phone size={16} className="text-[#C5A059] shrink-0" />
-                  <a href={`tel:${INSTITUTION.phones.national}`} className="hover:text-white transition-colors">
-                    {INSTITUTION.phones.national}
-                  </a>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <Mail size={16} className="text-[#C5A059] shrink-0" />
-                  <a
-                    href={`mailto:${INSTITUTION.contactEmail}`}
-                    className="hover:text-white transition-colors underline-offset-4 hover:underline"
-                  >
-                    {INSTITUTION.contactEmail}
-                  </a>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <Clock size={16} className="text-[#C5A059] shrink-0" />
-                  <span>
-                    {ar ? INSTITUTION.generalHours.ar : INSTITUTION.generalHours.fr}
-                  </span>
-                </div>
-              </div>
-
-              {/* Réseaux sociaux */}
-              <div className="mt-6">
-                <span className="text-xs font-medium text-slate-400 block mb-2.5">
-                  {ar ? "تابعونا على شبكاتنا" : "Suivez-nous sur les réseaux"}
-                </span>
-                <div className="flex items-center gap-2.5">
-                  <a
-                    href={INSTITUTION.social.linkedin || "https://linkedin.com"}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="h-9 w-9 rounded-full bg-white/[0.08] hover:bg-[#1b3a7a] hover:border-[#C5A059] text-slate-200 hover:text-white flex items-center justify-center transition-all duration-200 border border-white/10"
-                    aria-label="LinkedIn"
-                  >
-                    <Linkedin size={16} />
-                  </a>
-                  <a
-                    href={INSTITUTION.social.facebook || "https://facebook.com"}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="h-9 w-9 rounded-full bg-white/[0.08] hover:bg-[#1b3a7a] hover:border-[#C5A059] text-slate-200 hover:text-white flex items-center justify-center transition-all duration-200 border border-white/10"
-                    aria-label="Facebook"
-                  >
-                    <Facebook size={16} />
-                  </a>
-                  <a
-                    href={INSTITUTION.social.youtube || "https://youtube.com"}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="h-9 w-9 rounded-full bg-white/[0.08] hover:bg-[#1b3a7a] hover:border-[#C5A059] text-slate-200 hover:text-white flex items-center justify-center transition-all duration-200 border border-white/10"
-                    aria-label="YouTube"
-                  >
-                    <Youtube size={16} />
-                  </a>
-                </div>
-              </div>
-            </div>
+            )}
           </div>
         </div>
       </div>
 
-      {/* =====================================================================
-          ÉTAGE 3 : BARRE LÉGALE INFÉRIEURE (COPYRIGHT & LIENS LÉGAUX)
-          ===================================================================== */}
-      <div className="bg-[#071533] border-t border-white/[0.08] py-5">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
-          <span>
+      <div className="anei-footer-legal">
+        <div className="anei-footer-shell">
+          <p>
             {ar
-              ? `© ${new Date().getFullYear()} الأكاديمية الوطنية للتربية الدامجة (ANEI). جميع الحقوق محفوظة.`
-              : `© ${new Date().getFullYear()} L'Académie Nationale de l'Éducation Inclusive (ANEI). Tous droits réservés.`}
-          </span>
-          <nav
-            className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2"
-            aria-label={ar ? "روابط قانونية" : "Liens légaux"}
-          >
-            {legalLinks.map((item, idx) => (
-              <Link
-                key={idx}
-                href={item.href}
-                className="hover:text-slate-200 transition-colors"
-              >
-                {item.label}
-              </Link>
-            ))}
+              ? `© ${new Date().getFullYear()} الأكاديمية الوطنية للتربية الدامجة. جميع الحقوق محفوظة.`
+              : en
+                ? `© ${new Date().getFullYear()} ANEI. All rights reserved.`
+                : `© ${new Date().getFullYear()} ANEI. Tous droits réservés.`}
+          </p>
+          <nav aria-label={ar ? "روابط قانونية" : en ? "Legal links" : "Liens légaux"}>
+            <ul className="anei-footer-links">
+              {legalLinks.map((item) => (
+                <li key={item.href}><Link href={item.href}>{item.label}</Link></li>
+              ))}
+            </ul>
           </nav>
         </div>
       </div>
