@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
+import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import type { Locale } from "@/types";
 import type { PaymentProvider } from "@/server/payments/types";
 import { formatMillimes } from "@/lib/i18n";
@@ -78,71 +79,97 @@ export function ResourceCatalog({
 }) {
   const ar = locale === "ar";
   const en = locale === "en";
-  const hasFilters = Boolean(filters.q || filters.type || filters.price || (filters.sort && filters.sort !== "relevance"));
+  const activeFilters = Number(Boolean(filters.type)) + Number(Boolean(filters.price));
+  const hasFilters = Boolean(filters.q || activeFilters || (filters.sort && filters.sort !== "relevance"));
+  const formId = "anei-library-search-form";
   const resultLabel = ar ? `الموارد (${total})` : en
     ? `${total} resource${total === 1 ? "" : "s"}`
     : `${total} ressource${total === 1 ? "" : "s"}`;
 
   return (
     <>
-      <form className="anei-library-form" method="get" role="search" aria-label={ar ? "البحث في المكتبة" : en ? "Search the library" : "Rechercher dans la bibliothèque"}>
-        <label htmlFor="resource-search">{ar ? "ابحث في المكتبة" : en ? "Search the library" : "Rechercher une ressource"}</label>
-        <div className="anei-library-search">
-          <div className="anei-library-search-field">
-            <Icon name="search" size={20} aria-hidden="true" />
-            <input
-              id="resource-search"
-              name="q"
-              type="search"
-              maxLength={100}
-              defaultValue={filters.q}
-              autoComplete="off"
-              placeholder={ar ? "مثال: الملاحظة داخل القسم" : en ? "Example: classroom observation" : "Ex. : observation en classe"}
-            />
-          </div>
-          <button type="submit" className="anei-library-primary">
-            {ar ? "بحث" : en ? "Search" : "Rechercher"}
-          </button>
-        </div>
-
-        <div className="anei-library-filters">
-          <div>
-            <label htmlFor="resource-filter-type">{ar ? "نوع المورد" : en ? "Resource type" : "Type de ressource"}</label>
-            <select id="resource-filter-type" name="type" defaultValue={filters.type ?? ""} onChange={(event) => event.target.form?.requestSubmit()}>
-              <option value="">{ar ? "كل الموارد" : en ? "All types" : "Tous"}</option>
-              {types.map((item) => <option key={item} value={item}>{TYPE_LABEL[item]?.[locale] ?? item}</option>)}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="resource-filter-price">{ar ? "السعر" : en ? "Price" : "Prix"}</label>
-            <select id="resource-filter-price" name="price" defaultValue={filters.price ?? ""} onChange={(event) => event.target.form?.requestSubmit()}>
-              <option value="">{ar ? "كل الأسعار" : en ? "All prices" : "Tous les prix"}</option>
-              <option value="free">{ar ? "مجاني" : en ? "Free" : "Gratuit"}</option>
-              <option value="paid">{ar ? "مدفوع" : en ? "Paid" : "Payant"}</option>
-            </select>
-          </div>
-          <div>
-            <label htmlFor="resource-filter-sort">{ar ? "الترتيب" : en ? "Sort by" : "Trier par"}</label>
-            <select id="resource-filter-sort" name="sort" defaultValue={filters.sort ?? "relevance"} onChange={(event) => event.target.form?.requestSubmit()}>
-              <option value="relevance">{ar ? "الأكثر صلة" : en ? "Most relevant" : "Pertinence"}</option>
-              <option value="newest">{ar ? "الأحدث" : en ? "Newest" : "Plus récents"}</option>
-              <option value="price-asc">{ar ? "السعر تصاعديًا" : en ? "Price: low to high" : "Prix croissant"}</option>
-              <option value="price-desc">{ar ? "السعر تنازليًا" : en ? "Price: high to low" : "Prix décroissant"}</option>
-            </select>
-          </div>
-          {hasFilters && (
-            <Link className="anei-library-reset" href={`/${locale}/bibliotheque`}>
-              <Icon name="close" size={16} aria-hidden="true" />
-              {ar ? "مسح الفلاتر" : en ? "Clear filters" : "Effacer les filtres"}
-            </Link>
-          )}
-        </div>
+      <form id={formId} className="anei-library-search" method="get" role="search" aria-label={ar ? "البحث في المكتبة" : en ? "Search the library" : "Rechercher dans la bibliothèque"}>
+        <label className="sr-only" htmlFor="resource-search">
+          {ar ? "ابحث في المكتبة" : en ? "Search the library" : "Rechercher une ressource"}
+        </label>
+        <Icon name="search" size={21} aria-hidden="true" />
+        <input
+          id="resource-search"
+          name="q"
+          type="search"
+          maxLength={100}
+          defaultValue={filters.q}
+          autoComplete="off"
+          placeholder={ar ? "كلمة مفتاحية أو موضوع" : en ? "Keyword or topic…" : "Mot-clé ou sujet…"}
+        />
+        <button type="submit" className="anei-library-primary">
+          {ar ? "بحث" : en ? "Search" : "Rechercher"}
+        </button>
       </form>
 
       <section aria-labelledby="anei-library-results">
         <div className="anei-library-results-heading">
-          <h2 id="anei-library-results">{resultLabel}</h2>
-          {filters.q && <p>{ar ? "نتائج البحث عن" : en ? "Results for" : "Résultats pour"} <bdi>«{filters.q}»</bdi></p>}
+          <div className="anei-library-results-label">
+            <h2 id="anei-library-results">{resultLabel}</h2>
+            {filters.q && <p>{ar ? "نتائج البحث عن" : en ? "Results for" : "Résultats pour"} <bdi>«{filters.q}»</bdi></p>}
+          </div>
+          <div className="anei-library-controls">
+            <details className="anei-library-filter-disclosure" onKeyDown={(event) => {
+              const details = event.currentTarget;
+              if (event.key === "Escape" && details.open) {
+                details.open = false;
+                details.querySelector("summary")?.focus();
+              }
+            }}>
+              <summary>
+                <SlidersHorizontal size={17} aria-hidden="true" />
+                {ar ? "تصفية" : en ? "Filters" : "Filtres"}
+                {activeFilters > 0 && <span className="anei-library-filter-count">{activeFilters}</span>}
+              </summary>
+              <div className="anei-library-filter-panel">
+                <div>
+                  <label htmlFor="resource-filter-type">{ar ? "نوع المورد" : en ? "Resource type" : "Type de ressource"}</label>
+                  <select id="resource-filter-type" name="type" form={formId} defaultValue={filters.type ?? ""}>
+                    <option value="">{ar ? "كل الموارد" : en ? "All types" : "Tous les types"}</option>
+                    {types.map((item) => <option key={item} value={item}>{TYPE_LABEL[item]?.[locale] ?? item}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="resource-filter-price">{ar ? "السعر" : en ? "Price" : "Prix"}</label>
+                  <select id="resource-filter-price" name="price" form={formId} defaultValue={filters.price ?? ""}>
+                    <option value="">{ar ? "كل الأسعار" : en ? "All prices" : "Tous les prix"}</option>
+                    <option value="free">{ar ? "مجاني" : en ? "Free" : "Gratuit"}</option>
+                    <option value="paid">{ar ? "مدفوع" : en ? "Paid" : "Payant"}</option>
+                  </select>
+                </div>
+                <button type="submit" className="anei-library-primary" form={formId}>
+                  {ar ? "تطبيق الفلاتر" : en ? "Apply filters" : "Appliquer les filtres"}
+                </button>
+              </div>
+            </details>
+            <div className="anei-library-sort">
+              <label className="sr-only" htmlFor="resource-filter-sort">{ar ? "الترتيب" : en ? "Sort by" : "Trier par"}</label>
+              <select
+                id="resource-filter-sort"
+                name="sort"
+                form={formId}
+                defaultValue={filters.sort ?? "relevance"}
+                onChange={(event) => event.target.form?.requestSubmit()}
+              >
+                <option value="relevance">{ar ? "الأكثر صلة" : en ? "Most relevant" : "Pertinence"}</option>
+                <option value="newest">{ar ? "الأحدث" : en ? "Newest" : "Plus récents"}</option>
+                <option value="price-asc">{ar ? "السعر تصاعديًا" : en ? "Price: low to high" : "Prix croissant"}</option>
+                <option value="price-desc">{ar ? "السعر تنازليًا" : en ? "Price: high to low" : "Prix décroissant"}</option>
+              </select>
+              <ChevronDown size={16} aria-hidden="true" />
+            </div>
+          </div>
+          {hasFilters && (
+            <Link className="anei-library-reset" href={`/${locale}/bibliotheque`}>
+              <Icon name="close" size={16} aria-hidden="true" />
+              {ar ? "إعادة ضبط البحث والفلاتر" : en ? "Clear search and filters" : "Réinitialiser la recherche et les filtres"}
+            </Link>
+          )}
         </div>
 
         {resources.length ? (
