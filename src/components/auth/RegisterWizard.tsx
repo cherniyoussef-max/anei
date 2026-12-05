@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { Locale } from "@/types";
 import { authClient } from "@/lib/auth-client";
 import { AuthWizardProgress } from "@/components/auth/AuthWizardProgress";
@@ -18,8 +19,12 @@ import {
 import {
   GraduationCap,
   Stethoscope,
+  UsersRound,
   HeartHandshake,
   BookOpen,
+  Building2,
+  Presentation,
+  HandHeart,
   ShieldCheck,
   CheckCircle2,
   Lock,
@@ -32,7 +37,7 @@ import {
   AlertCircle,
   MapPin,
   Sparkles,
-  Building2,
+  School,
   ChevronDown,
   Mail,
 } from "lucide-react";
@@ -77,9 +82,6 @@ export interface ProfileTypeItem {
   titleAr: string;
   descriptionFr: string;
   descriptionAr: string;
-  badgesFr: string[];
-  badgesAr: string[];
-  badgeColorClass: string;
 }
 
 export const PROFILE_DEFINITIONS: ProfileTypeItem[] = [
@@ -88,84 +90,66 @@ export const PROFILE_DEFINITIONS: ProfileTypeItem[] = [
     category: "STUDENT",
     subRole: "Étudiant / En reconversion",
     icon: GraduationCap,
-    image: "/images/onboarding/roles/role-learner.svg",
+    image: "/media/auth-profiles/student.webp",
     titleFr: "Apprenant / Étudiant",
-    titleAr: "طالب / متعلم",
-    descriptionFr: "Suivre des formations certifiantes, développer ses compétences en éducation inclusive et obtenir des diplômes et attestations officielles ANEI.",
-    descriptionAr: "متابعة الدورات التدريبية المعتمدة، اكتساب مهارات التربية الدامجة ونيل الشهادات التخصصية الرسمية.",
-    badgesFr: ["Espace Apprenant", "Formations certifiantes", "Certifications officielles ANEI"],
-    badgesAr: ["فضاء المتعلم", "دورات معتمدة", "شهادات كفاءة معتمدة"],
-    badgeColorClass: "bg-slate-100 text-slate-700",
+    titleAr: "متعلّم / طالب",
+    descriptionFr: "Suivre des formations et développer mes compétences en éducation inclusive.",
+    descriptionAr: "متابعة الدورات وتنمية مهاراتي في التربية الدامجة.",
   },
   {
     id: "PARENT",
     category: "PARENT",
     subRole: "Parent d'un enfant à besoin spécifique",
-    icon: HeartHandshake,
-    image: "/images/onboarding/roles/role-parent.svg",
-    titleFr: "Parent d'élève",
+    icon: UsersRound,
+    image: "/media/auth-profiles/parent.webp",
+    titleFr: "Parent d’élève",
     titleAr: "ولي أمر",
-    descriptionFr: "Accompagner son enfant, réserver des séances avec des AVS ou Spécialistes certifiés et accéder à votre Espace Famille dédié.",
-    descriptionAr: "مرافقة الطفل، حجز حصص مباشرة مع مرافقين مدرسيين وأخصائيين والوصول إلى فضاء العائلة المخصص.",
-    badgesFr: ["Espace Famille", "Réservation AVS", "Suivi spécialistes"],
-    badgesAr: ["فضاء العائلة", "حجز مرافقي AVS", "أخصائيون معتمدون"],
-    badgeColorClass: "bg-emerald-50 text-emerald-700 border border-emerald-100",
+    descriptionFr: "Trouver un accompagnant ou un spécialiste et suivre mes demandes de rendez-vous.",
+    descriptionAr: "البحث عن مرافق أو أخصائي ومتابعة طلبات المواعيد.",
   },
   {
     id: "TEACHER",
     category: "TEACHER",
     subRole: "Enseignant / Cadre éducatif",
-    icon: BookOpen,
-    image: "/images/onboarding/roles/role-teacher.svg",
+    icon: Presentation,
+    image: "/media/auth-profiles/teacher.webp",
     titleFr: "Enseignant / Éducateur",
-    titleAr: "مربي / إطار تربوي",
-    descriptionFr: "Mettre en place des adaptations pédagogiques (PEI/GEVA-Sco), gérer une classe inclusive et collaborer avec les familles et spécialistes.",
-    descriptionAr: "تطبيق التكييفات البيداغوجية، إدارة الأقسام الدامجة والتنسيق المتكامل مع الأسر والأخصائيين والمرافقين.",
-    badgesFr: ["Espace Formateur", "Pédagogie inclusive", "Outils & adaptations PEI"],
-    badgesAr: ["فضاء المربي", "تربية دامجة", "أدوات وتكييفات PEI"],
-    badgeColorClass: "bg-amber-50 text-amber-800 border border-amber-100",
+    titleAr: "معلّم / مربٍّ",
+    descriptionFr: "Adapter mes activités pédagogiques et organiser ma classe inclusive.",
+    descriptionAr: "تكييف أنشطتي التربوية وتنظيم قسمي الدامج.",
   },
   {
     id: "AVS",
     category: "AVS",
     subRole: "Accompagnant de Vie Scolaire",
-    icon: ShieldCheck,
-    image: "/images/onboarding/roles/role-avs.svg",
-    titleFr: "Accompagnant de Vie Scolaire (AVS)",
+    icon: HandHeart,
+    image: "/media/auth-profiles/avs.webp",
+    titleFr: "Accompagnant scolaire (AVS)",
     titleAr: "مرافق حياة مدرسية (AVS)",
-    descriptionFr: "Accompagner les élèves en milieu scolaire ou à domicile, valoriser vos interventions et apparaître automatiquement dans l'annuaire certifié AVS.",
-    descriptionAr: "مرافقة التلاميذ في المدارس أو المنازل، توثيق الخبرات والظهور التلقائي في الدليل الرسمي لمرافقي الحياة المدرسية AVS.",
-    badgesFr: ["Espace AVS", "Référencement certifié AVS", "0% commission présentiel"],
-    badgesAr: ["فضاء AVS", "ظهور موثق في دليل AVS", "0% عمولة حضوري"],
-    badgeColorClass: "bg-blue-50 text-blue-700 border border-blue-100",
+    descriptionFr: "Préparer mon profil et accéder à l’espace AVS après validation.",
+    descriptionAr: "إعداد ملفي المهني والوصول إلى فضاء المرافق بعد الموافقة.",
   },
   {
     id: "SPECIALIST",
     category: "SPECIALIST",
     subRole: "Spécialiste & Clinicien",
     icon: Stethoscope,
-    image: "/images/onboarding/roles/role-specialist.svg",
-    titleFr: "Spécialiste & Clinicien",
-    titleAr: "أخصائي عيادي وصاحب عيادة",
-    descriptionFr: "Orthophoniste, Psychologue, Psychomotricien, Ergothérapeute — référencer votre cabinet dans l'annuaire des spécialistes et recevoir des rendez-vous.",
-    descriptionAr: "أخصائي تخاطب، نفساني، حركي، وظيفي — نشر العيادة في دليل الأخصائيين المعتمد وإدارة الحجوزات والاستشارات.",
-    badgesFr: ["Espace Spécialiste", "Référencement cabinet & praticien", "Cabinet & Téléconsultation"],
-    badgesAr: ["فضاء الأخصائي", "ظهور مهني في دليل الأخصائيين", "عيادة واستشارات"],
-    badgeColorClass: "bg-purple-50 text-purple-700 border border-purple-100",
+    image: "/media/auth-profiles/specialist.webp",
+    titleFr: "Spécialiste",
+    titleAr: "أخصائي",
+    descriptionFr: "Préparer mon profil professionnel et gérer mes consultations après validation.",
+    descriptionAr: "إعداد ملفي المهني وإدارة استشاراتي بعد الموافقة.",
   },
   {
     id: "ORGANIZATION",
     category: "ORGANIZATION",
     subRole: "Établissement & Organisation",
-    icon: Building2,
-    image: "/images/onboarding/roles/role-institution.svg",
-    titleFr: "Établissement & Organisation",
+    icon: School,
+    image: "/media/auth-profiles/organization.webp",
+    titleFr: "Établissement / Organisation",
     titleAr: "مؤسسة تعليمية / منظمة",
-    descriptionFr: "Écoles, centres médico-éducatifs, associations et universités — former vos équipes, certifier votre structure et piloter vos cohortes d'inclusion.",
-    descriptionAr: "المدارس، المراكز التربوية والجمعيات — تدريب الفرق، اعتماد المؤسسات الدامجة وإدارة المجموعات والشراكات المؤسسية.",
-    badgesFr: ["Espace Organisation", "Formation d'équipes", "Gestion des équipes & cohortes"],
-    badgesAr: ["فضاء المؤسسة", "تدريب الفرق", "إدارة المجموعات والشراكات"],
-    badgeColorClass: "bg-indigo-50 text-indigo-700 border border-indigo-100",
+    descriptionFr: "Organiser la formation de mes équipes et suivre les demandes d’intervention.",
+    descriptionAr: "تنظيم تدريب فريقي ومتابعة طلبات التدخّل.",
   },
 ];
 
@@ -181,6 +165,14 @@ export function RegisterWizard({
   const ar = locale === "ar";
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const previousStep = useRef(step);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (previousStep.current !== step) {
+      previousStep.current = step;
+      stepHeading.current?.focus();
+    }
+  }, [step]);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -555,8 +547,11 @@ export function RegisterWizard({
 
   async function handleNextStep() {
     if (step === 2) {
-      const emailOk = await checkEmailAvailability(email);
-      const phoneOk = await checkPhoneAvailability(phoneDigits);
+      if (!canProceedStep2 || emailChecking || phoneChecking) return;
+      const [emailOk, phoneOk] = await Promise.all([
+        emailStatus === "valid" || checkEmailAvailability(email),
+        phoneStatus === "valid" || checkPhoneAvailability(phoneDigits),
+      ]);
       if (!emailOk || !phoneOk) return;
       setStep(3);
       return;
@@ -566,19 +561,21 @@ export function RegisterWizard({
     }
   }
 
+  const selectedProfile = PROFILE_DEFINITIONS.find(item => item.id === profileType)!;
+
   // Step titles & subtitles
   const stepMeta = useMemo(() => {
     switch (step) {
       case 1:
         return {
-          title: ar ? "ما هي صفتكم داخل الأكاديمية؟" : "Quel est votre profil au sein de l'Académie ANEI ?",
+          title: ar ? "اختر صفتك في الأكاديمية" : "Choisissez votre profil",
           subtitle: ar
-            ? "حدّدوا صفتكم الرئيسية للوصول إلى بيئة التعلم أو بطاقتكم المهنية المعتمدة."
-            : "Sélectionnez votre profil principal. Il détermine votre espace de travail et vos fonctionnalités.",
+            ? "تحدد صفتك الرئيسية المساحة التي ستستخدمها على المنصة."
+            : "Votre profil principal détermine l’espace auquel vous accéderez.",
         };
       case 2:
         return {
-          title: ar ? "ما هي بياناتكم الرسمية؟" : "Quelles sont vos coordonnées officielles ?",
+          title: ar ? "بيانات التواصل" : "Vos coordonnées",
           subtitle: ar
             ? "تُستخدم هذه المعلومات لتخصيص حسابكم، إصدار شهاداتكم والتواصل معكم."
             : "Ces informations permettent de personnaliser votre compte, d'émettre vos certificats et de vous joindre.",
@@ -607,17 +604,17 @@ export function RegisterWizard({
           };
         } else if (profileType === "AVS") {
           return {
-            title: ar ? "إعداد بطاقتكم العامة لمرافق الحياة المدرسية" : "Configurez votre fiche publique d'AVS",
+            title: ar ? "إعداد بطاقتكم العامة لمرافق الحياة المدرسية" : "Votre profil d’accompagnant scolaire",
             subtitle: ar
-              ? "ستُعرض هذه التفاصيل على بطاقتكم في الدليل الرسمي لمرافقي الحياة المدرسية /avs."
-              : "Ces détails seront affichés sur votre profil dans l'annuaire officiel des AVS.",
+              ? "أدخل المعلومات اللازمة لمراجعة ملفك المهني."
+              : "Renseignez les informations nécessaires à l’examen de votre profil AVS.",
           };
         } else if (profileType === "SPECIALIST") {
           return {
-            title: ar ? "إعداد بطاقتكم العيادية في دليل الأخصائيين" : "Configurez votre fiche de Spécialiste & Cabinet",
+            title: ar ? "إعداد بطاقتكم العيادية في دليل الأخصائيين" : "Votre profil de spécialiste",
             subtitle: ar
-              ? "سيتم إدراج عيادتكم تلقائيًا في دليل /specialistes مع وسائل الاتصال وجدول المواعيد."
-              : "Votre profil sera automatiquement référencé dans l'annuaire /specialistes avec vos coordonnées et créneaux.",
+              ? "عرّف بتخصصك ومكان عملك لمراجعة ملفك المهني."
+              : "Présentez votre spécialité et votre lieu d’exercice pour l’examen de votre profil.",
           };
         } else {
           return {
@@ -629,7 +626,7 @@ export function RegisterWizard({
         }
       case 4:
         return {
-          title: ar ? "تأكيد وتأمين حسابكم" : "Finalisez et sécurisez votre compte",
+          title: ar ? "تأكيد وتأمين حسابكم" : "Sécurisez votre compte",
           subtitle: ar
             ? "اختر كلمة مرور قوية لتأمين حسابك ومراجعة ملخص تسجيلك قبل التأكيد."
             : "Choisissez un mot de passe robuste pour protéger vos données et vérifiez votre profil.",
@@ -761,11 +758,13 @@ export function RegisterWizard({
   }
 
   return (
-    <div className="w-full">
-      <div className={step === 1 ? "w-full" : "max-w-[580px] w-full mx-auto"}>
+    <div className="anei-auth-registration">
+      <div className={step === 1 ? "w-full" : "anei-auth-stage-header"}>
         <AuthWizardProgress
           currentStep={step}
           totalSteps={4}
+          labels={ar ? ["الصفة", "التواصل", "التفاصيل", "الأمان"] : ["Profil", "Coordonnées", "Détails", "Sécurité"]}
+          headingRef={stepHeading}
           stepTitle={stepMeta.title}
           stepSubtitle={stepMeta.subtitle}
           locale={locale}
@@ -795,7 +794,19 @@ export function RegisterWizard({
           loading={loading}
         />
       ) : (
-        <form onSubmit={handleSubmit} noValidate className="max-w-[580px] w-full mx-auto">
+        <div className="anei-auth-stage-layout">
+          <aside className="anei-auth-profile-summary" data-role={selectedProfile.id}>
+            <div className="anei-auth-summary-media"><Image src={selectedProfile.image} alt="" fill sizes="270px" /></div>
+            <div className="anei-auth-summary-body">
+              <span className="anei-auth-role-icon"><selectedProfile.icon size={18} aria-hidden="true" /></span>
+              <div><span>{ar ? "الصفة المختارة" : "Votre profil"}</span>
+                <strong>{ar ? selectedProfile.titleAr : selectedProfile.titleFr}</strong></div>
+            </div>
+            <button type="button" className="anei-auth-change-profile" onClick={() => setStep(1)}>
+              {ar ? "تغيير الصفة" : "Changer de profil"}
+            </button>
+          </aside>
+          <form onSubmit={handleSubmit} noValidate className="anei-auth-stage-form">
           {/* ========================================================= */}
           {/* STEP 2: COORDINATES & GEOGRAPHIC LOCATION                 */}
           {/* ========================================================= */}
@@ -803,10 +814,10 @@ export function RegisterWizard({
           <div className="space-y-5 mb-8">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-given-name" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "الاسم الأول" : "Prénom"} <span className="text-red-500">*</span>
                 </label>
-                <input
+                <input id="register-given-name" autoComplete="given-name"
                   type="text"
                   required
                   value={firstName}
@@ -816,10 +827,10 @@ export function RegisterWizard({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-family-name" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "اللقب" : "Nom"} <span className="text-red-500">*</span>
                 </label>
-                <input
+                <input id="register-family-name" autoComplete="family-name"
                   type="text"
                   required
                   value={lastName}
@@ -832,7 +843,7 @@ export function RegisterWizard({
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600">
+                <label htmlFor="register-email" className="block text-xs font-semibold uppercase tracking-wider text-slate-600">
                   {ar ? "البريد الإلكتروني" : "Adresse e-mail"} <span className="text-red-500">*</span>
                 </label>
                 {emailChecking && (
@@ -852,7 +863,7 @@ export function RegisterWizard({
                 <span className="absolute inset-y-0 start-0 flex items-center ps-3.5 pointer-events-none text-slate-400">
                   <Mail className="w-4 h-4" />
                 </span>
-                <input
+                <input id="register-email" name="email" autoComplete="email" dir="ltr" aria-invalid={emailStatus === "error"}
                   type="email"
                   required
                   value={email}
@@ -862,11 +873,6 @@ export function RegisterWizard({
                       setEmailStatus("idle");
                       setEmailErrorCode(null);
                       setEmailErrorMsg(null);
-                    }
-                  }}
-                  onBlur={() => {
-                    if (email.trim().length > 0) {
-                      checkEmailAvailability(email);
                     }
                   }}
                   placeholder="nom@exemple.com"
@@ -889,7 +895,7 @@ export function RegisterWizard({
                 </span>
               </div>
               {emailStatus === "error" && emailErrorMsg && (
-                <div className="text-xs text-red-600 mt-1.5 flex items-start gap-1.5 font-medium">
+                <div role="alert" className="text-xs text-red-700 mt-1.5 flex items-start gap-1.5 font-medium">
                   <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
                   <div className="flex-1 flex flex-wrap items-center gap-1">
                     <span>{emailErrorMsg}</span>
@@ -908,7 +914,7 @@ export function RegisterWizard({
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600">
+                <label htmlFor="register-phone" className="block text-xs font-semibold uppercase tracking-wider text-slate-600">
                   {ar ? "رقم الهاتف الرسمي (تونس)" : "Numéro de téléphone (+216)"} <span className="text-red-500">*</span>
                 </label>
                 <span className="text-[11px] font-mono text-slate-400">
@@ -940,11 +946,10 @@ export function RegisterWizard({
                   className="inline-flex items-center gap-1.5 px-3.5 bg-slate-50 border-e border-slate-200 text-xs font-semibold text-slate-700 select-none shrink-0"
                   dir="ltr"
                 >
-                  <span className="text-base leading-none" aria-hidden="true">🇹🇳</span>
                   <span className="font-mono font-bold text-slate-800">+216</span>
                 </div>
                 <div className="relative flex-1 min-w-0">
-                  <input
+                  <input id="register-phone" name="phone" autoComplete="tel-national" aria-invalid={phoneStatus === "error"}
                     type="tel"
                     inputMode="numeric"
                     pattern="[0-9]{8}"
@@ -958,11 +963,6 @@ export function RegisterWizard({
                         setPhoneStatus("idle");
                         setPhoneErrorCode(null);
                         setPhoneErrorMsg(null);
-                      }
-                    }}
-                    onBlur={() => {
-                      if (phoneDigits.length === 8) {
-                        checkPhoneAvailability(phoneDigits);
                       }
                     }}
                     onKeyDown={(e) => {
@@ -1009,14 +1009,14 @@ export function RegisterWizard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-governorate" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "الولاية (تونس)" : "Gouvernorat"} <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <span className="absolute inset-y-0 start-0 flex items-center ps-3.5 pointer-events-none text-slate-400">
                     <MapPin className="w-4 h-4" />
                   </span>
-                  <select
+                  <select id="register-governorate"
                     value={governorate}
                     onChange={(e) => handleGovernorateChange(e.target.value)}
                     className="w-full h-12 auth-input-with-icon !ps-11 pe-9 rounded-xl border border-slate-300 bg-white text-sm focus:border-[#0A192F] focus:ring-1 focus:ring-[#0A192F] outline-hidden transition-colors appearance-none cursor-pointer text-slate-800 font-medium"
@@ -1034,14 +1034,14 @@ export function RegisterWizard({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-city" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "المدينة / المعتمدية" : "Ville / Délégation"} <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <span className="absolute inset-y-0 start-0 flex items-center ps-3.5 pointer-events-none text-slate-400">
                     <Building2 className="w-4 h-4" />
                   </span>
-                  <select
+                  <select id="register-city"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                     className="w-full h-12 auth-input-with-icon !ps-11 pe-9 rounded-xl border border-slate-300 bg-white text-sm focus:border-[#0A192F] focus:ring-1 focus:ring-[#0A192F] outline-hidden transition-colors appearance-none cursor-pointer text-slate-800 font-medium"
@@ -1061,11 +1061,11 @@ export function RegisterWizard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-acquisition-source" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "كيف تعرفتم على ANEI؟" : "Canal d'acquisition"}
                 </label>
                 <div className="relative">
-                  <select
+                  <select id="register-acquisition-source"
                     value={acquisitionSource}
                     onChange={(e) => setAcquisitionSource(e.target.value)}
                     className="w-full h-12 px-4 pe-9 rounded-xl border border-slate-300 bg-white text-sm focus:border-[#0A192F] focus:ring-1 focus:ring-[#0A192F] outline-hidden transition-colors appearance-none cursor-pointer text-slate-800 font-medium"
@@ -1088,11 +1088,11 @@ export function RegisterWizard({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-age-group" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "الفئة العمرية" : "Tranche d'âge"}
                 </label>
                 <div className="relative">
-                  <select
+                  <select id="register-age-group"
                     value={ageGroup}
                     onChange={(e) => setAgeGroup(e.target.value)}
                     className="w-full h-12 px-4 pe-9 rounded-xl border border-slate-300 bg-white text-sm focus:border-[#0A192F] focus:ring-1 focus:ring-[#0A192F] outline-hidden transition-colors appearance-none cursor-pointer text-slate-800 font-medium"
@@ -1146,10 +1146,10 @@ export function RegisterWizard({
                   const IconCmp = item.icon;
                   const isSel = subRole === item.id;
                   return (
-                    <div
+                    <button type="button" aria-pressed={isSel}
                       key={item.id}
                       onClick={() => setSubRole(item.id)}
-                      className={`cursor-pointer p-3.5 rounded-xl border-2 flex items-center gap-3 transition-colors ${
+                      className={`text-start cursor-pointer p-3.5 rounded-xl border-2 flex items-center gap-3 transition-colors ${
                         isSel
                           ? "border-[#0A192F] bg-slate-50 text-[#0A192F] font-semibold"
                           : "border-slate-200 hover:border-slate-300 text-slate-700 bg-white"
@@ -1157,7 +1157,7 @@ export function RegisterWizard({
                     >
                       <IconCmp className={`w-4 h-4 ${isSel ? "text-[#0056D2]" : "text-slate-400"}`} />
                       <span className="text-xs sm:text-sm">{item.label}</span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -1165,11 +1165,11 @@ export function RegisterWizard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-education-level" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "المستوى الدراسي" : "Niveau d'études"}
                 </label>
                 <div className="relative">
-                  <select
+                  <select id="register-education-level"
                     value={educationLevel}
                     onChange={(e) => setEducationLevel(e.target.value)}
                     className="w-full h-12 px-4 pe-9 rounded-xl border border-slate-300 bg-white text-sm focus:border-[#0A192F] focus:ring-1 focus:ring-[#0A192F] outline-hidden transition-colors appearance-none cursor-pointer text-slate-800 font-medium"
@@ -1187,10 +1187,10 @@ export function RegisterWizard({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-institution-name" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "المؤسسة أو الجامعة (اختياري)" : "Établissement / Université"}
                 </label>
-                <input
+                <input id="register-institution-name"
                   type="text"
                   value={institutionName}
                   onChange={(e) => setInstitutionName(e.target.value)}
@@ -1218,6 +1218,7 @@ export function RegisterWizard({
                     <button
                       type="button"
                       key={tag}
+                      aria-pressed={isChecked}
                       onClick={() => {
                         setInterests((prev) =>
                           isChecked ? prev.filter((t) => t !== tag) : [...prev, tag],
@@ -1261,6 +1262,7 @@ export function RegisterWizard({
                     <button
                       type="button"
                       key={tag}
+                      aria-pressed={isChecked}
                       onClick={() => {
                         setChildNeeds((prev) =>
                           isChecked ? prev.filter((t) => t !== tag) : [...prev, tag],
@@ -1281,11 +1283,11 @@ export function RegisterWizard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-child-cycle" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "المرحلة الدراسية للطفل" : "Cycle scolaire de l'enfant"}
                 </label>
                 <div className="relative">
-                  <select
+                  <select id="register-child-cycle"
                     value={childCycle}
                     onChange={(e) => setChildCycle(e.target.value)}
                     className="w-full h-12 px-4 pe-9 rounded-xl border border-slate-300 bg-white text-sm focus:border-[#0A192F] focus:ring-1 focus:ring-[#0A192F] outline-hidden transition-colors appearance-none cursor-pointer text-slate-800 font-medium"
@@ -1303,10 +1305,10 @@ export function RegisterWizard({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-child-school" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "المدرسة أو المؤسسة الحالية (اختياري)" : "Établissement scolaire actuel"}
                 </label>
-                <input
+                <input id="register-child-school"
                   type="text"
                   value={childSchool}
                   onChange={(e) => setChildSchool(e.target.value)}
@@ -1332,6 +1334,7 @@ export function RegisterWizard({
                     <button
                       type="button"
                       key={tag}
+                      aria-pressed={isChecked}
                       onClick={() => {
                         setFamilyPriorities((prev) =>
                           isChecked ? prev.filter((t) => t !== tag) : [...prev, tag],
@@ -1359,11 +1362,11 @@ export function RegisterWizard({
           <div className="space-y-5 mb-8">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-teaching-cycle" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "الطور التعليمي" : "Cycle d'enseignement"}
                 </label>
                 <div className="relative">
-                  <select
+                  <select id="register-teaching-cycle"
                     value={teachingCycle}
                     onChange={(e) => setTeachingCycle(e.target.value)}
                     className="w-full h-12 px-4 pe-9 rounded-xl border border-slate-300 bg-white text-sm focus:border-[#0A192F] focus:ring-1 focus:ring-[#0A192F] outline-hidden transition-colors appearance-none cursor-pointer text-slate-800 font-medium"
@@ -1381,10 +1384,10 @@ export function RegisterWizard({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-discipline" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "المادة أو الاختصاص الرئيسي" : "Discipline / Matière principale"}
                 </label>
-                <input
+                <input id="register-discipline"
                   type="text"
                   value={discipline}
                   onChange={(e) => setDiscipline(e.target.value)}
@@ -1396,10 +1399,10 @@ export function RegisterWizard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-teacher-school" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "المؤسسة التربوية" : "Établissement scolaire"}
                 </label>
-                <input
+                <input id="register-teacher-school"
                   type="text"
                   value={teacherSchool}
                   onChange={(e) => setTeacherSchool(e.target.value)}
@@ -1409,10 +1412,10 @@ export function RegisterWizard({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-teacher-experience-years" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "سنوات الخبرة التعليمية" : "Années d'expérience"}
                 </label>
-                <input
+                <input id="register-teacher-experience-years"
                   type="number"
                   min="0"
                   max="45"
@@ -1440,6 +1443,7 @@ export function RegisterWizard({
                     <button
                       type="button"
                       key={tag}
+                      aria-pressed={isChecked}
                       onClick={() => {
                         setTeacherObjectives((prev) =>
                           isChecked ? prev.filter((t) => t !== tag) : [...prev, tag],
@@ -1477,6 +1481,7 @@ export function RegisterWizard({
                   <button
                     type="button"
                     key={t}
+                    aria-pressed={accompanimentType === t}
                     onClick={() => setAccompanimentType(t)}
                     className={`p-3 rounded-xl text-xs font-bold border transition-all text-start ${
                       accompanimentType === t
@@ -1491,10 +1496,10 @@ export function RegisterWizard({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+              <label htmlFor="register-schools-covered" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                 {ar ? "المدارس المغطاة ونطاق التدخل" : "Établissements scolaires couverts"}
               </label>
-              <input
+              <input id="register-schools-covered"
                 type="text"
                 value={schoolsCovered}
                 onChange={(e) => setSchoolsCovered(e.target.value)}
@@ -1505,10 +1510,10 @@ export function RegisterWizard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-experience-years" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "سنوات الخبرة" : "Années d'expérience"}
                 </label>
-                <input
+                <input id="register-experience-years"
                   type="number"
                   min="0"
                   max="40"
@@ -1519,10 +1524,10 @@ export function RegisterWizard({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-availability" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "أوقات التوفر" : "Disponibilité"}
                 </label>
-                <select
+                <select id="register-availability"
                   value={availability}
                   onChange={(e) => setAvailability(e.target.value)}
                   className="w-full h-12 px-4 rounded-xl border border-slate-300 bg-white text-sm focus:border-[#0A192F] focus:ring-1 focus:ring-[#0A192F] outline-hidden transition-colors"
@@ -1536,10 +1541,10 @@ export function RegisterWizard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-hourly-rate-tnd" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "سعر الحصة المباشرة (دينار - 0% عمولة)" : "Tarif séance sur place (TND - 0% com.)"}
                 </label>
-                <input
+                <input id="register-hourly-rate-tnd"
                   type="number"
                   min="10"
                   max="200"
@@ -1550,10 +1555,10 @@ export function RegisterWizard({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-online-rate-tnd" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "سعر جلسة التوجيه عن بعد (دينار)" : "Tarif séance en ligne (TND)"}
                 </label>
-                <input
+                <input id="register-online-rate-tnd"
                   type="number"
                   min="10"
                   max="200"
@@ -1565,10 +1570,10 @@ export function RegisterWizard({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+              <label htmlFor="register-avs-bio" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                 {ar ? "النبذة التعريفية والمنهجية" : "Présentation & démarche"}
               </label>
-              <textarea
+              <textarea id="register-avs-bio"
                 rows={3}
                 value={avsBio}
                 onChange={(e) => setAvsBio(e.target.value)}
@@ -1588,27 +1593,27 @@ export function RegisterWizard({
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {[
-                  { id: "Orthophoniste", label: "Orthophoniste", desc: "Langage, communication, DYS" },
-                  { id: "Psychologue Clinicien", label: "Psychologue Clinicien", desc: "Bilans, TSA, TDAH, suivi" },
-                  { id: "Psychomotricien", label: "Psychomotricien", desc: "Sensori-moteur, schéma corporel" },
-                  { id: "Ergothérapeute", label: "Ergothérapeute", desc: "Autonomie quotidienne & scolaire" },
-                  { id: "Pédopsychiatre", label: "Pédopsychiatre", desc: "Diagnostic & prise en charge" },
-                  { id: "Éducateur Spécialisé", label: "Éducateur Spécialisé", desc: "Programmes ABA / TEACCH" },
+                  { id: "Orthophoniste", label: "Orthophoniste", ar: "أخصائي تقويم النطق", descAr: "اللغة والتواصل وصعوبات التعلّم", desc: "Langage, communication, DYS" },
+                  { id: "Psychologue Clinicien", label: "Psychologue Clinicien", ar: "أخصائي نفسي عيادي", descAr: "التقييم والمتابعة النفسية", desc: "Bilans, TSA, TDAH, suivi" },
+                  { id: "Psychomotricien", label: "Psychomotricien", ar: "أخصائي العلاج النفسي الحركي", descAr: "المهارات الحسية والحركية", desc: "Sensori-moteur, schéma corporel" },
+                  { id: "Ergothérapeute", label: "Ergothérapeute", ar: "أخصائي العلاج الوظيفي", descAr: "الاستقلالية اليومية والمدرسية", desc: "Autonomie quotidienne & scolaire" },
+                  { id: "Pédopsychiatre", label: "Pédopsychiatre", ar: "طبيب نفسي للأطفال", descAr: "التشخيص والمتابعة", desc: "Diagnostic & prise en charge" },
+                  { id: "Éducateur Spécialisé", label: "Éducateur Spécialisé", ar: "مربٍّ مختص", descAr: "برامج الدعم التربوي", desc: "Programmes ABA / TEACCH" },
                 ].map((s) => {
                   const isSel = specialty === s.id;
                   return (
-                    <div
+                    <button type="button" aria-pressed={isSel}
                       key={s.id}
                       onClick={() => setSpecialty(s.id)}
-                      className={`cursor-pointer p-3.5 rounded-xl border-2 transition-all ${
+                      className={`text-start cursor-pointer p-3.5 rounded-xl border-2 transition-all ${
                         isSel
                           ? "border-[#0A192F] bg-slate-50 shadow-xs"
                           : "border-slate-200 hover:border-slate-300 bg-white"
                       }`}
                     >
-                      <h4 className="text-xs sm:text-sm font-bold text-[#0A192F]">{s.label}</h4>
-                      <p className="text-[11px] text-slate-500 mt-0.5">{s.desc}</p>
-                    </div>
+                      <span className="block text-xs sm:text-sm font-bold text-[#0A192F]">{ar ? s.ar : s.label}</span>
+                      <span className="block text-[11px] text-slate-500 mt-0.5">{ar ? s.descAr : s.desc}</span>
+                    </button>
                   );
                 })}
               </div>
@@ -1616,10 +1621,10 @@ export function RegisterWizard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-workplace-name" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "اسم العيادة أو المركز" : "Nom du cabinet / centre"}
                 </label>
-                <input
+                <input id="register-workplace-name"
                   type="text"
                   value={workplaceName}
                   onChange={(e) => setWorkplaceName(e.target.value)}
@@ -1629,10 +1634,10 @@ export function RegisterWizard({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-license-or-order-number" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "رقم التسجيل بالعمادة / الترخيص" : "N° d'inscription / Agrément"}
                 </label>
-                <input
+                <input id="register-license-or-order-number"
                   type="text"
                   value={licenseOrOrderNumber}
                   onChange={(e) => setLicenseOrOrderNumber(e.target.value)}
@@ -1643,10 +1648,10 @@ export function RegisterWizard({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+              <label htmlFor="register-workplace-address" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                 {ar ? "عنوان العيادة التفصيلي" : "Adresse complète du cabinet"}
               </label>
-              <input
+              <input id="register-workplace-address"
                 type="text"
                 value={workplaceAddress}
                 onChange={(e) => setWorkplaceAddress(e.target.value)}
@@ -1657,10 +1662,10 @@ export function RegisterWizard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-in-person-rate-tnd" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "سعر الكشف بالعيادة (دينار - 0% عمولة)" : "Consultation cabinet (TND - 0% com.)"}
                 </label>
-                <input
+                <input id="register-in-person-rate-tnd"
                   type="number"
                   min="20"
                   max="300"
@@ -1671,10 +1676,10 @@ export function RegisterWizard({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-spec-online-rate-tnd" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "سعر الاستشارة عن بعد (دينار - Visio)" : "Téléconsultation Visio (TND)"}
                 </label>
-                <input
+                <input id="register-spec-online-rate-tnd"
                   type="number"
                   min="20"
                   max="300"
@@ -1686,10 +1691,10 @@ export function RegisterWizard({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+              <label htmlFor="register-spec-bio" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                 {ar ? "التعريف العيادي والمجالات" : "Présentation clinique"}
               </label>
-              <textarea
+              <textarea id="register-spec-bio"
                 rows={3}
                 value={specBio}
                 onChange={(e) => setSpecBio(e.target.value)}
@@ -1707,11 +1712,11 @@ export function RegisterWizard({
           <div className="space-y-5 mb-8">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-organization-type" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "نوع المؤسسة / الهيكل" : "Type d'organisation / structure"} <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
-                  <select
+                  <select id="register-organization-type"
                     value={organizationType}
                     onChange={(e) => setOrganizationType(e.target.value)}
                     className="w-full h-12 px-4 pe-9 rounded-xl border border-slate-300 bg-white text-sm focus:border-[#0A192F] focus:ring-1 focus:ring-[#0A192F] outline-hidden transition-colors appearance-none cursor-pointer text-slate-800 font-medium"
@@ -1730,10 +1735,10 @@ export function RegisterWizard({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-organization-name" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "اسم المؤسسة أو الهيكل" : "Nom officiel de l'établissement"} <span className="text-red-500">*</span>
                 </label>
-                <input
+                <input id="register-organization-name"
                   type="text"
                   required
                   value={organizationName}
@@ -1746,10 +1751,10 @@ export function RegisterWizard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-representative-role" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "صفتكم داخل المؤسسة" : "Fonction du représentant"}
                 </label>
-                <input
+                <input id="register-representative-role"
                   type="text"
                   value={representativeRole}
                   onChange={(e) => setRepresentativeRole(e.target.value)}
@@ -1759,11 +1764,11 @@ export function RegisterWizard({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label htmlFor="register-organization-size" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   {ar ? "حجم الفريق / المتعلمين المستهدفين" : "Effectif concerné"}
                 </label>
                 <div className="relative">
-                  <select
+                  <select id="register-organization-size"
                     value={organizationSize}
                     onChange={(e) => setOrganizationSize(e.target.value)}
                     className="w-full h-12 px-4 pe-9 rounded-xl border border-slate-300 bg-white text-sm focus:border-[#0A192F] focus:ring-1 focus:ring-[#0A192F] outline-hidden transition-colors appearance-none cursor-pointer text-slate-800 font-medium"
@@ -1797,6 +1802,7 @@ export function RegisterWizard({
                     <button
                       type="button"
                       key={tag}
+                      aria-pressed={isChecked}
                       onClick={() => {
                         setOrganizationNeeds((prev) =>
                           isChecked ? prev.filter((t) => t !== tag) : [...prev, tag],
@@ -1876,14 +1882,14 @@ export function RegisterWizard({
 
             {/* Password input */}
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+              <label htmlFor="register-password" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                 {ar ? "كلمة المرور الرسمية" : "Mot de passe sécurisé"} <span className="text-red-500">*</span>
               </label>
               <div className="relative">
                 <span className="absolute inset-y-0 start-0 flex items-center ps-3.5 pointer-events-none text-slate-400">
                   <Lock className="w-4 h-4" />
                 </span>
-                <input
+                <input id="register-password" autoComplete="new-password"
                   type={showPassword ? "text" : "password"}
                   required
                   value={password}
@@ -1894,7 +1900,8 @@ export function RegisterWizard({
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute inset-y-0 end-0 flex items-center pe-3.5 text-slate-400 hover:text-slate-600"
+                  aria-label={showPassword ? ar ? "إخفاء كلمة المرور" : "Masquer le mot de passe" : ar ? "إظهار كلمة المرور" : "Afficher le mot de passe"}
+                  className="absolute inset-y-0 end-0 grid min-w-11 place-items-center text-slate-600 hover:text-slate-900"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -1950,14 +1957,14 @@ export function RegisterWizard({
 
             {/* Confirm password */}
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+              <label htmlFor="register-confirm-password" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                 {ar ? "تأكيد كلمة المرور" : "Confirmation du mot de passe"} <span className="text-red-500">*</span>
               </label>
               <div className="relative">
                 <span className="absolute inset-y-0 start-0 flex items-center ps-3.5 pointer-events-none text-slate-400">
                   <Lock className="w-4 h-4" />
                 </span>
-                <input
+                <input id="register-confirm-password" autoComplete="new-password"
                   type={showPassword ? "text" : "password"}
                   required
                   value={confirmPassword}
@@ -2014,7 +2021,7 @@ export function RegisterWizard({
               type="button"
               disabled={step === 2 && (!canProceedStep2 || emailChecking || phoneChecking)}
               onClick={handleNextStep}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold text-sm px-7 py-3.5 shadow-xs transition-colors disabled:opacity-40 max-sm:flex-1"
+              className="anei-auth-primary max-sm:flex-1"
             >
               {emailChecking || phoneChecking ? (
                 <>
@@ -2032,7 +2039,7 @@ export function RegisterWizard({
             <button
               type="submit"
               disabled={loading || !canProceedStep4}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold text-sm px-6 sm:px-8 py-3.5 shadow-xs transition-colors disabled:opacity-40 max-sm:flex-1"
+              className="anei-auth-primary max-sm:flex-1"
             >
               {loading ? (
                 <>
@@ -2048,7 +2055,8 @@ export function RegisterWizard({
             </button>
           )}
         </div>
-      </form>
+          </form>
+        </div>
       )}
     </div>
   );

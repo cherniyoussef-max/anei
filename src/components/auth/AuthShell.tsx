@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
+import "./auth-experience.css";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import type { Locale } from "@/types";
@@ -25,9 +27,9 @@ export function AuthShell({ locale, mode, children }: AuthShellProps) {
     : (ar ? "جديد في الأكاديمية؟ إنشاء حساب ←" : "Nouveau sur ANEI ? Créer un compte →");
 
   return (
-    <div className="min-h-screen bg-white text-[#0A192F] flex flex-col selection:bg-[#0A192F] selection:text-white">
+    <div data-auth-mode={mode} className="anei-auth-shell min-h-screen bg-white text-[#0A192F] flex flex-col selection:bg-[#0A192F] selection:text-white">
       {/* Floating Minimalist Header */}
-      <header className="h-20 shrink-0 px-4 sm:px-10 flex items-center justify-between border-b border-slate-100 bg-white sticky top-0 z-40">
+      <header className="anei-auth-header h-20 shrink-0 px-4 sm:px-10 flex items-center justify-between border-b border-slate-100 bg-white sticky top-0 z-40">
         {/* Start: Back/Close & Emblem */}
         <div className="flex items-center gap-2 sm:gap-4">
           <Link
@@ -65,7 +67,7 @@ export function AuthShell({ locale, mode, children }: AuthShellProps) {
               lang="fr"
               hrefLang="fr"
               aria-current={locale === "fr" ? "true" : undefined}
-              className={`grid min-h-9 min-w-9 place-items-center rounded transition-colors ${
+              className={`grid min-h-11 min-w-11 place-items-center rounded transition-colors ${
                 locale === "fr"
                   ? "text-[#0A192F] font-bold bg-slate-100"
                   : "hover:text-[#0A192F]"
@@ -79,7 +81,7 @@ export function AuthShell({ locale, mode, children }: AuthShellProps) {
               lang="ar"
               hrefLang="ar"
               aria-current={locale === "ar" ? "true" : undefined}
-              className={`grid min-h-9 min-w-9 place-items-center rounded transition-colors font-arabic ${
+              className={`grid min-h-11 min-w-11 place-items-center rounded transition-colors font-arabic ${
                 locale === "ar"
                   ? "text-[#0A192F] font-bold bg-slate-100"
                   : "hover:text-[#0A192F]"
@@ -91,11 +93,17 @@ export function AuthShell({ locale, mode, children }: AuthShellProps) {
         </div>
       </header>
 
-      {/* Main Central Step Container */}
-      <div className={`flex flex-1 flex-col justify-center px-4 sm:px-6 ${mode === "register" ? "py-6 sm:py-10" : "py-8 sm:py-12"}`}>
-        <div className={`mx-auto w-full ${mode === "register" ? "max-w-[960px]" : "max-w-[580px]"}`}>
-          {children}
-        </div>
+      <div className="anei-auth-main">
+        {mode === "login" ? (
+          <div className="anei-auth-login-layout">
+            <div className="anei-auth-login-form">{children}</div>
+            <div className="anei-auth-login-photo">
+              <Image src="/media/home-photography/workshop.webp" alt="" fill sizes="(min-width: 900px) 42vw, 1px" />
+            </div>
+          </div>
+        ) : (
+          <div className={mode === "register" ? "anei-auth-register-layout" : "anei-auth-recovery-layout"}>{children}</div>
+        )}
       </div>
 
       {/* Discreet Bottom Bar on Mobile */}

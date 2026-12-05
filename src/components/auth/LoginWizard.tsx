@@ -266,10 +266,10 @@ export function LoginWizard({
   const stepMeta = useMemo(() => {
     if (step === 1) {
       return {
-        title: ar ? "مرحبًا بعودتك إلى أكاديمية ANEI" : "Bon retour sur l'Académie ANEI",
+        title: ar ? "تسجيل الدخول إلى حسابك" : "Connectez-vous à votre espace",
         subtitle: ar
-          ? "سجّل دخولك للوصول إلى مساحتك التعليمية، لوحة تحكم الممارس أو إدارة المنصة."
-          : "Accédez à votre espace d'apprentissage, à votre console praticien ou à l'administration.",
+          ? "تابع دوراتك ومواعيدك واستخدم الأدوات الخاصة بمساحتك."
+          : "Retrouvez vos formations, vos rendez-vous et les outils de votre espace.",
       };
     }
     return {
@@ -281,7 +281,7 @@ export function LoginWizard({
   }, [step, ar]);
 
   return (
-    <div className="w-full">
+    <div className="anei-auth-login-content w-full" data-login-step={step}>
       {step === 2 ? (
         <AuthWizardProgress
           currentStep={step}
@@ -291,7 +291,7 @@ export function LoginWizard({
           locale={locale}
         />
       ) : (
-        <div className="mb-6">
+        <div className="anei-auth-login-intro">
           <h1 className="text-2xl font-bold font-serif text-[#0b1f4b] mb-1.5">{stepMeta.title}</h1>
           <p className="text-sm text-slate-600">{stepMeta.subtitle}</p>
         </div>
@@ -332,7 +332,7 @@ export function LoginWizard({
                 type="button"
                 onClick={handleGoogle}
                 disabled={googleLoading || loading}
-                className="w-full h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-medium text-slate-800 text-sm flex items-center justify-center gap-3 transition-colors shadow-2xs disabled:opacity-50"
+                className="anei-auth-google w-full"
               >
                 {googleLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin text-slate-500" />
@@ -361,10 +361,10 @@ export function LoginWizard({
             </>
           )}
 
-          <form onSubmit={handleCredentialsSubmit} className="auth-form space-y-5" noValidate>
+          <form onSubmit={handleCredentialsSubmit} className="auth-form space-y-5">
             <div>
               <label htmlFor="login-email-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                {ar ? "البريد الإلكتروني" : "Email"} <span className="text-red-500">*</span>
+                {ar ? "البريد الإلكتروني" : "Email"}
               </label>
               <div className="relative">
                 <span className="absolute inset-y-0 start-0 flex items-center ps-3.5 pointer-events-none text-slate-400">
@@ -373,6 +373,10 @@ export function LoginWizard({
                 <input
                   id="login-email-input"
                   name="email"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  dir="ltr"
                   type="email"
                   required
                   aria-label={ar ? "البريد الإلكتروني" : "Email"}
@@ -387,7 +391,7 @@ export function LoginWizard({
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label htmlFor="login-password-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-600">
-                  {ar ? "كلمة المرور" : "Mot de passe"} <span className="text-red-500">*</span>
+                  {ar ? "كلمة المرور" : "Mot de passe"}
                 </label>
                 <Link
                   href={`/${locale}/mot-de-passe-oublie`}
@@ -403,6 +407,8 @@ export function LoginWizard({
                 <input
                   id="login-password-input"
                   name="password"
+                  autoComplete="current-password"
+                  dir="ltr"
                   type={showPassword ? "text" : "password"}
                   required
                   aria-label={ar ? "كلمة المرور" : "Mot de passe"}
@@ -423,7 +429,7 @@ export function LoginWizard({
                       ? "إظهار كلمة المرور"
                       : "Afficher le mot de passe"
                   }
-                  className="absolute inset-y-0 end-0 flex items-center pe-3.5 text-slate-400 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A192F] rounded"
+                  className="absolute inset-y-0 end-0 grid min-w-11 place-items-center text-slate-600 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A192F] rounded"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -434,8 +440,8 @@ export function LoginWizard({
               <button
                 type="submit"
                 aria-label={ar ? "تسجيل الدخول - الوصول إلى المساحة" : "Accéder à mon espace"}
-                disabled={loading || !email.trim() || !password}
-                className="w-full h-12 rounded-xl bg-[#0b1f4b] hover:bg-[#1b3a7a] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-xs transition-all disabled:opacity-40"
+                disabled={loading}
+                className="anei-auth-primary w-full"
               >
                 {loading ? (
                   <>
@@ -464,9 +470,9 @@ export function LoginWizard({
               {ar ? "قناة استلام رمز الأمان" : "Canal de réception"}
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div
+              <button type="button" aria-pressed={selectedChannel === "EMAIL"}
                 onClick={() => setSelectedChannel("EMAIL")}
-                className={`cursor-pointer p-3 rounded-xl border-2 transition-all flex items-center gap-3 ${
+                className={`text-start cursor-pointer p-3 rounded-xl border-2 transition-all flex items-center gap-3 ${
                   selectedChannel === "EMAIL"
                     ? "border-[#0A192F] bg-white shadow-2xs font-semibold text-[#0A192F]"
                     : "border-slate-200 bg-white/60 text-slate-600"
@@ -479,11 +485,11 @@ export function LoginWizard({
                     {channels.find((c) => c.channel === "EMAIL")?.destinationMasked || email}
                   </div>
                 </div>
-              </div>
+              </button>
 
-              <div
+              <button type="button" aria-pressed={selectedChannel === "WHATSAPP"}
                 onClick={() => setSelectedChannel("WHATSAPP")}
-                className={`cursor-pointer p-3 rounded-xl border-2 transition-all flex items-center gap-3 ${
+                className={`text-start cursor-pointer p-3 rounded-xl border-2 transition-all flex items-center gap-3 ${
                   selectedChannel === "WHATSAPP"
                     ? "border-[#0A192F] bg-white shadow-2xs font-semibold text-[#0A192F]"
                     : "border-slate-200 bg-white/60 text-slate-600"
@@ -496,7 +502,7 @@ export function LoginWizard({
                     {channels.find((c) => c.channel === "WHATSAPP")?.destinationMasked || "+216 •••"}
                   </div>
                 </div>
-              </div>
+              </button>
             </div>
 
             <div className="mt-4 flex items-center justify-between">

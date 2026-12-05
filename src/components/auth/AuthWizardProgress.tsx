@@ -1,5 +1,7 @@
 "use client";
 
+import type { Ref } from "react";
+import { Check } from "lucide-react";
 import type { Locale } from "@/types";
 
 interface AuthWizardProgressProps {
@@ -8,6 +10,8 @@ interface AuthWizardProgressProps {
   stepTitle: string;
   stepSubtitle: string;
   locale: Locale;
+  labels?: string[];
+  headingRef?: Ref<HTMLHeadingElement>;
 }
 
 export function AuthWizardProgress({
@@ -16,11 +20,32 @@ export function AuthWizardProgress({
   stepTitle,
   stepSubtitle,
   locale,
+  labels,
+  headingRef,
 }: AuthWizardProgressProps) {
   const ar = locale === "ar";
   const stepLabel = ar
     ? `المرحلة ${currentStep} من ${totalSteps}`
     : `ÉTAPE ${currentStep} SUR ${totalSteps}`;
+
+  if (labels) {
+    return (
+      <div className="anei-auth-progress">
+        <ol className="anei-auth-steps" aria-label={ar ? "مراحل إنشاء الحساب" : "Étapes de création du compte"}>
+          {labels.map((label, index) => {
+            const number = index + 1;
+            return <li key={label} aria-current={number === currentStep ? "step" : undefined} data-completed={number < currentStep}>
+              <span className="anei-auth-step-number" aria-hidden="true">{number < currentStep ? <Check size={13} /> : number}</span>
+              <span>{label}</span>
+              {number < currentStep && <span className="sr-only">{ar ? "مكتملة" : "Terminée"}</span>}
+            </li>;
+          })}
+        </ol>
+        <h1 ref={headingRef} tabIndex={-1}>{stepTitle}</h1>
+        <p>{stepSubtitle}</p>
+      </div>
+    );
+  }
 
   return (
     <div className="mb-8">
