@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { type PointerEvent, useState, useSyncExternalStore } from "react";
+import { type PointerEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Locale } from "@/types";
 
@@ -49,16 +49,49 @@ const slides = [
 ];
 
 export function PrototypeHomeHero({ locale }: { locale: Locale }) {
-  const [active, setActive] = useState(0);
+  const [{ active, direction, animate }, setSlide] = useState({ active: 0, direction: 1, animate: false });
+  const previous = useRef(active);
+  const hero = useRef<HTMLElement>(null);
   const interactive = useSyncExternalStore(emptySubscribe, () => true, () => false);
-  const slide = slides[active];
-  const [title, emphasis, suffix, description, action] = slide[locale];
   const ar = locale === "ar";
   const en = locale === "en";
-  const changeSlide = (direction: number) => setActive((current) => (current + direction + slides.length) % slides.length);
+
+  function changeSlide(direction: number, animate: boolean) {
+    setSlide(({ active }) => ({ active: (active + direction + slides.length) % slides.length, direction, animate }));
+  }
+
+  useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = active;
+    if (!hero.current || from === active) return;
+
+    const motionAllowed = animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const travel = (ar ? -direction : direction) * (hero.current.clientWidth < 720 ? 16 : 28);
+    const layers = Array.from(hero.current.querySelectorAll<HTMLElement>("[data-hero-slide]"), (layer) => {
+      const index = Number(layer.dataset.heroSlide);
+      const running = layer.getAnimations().find(animation => animation.id === "anei-hero-slide");
+      const style = running && motionAllowed ? getComputedStyle(layer) : undefined;
+      return {
+        layer, running, current: index === active,
+        opacity: style ? Number(style.opacity) : Number(index === from),
+        transform: style?.transform ?? "none",
+      };
+    });
+
+    for (const { layer, running, current, opacity, transform } of layers) {
+      running?.cancel();
+      if (!motionAllowed || (!current && opacity === 0)) continue;
+      const animation = layer.animate([
+        { opacity, transform: current && opacity === 0 ? `translateX(${travel}px)` : transform },
+        { opacity: Number(current), transform: current ? "none" : `translateX(${-travel}px)` },
+      ], { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+      animation.id = "anei-hero-slide";
+    }
+  }, [active, animate, ar, direction]);
 
   return (
     <section
+      ref={hero}
       className="prototype-home-hero"
       aria-label={ar ? "اكتشف الأكاديمية" : en ? "Discover ANEI" : "Découvrir ANEI"}
       onPointerMove={followHeroPointer}
@@ -66,16 +99,28 @@ export function PrototypeHomeHero({ locale }: { locale: Locale }) {
       onPointerCancel={resetHeroPointer}
     >
       <div className="prototype-home-inner">
-        <div className="prototype-home-copy" aria-live="polite">
-          <h1><span>{title}</span><em>{emphasis}</em><span>{suffix}</span></h1>
-          <p>{description}</p>
-          <div className="prototype-home-actions">
-            <Link href={`/${locale}/${slide.href}`} className="prototype-primary">{action}</Link>
-            <Link href="#projet" className="prototype-secondary">{ar ? "اكتشف الأكاديمية" : en ? "Discover the Academy" : "Découvrir l’Académie"}</Link>
+        <div className="prototype-home-copy-track">
+          <div className="prototype-home-copy-stack" aria-live="polite" aria-atomic="true">
+            {slides.map((slide, index) => {
+              const [title, emphasis, suffix, description, action] = slide[locale];
+              const current = index === active;
+              const Heading = current ? "h1" : "div";
+              return (
+                <div className="prototype-home-copy" key={index} data-hero-slide={index}
+                  data-current={current || undefined} aria-hidden={!current || undefined} inert={!current || undefined}>
+                  <Heading className="prototype-home-title"><span>{title}</span><em>{emphasis}</em><span>{suffix}</span></Heading>
+                  <p>{description}</p>
+                  <div className="prototype-home-actions">
+                    <Link href={`/${locale}/${slide.href}`} className="prototype-primary" prefetch={current ? null : false}>{action}</Link>
+                    <Link href="#projet" className="prototype-secondary" prefetch={false}>{ar ? "اكتشف الأكاديمية" : en ? "Discover the Academy" : "Découvrir l’Académie"}</Link>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-          <div className="prototype-slide-dots" aria-hidden="true">{slides.map(({ href }, index) => <span key={href + index} className={index === active ? "is-current" : undefined} />)}</div>
+          <div className="prototype-slide-dots" aria-hidden="true">{slides.map((_, index) => <span key={index} className={index === active ? "is-current" : undefined} />)}</div>
         </div>
-        <div className={`prototype-home-media prototype-slide-${active}`} aria-hidden="true">
+        <div className="prototype-home-media" aria-hidden="true">
           <Image
             className="prototype-home-emblem"
             src="/brand/anei-mark-trimmed.webp"
@@ -85,33 +130,40 @@ export function PrototypeHomeHero({ locale }: { locale: Locale }) {
             sizes="(max-width: 719px) 85vw, 560px"
             loading="eager"
           />
-          <Image
-            className="prototype-home-person"
-            {...(active === 1 ? schoolSupport : educator)}
-            alt=""
-            sizes="(max-width: 719px) 65vw, 460px"
-            preload={active === 0}
-          />
-          {active === 0 && (
-            <Image
-              className="prototype-home-child"
-              src="/media/prototype/learner.webp"
-              alt=""
-              width={322}
-              height={733}
-              sizes="(max-width: 719px) 28vw, 180px"
-              loading="eager"
-            />
-          )}
-          <div className="prototype-home-symbols" key={active}>
+          {slides.map((_, index) => (
+            <div className={`prototype-home-photo prototype-slide-${index}`} key={index}
+              data-hero-slide={index} data-current={index === active || undefined}>
+              <Image
+                className="prototype-home-person"
+                {...(index === 1 ? schoolSupport : educator)}
+                alt=""
+                sizes="(max-width: 719px) 65vw, 460px"
+                preload={index === 0}
+                loading={index === 0 ? undefined : "eager"}
+                fetchPriority={index === 0 ? undefined : "low"}
+              />
+              {index === 0 && (
+                <Image
+                  className="prototype-home-child"
+                  src="/media/prototype/learner.webp"
+                  alt=""
+                  width={322}
+                  height={733}
+                  sizes="(max-width: 719px) 28vw, 180px"
+                  loading="eager"
+                />
+              )}
+            </div>
+          ))}
+          <div className="prototype-home-symbols">
             <span className="prototype-home-symbol prototype-symbol-book" />
             <span className="prototype-home-symbol prototype-symbol-cap" />
             <span className="prototype-home-symbol prototype-symbol-care" />
           </div>
         </div>
       </div>
-      <button type="button" className="prototype-slide-control prototype-slide-previous" disabled={!interactive} onClick={() => changeSlide(-1)} aria-label={ar ? "الشريحة السابقة" : en ? "Previous slide" : "Diapositive précédente"}><ChevronLeft className="rtl:rotate-180" size={20} aria-hidden="true" /></button>
-      <button type="button" className="prototype-slide-control prototype-slide-next" disabled={!interactive} onClick={() => changeSlide(1)} aria-label={ar ? "الشريحة التالية" : en ? "Next slide" : "Diapositive suivante"}><ChevronRight className="rtl:rotate-180" size={20} aria-hidden="true" /></button>
+      <button type="button" className="prototype-slide-control prototype-slide-previous" disabled={!interactive} onClick={(event) => changeSlide(-1, event.detail > 0)} aria-label={ar ? "الشريحة السابقة" : en ? "Previous slide" : "Diapositive précédente"}><ChevronLeft className="rtl:rotate-180" size={20} aria-hidden="true" /></button>
+      <button type="button" className="prototype-slide-control prototype-slide-next" disabled={!interactive} onClick={(event) => changeSlide(1, event.detail > 0)} aria-label={ar ? "الشريحة التالية" : en ? "Next slide" : "Diapositive suivante"}><ChevronRight className="rtl:rotate-180" size={20} aria-hidden="true" /></button>
     </section>
   );
 }
