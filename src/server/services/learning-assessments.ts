@@ -180,7 +180,7 @@ export async function getLearnerAssessment(userId: string, assessmentId: string)
     },
     enrollmentId: enrollments.id,
   }).from(learningAssessment)
-    .innerJoin(enrollments, and(eq(enrollments.courseId, learningAssessment.courseId), eq(enrollments.userId, userId)))
+    .innerJoin(enrollments, and(eq(enrollments.courseId, learningAssessment.courseId), eq(enrollments.userId, userId), inArray(enrollments.status, ["active", "completed"])))
     .where(and(eq(learningAssessment.id, assessmentId), eq(learningAssessment.published, true)))
     .limit(1);
   if (!row) return null;
@@ -222,7 +222,7 @@ export async function startLearningAttempt(userId: string, assessmentId: string)
       assessment: learningAssessment,
       enrollmentId: enrollments.id,
     }).from(learningAssessment)
-      .innerJoin(enrollments, and(eq(enrollments.courseId, learningAssessment.courseId), eq(enrollments.userId, userId)))
+      .innerJoin(enrollments, and(eq(enrollments.courseId, learningAssessment.courseId), eq(enrollments.userId, userId), inArray(enrollments.status, ["active", "completed"])))
       .where(and(eq(learningAssessment.id, assessmentId), eq(learningAssessment.published, true)))
       .limit(1);
     if (!context) return { kind: "forbidden" as const };
@@ -249,6 +249,11 @@ export async function submitLearningAttempt(
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${attemptId}, 0))`);
     const [attempt] = await tx.select().from(learningAttempt).where(and(eq(learningAttempt.id, attemptId), eq(learningAttempt.userId, userId))).limit(1);
     if (!attempt) return { kind: "forbidden" as const };
+    const [enrollment] = await tx.select({ id: enrollments.id }).from(enrollments)
+      .where(and(eq(enrollments.id, attempt.enrollmentId), eq(enrollments.userId, userId),
+        inArray(enrollments.status, ["active", "completed"])))
+      .for("update");
+    if (!enrollment) return { kind: "forbidden" as const };
     if (attempt.status === "GRADED" || attempt.status === "SUBMITTED") return { kind: "ok" as const, attempt, idempotent: true };
     if (attempt.status !== "IN_PROGRESS") return { kind: "invalid_state" as const };
     if (attempt.expiresAt.getTime() < Date.now()) {

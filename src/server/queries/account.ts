@@ -43,7 +43,7 @@ export async function getDashboardData(userId: string) {
       })
       .from(enrollments)
       .innerJoin(courses, eq(enrollments.courseId, courses.id))
-      .where(eq(enrollments.userId, userId))
+      .where(and(eq(enrollments.userId, userId), inArray(enrollments.status, ["active", "completed"])))
       .orderBy(desc(enrollments.enrolledAt))
       .limit(24),
     db
@@ -140,7 +140,7 @@ export async function getLearnerCoursesPage(userId: string, limit = 24) {
   return db.select({
     enrollment: { id: enrollments.id, progressPercent: enrollments.progressPercent, status: enrollments.status },
     course: { id: courses.id, slug: courses.slug, titleFr: courses.titleFr, titleAr: courses.titleAr, category: courses.category },
-  }).from(enrollments).innerJoin(courses, eq(enrollments.courseId, courses.id)).where(eq(enrollments.userId, userId)).orderBy(desc(enrollments.enrolledAt)).limit(Math.min(48, Math.max(1, limit)));
+  }).from(enrollments).innerJoin(courses, eq(enrollments.courseId, courses.id)).where(and(eq(enrollments.userId, userId), inArray(enrollments.status, ["active", "completed"]))).orderBy(desc(enrollments.enrolledAt)).limit(Math.min(48, Math.max(1, limit)));
 }
 
 /**
@@ -155,7 +155,7 @@ export async function getEnrollmentProgressForCourses(userId: string, courseIds:
   return db
     .select({ courseId: enrollments.courseId, progressPercent: enrollments.progressPercent, status: enrollments.status })
     .from(enrollments)
-    .where(and(eq(enrollments.userId, userId), inArray(enrollments.courseId, courseIds)));
+    .where(and(eq(enrollments.userId, userId), inArray(enrollments.courseId, courseIds), inArray(enrollments.status, ["active", "completed"])));
 }
 
 export async function getLearnerResourcesPage(userId: string, limit = 30) {
@@ -193,7 +193,7 @@ export async function getLearningCourse(userId: string, slug: string) {
     .select({ enrollment: enrollments, course: courses })
     .from(enrollments)
     .innerJoin(courses, eq(enrollments.courseId, courses.id))
-    .where(and(eq(enrollments.userId, userId), eq(courses.slug, slug)))
+    .where(and(eq(enrollments.userId, userId), eq(courses.slug, slug), inArray(enrollments.status, ["active", "completed"])))
     .limit(1);
   if (!row) return null;
 
@@ -226,7 +226,7 @@ export async function getLearningCourses(userId: string) {
     .select({ enrollment: enrollments, course: courses })
     .from(enrollments)
     .innerJoin(courses, eq(enrollments.courseId, courses.id))
-    .where(eq(enrollments.userId, userId))
+    .where(and(eq(enrollments.userId, userId), inArray(enrollments.status, ["active", "completed"])))
     .orderBy(desc(enrollments.enrolledAt));
 
   return rows.map((row) => {

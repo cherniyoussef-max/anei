@@ -265,6 +265,11 @@ test("enrolled learner grades published multi-answer practice through the course
     expect(await result.json()).toMatchObject({ totalQuestions: 1, correctCount: 1, scorePercentage: 100, passed: true });
     await expect(page.getByText("La routine rend la transition prévisible.")).toBeVisible();
     await captureResponsive(page, `/apprendre/${slug}`, "lesson");
+    await db.query("UPDATE enrollments SET status='cancelled' WHERE user_id=$1 AND course_id=$2", [userId, courseId]);
+    const cancelled = await page.request.post("/api/learning/quiz-attempt", { headers: { origin }, data: { lessonId, responses: {} } });
+    expect(cancelled.status()).toBe(403);
+    await page.goto(`/fr/apprendre/${slug}`);
+    await expect(page.getByText("Quels repères proposer ?")).toHaveCount(0);
   } finally {
     await db.query("DELETE FROM courses WHERE id=$1", [courseId]);
     await db.query('DELETE FROM "user" WHERE id=$1', [userId]);
