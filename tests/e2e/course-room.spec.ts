@@ -42,9 +42,9 @@ test("enrolled learner course circuit shows first name and publishes a real ques
   await page.goto("/fr/login");
   const form = page.locator(".auth-form");
   await form.getByLabel("Email").fill("learner@anei.local");
-  await form.getByLabel("Mot de passe").fill("DemoLearner!2026");
+  await form.getByLabel("Mot de passe", { exact: true }).fill("DemoLearner!2026");
   await form.getByRole("button", { name: "Accéder à mon espace" }).click();
-  await expect.poll(() => new URL(page.url()).pathname, { timeout: 20_000 }).toBe("/fr/verification-channel");
+  await expect(page.locator('[data-login-step="2"]').or(page.locator(".auth-channel-card")).first()).toBeVisible({ timeout: 20_000 });
   await assureCurrentTestSession(page);
 
   await page.goto("/fr/formations/fondamentaux-education-inclusive");
@@ -91,9 +91,9 @@ test("enrolled learner can navigate AVS course room in French and Arabic", async
   await page.goto("/fr/login");
   const form = page.locator(".auth-form");
   await form.getByLabel("Email").fill("learner@anei.local");
-  await form.getByLabel("Mot de passe").fill("DemoLearner!2026");
+  await form.getByLabel("Mot de passe", { exact: true }).fill("DemoLearner!2026");
   await form.getByRole("button", { name: "Accéder à mon espace" }).click();
-  await expect.poll(() => new URL(page.url()).pathname, { timeout: 20_000 }).toBe("/fr/verification-channel");
+  await expect(page.locator('[data-login-step="2"]').or(page.locator(".auth-channel-card")).first()).toBeVisible({ timeout: 20_000 });
   await assureCurrentTestSession(page);
 
   // Navigate to AVS course in French

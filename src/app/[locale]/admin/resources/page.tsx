@@ -42,12 +42,10 @@ export default async function AdminResourcesPage({
         description={ar ? `${data.total} مورد مسجل.` : `${data.total} ressources enregistrées dans le catalogue.`}
       />
 
-      <AdminSectionCard
-        title={ar ? "إضافة مورد جديد" : "Ajouter une nouvelle ressource"}
-        subtitle={ar ? "أدلة تدريبية، ملخصات، وأدوات رقمية" : "Guides pratiques, fiches pédagogiques, kits téléchargeables"}
-      >
+      <details id="resource-create" className="admin-editor-create-panel">
+        <summary>{ar ? "إضافة مورد جديد" : "Ajouter une ressource"}</summary>
         <AdminResourceForm locale={locale} />
-      </AdminSectionCard>
+      </details>
 
       <AdminSectionCard
         title={ar ? "قائمة الموارد" : "Catalogue des ressources"}
@@ -56,6 +54,7 @@ export default async function AdminResourcesPage({
           <form className="flex items-center gap-2" method="get" role="search">
             <input
               name="q"
+              aria-label={ar ? "البحث في الموارد" : "Rechercher une ressource"}
               defaultValue={q}
               placeholder={ar ? "العنوان أو المعرف..." : "Titre ou référence..."}
               className="h-8 px-2.5 rounded border border-slate-200 text-xs focus:outline-none focus:border-[#0056D2]"

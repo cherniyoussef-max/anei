@@ -63,7 +63,7 @@ export default async function CourseEditorPage({ params, searchParams }: {
         description={ar ? `آخر تحديث ${formatDate(course.updatedAt, locale)}` : `Dernière mise à jour ${formatDate(course.updatedAt, locale)}`}
         actions={<div className="admin-editor-actions">
           <span className={`admin-status ${course.published ? "is-success" : "is-neutral"}`}>{course.published ? (ar ? "منشورة" : "Publiée") : (ar ? "مسودة" : "Brouillon")}</span>
-          <Link className="btn btn-secondary btn-sm" href={publicUrl} target="_blank"><Icon name="play" size={16}/>{ar ? "معاينة" : "Aperçu"}</Link>
+          <Link className="btn btn-secondary btn-sm" href={course.published ? publicUrl : `${base}?section=preview`} target={course.published ? "_blank" : undefined}><Icon name="play" size={16}/>{ar ? "معاينة" : "Aperçu"}</Link>
           {section === "information" ? <button className="btn btn-primary btn-sm" type="submit" form="admin-course-information-form">{ar ? "حفظ" : "Enregistrer"}</button> : null}
           <AdminCoursePublicationAction locale={locale} courseId={id} published={course.published}/>
           <AdminDeleteButton locale={locale} endpoint={`/api/admin/courses/${id}`} confirmMessage={ar ? "هل تريد حذف هذه الدورة؟" : "Supprimer cette formation ?"} label={ar ? "حذف" : "Supprimer"}/>
@@ -126,8 +126,18 @@ export default async function CourseEditorPage({ params, searchParams }: {
     </section> : null}
 
     {section === "preview" && summary ? <section className="admin-surface admin-editor-section" aria-labelledby="editor-preview-title">
-      <header><div><span>{ar ? "فحص نهائي" : "Contrôle final"}</span><h2 id="editor-preview-title">{labels.preview}</h2></div><p>{ar ? "افتح الصفحة العامة للتحقق من النسختين الفرنسية والعربية." : "Ouvrez la page publique pour vérifier les versions française et arabe."}</p></header>
-      <div className="admin-preview-panel"><div><strong>{title}</strong><span>{summary.modules} {ar ? "وحدات" : "modules"} · {summary.lessons} {ar ? "دروس" : "leçons"}</span></div><div className="admin-row-actions"><Link className="btn btn-secondary" href={`/fr/formations/${course.slug}`} target="_blank">Aperçu FR</Link><Link className="btn btn-secondary" href={`/ar/formations/${course.slug}`} target="_blank">معاينة AR</Link></div></div>
+      <header><div><span>{ar ? "فحص نهائي" : "Contrôle final"}</span><h2 id="editor-preview-title">{labels.preview}</h2></div><p>{ar ? "راجع بيانات الدورة المحفوظة باللغتين قبل النشر." : "Vérifiez les informations enregistrées dans les deux langues avant publication."}</p></header>
+      <p>{summary.modules} {ar ? "وحدات" : "modules"} · {summary.lessons} {ar ? "دروس" : "leçons"} · {formatMillimes(course.priceMillimes, locale)}</p>
+      <div className="grid items-start gap-4 md:grid-cols-2">
+        {(["fr", "ar"] as const).map((language) => (
+          <article key={language} lang={language} dir={language === "ar" ? "rtl" : "ltr"} className="rounded-lg border border-slate-200 p-4">
+            <p className="text-xs font-semibold">{language === "ar" ? "عربي" : "Français"}</p>
+            <h3 className="mt-2 break-words text-lg font-semibold">{language === "ar" ? course.titleAr : course.titleFr}</h3>
+            <p className="mt-2 whitespace-pre-wrap break-words">{language === "ar" ? course.summaryAr : course.summaryFr}</p>
+            {course.published ? <Link className="btn btn-secondary mt-4" href={`/${language}/formations/${course.slug}`} target="_blank">{language === "ar" ? "عرض الصفحة العامة" : "Voir la page publique"}</Link> : null}
+          </article>
+        ))}
+      </div>
     </section> : null}
   </div>;
 }

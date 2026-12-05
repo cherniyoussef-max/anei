@@ -21,8 +21,6 @@ export function getPublishedNews(category?: string) {
       titleAr: newsPosts.titleAr,
       excerptFr: newsPosts.excerptFr,
       excerptAr: newsPosts.excerptAr,
-      contentFr: newsPosts.contentFr,
-      contentAr: newsPosts.contentAr,
       publishedAt: newsPosts.publishedAt,
       createdAt: newsPosts.createdAt,
     })

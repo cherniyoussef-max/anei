@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import crypto from "node:crypto";
-import { getAdminSession, adminMutationRateLimit } from "@/server/auth/admin";
+import { getAdminSession, getAdminSessionFor, adminMutationRateLimit } from "@/server/auth/admin";
 import { isTrustedMutation } from "@/server/security/origin";
 import { saveChunk, finalizeChunkedUpload } from "@/server/storage/app-storage";
 import { db } from "@/server/db";
 import { videoAssets, lessons } from "@/server/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { logger } from "@/server/security/logger";
 
 const noStore = { "Cache-Control": "private, no-store" } as const;
@@ -36,26 +36,42 @@ export async function POST(request: Request) {
   }
 
   const uploadId = String(formData.get("uploadId") || "").trim();
-  const chunkIndex = parseInt(String(formData.get("chunkIndex") || "0"), 10);
-  const totalChunks = parseInt(String(formData.get("totalChunks") || "1"), 10);
+  const chunkIndex = Number(formData.get("chunkIndex") ?? -1);
+  const totalChunks = Number(formData.get("totalChunks") ?? 0);
   const category = String(formData.get("category") || "video").replace(/[^a-zA-Z0-9_-]/g, "");
   const filename = String(formData.get("filename") || "media.mp4");
   const contentType = String(formData.get("contentType") || "video/mp4");
   const lessonId = formData.get("lessonId") ? String(formData.get("lessonId")) : null;
   const courseId = formData.get("courseId") ? String(formData.get("courseId")) : null;
-  const durationSeconds = formData.get("durationSeconds") ? parseInt(String(formData.get("durationSeconds")), 10) : 0;
+  const duration = Number(formData.get("durationSeconds") ?? 0);
+  const durationSeconds = Number.isInteger(duration) && duration > 0 && duration <= 86400 ? duration : 0;
 
   const chunkFile = formData.get("chunk");
-  if (!uploadId || isNaN(chunkIndex) || isNaN(totalChunks) || !chunkFile || !(chunkFile instanceof Blob)) {
+  if (!/^[a-f0-9-]{32,36}$/i.test(uploadId) || !Number.isInteger(chunkIndex) || !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 64 || chunkIndex < 0 || chunkIndex >= totalChunks || !(chunkFile instanceof Blob) || chunkFile.size < 1 || chunkFile.size > 3.5 * 1024 * 1024) {
     return NextResponse.json({ error: "INVALID_CHUNK_PARAMETERS" }, { status: 400, headers: noStore });
   }
 
+  const isVideo = category === "video";
+  const permission = isVideo || category === "course" ? "courses.update" : category === "resource" ? "resources.manage" : null;
+  if (permission && !await getAdminSessionFor(permission)) {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore });
+  }
+  const videoUid = isVideo ? uploadId.replace(/-/g, "") : null;
+  const [videoAsset] = videoUid ? await db.select().from(videoAssets).where(and(
+    eq(videoAssets.cloudflareUid, videoUid), eq(videoAssets.uploadedByAdminId, session.user.id), eq(videoAssets.provider, "LOCAL_DEV"),
+  )).limit(1) : [];
+  if ((isVideo && (!contentType.startsWith("video/") || !videoAsset || videoAsset.lessonId !== lessonId || videoAsset.courseId !== courseId))
+    || (!isVideo && contentType.startsWith("video/"))) {
+    return NextResponse.json({ error: "INVALID_UPLOAD_SESSION" }, { status: 400, headers: noStore });
+  }
+
+  const storageUploadId = crypto.createHash("sha256").update(`${session.user.id}:${uploadId}`).digest("hex");
   const chunkArrayBuffer = await chunkFile.arrayBuffer();
   const chunkBuffer = Buffer.from(chunkArrayBuffer);
 
   // 1. Save the chunk
   await saveChunk({
-    uploadId,
+    uploadId: storageUploadId,
     chunkIndex,
     totalChunks,
     data: chunkBuffer,
@@ -79,86 +95,48 @@ export async function POST(request: Request) {
   const extMatch = sanitizedFilename.match(/\.([a-zA-Z0-9]+)$/);
   const ext = extMatch ? `.${extMatch[1]}` : "";
   const datePrefix = new Date().toISOString().slice(0, 10);
-  const objectKey = `${category}/${datePrefix}/${uploadId}${ext}`;
+  const objectKey = `${category}/${datePrefix}/${storageUploadId}${ext}`;
 
   try {
     const finalizedFile = await finalizeChunkedUpload({
-      uploadId,
+      uploadId: storageUploadId,
       objectKey,
       category,
       filename,
       contentType,
+      totalChunks,
+      expectedBytes: videoAsset?.fileSizeBytes,
     });
 
     const fileUrl = `/api/storage/files/${finalizedFile.objectKey}`;
 
     // 4. If this is a video asset, sync with video_assets table and lesson
-    if (category === "video" || contentType.startsWith("video/")) {
-      const mockUid = uploadId.replace(/-/g, "").slice(0, 32);
-      const [vAsset] = await db
-        .insert(videoAssets)
-        .values({
-          lessonId: lessonId || null,
-          courseId: courseId || null,
-          provider: "LOCAL_DEV",
-          cloudflareUid: mockUid,
-          originalFilename: filename,
-          fileSizeBytes: finalizedFile.fileSize,
-          mimeType: contentType,
+    if (videoAsset) {
+      const duration = durationSeconds || videoAsset.durationSeconds;
+      await db.transaction(async (tx) => {
+        await tx.update(videoAssets).set({
           status: "READY",
           encodingProgressPercent: 100,
-          durationSeconds: durationSeconds || 720,
           playbackHlsUrl: fileUrl,
-          thumbnailUrl: "/demo/video-poster.svg",
-          requireSignedUrls: false,
-          uploadedByAdminId: session.user.id,
-        })
-        .onConflictDoUpdate({
-          target: videoAssets.cloudflareUid,
-          set: {
-            status: "READY",
-            playbackHlsUrl: fileUrl,
-            fileSizeBytes: finalizedFile.fileSize,
-            durationSeconds: durationSeconds || 720,
-            updatedAt: new Date(),
-          },
-        })
-        .returning();
+          fileSizeBytes: finalizedFile.fileSize,
+          durationSeconds: duration,
+          updatedAt: new Date(),
+        }).where(eq(videoAssets.id, videoAsset.id));
 
-      // If attached to a lesson, update lesson immediately
-      if (lessonId) {
-        await db
-          .update(lessons)
-          .set({
+        if (videoAsset.lessonId) {
+          await tx.update(lessons).set({
             mediaProvider: "internal",
             videoUrl: fileUrl,
-            mediaRef: mockUid,
-            durationSeconds: durationSeconds > 0 ? durationSeconds : undefined,
-          })
-          .where(eq(lessons.id, lessonId));
-      }
-
-      logger.info("chunked_upload.video_completed", {
-        uploadId,
-        objectKey: finalizedFile.objectKey,
-        fileSize: finalizedFile.fileSize,
-        assetId: vAsset?.id,
-        lessonId,
+            mediaRef: videoAsset.cloudflareUid,
+            ...(duration > 0 ? { durationSeconds: duration } : {}),
+          }).where(eq(lessons.id, videoAsset.lessonId));
+        }
       });
 
-      return NextResponse.json(
-        {
-          complete: true,
-          objectKey: finalizedFile.objectKey,
-          fileUrl,
-          filename: finalizedFile.filename,
-          fileSize: finalizedFile.fileSize,
-          assetId: vAsset?.id,
-          uid: mockUid,
-          durationSeconds: durationSeconds || 720,
-        },
-        { status: 201, headers: noStore },
-      );
+      return NextResponse.json({
+        complete: true, objectKey: finalizedFile.objectKey, fileUrl, filename: finalizedFile.filename,
+        fileSize: finalizedFile.fileSize, assetId: videoAsset.id, uid: videoAsset.cloudflareUid, durationSeconds: duration,
+      }, { status: 201, headers: noStore });
     }
 
     return NextResponse.json(
@@ -172,6 +150,9 @@ export async function POST(request: Request) {
       { status: 201, headers: noStore },
     );
   } catch (err) {
+    if (err instanceof Error && ["INCOMPLETE_UPLOAD", "UPLOAD_SIZE_MISMATCH"].includes(err.message)) {
+      return NextResponse.json({ error: err.message }, { status: 409, headers: noStore });
+    }
     logger.error("chunked_upload.finalize_failed", { uploadId, error: String(err) });
     return NextResponse.json({ error: "FINALIZE_FAILED" }, { status: 500, headers: noStore });
   }

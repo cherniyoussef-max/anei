@@ -57,7 +57,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
   // Pricing & Publication
   const [isFree, setIsFree] = useState(true);
   const [priceTnd, setPriceTnd] = useState("0");
-  const [published, setPublished] = useState(true);
+  const [published, setPublished] = useState(false);
 
   // Uploaded keys
   const [downloadKey, setDownloadKey] = useState<string | null>(null);

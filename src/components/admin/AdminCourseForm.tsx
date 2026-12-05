@@ -138,7 +138,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
   const [durationMinutes, setDurationMinutes] = useState(600);
   const [isFree, setIsFree] = useState(true);
   const [priceTnd, setPriceTnd] = useState("0");
-  const [published, setPublished] = useState(true);
+  const [published, setPublished] = useState(false);
   const [featured, setFeatured] = useState(false);
   const [coverImageKey, setCoverImageKey] = useState<string | null>(null);
 
@@ -453,7 +453,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
           </Link>
 
           <Link
-            href={`/${locale}/formations/${createdCourse.slug}`}
+            href={published ? `/${locale}/formations/${createdCourse.slug}` : `/${locale}/admin/courses/editor/${createdCourse.id}?section=preview`}
             target="_blank"
             className="btn btn-secondary"
             style={{
@@ -467,7 +467,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
             }}
           >
             <Icon name="play" size={16} />
-            {ar ? "معاينة الصفحة العامة للمتعلمين" : "Voir la page publique"}
+            {published ? (ar ? "عرض الصفحة العامة" : "Voir la page publique") : (ar ? "معاينة المسودة" : "Aperçu du brouillon")}
           </Link>
 
           <button

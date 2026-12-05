@@ -16,7 +16,8 @@ import {
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import {
-  syncCourseToActualites,
+  revalidateAllPublicFeeds,
+  withdrawSyndicatedCourseNews,
   deleteSyndicatedCourseNews,
 } from "@/server/services/auto-news-syndication";
 import { finalAssessmentInputSchema } from "../route";
@@ -237,10 +238,8 @@ export async function PATCH(
     return NextResponse.json({ error: course.error }, { status });
   }
 
-  // Auto-sync syndicated actualités news post
-  await syncCourseToActualites(course.id, {
-    isFeatured: course.featured,
-  });
+  if (!course.published) await withdrawSyndicatedCourseNews(course.slug);
+  revalidateAllPublicFeeds();
 
   return NextResponse.json({ course });
 }
@@ -288,9 +287,9 @@ export async function DELETE(
       .update(courses)
       .set({ published: false, featured: false, updatedAt: new Date() })
       .where(eq(courses.id, id.data))
-      .returning({ id: courses.id });
+      .returning({ id: courses.id, slug: courses.slug });
     if (!course) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
-    await syncCourseToActualites(id.data, { isFeatured: false });
+    await withdrawSyndicatedCourseNews(course.slug);
     await db.insert(auditLogs).values({
       actorUserId: session.user.id,
       action: "course.archive",

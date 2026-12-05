@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { db } from "@/server/db";
-import { courses, enrollments, lessons } from "@/server/db/schema";
+import { courses, enrollments, lessons, purchases, resources } from "@/server/db/schema";
 import { getSession } from "@/server/auth/session";
 import { getAdminSessionFor } from "@/server/auth/admin";
 import { getFileMetadata, getFileSlice, getFullFileData } from "@/server/storage/app-storage";
@@ -24,6 +24,19 @@ async function canPlayStoredVideo(objectKey: string) {
   return Boolean(match);
 }
 
+async function canReadStoredResource(objectKey: string) {
+  if (await getAdminSessionFor("resources.manage")) return true;
+  const session = await getSession();
+  const [resource] = await db.select({ id: resources.id })
+    .from(resources)
+    .leftJoin(purchases, and(eq(purchases.resourceId, resources.id), eq(purchases.userId, session?.user.id ?? "")))
+    .where(and(
+      inArray(resources.downloadUrl, [objectKey, `/api/storage/files/${objectKey}`]),
+      or(and(eq(resources.published, true), eq(resources.priceMillimes, 0)), eq(purchases.userId, session?.user.id ?? "")),
+    )).limit(1);
+  return Boolean(resource);
+}
+
 export async function GET(
   request: Request,
   context: { params: Promise<{ key: string[] }> },
@@ -41,7 +54,9 @@ export async function GET(
   }
 
   const isVideo = objectKey.startsWith("video/") || meta.contentType.startsWith("video/");
-  if (isVideo && !await canPlayStoredVideo(objectKey)) {
+  const isResourceFile = objectKey.startsWith("resource/") && !meta.contentType.startsWith("image/");
+  const privateFile = isVideo || isResourceFile;
+  if ((isVideo && !await canPlayStoredVideo(objectKey)) || (isResourceFile && !await canReadStoredResource(objectKey))) {
     return new NextResponse(null, { status: 404, headers: { "Cache-Control": privateCache } });
   }
 
@@ -86,7 +101,7 @@ export async function GET(
         "Accept-Ranges": "bytes",
         "Content-Length": String(sliceBuffer.length),
         "Content-Type": meta.contentType || "video/mp4",
-        "Cache-Control": isVideo ? privateCache : "public, max-age=3600",
+        "Cache-Control": privateFile ? privateCache : "public, max-age=3600",
       },
     });
   }
@@ -108,7 +123,7 @@ export async function GET(
       "Content-Length": String(totalSize),
       "Accept-Ranges": "bytes",
       "Content-Disposition": `inline; filename="${encodeURIComponent(meta.filename)}"`,
-      "Cache-Control": isVideo ? privateCache : "public, max-age=86400, stale-while-revalidate=604800",
+      "Cache-Control": privateFile ? privateCache : "public, max-age=86400, stale-while-revalidate=604800",
     },
   });
 }
@@ -126,7 +141,9 @@ export async function HEAD(
   }
 
   const isVideo = objectKey.startsWith("video/") || meta.contentType.startsWith("video/");
-  if (isVideo && !await canPlayStoredVideo(objectKey)) {
+  const isResourceFile = objectKey.startsWith("resource/") && !meta.contentType.startsWith("image/");
+  const privateFile = isVideo || isResourceFile;
+  if ((isVideo && !await canPlayStoredVideo(objectKey)) || (isResourceFile && !await canReadStoredResource(objectKey))) {
     return new NextResponse(null, { status: 404, headers: { "Cache-Control": privateCache } });
   }
 
@@ -136,7 +153,7 @@ export async function HEAD(
       "Content-Type": meta.contentType || "application/octet-stream",
       "Content-Length": String(meta.fileSize),
       "Accept-Ranges": "bytes",
-      ...(isVideo ? { "Cache-Control": privateCache } : {}),
+      ...(privateFile ? { "Cache-Control": privateCache } : {}),
     },
   });
 }

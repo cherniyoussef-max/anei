@@ -3,13 +3,14 @@ import Link from "next/link";
 import { ArrowRight, BookOpen, GraduationCap, HandHeart, Mic, School, UsersRound } from "lucide-react";
 import { PrototypeHomeHero } from "@/components/sections/PrototypeHomeHero";
 import type { Locale } from "@/types";
+import { newsPhoto } from "@/lib/news-editorial";
 import type { listHomeNews } from "@/server/queries/news";
 
 type NewsRow = Awaited<ReturnType<typeof listHomeNews>>[number];
 
 const photoDirectory = "/media/home-photography";
 const domainSizes = "(min-width: 1380px) 430px, (min-width: 1024px) 32vw, (min-width: 640px) 48vw, 30vw";
-const newsSizes = "(min-width: 1024px) 300px, (min-width: 640px) 48vw, 95vw";
+const newsSizes = "(min-width: 1280px) 610px, (min-width: 640px) 46vw, 92vw";
 
 const domains = [
   {
@@ -49,20 +50,6 @@ const domains = [
     en: ["Webinars", "Talk to experts live and watch session recordings."],
   },
 ];
-
-const homepageNewsPhotos: Partial<Record<string, string>> = {
-  "actualite-1": "schoolwork",
-  "formation-aaa": "course-notes",
-  "certification-nationale-avs-2026": "certification",
-  "partenariat-reseau-ecoles-pilotes": "classroom-team",
-};
-
-const categoryNewsPhotos: Partial<Record<string, string>> = {
-  FORMATION: "course-notes",
-  CERTIFICATION: "certification",
-  PARTENARIAT: "classroom-team",
-  EVENEMENT: "workshop",
-};
 
 export function AcademyHome({ locale, recentNews }: {
   locale: Locale;
@@ -138,11 +125,8 @@ export function AcademyHome({ locale, recentNews }: {
           </div>
 
           {recentNews.length > 0 ? (
-            <div className="academy-news-grid">
+            <div className="academy-news-grid" data-story-count={recentNews.length}>
               {recentNews.map((item) => {
-                const curatedPhoto = homepageNewsPhotos[item.slug];
-                const fallbackPhoto = categoryNewsPhotos[item.category] ?? "schoolwork";
-                const customCover = curatedPhoto ? null : item.coverImageUrl;
                 const tag = ar ? item.tagAr || "مقال" : item.tagFr || "Actualité";
                 const title = ar ? item.titleAr : item.titleFr;
                 const dateFormatted = item.publishedAt
@@ -154,13 +138,14 @@ export function AcademyHome({ locale, recentNews }: {
                   : "";
                 return (
                   <Link key={item.id} href={`/${locale}/actualites/${item.slug}`} className="academy-news-card">
-                    <div className="academy-news-photo" style={customCover ? { backgroundImage: `url(${customCover})` } : undefined}>
-                      {!customCover && <Image src={`${photoDirectory}/${curatedPhoto ?? fallbackPhoto}.webp`} alt="" fill sizes={newsSizes} />}
+                    <div className="academy-news-photo">
+                      <Image src={newsPhoto(item.coverImageUrl, item.category)} alt="" fill sizes={newsSizes} />
                       <span className="academy-news-tag">{tag}</span>
                     </div>
                     <div className="academy-news-copy">
                       {dateFormatted ? <small>{dateFormatted}</small> : null}
                       <h3>{title}</h3>
+                      <p>{ar ? item.excerptAr : item.excerptFr}</p>
                       <span className="academy-news-action">
                         {ar ? "المزيد" : en ? "Read more" : "En savoir plus"}
                         <ArrowRight aria-hidden="true" className="academy-card-arrow" size={16} />

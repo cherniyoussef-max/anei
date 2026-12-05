@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Calendar, ArrowLeft, BookOpen } from "lucide-react";
+import { Calendar, ArrowLeft } from "lucide-react";
 import { isLocale, formatDate } from "@/lib/i18n";
 import { getPublishedNewsBySlug, getOtherRecentNews } from "@/server/queries/news";
+import { newsBodyText, newsLink, newsPhoto } from "@/lib/news-editorial";
 import { publicDataOr } from "@/server/queries/public-fallback";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +39,7 @@ export async function generateMetadata({
       title,
       description,
       type: "article",
-      images: post.coverImageUrl ? [{ url: post.coverImageUrl }] : undefined,
+      images: [{ url: newsPhoto(post.coverImageUrl, post.category) }],
     },
   };
 }
@@ -63,8 +64,7 @@ export default async function NewsArticlePage({
   const tag = ar ? post.tagAr : post.tagFr;
   const date = post.publishedAt ?? post.createdAt;
 
-  // Split content by line breaks for clean paragraph rendering
-  const paragraphs = content
+  const paragraphs = newsBodyText(content)
     .split(/\n\s*\n|\n/)
     .map((p) => p.trim())
     .filter(Boolean);
@@ -89,7 +89,7 @@ export default async function NewsArticlePage({
         {/* En-tête de l'article */}
         <header className="mb-8">
           <div className="flex flex-wrap items-center gap-3 mb-4">
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-slate-100 text-[#B58D3D] border border-slate-200/80">
+            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-slate-100 text-[#73551e] border border-slate-200/80">
               {tag}
             </span>
             <span className="text-slate-300 text-xs">•</span>
@@ -111,11 +111,11 @@ export default async function NewsArticlePage({
         </header>
 
         {/* Image de couverture principale si disponible */}
-        {post.coverImageUrl && (
+        {(
           <div className="relative w-full aspect-[16/9] sm:aspect-[21/9] rounded-2xl overflow-hidden shadow-sm bg-slate-100 my-8">
             <Image
-              src={post.coverImageUrl}
-              alt={title}
+              src={newsPhoto(post.coverImageUrl, post.category)}
+              alt=""
               fill
               priority
               sizes="(max-width: 896px) 100vw, 896px"
@@ -128,7 +128,11 @@ export default async function NewsArticlePage({
         <div className="py-6 border-y border-slate-100 my-8">
           <div className="text-base sm:text-lg text-slate-700 leading-[1.8] rtl:leading-[2.0] font-normal space-y-6">
             {paragraphs.map((p, idx) => (
-              <p key={idx}>{p}</p>
+              <p key={idx}>{p.split(/(\[[^\]\n]+\]\(\/[^)\s]+\))/g).map((part, partIndex) => {
+                const match = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+                const href = match ? newsLink(match[2], locale) : null;
+                return match && href ? <Link key={partIndex} className="font-semibold text-[#16468a] underline underline-offset-4" href={href}>{match[1]}</Link> : part;
+              })}</p>
             ))}
           </div>
         </div>
@@ -143,13 +147,7 @@ export default async function NewsArticlePage({
             <span>{ar ? "عرض جميع الأخبار" : "Voir toutes les actualités"}</span>
           </Link>
 
-          <Link
-            href={`/${locale}/formations`}
-            className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#0056D2] hover:underline"
-          >
-            <BookOpen size={16} />
-            <span>{ar ? "اكتشف برامج التكوين" : "Découvrir nos formations"}</span>
-          </Link>
+
         </div>
 
         {/* Bloc "Autres actualités récentes" */}
@@ -169,10 +167,10 @@ export default async function NewsArticlePage({
                   href={`/${locale}/actualites/${item.slug}`}
                   className="group flex flex-col rounded-2xl border border-slate-200/70 p-5 bg-white hover:border-[#0056D2]/40 hover:shadow-xs transition-all"
                 >
-                  {item.coverImageUrl && (
+                  {(
                     <div className="relative w-full h-32 rounded-xl overflow-hidden mb-3.5 bg-slate-100">
                       <Image
-                        src={item.coverImageUrl}
+                        src={newsPhoto(item.coverImageUrl, item.category)}
                         alt=""
                         fill
                         sizes="(max-width: 768px) 100vw, 280px"
@@ -180,7 +178,7 @@ export default async function NewsArticlePage({
                       />
                     </div>
                   )}
-                  <div className="flex items-center gap-2 text-[11px] font-semibold text-[#B58D3D] mb-1.5 uppercase">
+                  <div className="flex items-center gap-2 text-[11px] font-semibold text-[#73551e] mb-1.5 uppercase">
                     <span>{ar ? item.tagAr : item.tagFr}</span>
                   </div>
                   <h3 className="font-bold text-sm text-[#0A192F] group-hover:text-[#0056D2] transition-colors leading-snug line-clamp-2">

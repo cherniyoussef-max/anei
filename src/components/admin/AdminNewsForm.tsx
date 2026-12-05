@@ -246,11 +246,11 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
       {/* Contenu complet FR & AR */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">
+          <label htmlFor="news-content-fr" className="block text-xs font-semibold text-slate-700 mb-1">
             <span>{ar ? "نص المقال الكامل (فرنسية) *" : "Corps de l’article FR *"}</span>
           </label>
           <textarea
-            name="contentFr"
+            id="news-content-fr" name="contentFr" aria-describedby="news-content-links"
             defaultValue={initialPost?.contentFr || ""}
             rows={7}
             required
@@ -259,11 +259,11 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
           />
         </div>
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">
+          <label htmlFor="news-content-ar" className="block text-xs font-semibold text-slate-700 mb-1">
             <span>نص المقال الكامل AR *</span>
           </label>
           <textarea
-            name="contentAr"
+            id="news-content-ar" name="contentAr" aria-describedby="news-content-links"
             dir="rtl"
             defaultValue={initialPost?.contentAr || ""}
             rows={7}
@@ -273,6 +273,11 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
           />
         </div>
       </div>
+
+      <p id="news-content-links" className="text-xs text-slate-600">
+        {ar ? "لإضافة رابط إلى صفحة داخل الأكاديمية، استخدم الصيغة التالية بعد التأكد من نشر الصفحة." : "Pour ajouter un lien, vérifiez que la page est publique et utilisez ce format."}
+        {" "}<code dir="ltr">[Bibliothèque](/fr/bibliotheque)</code>
+      </p>
 
       {/* Options de visibilité */}
       <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">

@@ -37,8 +37,8 @@ export function AdminResourceRow({ locale, resource }: { locale: Locale; resourc
       ...(coverImageObjectKey ? { coverImageObjectKey } : {}),
       ...(downloadObjectKey ? { downloadObjectKey } : {}),
     };
-    const res = await fetch(`/api/admin/resources/${resource.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-    if (res.ok) { setEditing(false); setState("idle"); router.refresh(); } else setState("error");
+    const res = await fetch(`/api/admin/resources/${resource.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch(() => null);
+    if (res?.ok) { setEditing(false); setState("idle"); router.refresh(); } else setState("error");
   }
 
   if (!editing) return <tr>
@@ -54,7 +54,8 @@ export function AdminResourceRow({ locale, resource }: { locale: Locale; resourc
   </tr>;
 
   return <tr className="admin-edit-row"><td colSpan={6}>
-    <form className="admin-course-form" onSubmit={submit}>
+    <form className="admin-course-form" aria-label={ar ? "تعديل المورد" : "Modifier la ressource"} onSubmit={submit}>
+      <h3>{ar ? resource.titleAr : resource.titleFr}</h3>
       <div className="field-row"><label><span>Titre FR</span><input name="titleFr" defaultValue={resource.titleFr} required /></label><label><span>العنوان AR</span><input name="titleAr" dir="rtl" defaultValue={resource.titleAr} required /></label></div>
       <div className="field-row"><label><span>Description FR</span><textarea name="descriptionFr" rows={3} defaultValue={resource.descriptionFr} required /></label><label><span>الوصف AR</span><textarea name="descriptionAr" dir="rtl" rows={3} defaultValue={resource.descriptionAr} required /></label></div>
       <div className="field-row"><label><span>{ar ? "الفئة المستهدفة FR" : "Public visé FR"}</span><input name="audienceFr" defaultValue={resource.audienceFr} required /></label><label><span>{ar ? "الفئة المستهدفة AR" : "Public visé AR"}</span><input name="audienceAr" dir="rtl" defaultValue={resource.audienceAr} required /></label></div>
@@ -75,7 +76,7 @@ export function AdminResourceRow({ locale, resource }: { locale: Locale; resourc
       <div className="admin-row-actions">
         <button className="btn btn-primary btn-sm" disabled={state === "loading"}>{state === "loading" ? (ar ? "جارٍ الحفظ..." : "Enregistrement...") : (ar ? "حفظ" : "Enregistrer")}</button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>{ar ? "إلغاء" : "Annuler"}</button>
-        {state === "error" ? <small className="form-error">{ar ? "تعذر الحفظ." : "Échec de l’enregistrement."}</small> : null}
+        {state === "error" ? <small className="form-error" role="alert">{ar ? "تعذر الحفظ." : "Échec de l’enregistrement."}</small> : null}
       </div>
     </form>
   </td></tr>;

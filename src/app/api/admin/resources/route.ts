@@ -5,7 +5,7 @@ import { auditLogs, resources } from "@/server/db/schema";
 import { adminMutationRateLimit, getAdminSessionFor } from "@/server/auth/admin";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
-import { syncResourceToActualites } from "@/server/services/auto-news-syndication";
+import { revalidateAllPublicFeeds } from "@/server/services/auto-news-syndication";
 
 const schema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/).min(3).max(120),
@@ -20,7 +20,7 @@ const schema = z.object({
   priceMillimes: z.number().int().nonnegative().max(100000000),
   coverImageObjectKey: z.string().min(3).max(1024).regex(/^[a-zA-Z0-9._\/-]+$/).nullable().optional(),
   downloadObjectKey: z.string().min(3).max(1024).regex(/^[a-zA-Z0-9._\/-]+$/).nullable().optional(),
-  published: z.boolean().default(true),
+  published: z.boolean().default(false),
 });
 
 export async function POST(request: Request) {
@@ -35,9 +35,7 @@ export async function POST(request: Request) {
     const { downloadObjectKey, coverImageObjectKey, ...input } = parsed.data;
     const [resource] = await db.insert(resources).values({ ...input, downloadUrl: downloadObjectKey || null, coverImage: coverImageObjectKey || null }).returning();
     await db.insert(auditLogs).values({ actorUserId: session.user.id, action: "resource.create", entityType: "resource", entityId: resource.id });
-    if (resource.published) {
-      await syncResourceToActualites(resource.id, { isFeatured: false });
-    }
+    revalidateAllPublicFeeds();
     return NextResponse.json({ resource }, { status: 201 });
   } catch {
     return NextResponse.json({ error: "CREATE_FAILED" }, { status: 409 });

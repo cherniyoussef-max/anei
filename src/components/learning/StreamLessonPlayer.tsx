@@ -29,6 +29,7 @@ export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0
   const [fallback, setFallback] = useState(false);
   const [qualities, setQualities] = useState<{ label: string; index: number }[]>([]);
   const [quality, setQuality] = useState(-1);
+  const [activeResolution, setActiveResolution] = useState<number | null>(null);
   const [saveError, setSaveError] = useState(false);
 
   useEffect(() => {
@@ -73,6 +74,9 @@ export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0
           const resolutions = new Map<number, number>();
           manifest.levels.forEach((level, index) => { if (level.height > 0) resolutions.set(level.height, index); });
           setQualities([...resolutions].sort(([left], [right]) => right - left).map(([height, index]) => ({ label: `${height}p`, index })));
+        });
+        player.on(Player.Events.LEVEL_SWITCHED, (_, event) => {
+          setActiveResolution(player.levels[event.level]?.height || null);
         });
         player.on(Player.Events.ERROR, (_, error) => {
           if (error.fatal) setFallback(true);
@@ -131,6 +135,7 @@ export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0
   function retry() {
     setQualities([]);
     setQuality(-1);
+    setActiveResolution(null);
     setFallback(false);
     setPlayback({ status: "loading" });
     setRequest(previous => previous + 1);
@@ -178,12 +183,13 @@ export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0
           <select className="min-h-11 rounded-md border border-slate-400 bg-white px-2 text-slate-900" value={quality}
             onChange={event => {
               const level = Number(event.currentTarget.value);
-              if (playerRef.current) playerRef.current.currentLevel = level;
+              if (playerRef.current) playerRef.current.nextLevel = level;
               setQuality(level);
             }}>
             <option value={-1}>{ar ? "تلقائية" : "Automatique"}</option>
             {qualities.map(level => <option value={level.index} key={level.index}>{level.label}</option>)}
           </select>
+          {activeResolution && <span className="text-slate-700" role="status">{ar ? "الدقة الحالية" : "En cours"} · {activeResolution}p</span>}
         </label>
       )}
       {saveError && <p role="status" className="text-sm text-red-800">{ar ? "تعذّر حفظ تقدّم المشاهدة." : "La progression de lecture n’a pas pu être enregistrée."}</p>}

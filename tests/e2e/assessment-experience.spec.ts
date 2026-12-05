@@ -39,9 +39,9 @@ async function login(page: Page, role: "admin" | "learner") {
   await page.goto("/fr/login");
   const form = page.locator(".auth-form");
   await form.getByLabel("Email").fill(role === "admin" ? "admin@anei.local" : "learner@anei.local");
-  await form.getByLabel("Mot de passe").fill(role === "admin" ? "DemoAdmin!!2026" : "DemoLearner!2026");
+  await form.getByLabel("Mot de passe", { exact: true }).fill(role === "admin" ? "DemoAdmin!!2026" : "DemoLearner!2026");
   await form.getByRole("button", { name: "Accéder à mon espace" }).click();
-  await expect.poll(() => new URL(page.url()).pathname, { timeout: 20_000 }).toBe("/fr/verification-channel");
+  await expect(page.locator('[data-login-step="2"]').or(page.locator(".auth-channel-card")).first()).toBeVisible({ timeout: 20_000 });
   await assureCurrentTestSession(page);
 }
 

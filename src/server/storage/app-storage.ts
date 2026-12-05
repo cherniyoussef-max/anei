@@ -1,6 +1,6 @@
 import "server-only";
 import crypto from "node:crypto";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db, pool } from "@/server/db";
 import { appStorageFiles, appStorageChunks, type AppStorageFileRow } from "@/server/db/schema";
 import { logger } from "@/server/security/logger";
@@ -55,12 +55,13 @@ export async function saveChunk(input: {
   await db
     .insert(appStorageChunks)
     .values({
-      id: crypto.randomUUID(),
+      id: `${input.uploadId}:${input.chunkIndex}`,
       uploadId: input.uploadId,
       chunkIndex: input.chunkIndex,
       totalChunks: input.totalChunks,
       data: input.data,
-    });
+    })
+    .onConflictDoNothing({ target: appStorageChunks.id });
 }
 
 /**
@@ -73,16 +74,21 @@ export async function finalizeChunkedUpload(input: {
   category: string;
   filename: string;
   contentType: string;
+  totalChunks: number;
+  expectedBytes?: number;
 }): Promise<AppStorageFileRow> {
   // Query all chunks in order
   const chunks = await db
-    .select({ data: appStorageChunks.data })
+    .select({ data: appStorageChunks.data, index: appStorageChunks.chunkIndex, total: appStorageChunks.totalChunks })
     .from(appStorageChunks)
     .where(eq(appStorageChunks.uploadId, input.uploadId))
     .orderBy(asc(appStorageChunks.chunkIndex));
 
-  if (!chunks.length) {
-    throw new Error("NO_CHUNKS_FOUND");
+  if (chunks.length !== input.totalChunks || chunks.some((chunk, index) => chunk.index !== index || chunk.total !== input.totalChunks)) {
+    throw new Error("INCOMPLETE_UPLOAD");
+  }
+  if (input.expectedBytes && chunks.reduce((size, chunk) => size + chunk.data.length, 0) !== input.expectedBytes) {
+    throw new Error("UPLOAD_SIZE_MISMATCH");
   }
 
   // Concatenate buffer chunks

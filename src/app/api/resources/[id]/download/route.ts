@@ -7,7 +7,7 @@ import { z } from "zod";
 
 const idSchema = z.string().uuid();
 
-export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const rawId = (await params).id;
@@ -19,6 +19,10 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const resource = await getPurchasedResourceForDownload(session.user.id, entityId);
 
   if (!resource) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+
+  if (resource.downloadUrl?.startsWith("/api/storage/files/resource/")) {
+    return NextResponse.redirect(new URL(resource.downloadUrl, request.url), { status: 307, headers: { "Cache-Control": "private, no-store" } });
+  }
 
   if (env.STORAGE_PROVIDER === "s3-compatible") {
     if (!resource.downloadUrl) return NextResponse.json({ error: "FILE_NOT_AVAILABLE" }, { status: 404 });

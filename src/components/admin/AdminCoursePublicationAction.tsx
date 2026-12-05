@@ -23,9 +23,9 @@ export function AdminCoursePublicationAction({ locale, courseId, published }: {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ published: !published }),
-    });
-    setState(response.ok ? "idle" : "error");
-    if (response.ok) router.refresh();
+    }).catch(() => null);
+    setState(response?.ok ? "idle" : "error");
+    if (response?.ok) router.refresh();
   }
 
   return <span className="admin-publication-action">

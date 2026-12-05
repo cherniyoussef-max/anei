@@ -2,7 +2,7 @@ import "server-only";
 import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "@/server/db";
-import { videoAssets, lessons, type VideoAssetRow } from "@/server/db/schema";
+import { videoAssets, type VideoAssetRow } from "@/server/db/schema";
 import { env, cloudflareStreamConfigured } from "@/server/env";
 import { logger } from "@/server/security/logger";
 
@@ -154,7 +154,7 @@ export async function createDirectUploadSession(
 
   return {
     assetId: asset.id,
-    uploadUrl: `/api/admin/media/video/local-upload?assetId=${asset.id}`,
+    uploadUrl: "/api/storage/chunked-upload",
     cloudflareUid: localMockUid,
     provider: "LOCAL_DEV",
     requireSignedUrls: false,
@@ -302,46 +302,6 @@ export async function syncVideoAssetStatus(identifier: { assetId?: string; cloud
     } catch (err) {
       logger.warn("cloudflare_stream.sync_status_polling_failed", { error: String(err) });
     }
-  }
-
-  // LOCAL DEV ENGINE: Auto-transition to READY
-  if (asset.provider === "LOCAL_DEV") {
-    const mockDuration = asset.durationSeconds > 0 ? asset.durationSeconds : 720; // 12 minutes default
-    const mockThumbnail = asset.thumbnailUrl || "/demo/video-poster.svg";
-    const mockHls = asset.playbackHlsUrl || "/demo/video.mp4";
-
-    const [updatedAsset] = await db
-      .update(videoAssets)
-      .set({
-        status: "READY",
-        encodingProgressPercent: 100,
-        durationSeconds: mockDuration,
-        thumbnailUrl: mockThumbnail,
-        playbackHlsUrl: mockHls,
-        updatedAt: new Date(),
-      })
-      .where(eq(videoAssets.id, asset.id))
-      .returning();
-
-    if (updatedAsset.lessonId) {
-      await db
-        .update(lessons)
-        .set({
-          mediaProvider: "cloudflare_stream",
-          mediaRef: updatedAsset.cloudflareUid,
-          durationSeconds: mockDuration,
-        })
-        .where(eq(lessons.id, updatedAsset.lessonId));
-    }
-
-    return {
-      asset: updatedAsset,
-      isReady: true,
-      progressPercent: 100,
-      durationSeconds: mockDuration,
-      thumbnailUrl: mockThumbnail,
-      playbackHlsUrl: mockHls,
-    };
   }
 
   return {

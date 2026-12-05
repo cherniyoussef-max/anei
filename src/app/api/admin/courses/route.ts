@@ -11,7 +11,7 @@ import {
 } from "@/server/db/schema";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
-import { syncCourseToActualites } from "@/server/services/auto-news-syndication";
+import { revalidateAllPublicFeeds } from "@/server/services/auto-news-syndication";
 import { logger } from "@/server/security/logger";
 
 export const finalAssessmentQuestionSchema = z
@@ -209,10 +209,7 @@ export async function POST(request: Request) {
       return newCourse;
     });
 
-    // Auto-syndicate course to Actualités news feed (Top #1 featured if published)
-    if (course.published) {
-      await syncCourseToActualites(course.id, { isFeatured: course.featured ?? true });
-    }
+    revalidateAllPublicFeeds();
 
     return NextResponse.json({ course }, { status: 201 });
   } catch (error) {

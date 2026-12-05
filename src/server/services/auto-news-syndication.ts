@@ -23,6 +23,8 @@ export function revalidateAllPublicFeeds(): void {
     revalidatePath("/fr/actualites");
     revalidatePath("/ar/actualites");
     revalidatePath("/en/actualites");
+    revalidatePath("/[locale]/bibliotheque", "page");
+    revalidatePath("/[locale]/webinaires", "page");
     revalidatePath("/fr/formations");
     revalidatePath("/ar/formations");
     revalidatePath("/en/formations");
@@ -570,4 +572,12 @@ export async function deleteSyndicatedCourseNews(courseSlug: string): Promise<vo
   } catch (error) {
     logger.error("auto_syndication.course_delete_failed", { courseSlug, error });
   }
+}
+
+
+/** Withdraw legacy catalogue announcements without deleting their editorial history. */
+export async function withdrawSyndicatedCourseNews(courseSlug: string) {
+  await db.update(newsPosts).set({ published: false, isFeatured: false, updatedAt: new Date() })
+    .where(eq(newsPosts.slug, `formation-${courseSlug}`));
+  revalidateAllPublicFeeds();
 }

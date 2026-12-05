@@ -361,7 +361,6 @@ export function AdminCloudflareVideoUploader({
             provider: "internal",
             mediaRef: finalUid,
             durationSeconds: finalDur,
-            thumbnailUrl: "/demo/video-poster.svg",
           });
         }
         return;
@@ -698,14 +697,14 @@ export function AdminCloudflareVideoUploader({
                       {ar ? "الفيديو جاهز ومحمي" : "Vidéo prête & protégée"}
                     </span>
                     <span className="rounded-full bg-emerald-100 border border-emerald-300 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                      {ar ? "بث مشفر HLS" : "HLS Adaptatif Cloudflare"}
+                      {videoUrl ? (ar ? "الجودة الأصلية للملف" : "Qualité d’origine du fichier") : (ar ? "بث HLS متكيّف" : "HLS adaptatif Cloudflare")}
                     </span>
                   </div>
 
                   <p className="text-xs text-slate-600">
-                    {ar
-                      ? `تم ضبط المدة تلقائياً (${formatDuration(durationSeconds)}) وربط الفيديو بالدرس.`
-                      : `Durée calculée automatiquement (${formatDuration(durationSeconds)}) et liée à la leçon.`}
+                    {durationSeconds > 0
+                      ? (ar ? `المدة ${formatDuration(durationSeconds)}` : `Durée ${formatDuration(durationSeconds)}`)
+                      : (ar ? "أدخل مدة الفيديو في إعدادات الدرس." : "Renseignez la durée dans les paramètres de la leçon.")}
                   </p>
 
                   <div className="font-mono text-[11px] text-slate-500">
