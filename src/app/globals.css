@@ -3741,3 +3741,29 @@ body {
   padding: 0;
 }
 
+
+.studio-outline>header p { text-align:start; margin-top:.35rem }
+.studio-outline-group { margin-block-start:1.5rem; min-width:0 }
+.studio-outline-group>h3 { display:flex; justify-content:space-between; align-items:baseline; gap:.75rem; margin:0 0 .6rem; font-size:.95rem }
+.studio-outline-group>h3 span { color:var(--admin-muted); font-size:.8rem; white-space:nowrap }
+.admin-curriculum-list>article.studio-lesson { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.65rem 1rem; padding:.8rem 1rem }
+.studio-lesson-title { display:flex; gap:.7rem; align-items:flex-start; min-width:0; overflow-wrap:anywhere }
+.studio-lesson-title small { display:block; margin-block-start:.15rem; color:var(--admin-muted) }
+.studio-lesson-position { display:grid; place-items:center; min-width:2rem; min-height:2rem; flex:none; border-radius:6px; background:var(--admin-blue-light); color:var(--admin-navy); font-weight:700; font-variant-numeric:tabular-nums }
+.studio-lesson-metadata { display:flex; flex-wrap:wrap; gap:.35rem .85rem; padding:0; margin:0; font-size:.8rem; color:var(--admin-muted) }
+.studio-lesson-metadata li { list-style:none }
+.studio-lesson-metadata strong { color:var(--admin-navy); margin-inline-start:.22rem }
+.studio-lesson-actions { display:flex; flex-wrap:wrap; gap:.35rem; grid-column:1/-1 }
+.studio-lesson-actions :is(.btn,summary) { min-height:44px; align-items:center }
+.studio-extra-actions { position:relative; font-size:.8rem }
+.studio-extra-actions summary { display:flex; cursor:pointer; padding-inline:.5rem; font-weight:650 }
+.studio-extra-actions[open] { display:flex; flex-wrap:wrap }
+.studio-extra-actions>div { display:flex; flex-wrap:wrap; gap:.3rem }
+.studio-preview { display:grid; gap:1rem; max-width:980px; margin-inline:auto; overflow-wrap:anywhere }
+.studio-preview :is(h2,h3,p) { margin:0 }
+.studio-preview-transcript { padding-inline-start:1.4rem; max-height:18rem; overflow-y:auto }
+.studio-preview-questions { padding-inline-start:1.4rem; display:grid; gap:.8rem }
+.studio-preview-questions ul { padding-inline-start:1.1rem; list-style:disc }
+@media(max-width:640px) {
+  .admin-curriculum-list>article.studio-lesson { grid-template-columns:minmax(0,1fr) }
+}

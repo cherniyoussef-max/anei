@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, notExists, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   lessonChapters,
@@ -13,6 +13,7 @@ import {
   learnerQuizAttempts,
   lessons,
   courses,
+  enrollments,
 } from "@/server/db/schema";
 
 export type LessonLearningData = {
@@ -167,7 +168,7 @@ export async function getLessonLearningData(
         position: lessonFlashcards.position,
       })
       .from(lessonFlashcards)
-      .where(eq(lessonFlashcards.lessonId, lessonId))
+      .where(and(eq(lessonFlashcards.lessonId, lessonId), eq(lessonFlashcards.isDraft, false)))
       .orderBy(asc(lessonFlashcards.position)),
 
     // 6. Practice Actions
@@ -293,6 +294,17 @@ export type ReviewCardItem = {
   courseSlug: string;
 };
 
+export function eligibleFlashcardForLearner(userId: string) {
+  return and(
+    eq(lessonFlashcards.isDraft, false),
+    exists(db.select({ id: enrollments.id }).from(enrollments).where(and(
+      eq(enrollments.userId, userId),
+      inArray(enrollments.status, ["active", "completed"]),
+      eq(enrollments.courseId, lessons.courseId),
+    ))),
+  );
+}
+
 export async function getLearnerDailyReviewSummary(userId: string) {
   const now = new Date();
   
@@ -321,9 +333,11 @@ export async function getLearnerDailyReviewSummary(userId: string) {
     .where(
       and(
         eq(learnerFlashcardReviews.userId, userId),
+        eligibleFlashcardForLearner(userId),
         sql`${learnerFlashcardReviews.nextReviewDate} <= ${now}`
       )
     )
+    .orderBy(asc(learnerFlashcardReviews.nextReviewDate), asc(learnerFlashcardReviews.id))
     .limit(10); // Batch cap: max 10 cards per daily session
 
   let dueCards: ReviewCardItem[] = dueReviews.map((r) => ({
@@ -331,17 +345,7 @@ export async function getLearnerDailyReviewSummary(userId: string) {
     reviewId: r.reviewId,
   }));
 
-  // New cards from completed or in-progress lessons not yet in the review queue
   if (dueCards.length < 10) {
-    const existingCardIds = new Set(
-      (
-        await db
-          .select({ cardId: learnerFlashcardReviews.cardId })
-          .from(learnerFlashcardReviews)
-          .where(eq(learnerFlashcardReviews.userId, userId))
-      ).map((r) => r.cardId)
-    );
-
     const newCards = await db
       .select({
         cardId: lessonFlashcards.id,
@@ -358,17 +362,19 @@ export async function getLearnerDailyReviewSummary(userId: string) {
       .from(lessonFlashcards)
       .innerJoin(lessons, eq(lessonFlashcards.lessonId, lessons.id))
       .innerJoin(courses, eq(lessons.courseId, courses.id))
+      .where(and(
+        eligibleFlashcardForLearner(userId),
+        notExists(db.select({ id: learnerFlashcardReviews.id }).from(learnerFlashcardReviews).where(and(
+          eq(learnerFlashcardReviews.userId, userId),
+          eq(learnerFlashcardReviews.cardId, lessonFlashcards.id),
+        ))),
+      ))
+      .orderBy(asc(lessonFlashcards.position), asc(lessonFlashcards.id))
       .limit(10 - dueCards.length);
 
-    const eligibleNewCards: ReviewCardItem[] = newCards
-      .filter((c) => !existingCardIds.has(c.cardId))
-      .map((c) => ({
-        ...c,
-        reviewId: null,
-        easeFactor: 2.5,
-        intervalDays: 0,
-        repetitionCount: 0,
-      }));
+    const eligibleNewCards: ReviewCardItem[] = newCards.map(card => ({
+      ...card, reviewId: null, easeFactor: 2.5, intervalDays: 0, repetitionCount: 0,
+    }));
 
     dueCards = [...dueCards, ...eligibleNewCards];
   }

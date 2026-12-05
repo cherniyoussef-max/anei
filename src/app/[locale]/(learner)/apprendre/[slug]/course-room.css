@@ -953,3 +953,27 @@
   .lesson-video-stage:not(:fullscreen) .lesson-hud-extra { display: none; }
   .lesson-video-skip { padding-inline: .5rem; }
 }
+
+.course-focus-toggle { display:inline-flex; align-items:center; gap:.45rem; min-height:44px; padding-inline:.75rem; border:1px solid var(--coursera-blue-border); border-radius:8px; color:var(--coursera-blue-active); background:var(--coursera-bg); font-size:.85rem; font-weight:650; white-space:nowrap }
+.course-focus-toggle:hover { background:var(--coursera-blue-tint) }
+.course-room.is-focus-mode .course-workspace-grid { grid-template-columns:minmax(0,920px); justify-content:center }
+.course-focus-notes>summary { cursor:pointer; min-height:44px; padding-block:.65rem; font-weight:650 }
+.course-focus-notes[open]>summary { margin-block-end:.75rem }
+.course-objectives { margin-block-start:1.25rem }
+.course-objectives ul { list-style:disc; padding-inline-start:1.25rem }
+.lesson-recall { border-block-start:1px solid var(--coursera-hairline); padding:clamp(16px,2.2vw,26px); scroll-margin-block-start:5rem }
+.lesson-recall>h2 { font-size:1.22rem; margin:0 0 .3rem }
+.lesson-recall>p { color:var(--coursera-slate); margin:0 0 1rem }
+.lesson-recall>ul { display:grid; gap:.5rem; list-style:none; margin:0; padding:0 }
+.lesson-recall details { background:var(--coursera-bg); border:1px solid var(--coursera-hairline); border-radius:8px; overflow:hidden }
+.lesson-recall summary { min-height:44px; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:.65rem; padding:.6rem .8rem; font-weight:650 }
+.lesson-recall summary:focus-visible { outline:2px solid var(--coursera-blue); outline-offset:-3px }
+.lesson-recall summary span { color:var(--coursera-blue-active); font-size:.75rem; flex:none }
+.lesson-recall details[open] summary span { visibility:hidden }
+.lesson-recall details>div { padding:0 .8rem .75rem }
+.lesson-recall details p { margin:.4rem 0 }
+.lesson-recall .recall-example { color:var(--coursera-slate) }
+@media(max-width:640px) {
+  .course-top-strip-right { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem }
+  .course-focus-toggle { justify-self:start }
+}

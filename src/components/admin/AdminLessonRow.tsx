@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import Link from "next/link";
+import { ChevronDown, ChevronUp, Pencil, Play } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { Locale } from "@/types";
 import { AdminDeleteButton } from "@/components/admin/AdminDeleteButton";
@@ -14,18 +15,15 @@ type LessonRow = {
   videoUrl?: string | null; documentUrl?: string | null;
 };
 
-export function AdminLessonRow({ locale, courseId, lesson, modules = [] }: { locale: Locale; courseId: string; lesson: LessonRow; modules?: Array<{ id: string; title: string }> }) {
+export function AdminLessonRow({ locale, courseId, lesson, modules = [], coverage, previousPosition, nextPosition, displayPosition }: {
+  locale: Locale; courseId: string; lesson: LessonRow; modules?: Array<{ id: string; title: string }>;
+  coverage?: { languages: string[]; practiceCount: number; flashcardCount: number }; previousPosition?: number; nextPosition?: number; displayPosition?: number;
+}) {
   const ar = locale === "ar";
   const router = useRouter();
   const [pendingUpload, setPendingUpload] = useState(false);
   const [editing, setEditing] = useState(false);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
-  const [position, setPosition] = useState(lesson.position);
-  const [currentTitleFr, setCurrentTitleFr] = useState(lesson.titleFr);
-  const [currentTitleAr, setCurrentTitleAr] = useState(lesson.titleAr);
-  const [currentDuration, setCurrentDuration] = useState(lesson.durationSeconds);
-  const [currentMediaProvider, setCurrentMediaProvider] = useState(lesson.mediaProvider);
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const busy = Boolean(event.currentTarget.querySelector('[data-video-upload-busy="true"]'));
@@ -65,11 +63,6 @@ export function AdminLessonRow({ locale, courseId, lesson, modules = [] }: { loc
     try {
       const res = await fetch(`/api/admin/lessons/${lesson.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       if (res.ok) {
-        setCurrentTitleFr(payload.titleFr as string);
-        setCurrentTitleAr(payload.titleAr as string);
-        setCurrentDuration(payload.durationSeconds as number);
-        if (mediaProvider) setCurrentMediaProvider(mediaProvider);
-        setPosition(payload.position as number);
         setEditing(false);
         setState("idle");
         router.refresh();
@@ -81,39 +74,54 @@ export function AdminLessonRow({ locale, courseId, lesson, modules = [] }: { loc
     }
   }
 
-  async function move(delta: 1 | -1) {
-    const nextPosition = position + delta;
-    if (nextPosition < 1) return;
-    const prevPosition = position;
-    setPosition(nextPosition);
+  async function move(target: number | undefined) {
+    if (target === undefined) return;
     setState("loading");
     try {
-      const res = await fetch(`/api/admin/lessons/${lesson.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ position: nextPosition }) });
+      const res = await fetch(`/api/admin/lessons/${lesson.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ position: target }) });
       if (res.ok) {
         setState("idle");
         router.refresh();
       } else {
-        setPosition(prevPosition);
         setState("error");
       }
     } catch {
-      setPosition(prevPosition);
       setState("error");
     }
   }
 
-  if (!editing) return <article>
-    <b>{position}</b>
-    <div><strong>{ar ? currentTitleAr : currentTitleFr}</strong><small>{currentMediaProvider === "cloudflare_stream" ? "Cloudflare Stream" : currentMediaProvider} · {Math.round(currentDuration / 60)} min</small></div>
-    <div className="admin-list-actions">
-      <button type="button" className="btn btn-ghost btn-sm" disabled={state === "loading"} onClick={() => move(-1)} aria-label={ar ? "نقل لأعلى" : "Monter"}>↑</button>
-      <button type="button" className="btn btn-ghost btn-sm" disabled={state === "loading"} onClick={() => move(1)} aria-label={ar ? "نقل لأسفل" : "Descendre"}>↓</button>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>{ar ? "تعديل" : "Modifier"}</button>
-      <Link className="btn btn-secondary btn-sm" href={`/${locale}/admin/courses/editor/${courseId}/lessons/${lesson.id}/learning`}>{ar ? "النص والتدريب" : "Transcription et QCM"}</Link>
-      <Link className="btn btn-ghost btn-sm" href={`/${locale}/admin/courses/editor/${courseId}/lessons/${lesson.id}/checkpoints`}>{ar ? "نقاط التفاعل" : "Checkpoints"}</Link>
-      <AdminDeleteButton locale={locale} endpoint={`/api/admin/lessons/${lesson.id}`} confirmMessage={ar ? "هل تريد حذف هذا الدرس؟" : "Supprimer cette leçon ?"} />
-      {state === "error" ? <small className="form-error">{ar ? "تعذر التحريك." : "Échec du déplacement."}</small> : null}
+  const base = `/${locale}/admin/courses/editor/${courseId}/lessons/${lesson.id}`;
+  const minutes = Math.ceil(lesson.durationSeconds / 60);
+  const hasVideo = Boolean(lesson.videoUrl || (lesson.mediaProvider !== "internal" && lesson.mediaRef));
+
+  if (!editing) return <article className="studio-lesson">
+    <div className="studio-lesson-title">
+      <span className="studio-lesson-position">{displayPosition ?? lesson.position}</span>
+      <div>
+        <strong>{ar ? lesson.titleAr : lesson.titleFr}</strong>
+        <small>{hasVideo ? (ar ? "فيديو" : "Vidéo") : (ar ? "درس نصي" : "Leçon texte")}{minutes > 0 ? ` · ${minutes} ${ar ? "د" : "min"}` : ""}</small>
+      </div>
     </div>
+    {coverage && <ul className="studio-lesson-metadata" aria-label={ar ? "مواد الدرس" : "Supports de la leçon"}>
+      <li>{ar ? "النص" : "Transcription"} <strong dir="ltr">{coverage.languages.map(language => language.toUpperCase()).join(" / ") || (ar ? "غير مضاف" : "À ajouter")}</strong></li>
+      <li>{ar ? "أسئلة التدريب" : "Questions d’exercice"} <strong>{coverage.practiceCount}</strong></li>
+      <li>{ar ? "بطاقات التذكّر" : "Fiches de rappel"} <strong>{coverage.flashcardCount}</strong></li>
+    </ul>}
+    <div className="studio-lesson-actions">
+      <button type="button" className="btn btn-ghost btn-sm" disabled={state === "loading" || (coverage ? previousPosition === undefined : lesson.position <= 1)} onClick={() => move(coverage ? previousPosition : lesson.position - 1)} aria-label={ar ? "نقل لأعلى" : "Monter"}><ChevronUp size={16} aria-hidden="true" /></button>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={state === "loading" || (coverage && nextPosition === undefined)} onClick={() => move(coverage ? nextPosition : lesson.position + 1)} aria-label={ar ? "نقل لأسفل" : "Descendre"}><ChevronDown size={16} aria-hidden="true" /></button>
+      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditing(true)}><Pencil size={14} aria-hidden="true" />{ar ? "تعديل" : "Modifier"}</button>
+      <Link className="btn btn-ghost btn-sm" href={`${base}/learning`}>{ar ? "النص والتدريب" : "Supports pédagogiques"}</Link>
+      <Link className="btn btn-ghost btn-sm" href={`${base}/preview`}><Play size={14} aria-hidden="true" />{ar ? "معاينة" : "Aperçu"}</Link>
+      <details className="studio-extra-actions">
+        <summary>{ar ? "المزيد" : "Plus d’actions"}</summary>
+        <div>
+          <Link className="btn btn-ghost btn-sm" href={`${base}/checkpoints`}>{ar ? "نقاط التفاعل" : "Points d’interaction"}</Link>
+          <AdminDeleteButton locale={locale} endpoint={`/api/admin/lessons/${lesson.id}`} confirmMessage={ar ? "هل تريد حذف هذا الدرس؟" : "Supprimer cette leçon ?"} />
+        </div>
+      </details>
+    </div>
+    {state === "error" && <p role="alert" className="form-error">{ar ? "تعذّر تغيير الترتيب." : "Le déplacement a échoué."}</p>}
   </article>;
 
   return <article>

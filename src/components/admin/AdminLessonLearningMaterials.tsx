@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { formatLessonTranscript, type TranscriptCue } from "@/lib/lesson-transcript";
+import type { LessonLearningData } from "@/server/queries/learning-experience";
 import type { Locale } from "@/types";
 
 type PracticeQuestion = {
@@ -134,8 +135,51 @@ function QuestionEditor({ question, ar, save, busy }: { question?: PracticeQuest
   </form>;
 }
 
-export function AdminLessonLearningMaterials({ locale, lessonId, transcripts, questions }: {
-  locale: Locale; lessonId: string; transcripts: { language: string; cues: TranscriptCue[] }[]; questions: PracticeQuestion[];
+type Flashcard = LessonLearningData["flashcards"][number];
+
+const flashcardFields = [
+  { field: "concept", fr: "Notion", ar: "المفهوم", rows: 0, maxLength: 240 },
+  { field: "definition", fr: "Réponse", ar: "الإجابة", rows: 3, maxLength: 1200 },
+  { field: "contextScenario", fr: "Exemple facultatif", ar: "مثال اختياري", rows: 2, maxLength: 1200 },
+] as const;
+
+function FlashcardEditor({ card, ar, save, busy }: { card?: Flashcard; ar: boolean; save: Save; busy: boolean }) {
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const value = (name: string) => String(data.get(name) ?? "");
+    void save({
+      kind: "flashcard", cardId: card?.id,
+      conceptFr: value("conceptFr"), conceptAr: value("conceptAr"),
+      definitionFr: value("definitionFr"), definitionAr: value("definitionAr"),
+      contextScenarioFr: value("contextScenarioFr").trim() || null,
+      contextScenarioAr: value("contextScenarioAr").trim() || null,
+    });
+  }
+
+  return <form className="admin-course-form" onSubmit={submit}>
+    {flashcardFields.map(({ field, fr, ar: arabic, rows, maxLength }) => <div className="field-row" key={field}>
+      {(["Fr", "Ar"] as const).map(suffix => {
+        const name = `${field}${suffix}` as const;
+        const attributes = { name, lang: suffix.toLowerCase(), dir: suffix === "Fr" ? "ltr" : "rtl", maxLength,
+          defaultValue: card?.[name] ?? "", required: field !== "contextScenario" };
+        return <label key={name}>
+          <span>{ar ? arabic : fr} ({suffix.toUpperCase()})</span>
+          {rows ? <textarea {...attributes} rows={rows} /> : <input {...attributes} />}
+        </label>;
+      })}
+    </div>)}
+    <div className="flex flex-wrap gap-2">
+      <button className="btn btn-primary" disabled={busy}>{ar ? "حفظ البطاقة" : "Enregistrer la fiche"}</button>
+      {card && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => {
+        if (window.confirm(ar ? "هل تريد سحب بطاقة المراجعة؟" : "Retirer cette fiche de révision ?")) void save({ kind: "withdraw-flashcard", cardId: card.id });
+      }}>{ar ? "سحب البطاقة" : "Retirer la fiche"}</button>}
+    </div>
+  </form>;
+}
+
+export function AdminLessonLearningMaterials({ locale, lessonId, transcripts, questions, flashcards }: {
+  locale: Locale; lessonId: string; transcripts: { language: string; cues: TranscriptCue[] }[]; questions: PracticeQuestion[]; flashcards: Flashcard[];
 }) {
   const ar = locale === "ar";
   return <div className="admin-editor-stack">
@@ -160,6 +204,18 @@ export function AdminLessonLearningMaterials({ locale, lessonId, transcripts, qu
       <details className="admin-editor-create-panel" open={!questions.length}>
         <summary>{ar ? "إضافة سؤال" : "Ajouter un QCM"}</summary>
         <MaterialForm locale={locale} lessonId={lessonId} name={ar ? "سؤال جديد" : "Nouveau QCM"}>{(save, busy) => <QuestionEditor key={questions.length} ar={ar} save={save} busy={busy} />}</MaterialForm>
+      </details>
+    </section>
+    <section className="admin-surface space-y-4">
+      <h2>{ar ? "بطاقات تذكّر" : "Fiches de rappel"}</h2>
+      <p className="small-muted">{ar ? "اطلب من المتعلّم شرح مفهوم بكلماته قبل إظهار الإجابة." : "Invitez l’apprenant à expliquer une notion avec ses mots avant de révéler la réponse."}</p>
+      {flashcards.map(card => <details key={card.id} className="admin-editor-create-panel">
+        <summary>{ar ? card.conceptAr : card.conceptFr}</summary>
+        <MaterialForm locale={locale} lessonId={lessonId} name={ar ? "تعديل البطاقة" : "Modifier la fiche"}>{(save, busy) => <FlashcardEditor card={card} ar={ar} save={save} busy={busy} />}</MaterialForm>
+      </details>)}
+      <details className="admin-editor-create-panel">
+        <summary>{ar ? "إضافة بطاقة" : "Ajouter une fiche"}</summary>
+        <MaterialForm locale={locale} lessonId={lessonId} name={ar ? "بطاقة جديدة" : "Nouvelle fiche"}>{(save, busy) => <FlashcardEditor key={flashcards.length} ar={ar} save={save} busy={busy} />}</MaterialForm>
       </details>
     </section>
   </div>;

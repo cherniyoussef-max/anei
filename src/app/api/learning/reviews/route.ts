@@ -3,18 +3,19 @@ import { z } from "zod";
 import crypto from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/server/db";
-import { learnerFlashcardReviews } from "@/server/db/schema";
+import { learnerFlashcardReviews, lessonFlashcards, lessons } from "@/server/db/schema";
 import { getSession } from "@/server/auth/session";
 import { isTrustedMutation } from "@/server/security/origin";
 import { consumeRateLimit } from "@/server/security/rate-limit";
 import { readLimitedJson } from "@/server/security/request-body";
 import {
   calculateSm2Review,
+  eligibleFlashcardForLearner,
   getLearnerDailyReviewSummary,
 } from "@/server/queries/learning-experience";
 
 const reviewPostSchema = z.object({
-  cardId: z.string().min(1),
+  cardId: z.string().min(1).max(64),
   grade: z.number().int().min(1).max(4),
 });
 
@@ -56,6 +57,12 @@ export async function POST(request: Request) {
   }
 
   const { cardId, grade } = parsed.data;
+  const [card] = await db.select({ id: lessonFlashcards.id }).from(lessonFlashcards)
+    .innerJoin(lessons, eq(lessonFlashcards.lessonId, lessons.id))
+    .where(and(eq(lessonFlashcards.id, cardId), eligibleFlashcardForLearner(session.user.id)))
+    .limit(1);
+  if (!card) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+
 
   // Retrieve existing review state if available
   const existing = await db

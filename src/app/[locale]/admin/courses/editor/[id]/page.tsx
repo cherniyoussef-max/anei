@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { formatDate, formatMillimes, isLocale } from "@/lib/i18n";
 import { requireAdminPermission } from "@/server/auth/session";
-import { getAdminCourseAssessments, getAdminCourseCurriculum, getAdminCourseEditorBase, getAdminCoursePublicationSummary } from "@/modules/admin/queries/admin-learning";
+import { getAdminCourseAssessments, getAdminCourseCurriculum, getAdminCourseEditorBase, getAdminCoursePublicationSummary, getAdminLessonCoverage } from "@/modules/admin/queries/admin-learning";
 import { AdminPageHeader } from "@/modules/admin/components/AdminPageHeader";
 import { AdminLessonForm, AdminModuleForm } from "@/components/admin/AdminOperationsForms";
 import { AdminAssessmentBuilder } from "@/components/admin/AdminAssessmentBuilder";
@@ -31,11 +31,12 @@ export default async function CourseEditorPage({ params, searchParams }: {
   const needsCurriculum = section === "programme" || section === "lessons";
   const needsAssessment = section === "evaluation";
   const needsSummary = section === "publication" || section === "preview";
-  const [course, curriculum, assessments, summary] = await Promise.all([
+  const [course, curriculum, assessments, summary, coverage] = await Promise.all([
     getAdminCourseEditorBase(id),
     needsCurriculum ? getAdminCourseCurriculum(id) : Promise.resolve(null),
     needsAssessment ? getAdminCourseAssessments(id) : Promise.resolve(null),
     needsSummary ? getAdminCoursePublicationSummary(id) : Promise.resolve(null),
+    section === "lessons" ? getAdminLessonCoverage(id) : Promise.resolve([]),
   ]);
   if (!course) notFound();
 
@@ -55,6 +56,14 @@ export default async function CourseEditorPage({ params, searchParams }: {
   curriculum?.lessons.forEach((lesson) => {
     if (lesson.moduleId) lessonCounts.set(lesson.moduleId, (lessonCounts.get(lesson.moduleId) ?? 0) + 1);
   });
+  const coverageByLesson = new Map(coverage.map((entry) => [entry.id, entry]));
+  const moduleOptions = curriculum?.modules.map((module) => ({ id: module.id, courseId: module.courseId, title: ar ? module.titleAr : module.titleFr })) ?? [];
+  const moduleIds = new Set(moduleOptions.map(module => module.id));
+  const lessonGroups = [
+    ...moduleOptions.map(module => ({ ...module, lessons: curriculum?.lessons.filter(lesson => lesson.moduleId === module.id) ?? [] })),
+    { id: "unassigned", title: ar ? "دروس دون وحدة" : "Leçons sans module", lessons: curriculum?.lessons.filter(lesson => !lesson.moduleId || !moduleIds.has(lesson.moduleId)) ?? [] },
+  ].filter(group => group.lessons.length);
+  const outlinePositions = new Map(lessonGroups.flatMap(group => group.lessons).map((lesson, index) => [lesson.id, index + 1]));
   const publicUrl = `/${locale}/formations/${course.slug}`;
 
   return <div className="admin-editor-workspace">
@@ -87,11 +96,25 @@ export default async function CourseEditorPage({ params, searchParams }: {
       {!curriculum.modules.length ? <div className="admin-empty-state"><strong>{ar ? "لا توجد وحدات بعد" : "Aucun module pour le moment"}</strong><p>{ar ? "أضف الوحدة الأولى لبناء مسار التعلّم." : "Ajoutez le premier module pour structurer le parcours."}</p></div> : null}
     </section> : null}
 
-    {section === "lessons" && curriculum ? <section className="admin-surface admin-editor-section" aria-labelledby="editor-lessons-title">
-      <header><div><span>{curriculum.lessons.length} {ar ? "دروس" : "leçons"}</span><h2 id="editor-lessons-title">{labels.lessons}</h2></div><p>{ar ? "أدر المحتوى والوسائط ضمن سياق الوحدة." : "Gérez le contenu et les médias dans le contexte de chaque module."}</p></header>
-      <details className="admin-editor-create-panel" open={!curriculum.lessons.length}><summary><Icon name="play" size={17}/>{ar ? "إضافة درس" : "Ajouter une leçon"}</summary><AdminLessonForm locale={locale} courses={courseOption} modules={curriculum.modules.map((module) => ({ id: module.id, courseId: module.courseId, title: ar ? module.titleAr : module.titleFr }))}/></details>
-      <div className="admin-curriculum-list">{curriculum.lessons.map((lesson) => <AdminLessonRow key={lesson.id} locale={locale} courseId={course.id} lesson={lesson} modules={curriculum.modules.map((module) => ({ id: module.id, title: ar ? module.titleAr : module.titleFr }))}/>)}</div>
-      {!curriculum.lessons.length ? <div className="admin-empty-state"><strong>{ar ? "لا توجد دروس بعد" : "Aucune leçon pour le moment"}</strong><p>{ar ? "أضف درساً واربطه بوحدة عند الحاجة." : "Ajoutez une leçon et rattachez-la à un module si nécessaire."}</p></div> : null}
+    {section === "lessons" && curriculum ? <section className="admin-surface admin-editor-section studio-outline" aria-labelledby="editor-lessons-title">
+      <header>
+        <div><h2 id="editor-lessons-title">{ar ? "مخطط الدروس" : "Plan des leçons"}</h2>
+          <p>{ar ? "ترتيب الوحدات والدروس كما يظهر للمتعلمين." : "L’ordre des modules et des leçons tel que les apprenants le suivent."}</p></div>
+        <Link className="btn btn-ghost" href={`${base}?section=programme`}>{ar ? "إدارة الوحدات" : "Gérer les modules"}</Link>
+      </header>
+      <details className="admin-editor-create-panel" open={!curriculum.lessons.length}>
+        <summary><Icon name="play" size={17}/>{ar ? "إضافة درس" : "Ajouter une leçon"}</summary>
+        <AdminLessonForm locale={locale} courses={courseOption} modules={moduleOptions}
+          nextPosition={Math.min(1000, Math.max(0, ...curriculum.lessons.map(lesson => lesson.position)) + 1)} />
+      </details>
+      {lessonGroups.map(group => <section className="studio-outline-group" key={group.id}>
+        <h3>{group.title} <span>{group.lessons.length} {ar ? "دروس" : group.lessons.length === 1 ? "leçon" : "leçons"}</span></h3>
+        <div className="admin-curriculum-list">{group.lessons.map((lesson, index) => <AdminLessonRow
+          key={lesson.id} locale={locale} courseId={course.id} lesson={lesson} modules={moduleOptions}
+          coverage={coverageByLesson.get(lesson.id)} displayPosition={outlinePositions.get(lesson.id)} previousPosition={group.lessons[index - 1]?.position}
+          nextPosition={group.lessons[index + 1]?.position} />)}</div>
+      </section>)}
+      {!curriculum.lessons.length ? <p className="small-muted">{ar ? "أنشئ درسًا نصيًا أو أضف فيديو للبدء." : "Créez une leçon texte ou ajoutez une vidéo pour commencer."}</p> : null}
     </section> : null}
 
     {section === "evaluation" && assessments ? <section className="admin-surface admin-editor-section" aria-labelledby="editor-evaluation-title">

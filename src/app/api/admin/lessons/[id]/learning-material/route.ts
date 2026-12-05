@@ -1,10 +1,10 @@
-import { and, eq, max } from "drizzle-orm";
+import { and, count, eq, max } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { parseLessonTranscript } from "@/lib/lesson-transcript";
 import { adminMutationRateLimit, getAdminSessionFor } from "@/server/auth/admin";
 import { db } from "@/server/db";
-import { auditLogs, lessons, lessonQuizQuestions, lessonTranscripts } from "@/server/db/schema";
+import { auditLogs, lessons, lessonFlashcards, lessonQuizQuestions, lessonTranscripts } from "@/server/db/schema";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 
@@ -19,6 +19,13 @@ const schema = z.discriminatedUnion("kind", [
     correctIndex: z.number().int().min(0).max(5),
   }).strict(),
   z.object({ kind: z.literal("withdraw-question"), questionId: z.string().min(1).max(64) }).strict(),
+  z.object({
+    kind: z.literal("flashcard"), cardId: z.string().min(1).max(64).optional(),
+    conceptFr: text(240), conceptAr: text(240), definitionFr: text(1200), definitionAr: text(1200),
+    contextScenarioFr: z.string().trim().max(1200).nullable(),
+    contextScenarioAr: z.string().trim().max(1200).nullable(),
+  }).strict(),
+  z.object({ kind: z.literal("withdraw-flashcard"), cardId: z.string().min(1).max(64) }).strict(),
 ]);
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -52,6 +59,29 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         });
       } else {
         await tx.delete(lessonTranscripts).where(and(eq(lessonTranscripts.lessonId, lessonId), eq(lessonTranscripts.language, input.language)));
+      }
+    } else if (input.kind === "flashcard" || input.kind === "withdraw-flashcard") {
+      const card = and(eq(lessonFlashcards.lessonId, lessonId), eq(lessonFlashcards.id, input.cardId ?? ""));
+      if (input.kind === "withdraw-flashcard") {
+        const rows = await tx.update(lessonFlashcards).set({ isDraft: true }).where(card).returning({ id: lessonFlashcards.id });
+        if (!rows.length) return 404;
+      } else {
+        const fields = {
+          conceptFr: input.conceptFr, conceptAr: input.conceptAr,
+          definitionFr: input.definitionFr, definitionAr: input.definitionAr,
+          contextScenarioFr: input.contextScenarioFr, contextScenarioAr: input.contextScenarioAr, isDraft: false,
+        };
+        if (input.cardId) {
+          const rows = await tx.update(lessonFlashcards).set(fields).where(card).returning({ id: lessonFlashcards.id });
+          if (!rows.length) return 404;
+        } else {
+          const [{ position }] = await tx.select({ position: max(lessonFlashcards.position) })
+            .from(lessonFlashcards).where(eq(lessonFlashcards.lessonId, lessonId));
+          const [{ active }] = await tx.select({ active: count() }).from(lessonFlashcards)
+            .where(and(eq(lessonFlashcards.lessonId, lessonId), eq(lessonFlashcards.isDraft, false)));
+          if (active >= 30) return 409;
+          await tx.insert(lessonFlashcards).values({ lessonId, ...fields, position: (position ?? 0) + 1 });
+        }
       }
     } else if (input.kind === "withdraw-question") {
       const rows = await tx.update(lessonQuizQuestions).set({ isDraft: true })

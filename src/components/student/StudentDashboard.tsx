@@ -232,7 +232,7 @@ export function StudentDashboard({
       </header>
 
       {/* 1.5 DAILY SPACED REPETITION ANCHOR BANNER */}
-      <div className="daily-review-banner bg-gradient-to-r from-blue-50/90 via-indigo-50/60 to-blue-50/90 border border-blue-200/80 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
+      <div id="daily-review" className="daily-review-banner bg-gradient-to-r from-blue-50/90 via-indigo-50/60 to-blue-50/90 border border-blue-200/80 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
         <div className="flex items-center gap-3.5">
           <div className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl bg-[#0056D2] text-white flex items-center justify-center shadow-2xs flex-none">
             <Brain size={22} />

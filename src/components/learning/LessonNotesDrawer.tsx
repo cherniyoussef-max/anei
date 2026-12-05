@@ -70,6 +70,8 @@ export function LessonNotesDrawer({
   useEffect(() => {
     const handleAddNoteEvent = () => {
       const textarea = document.getElementById("new-lesson-note-input");
+      const disclosure = textarea?.closest<HTMLDetailsElement>("details");
+      if (disclosure) disclosure.open = true;
       textarea?.focus();
     };
     window.addEventListener("anei:add-note-shortcut", handleAddNoteEvent);
@@ -209,7 +211,7 @@ export function LessonNotesDrawer({
               <strong dir="ltr" className="font-mono">{formatSeconds(effectiveTime)}</strong>
             </span>
           </span>
-          <span className="text-[11px] text-slate-400 hidden sm:inline">
+          <span className="text-xs text-slate-600 hidden sm:inline">
             {isAr ? "اختصار لوحة المفاتيح: N" : "Raccourci clavier : N"}
           </span>
         </div>
@@ -256,7 +258,7 @@ export function LessonNotesDrawer({
               <button
                 type="button"
                 onClick={() => handleSeek(note.timestampSeconds)}
-                className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#0056D2] hover:bg-[#0056D2] hover:text-white font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                className="font-mono text-xs px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#0056D2] hover:bg-[#0056D2] hover:text-white font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
                 title={isAr ? "الانتقال إلى المقطع" : "Aller à ce passage"}
               >
                 <Play size={10} className="fill-current" />
@@ -278,7 +280,7 @@ export function LessonNotesDrawer({
                 <button
                   type="button"
                   onClick={() => handleDeleteNote(note.id)}
-                  className="p-1 hover:bg-red-50 rounded text-slate-400 hover:text-red-600 transition-colors"
+                  className="p-1 hover:bg-red-50 rounded text-slate-600 hover:text-red-700 transition-colors"
                   aria-label={isAr ? "حذف" : "Supprimer"}
                 >
                   <Trash2 size={13} />

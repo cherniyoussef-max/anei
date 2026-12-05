@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { CheckCircle2, XCircle, RotateCcw, Play, AlertCircle, ArrowRight } from "lucide-react";
 import type { Locale } from "@/types";
@@ -139,6 +140,7 @@ export function LessonValidationQuiz({
       {/* Result Banner if submitted */}
       {result && (
         <div
+          role="status"
           className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
             result.passed
               ? "bg-emerald-50 border-emerald-200 text-emerald-900"
@@ -161,15 +163,17 @@ export function LessonValidationQuiz({
                   ? `النتيجة: ${result.scorePercentage}% (${result.correctCount}/${result.totalQuestions}) — العتبة المطلوبة 80%`
                   : `Score obtenu : ${result.scorePercentage}% (${result.correctCount}/${result.totalQuestions}) — Seuil de maîtrise : 80%`}
               </strong>
-              <p className="text-xs sm:text-sm mt-0.5 opacity-90 leading-relaxed">
-                {result.passed
-                  ? isAr
-                    ? "أظهرت استيعاباً ممتازاً للمفاهيم التشخيصية والبيداغوجية لهذا الدرس."
-                    : "Vous maîtrisez les concepts fondamentaux de cette leçon. Consultez les explications détaillées ci-dessous."
-                  : isAr
-                  ? `المفاهيم التي تحتاج إلى ترسيخ أُضيفت تلقائياً إلى جلستك اليومية للمراجعة المتباعدة (+${result.addedToReviewQueueCount} بطاقة).`
-                  : `Les notions non validées ont été automatiquement ajoutées à votre session de révision quotidienne (+${result.addedToReviewQueueCount} carte(s)).`}
+              <p className="text-sm mt-1 leading-relaxed">
+                {result.correctCount === result.totalQuestions
+                  ? (isAr ? "راجع تفسير الإجابات لتثبيت ما تعلّمته." : "Lisez les explications pour consolider ce que vous avez retenu.")
+                  : (isAr ? "ابدأ بالإجابات التي تحتاج إلى مراجعة. اقرأ التفسير، ثم جرّب مجددًا عندما تكون مستعدًا." : "Commencez par les réponses à revoir. Lisez l’explication, puis réessayez quand vous êtes prêt.")}
               </p>
+              {result.addedToReviewQueueCount > 0 && <p className="mt-2 text-sm">
+                {isAr ? "أُضيفت بطاقات لمراجعتها لاحقًا. " : "Des fiches ont été programmées pour une prochaine révision. "}
+                <Link className="font-semibold underline underline-offset-2" href={`/${locale}/dashboard#daily-review`}>
+                  {isAr ? "فتح المراجعات" : "Voir mes révisions"}
+                </Link>
+              </p>}
             </div>
           </div>
 

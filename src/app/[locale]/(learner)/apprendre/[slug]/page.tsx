@@ -18,6 +18,7 @@ import {
   BookOpen,
   Download,
   Award,
+  Focus,
 } from "lucide-react";
 import { courses as courseTranslations } from "@/lib/data";
 import { isLocale } from "@/lib/i18n";
@@ -26,6 +27,7 @@ import { getLearningCourse } from "@/server/queries/account";
 import { getCourseDiscussion } from "@/server/services/course-discussion";
 import { getCheckpointsForLearner } from "@/server/services/video-checkpoints";
 import { getLessonLearningData } from "@/server/queries/learning-experience";
+import { LessonRecall } from "@/components/learning/LessonRecall";
 import { LessonTranscriptViewer } from "@/components/learning/LessonTranscriptViewer";
 import { LessonTakeawaysSection } from "@/components/learning/LessonTakeawaysSection";
 import { LessonNotesDrawer } from "@/components/learning/LessonNotesDrawer";
@@ -138,10 +140,11 @@ export default async function CourseRoomPage({
   searchParams,
 }: {
   params: Promise<{ locale: string; slug: string }>;
-  searchParams: Promise<{ lesson?: string }>;
+  searchParams: Promise<{ lesson?: string; mode?: string }>;
 }) {
   const { locale, slug } = await params;
-  const { lesson: requestedLessonId } = await searchParams;
+  const { lesson: requestedLessonId, mode } = await searchParams;
+  const focused = mode === "focus";
   if (!isLocale(locale)) notFound();
   const session = await requireUser(locale);
   const data = await getLearningCourse(session.user.id, slug);
@@ -152,7 +155,7 @@ export default async function CourseRoomPage({
     }
     redirect(`/${locale}/dashboard/formations`);
   }
-  const discussion = (await getCourseDiscussion(session.user.id, data.course.id)) ?? [];
+  const discussion = focused ? [] : (await getCourseDiscussion(session.user.id, data.course.id)) ?? [];
 
   const c = labels[locale];
   const ar = locale === "ar";
@@ -171,21 +174,24 @@ export default async function CourseRoomPage({
     (lesson) => !lesson.moduleId || !data.modules.some((courseModule) => courseModule.id === lesson.moduleId)
   );
   const groups = [...modules, ...(ungrouped.length ? [{ module: null, lessons: ungrouped }] : [])];
-  const firstIncomplete = data.lessons.find((lesson) => !progress.get(lesson.id)?.completed) ?? data.lessons[0];
-  const activeLesson = data.lessons.find((lesson) => lesson.id === requestedLessonId) ?? firstIncomplete;
+  const orderedLessons = groups.flatMap(group => group.lessons);
+  const firstIncomplete = orderedLessons.find(lesson => !progress.get(lesson.id)?.completed) ?? orderedLessons[0];
+  const activeLesson = orderedLessons.find(lesson => lesson.id === requestedLessonId) ?? firstIncomplete;
+  const courseUrl = `/${locale}/apprendre/${slug}`;
+  const lessonUrl = (lessonId: string, focus: boolean) => `${courseUrl}?lesson=${lessonId}${focus ? "&mode=focus" : ""}`;
   // Keep the open lesson in the URL when progress refreshes the server view.
   if (activeLesson && requestedLessonId !== activeLesson.id) {
-    redirect(`/${locale}/apprendre/${slug}?lesson=${activeLesson.id}`);
+    redirect(lessonUrl(activeLesson.id, focused));
   }
-  const activeLessonIndex = activeLesson ? data.lessons.findIndex((lesson) => lesson.id === activeLesson.id) : -1;
-  const previousLesson = activeLessonIndex > 0 ? data.lessons[activeLessonIndex - 1] : null;
+  const activeLessonIndex = activeLesson ? orderedLessons.findIndex((lesson) => lesson.id === activeLesson.id) : -1;
+  const previousLesson = activeLessonIndex > 0 ? orderedLessons[activeLessonIndex - 1] : null;
   const nextLesson =
-    activeLessonIndex >= 0 && activeLessonIndex < data.lessons.length - 1 ? data.lessons[activeLessonIndex + 1] : null;
+    activeLessonIndex >= 0 && activeLessonIndex < orderedLessons.length - 1 ? orderedLessons[activeLessonIndex + 1] : null;
   const activeGroup = activeLesson
     ? groups.find((group) => group.lessons.some((lesson) => lesson.id === activeLesson.id))
     : null;
   const activeProgress = activeLesson ? progress.get(activeLesson.id) : null;
-  const lessonHref = (lessonId: string) => `/${locale}/apprendre/${slug}?lesson=${lessonId}#lessons`;
+  const lessonHref = (lessonId: string) => `${lessonUrl(lessonId, focused)}#lessons`;
   const finalAssessments = data.assessments.filter(({ assessment }) => assessment.moduleId === null);
   const firstAssessment = (finalAssessments.find(({ bestAttempt }) => !bestAttempt?.passed) ?? finalAssessments[0])?.assessment;
   const assessmentHref = firstAssessment ? `/${locale}/apprendre/${slug}/quiz/${firstAssessment.id}` : undefined;
@@ -203,6 +209,8 @@ export default async function CourseRoomPage({
     ? await getLessonLearningData(activeLesson.id, session.user.id, locale)
     : null;
   const hasPractice = Boolean(learningData?.quizQuestions.length);
+  const hasRecall = Boolean(learningData?.flashcards.length);
+  const objectives = (ar ? data.course.objectives?.ar : data.course.objectives?.fr) ?? [];
   const hasVideo = Boolean(activeLesson?.videoUrl || activeLesson?.mediaRef);
   const completedLessonsCount = data.lessons.filter((l) => progress.get(l.id)?.completed).length;
   const progressPercent = data.enrollment?.progressPercent ?? 0;
@@ -210,9 +218,10 @@ export default async function CourseRoomPage({
   const hasPublishedAssessments = finalAssessments.length > 0;
   const hasPassedAllAssessments = hasPublishedAssessments && finalAssessments.every((a) => a.bestAttempt?.passed);
   const pendingMandatoryQuiz = allLessonsDone && hasPublishedAssessments && !hasPassedAllAssessments;
+  const NotesContainer = focused ? "details" : "section";
 
   return (
-    <div className="course-room coursera-style">
+    <div className={`course-room coursera-style${focused ? " is-focus-mode" : ""}`}>
       {/* 1. COURSERA MINIMAL TOP BAR */}
       <header className="course-top-strip" id="overview-bar">
         <div className="course-top-strip-left">
@@ -226,6 +235,11 @@ export default async function CourseRoomPage({
           </span>
         </div>
         <div className="course-top-strip-right">
+          {activeLesson && <Link className="course-focus-toggle" scroll={false} href={lessonUrl(activeLesson.id, !focused)}>
+            <Focus size={16} aria-hidden="true" />
+            {focused ? (ar ? "إظهار البرنامج" : en ? "Show course outline" : "Afficher le programme")
+              : (ar ? "وضع التركيز" : en ? "Focus mode" : "Mode concentration")}
+          </Link>}
           <div className="course-top-progress-info">
             <span className="course-top-progress-text">
               {c.lesson} {activeLessonIndex + 1}/{data.lessons.length} • {progressPercent}% {c.completed}
@@ -332,9 +346,10 @@ export default async function CourseRoomPage({
                   </span>}
                 </div>
                 <h1 className="course-lesson-heading">{ar ? activeLesson.titleAr : activeLesson.titleFr}</h1>
-                {(hasVideo || hasPractice) && <nav className="course-lesson-flow" aria-label={ar ? "خطوات الدرس" : en ? "Lesson steps" : "Étapes de la leçon"}>
+                {(hasVideo || hasPractice || hasRecall) && <nav className="course-lesson-flow" aria-label={ar ? "خطوات الدرس" : en ? "Lesson steps" : "Étapes de la leçon"}>
                   {hasVideo && <a href="#lesson-video">{ar ? "شاهد الفيديو" : en ? "Watch the video" : "Regarder la vidéo"}</a>}
                   {learningData?.transcript && <a href="#transcript">{ar ? "النص" : en ? "Transcript" : "Transcription"}</a>}
+                  {hasRecall && <a href="#lesson-recall">{ar ? "استرجع" : en ? "Recall" : "Se rappeler"}</a>}
                   {hasPractice && <a href="#validation-quiz">{ar ? "تدرّب" : en ? "Practice" : "S’exercer"}</a>}
                 </nav>}
               </header>
@@ -394,6 +409,7 @@ export default async function CourseRoomPage({
                   />
                 </details>
               )}
+              {hasRecall && learningData && <LessonRecall cards={learningData.flashcards} locale={locale} />}
               {hasPractice && learningData && (
                 <section className="lesson-practice-section" id="validation-quiz" tabIndex={-1} aria-labelledby="course-validation-quiz-title">
                   <header>
@@ -480,6 +496,7 @@ export default async function CourseRoomPage({
             </div>
           )}
 
+          {!focused && <>
           {/* TABS NAVIGATION (Required by tests: navigation named "Sections de la formation") */}
           <nav
             className="course-room-tabs"
@@ -522,6 +539,10 @@ export default async function CourseRoomPage({
             <div className="course-overview-header">
               <h2 id="course-about-title">{c.about}</h2>
               <p>{description}</p>
+              {objectives.length > 0 && <div className="course-objectives">
+                <h3>{ar ? "ما ستتمكن من فعله" : en ? "What you’ll be able to do" : "Ce que vous saurez faire"}</h3>
+                <ul>{objectives.map((objective, index) => <li key={index}>{objective}</li>)}</ul>
+              </div>}
             </div>
             <div className="course-overview-grid">
               <div className="course-overview-stat">
@@ -572,13 +593,16 @@ export default async function CourseRoomPage({
             </section>
           )}
 
-          {/* TAB SECTION: PERSONAL NOTES */}
+          </>}
+
+          {/* Keep timestamped notes available from the video in both modes. */}
           {learningData && (
-            <section
-              className="course-section-card"
+            <NotesContainer
+              className={focused ? "course-section-card course-focus-notes" : "course-section-card"}
               id="notes"
               aria-labelledby="course-notes-title"
             >
+              {focused ? <summary id="course-notes-title">{ar ? "ملاحظاتي" : en ? "My notes" : "Mes notes"}</summary> :
               <div className="course-overview-header" style={{ marginBottom: 16 }}>
                 <h2 id="course-notes-title">
                   {ar ? "ملاحظاتي الشخصية والتطبيقية" : "Mes notes personnelles & Réflexions"}
@@ -588,16 +612,17 @@ export default async function CourseRoomPage({
                     ? "سجل أفكارك وتطبيقاتك لصفك مع ربطها بتوقيت الفيديو (اضغط N أثناء المشاهدة)."
                     : "Consignez vos observations et stratégies pour votre classe, indexées sur le chrono de la vidéo."}
                 </p>
-              </div>
+              </div>}
               <LessonNotesDrawer
                 lessonId={activeLesson?.id ?? ""}
                 initialNotes={learningData.notes}
                 locale={locale as Locale}
                 lessonTitle={ar ? activeLesson?.titleAr ?? "" : activeLesson?.titleFr ?? ""}
               />
-            </section>
+            </NotesContainer>
           )}
 
+          {!focused && <>
           {/* TAB SECTION: CLASSROOM PRACTICE ACTION */}
           {learningData && learningData.practiceAction && (
             <section
@@ -669,10 +694,11 @@ export default async function CourseRoomPage({
               </div>
             </section>
           ) : null}
+          </>}
         </main>
 
         {/* SIDEBAR SYLLABUS DRAWER (28%) */}
-        <aside className="course-syllabus-drawer" id="programme" aria-labelledby="course-programme-title">
+        {!focused && <aside className="course-syllabus-drawer" id="programme" aria-labelledby="course-programme-title">
           <header className="course-syllabus-header">
             <div>
               <h2 id="course-programme-title">{c.programmeTitle}</h2>
@@ -754,7 +780,7 @@ export default async function CourseRoomPage({
               </div>
             ) : null}
           </div>
-        </aside>
+        </aside>}
       </div>
     </div>
   );

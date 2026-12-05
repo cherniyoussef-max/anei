@@ -140,7 +140,7 @@ export async function POST(request: Request) {
 
     if (!missedQuestionIds.length) return 0;
     const flashcards = await tx.select({ id: lessonFlashcards.id }).from(lessonFlashcards)
-      .where(eq(lessonFlashcards.lessonId, lessonId));
+      .where(and(eq(lessonFlashcards.lessonId, lessonId), eq(lessonFlashcards.isDraft, false)));
     if (!flashcards.length) return 0;
     const tomorrow = new Date();
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);

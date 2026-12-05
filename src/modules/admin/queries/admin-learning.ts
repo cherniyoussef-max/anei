@@ -14,6 +14,9 @@ import {
   learningQuestionOption,
   lessons,
   lessonProgress,
+  lessonFlashcards,
+  lessonQuizQuestions,
+  lessonTranscripts,
   personaMembership,
   user,
   userProfile,
@@ -144,18 +147,23 @@ export const adminLessonCurriculumColumns = {
 };
 
 export async function getAdminCourseCurriculum(courseId: string) {
-  return withLearningCache(`admin:course:${courseId}:curriculum`, async () => {
-    const [modules, lessonRows] = await Promise.all([
-      db.select().from(courseModules).where(eq(courseModules.courseId, courseId)).orderBy(asc(courseModules.position)),
-      db.select(adminLessonCurriculumColumns).from(lessons).where(eq(lessons.courseId, courseId)).orderBy(asc(lessons.position)),
-    ]);
-    return { modules, lessons: lessonRows };
-  });
+  const [modules, lessonRows] = await Promise.all([
+    db.select().from(courseModules).where(eq(courseModules.courseId, courseId)).orderBy(asc(courseModules.position)),
+    db.select(adminLessonCurriculumColumns).from(lessons).where(eq(lessons.courseId, courseId)).orderBy(asc(lessons.position)),
+  ]);
+  return { modules, lessons: lessonRows };
 }
 
-export function invalidateAdminCourseCurriculumCache(courseId: string) {
-  memoryCache.delete(`admin:course:${courseId}:curriculum`);
-  import("@/server/cache/redis").then(({ getRedis }) => getRedis()).then((r) => r?.del(`admin:course:${courseId}:curriculum`)).catch(() => {});
+export async function getAdminLessonCoverage(courseId: string) {
+  return db.select({
+    id: lessons.id,
+    languages: sql<string[]>`array(select distinct transcript.language
+      from ${lessonTranscripts} as transcript where transcript.lesson_id = "lessons"."id" order by transcript.language)`,
+    practiceCount: sql<number>`(select count(*)::int from ${lessonQuizQuestions} as question
+      where question.lesson_id = "lessons"."id" and question.is_draft = false)`,
+    flashcardCount: sql<number>`(select count(*)::int from ${lessonFlashcards} as card
+      where card.lesson_id = "lessons"."id" and card.is_draft = false)`,
+  }).from(lessons).where(eq(lessons.courseId, courseId));
 }
 
 export async function getAdminCourseAssessments(courseId: string) {
