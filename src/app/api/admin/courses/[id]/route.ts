@@ -51,8 +51,8 @@ const patchSchema = z
       .optional(),
     objectives: z
       .object({
-        fr: z.array(z.string().trim().min(1).max(300)).min(1).max(30),
-        ar: z.array(z.string().trim().min(1).max(300)).min(1).max(30),
+        fr: z.array(z.string().trim().min(1).max(300)).max(30),
+        ar: z.array(z.string().trim().min(1).max(300)).max(30),
       })
       .strict()
       .optional(),
@@ -133,6 +133,10 @@ export async function PATCH(
       const [attempt] = await tx.select({ id: learningAttempt.id }).from(learningAttempt)
         .where(eq(learningAttempt.assessmentId, existingAssessment.id)).limit(1);
       if (attempt) return { error: "ASSESSMENT_HAS_ATTEMPTS" } as const;
+    }
+    if (rest.published === true && !current.published) {
+      const objectives = rest.objectives ?? current.objectives;
+      if (!objectives?.fr?.length || !objectives?.ar?.length) return { error: "COURSE_OBJECTIVES_REQUIRED" } as const;
     }
     if (rest.published === true && !finalAssessment) {
       const [question] = existingAssessment?.published ? await tx.select({ id: learningQuestion.id }).from(learningQuestion)

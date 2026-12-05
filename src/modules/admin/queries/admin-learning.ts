@@ -40,6 +40,7 @@ const adminCourseEditorColumns = {
   qualifyingTargetCategory: courses.qualifyingTargetCategory,
   coverImage: courses.coverImage,
   updatedAt: courses.updatedAt,
+  objectives: courses.objectives,
 };
 
 interface LearningCacheEntry<T> {
@@ -191,13 +192,17 @@ export async function getAdminCourseAssessments(courseId: string) {
 }
 
 export async function getAdminCoursePublicationSummary(courseId: string) {
-  const result = await db.execute<{ modules: number; lessons: number; assessments: number }>(sql`
+  const result = await db.execute<{ modules: number; lessons: number; finalQuizReady: boolean }>(sql`
     select
       (select count(*)::int from course_modules where course_id = ${courseId}) as modules,
       (select count(*)::int from lessons where course_id = ${courseId}) as lessons,
-      (select count(*)::int from learning_assessment where course_id = ${courseId}) as assessments
+      exists (
+        select 1 from learning_assessment a
+        where a.course_id = ${courseId} and a.module_id is null and a.published = true
+          and exists (select 1 from learning_question q where q.assessment_id = a.id)
+      ) as "finalQuizReady"
   `);
-  return result.rows[0] ?? { modules: 0, lessons: 0, assessments: 0 };
+  return result.rows[0] ?? { modules: 0, lessons: 0, finalQuizReady: false };
 }
 
 export async function getAdminAssessmentList(limit = 50) {

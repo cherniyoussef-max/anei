@@ -12,6 +12,7 @@ type CourseValues = {
   qualifiesForProfessionalPromotion?: boolean | null;
   qualifyingTargetType?: string | null;
   qualifyingTargetCategory?: string | null;
+  objectives?: { fr?: string[]; ar?: string[] } | null;
   coverImage?: string | null;
 };
 
@@ -29,13 +30,14 @@ export function AdminCourseEditForm({ locale, course }: { locale: Locale; course
     setState("loading");
     const f = new FormData(e.currentTarget);
     const coverImageObjectKey = String(f.get("coverImageObjectKey") || "");
+    const objectiveLines = (name: string) => String(f.get(name) || "").split("\n").map(line => line.trim()).filter(Boolean);
     const payload = {
       titleFr: String(f.get("titleFr")), titleAr: String(f.get("titleAr")),
       summaryFr: String(f.get("summaryFr")), summaryAr: String(f.get("summaryAr")),
       descriptionFr: String(f.get("descriptionFr")), descriptionAr: String(f.get("descriptionAr")),
       category: String(f.get("category")), trainerName: String(f.get("trainerName")),
       durationMinutes: Number(f.get("durationMinutes")), priceMillimes: Math.round(Number(f.get("priceTnd")) * 1000),
-      level: String(f.get("level")), mode: String(f.get("mode")), published: f.get("published") === "on",
+      level: String(f.get("level")), mode: String(f.get("mode")), objectives: { fr: objectiveLines("objectivesFr"), ar: objectiveLines("objectivesAr") },
       qualifiesForProfessionalPromotion: isQualifying,
       qualifyingTargetType: isQualifying ? targetType : null,
       qualifyingTargetCategory: isQualifying ? targetCategory : null,
@@ -44,9 +46,9 @@ export function AdminCourseEditForm({ locale, course }: { locale: Locale; course
       // this key when the admin actually picked a new file.
       ...(coverImageObjectKey ? { coverImageObjectKey } : {}),
     };
-    const res = await fetch(`/api/admin/courses/${course.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-    setState(res.ok ? "done" : "error");
-    if (res.ok) { setDirty(false); router.refresh(); }
+    const res = await fetch(`/api/admin/courses/${course.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch(() => null);
+    setState(res?.ok ? "done" : "error");
+    if (res?.ok) { setDirty(false); router.refresh(); }
   }
 
   return <form id="admin-course-information-form" className="admin-course-form" onSubmit={submit} onChange={() => { setDirty(true); if (state === "done") setState("idle"); }}>
@@ -54,10 +56,14 @@ export function AdminCourseEditForm({ locale, course }: { locale: Locale; course
     <div className="field-row"><label><span>Titre FR</span><input name="titleFr" defaultValue={course.titleFr} required /></label><label><span>العنوان AR</span><input name="titleAr" dir="rtl" defaultValue={course.titleAr} required /></label></div>
     <div className="field-row"><label><span>Résumé FR</span><textarea name="summaryFr" defaultValue={course.summaryFr} maxLength={500} required /></label><label><span>الملخص AR</span><textarea name="summaryAr" dir="rtl" defaultValue={course.summaryAr} maxLength={500} required /></label></div>
     <div className="field-row"><label><span>Description FR</span><textarea name="descriptionFr" rows={5} defaultValue={course.descriptionFr} required /></label><label><span>الوصف AR</span><textarea name="descriptionAr" dir="rtl" rows={5} defaultValue={course.descriptionAr} required /></label></div>
+    <div className="field-row">
+      <label><span>{ar ? "أهداف التعلّم بالفرنسية" : "Objectifs d’apprentissage (FR)"}</span><textarea name="objectivesFr" dir="ltr" rows={4} defaultValue={course.objectives?.fr?.join("\n")} placeholder={ar ? "هدف في كل سطر" : "Un objectif par ligne"} /></label>
+      <label><span>{ar ? "أهداف التعلّم بالعربية" : "Objectifs d’apprentissage (AR)"}</span><textarea name="objectivesAr" dir="rtl" rows={4} defaultValue={course.objectives?.ar?.join("\n")} placeholder={ar ? "هدف في كل سطر" : "Un objectif par ligne"} /></label>
+    </div>
     <div className="admin-form-section-heading"><div><strong>{ar ? "إعدادات العرض" : "Paramètres de l’offre"}</strong><small>{ar ? "حدّد التصنيف والصيغة والسعر والمكوّن." : "Définissez le classement, la modalité, le prix et le formateur."}</small></div></div>
     <div className="field-row"><label><span>{ar ? "الفئة" : "Catégorie"}</span><input name="category" defaultValue={course.category} required /></label><label><span>{ar ? "المدرب" : "Formateur"}</span><input name="trainerName" defaultValue={course.trainerName} required /></label></div>
     <div className="field-row"><label><span>{ar ? "الصيغة" : "Modalité"}</span><select name="mode" defaultValue={course.mode}><option value="online">En ligne</option><option value="hybrid">Hybride</option><option value="onsite">Présentiel</option></select></label><label><span>{ar ? "مستوى الصعوبة" : "Niveau"}</span><select name="level" defaultValue={course.level}><option value="beginner">{ar ? "مبتدئ" : "Débutant"}</option><option value="intermediate">{ar ? "متوسط" : "Intermédiaire"}</option><option value="advanced">{ar ? "متقدم" : "Avancé"}</option></select></label></div>
-    <div className="field-row"><label><span>{ar ? "المدة بالدقائق" : "Durée (minutes)"}</span><input name="durationMinutes" type="number" min="30" defaultValue={course.durationMinutes} required /></label><label><span>{ar ? "السعر بالدينار" : "Prix (TND)"}</span><input name="priceTnd" type="number" min="0" step="0.001" defaultValue={(course.priceMillimes / 1000).toString()} required /></label></div>
+    <div className="field-row"><label><span>{ar ? "المدة بالدقائق" : "Durée (minutes)"}</span><input name="durationMinutes" type="number" min="1" defaultValue={course.durationMinutes} required /></label><label><span>{ar ? "السعر بالدينار" : "Prix (TND)"}</span><input name="priceTnd" type="number" min="0" step="0.001" defaultValue={(course.priceMillimes / 1000).toString()} required /></label></div>
     
     {/* Qualification section */}
     <div style={{ marginTop: 12, marginBottom: 16, padding: 14, background: isQualifying ? "#eff6ff" : "#f8fafc", borderRadius: 8, border: isQualifying ? "1px solid #bfdbfe" : "1px solid #e2e8f0" }}>
@@ -123,7 +129,6 @@ export function AdminCourseEditForm({ locale, course }: { locale: Locale; course
 
     {course.coverImage ? <p className="small-muted">{ar ? "الغلاف الحالي:" : "Couverture actuelle :"} <code className="object-key-preview">{course.coverImage}</code></p> : null}
     <AdminObjectUpload locale={locale} name="coverImageObjectKey" category="course" accept="image/jpeg,image/png,image/webp" labelFr="Remplacer l’image de couverture" labelAr="استبدال صورة الغلاف"/>
-    <label className="checkbox-row"><input name="published" type="checkbox" defaultChecked={course.published} /><span>{ar ? "منشورة" : "Publiée"}</span></label>
     <div className="admin-form-submit-row"><button className="btn btn-primary" disabled={state === "loading"}>{state === "loading" ? (ar ? "جارٍ الحفظ..." : "Enregistrement...") : (ar ? "حفظ التعديلات" : "Enregistrer les modifications")}</button>
     <span aria-live="polite">{state === "done" ? <small className="success-inline">{ar ? "تم الحفظ." : "Modifications enregistrées."}</small> : state === "error" ? <small className="form-error">{ar ? "تعذر الحفظ." : "Échec de l’enregistrement."}</small> : null}</span></div>
   </form>;

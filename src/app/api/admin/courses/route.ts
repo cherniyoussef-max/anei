@@ -79,11 +79,11 @@ const schema = z
       .optional(),
     objectives: z
       .object({
-        fr: z.array(z.string().trim().min(1).max(300)).min(1).max(30),
-        ar: z.array(z.string().trim().min(1).max(300)).min(1).max(30),
+        fr: z.array(z.string().trim().min(1).max(300)).max(30),
+        ar: z.array(z.string().trim().min(1).max(300)).max(30),
       })
       .strict(),
-    finalAssessment: finalAssessmentInputSchema,
+    finalAssessment: finalAssessmentInputSchema.optional(),
   })
   .strict();
 
@@ -103,18 +103,6 @@ export async function POST(request: Request) {
   }
 
   const rawJson = await readLimitedJson(request).catch(() => null);
-
-  // Check QCM presence explicitly
-  if (!rawJson || typeof rawJson !== "object" || !("finalAssessment" in (rawJson as Record<string, unknown>))) {
-    return NextResponse.json(
-      {
-        error: "ASSESSMENT_QCM_REQUIRED",
-        message:
-          "Chaque formation doit obligatoirement inclure un QCM d'évaluation finale chronométré avant d'être enregistrée.",
-      },
-      { status: 400 }
-    );
-  }
 
   const parsed = schema.safeParse(rawJson);
   if (!parsed.success) {
@@ -138,6 +126,14 @@ export async function POST(request: Request) {
     );
   }
 
+  if (parsed.data.published && !parsed.data.finalAssessment) {
+    return NextResponse.json({ error: "ASSESSMENT_QCM_REQUIRED" }, { status: 400 });
+  }
+
+  if (parsed.data.published && (!parsed.data.objectives.fr.length || !parsed.data.objectives.ar.length)) {
+    return NextResponse.json({ error: "COURSE_OBJECTIVES_REQUIRED" }, { status: 400 });
+  }
+
   if (parsed.data.qualifiesForProfessionalPromotion && session.user.role !== "SUPER_ADMIN") {
     return NextResponse.json({ error: "ACCREDITATION_FORBIDDEN" }, { status: 403 });
   }
@@ -155,47 +151,47 @@ export async function POST(request: Request) {
         })
         .returning();
 
-      // 2. Create mandatory final assessment
-      const [assessment] = await tx
-        .insert(learningAssessment)
-        .values({
-          courseId: newCourse.id,
-          titleFr: `Évaluation Finale : ${newCourse.titleFr}`,
-          titleAr: `التقييم النهائي: ${newCourse.titleAr}`,
-          timeLimitSeconds: finalAssessment.timeLimitMinutes * 60,
-          passingScore: finalAssessment.passingScorePercent,
-          maxAttempts: 5,
-          published: true,
-          revealAnswersAfterPass: finalAssessment.revealAnswersAfterPass,
-        })
-        .returning();
-
-      // 3. Create questions and options
-      for (let i = 0; i < finalAssessment.questions.length; i++) {
-        const q = finalAssessment.questions[i];
-        const [question] = await tx
-          .insert(learningQuestion)
+      if (finalAssessment) {
+        const [assessment] = await tx
+          .insert(learningAssessment)
           .values({
-            assessmentId: assessment.id,
-            promptFr: q.questionFr,
-            promptAr: q.questionAr,
-            type: "SINGLE_CHOICE",
-            position: i + 1,
-            points: q.points ?? 1,
-            explanationFr: q.explanationFr ?? null,
-            explanationAr: q.explanationAr ?? null,
+            courseId: newCourse.id,
+            titleFr: `Évaluation Finale : ${newCourse.titleFr}`,
+            titleAr: `التقييم النهائي: ${newCourse.titleAr}`,
+            timeLimitSeconds: finalAssessment.timeLimitMinutes * 60,
+            passingScore: finalAssessment.passingScorePercent,
+            maxAttempts: 5,
+            published: true,
+            revealAnswersAfterPass: finalAssessment.revealAnswersAfterPass,
           })
           .returning();
 
-        for (let j = 0; j < q.options.length; j++) {
-          const opt = q.options[j];
-          await tx.insert(learningQuestionOption).values({
-            questionId: question.id,
-            textFr: opt.textFr,
-            textAr: opt.textAr,
-            position: j + 1,
-            isCorrect: j === q.correctOptionIndex,
-          });
+        for (let i = 0; i < finalAssessment.questions.length; i++) {
+          const q = finalAssessment.questions[i];
+          const [question] = await tx
+            .insert(learningQuestion)
+            .values({
+              assessmentId: assessment.id,
+              promptFr: q.questionFr,
+              promptAr: q.questionAr,
+              type: "SINGLE_CHOICE",
+              position: i + 1,
+              points: q.points ?? 1,
+              explanationFr: q.explanationFr ?? null,
+              explanationAr: q.explanationAr ?? null,
+            })
+            .returning();
+
+          for (let j = 0; j < q.options.length; j++) {
+            const opt = q.options[j];
+            await tx.insert(learningQuestionOption).values({
+              questionId: question.id,
+              textFr: opt.textFr,
+              textAr: opt.textAr,
+              position: j + 1,
+              isCorrect: j === q.correctOptionIndex,
+            });
+          }
         }
       }
 

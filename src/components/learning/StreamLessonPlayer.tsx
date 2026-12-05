@@ -3,22 +3,27 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type Hls from "hls.js";
+import { LessonPlaybackToolbar } from "./LessonPlaybackToolbar";
+import { useLessonVideoControls } from "./useLessonVideoControls";
+import type { TranscriptCue } from "@/lib/lesson-transcript";
 import type { Locale } from "@/types";
 
 type Playback =
   | { status: "loading" | "forbidden" | "unavailable" }
   | { status: "ready"; hlsUrl?: string; iframeUrl?: string; videoUrl?: string };
 
-export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0, initiallyCompleted = false }: {
+export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0, initiallyCompleted = false, transcript }: {
   lessonId: string;
   title: string;
   locale: Locale;
   initialSeconds?: number;
   initiallyCompleted?: boolean;
+  transcript?: { language: string; cues: TranscriptCue[] } | null;
 }) {
   const router = useRouter();
   const ar = locale === "ar";
   const videoRef = useRef<HTMLVideoElement>(null);
+  const controls = useLessonVideoControls(videoRef, transcript);
   const playerRef = useRef<Hls | null>(null);
   const position = useRef(initialSeconds);
   const savedPosition = useRef(initialSeconds);
@@ -155,21 +160,24 @@ export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0
 
   const iframeUrl = playback.iframeUrl;
   return (
-    <div className="space-y-2">
+    <div className="relative space-y-2">
       {fallback || (iframeUrl && !hlsUrl && !playback.videoUrl) ? (
         <iframe src={iframeUrl} title={title} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen className="aspect-video w-full rounded-xl border-0" />
       ) : (
         <video
           ref={videoRef}
+          {...controls.bindings}
+          onClick={event => { if (controls.consumeHoldClick()) event.preventDefault(); }}
           src={hlsUrl ? undefined : playback.videoUrl}
           className="aspect-video w-full rounded-xl bg-slate-900"
           aria-label={title}
           controls
           playsInline
           preload="metadata"
-          onLoadedMetadata={event => { if (position.current > 0) event.currentTarget.currentTime = Math.min(position.current, event.currentTarget.duration || position.current); }}
+          onLoadedMetadata={event => { controls.prepareCaptions(event.currentTarget); if (position.current > 0) event.currentTarget.currentTime = Math.min(position.current, event.currentTarget.duration || position.current); }}
           onTimeUpdate={event => {
             position.current = event.currentTarget.currentTime;
+            window.dispatchEvent(new CustomEvent("anei:video-time-update", { detail: { currentTime: position.current, time: position.current } }));
             if (position.current - savedPosition.current >= 30) void saveProgress(position.current);
           }}
           onPause={event => void saveProgress(event.currentTarget.currentTime)}
@@ -177,6 +185,11 @@ export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0
           onError={() => setFallback(true)}
         />
       )}
+      {!fallback && (hlsUrl || playback.videoUrl) && (
+        <LessonPlaybackToolbar locale={locale} rate={controls.rate} setSpeed={controls.setSpeed} seekBy={controls.seekBy}
+          captions={controls.captionMode} toggleCaptions={transcript ? controls.toggleCaptions : undefined} />
+      )}
+      {controls.holding && <span className="lesson-hold-rate" aria-hidden="true" dir="ltr">1.5×</span>}
       {!fallback && qualities.length > 1 && (
         <label className="inline-flex min-h-11 items-center gap-2 text-sm font-medium">
           {ar ? "جودة الفيديو" : "Qualité vidéo"}

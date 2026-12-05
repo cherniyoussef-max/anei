@@ -23,6 +23,9 @@ import {
   ListOrdered,
   Subtitles,
 } from "lucide-react";
+import { LessonPlaybackToolbar } from "./LessonPlaybackToolbar";
+import { useLessonVideoControls } from "./useLessonVideoControls";
+import type { TranscriptCue } from "@/lib/lesson-transcript";
 import type { Locale } from "@/types";
 import type { LearnerCheckpoint } from "@/server/services/video-checkpoints";
 
@@ -32,8 +35,6 @@ function formatTime(seconds: number) {
   const rest = Math.floor(seconds % 60);
   return `${minutes}:${String(rest).padStart(2, "0")}`;
 }
-
-const PLAYBACK_RATES = [1, 1.25, 1.5, 2, 0.75] as const;
 
 export type PlayerChapter = {
   id: string;
@@ -56,6 +57,8 @@ type Props = {
   previousLessonHref?: string;
   assessmentHref?: string;
   hideMetaBar?: boolean;
+  transcript?: { language: string; cues: TranscriptCue[] } | null;
+  practiceHref?: string;
 };
 
 export function VideoLessonPlayer({
@@ -71,8 +74,12 @@ export function VideoLessonPlayer({
   previousLessonHref,
   assessmentHref,
   hideMetaBar = false,
+  transcript,
+  practiceHref,
 }: Props) {
   const video = useRef<HTMLVideoElement>(null);
+  const controls = useLessonVideoControls(video, transcript);
+  const lastReported = useRef(initialSeconds);
   const container = useRef<HTMLDivElement>(null);
   const hudTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const router = useRouter();
@@ -83,14 +90,15 @@ export function VideoLessonPlayer({
   const [saving, setSaving] = useState(false);
   const [showChaptersMenu, setShowChaptersMenu] = useState(false);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
-  const [captionsEnabled, setCaptionsEnabled] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hudVisible, setHudVisible] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
-  const [playbackRateIndex, setPlaybackRateIndex] = useState(0);
+  const [playbackError, setPlaybackError] = useState(false);
+  const [progressError, setProgressError] = useState(false);
+  const [checkpointError, setCheckpointError] = useState(false);
   const [checkpointState, setCheckpointState] = useState(checkpoints);
   const [quizSelected, setQuizSelected] = useState<string | null>(null);
   const [reflectionText, setReflectionText] = useState("");
@@ -105,7 +113,7 @@ export function VideoLessonPlayer({
   }>({ started: false, queue: [], index: 0, score: 0, total: 0, done: false });
   const [courseComplete, setCourseComplete] = useState<{ certificateCode: string | null } | null>(null);
 
-  const currentRate = PLAYBACK_RATES[playbackRateIndex];
+  const currentRate = controls.rate;
 
   // Save progress to server
   const saveProgress = useCallback(
@@ -132,7 +140,9 @@ export function VideoLessonPlayer({
             courseCompleted?: boolean;
             certificateCode?: string | null;
           };
-          if (result.lessonCompleted || markCompleted) {
+          lastReported.current = Math.max(lastReported.current, watchedSeconds);
+          setProgressError(false);
+          if (result.lessonCompleted) {
             setCompleted(true);
             router.refresh();
           }
@@ -140,7 +150,11 @@ export function VideoLessonPlayer({
             setCourseComplete({ certificateCode: result.certificateCode ?? null });
             confetti({ particleCount: 200, spread: 100, origin: { y: 0.5 } });
           }
+        } else {
+          setProgressError(true);
         }
+      } catch {
+        setProgressError(true);
       } finally {
         setSaving(false);
       }
@@ -151,14 +165,17 @@ export function VideoLessonPlayer({
   const togglePlay = useCallback(() => {
     if (!video.current) return;
     if (video.current.paused) {
-      void video.current.play();
+      void video.current.play().catch(() => setPlaybackError(true));
     } else {
       video.current.pause();
     }
   }, []);
 
   const toggleFullscreen = useCallback(() => {
-    if (!container.current) return;
+    if (!container.current?.requestFullscreen) {
+      (video.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null)?.webkitEnterFullscreen?.();
+      return;
+    }
     if (document.fullscreenElement) {
       void document.exitFullscreen();
     } else {
@@ -171,13 +188,6 @@ export function VideoLessonPlayer({
     video.current.muted = !video.current.muted;
     setIsMuted(video.current.muted);
   }, []);
-
-  function cyclePlaybackRate() {
-    if (!video.current) return;
-    const nextIndex = (playbackRateIndex + 1) % PLAYBACK_RATES.length;
-    setPlaybackRateIndex(nextIndex);
-    video.current.playbackRate = PLAYBACK_RATES[nextIndex];
-  }
 
   const skipTime = useCallback(
     (deltaSeconds: number) => {
@@ -224,15 +234,26 @@ export function VideoLessonPlayer({
     return () => window.removeEventListener("anei:seek-video", handleSeekEvent);
   }, [duration]);
 
+  const toggleCaptionsRef = useRef(controls.toggleCaptions);
+  useEffect(() => { toggleCaptionsRef.current = controls.toggleCaptions; }, [controls.toggleCaptions]);
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const activeEl = document.activeElement;
+      if (!activeEl || !container.current?.contains(activeEl)) return;
+      if (e.key !== "Escape" && activeEl !== container.current) return;
       if (
         activeEl &&
         (activeEl.tagName === "INPUT" ||
           activeEl.tagName === "TEXTAREA" ||
           activeEl.getAttribute("contenteditable") === "true")
       ) {
+        return;
+      }
+
+      if (e.shiftKey && (e.key.toLowerCase() === "n" || e.key.toLowerCase() === "p")) {
+        const href = e.key.toLowerCase() === "n" ? nextLessonHref : previousLessonHref;
+        if (href) { e.preventDefault(); router.push(href); }
         return;
       }
 
@@ -253,7 +274,7 @@ export function VideoLessonPlayer({
         toggleFullscreen();
       } else if (e.key === "c" || e.key === "C") {
         e.preventDefault();
-        setCaptionsEnabled((prev) => !prev);
+        toggleCaptionsRef.current();
       } else if (e.key === "n" || e.key === "N") {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent("anei:add-note-shortcut"));
@@ -268,7 +289,7 @@ export function VideoLessonPlayer({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [skipTime, toggleFullscreen, toggleMute, togglePlay]);
+  }, [nextLessonHref, previousLessonHref, router, skipTime, toggleFullscreen, toggleMute, togglePlay]);
 
   function onSeekBarClick(event: React.MouseEvent<HTMLDivElement>) {
     if (!video.current || !duration) return;
@@ -283,49 +304,25 @@ export function VideoLessonPlayer({
     if (!video.current) return;
     const now = video.current.currentTime;
     setCurrentTime(now);
-    window.dispatchEvent(new CustomEvent("anei:video-time-update", { detail: { time: now } }));
+    window.dispatchEvent(new CustomEvent("anei:video-time-update", { detail: { currentTime: now, time: now } }));
+    if (!saving && !completed && !video.current.seeking && now - lastReported.current >= 15) void saveProgress(now);
   }
 
-  // Fast-forward & complete video action ("Passer la vidéo")
-  async function passVideoAndComplete() {
-    if (saving) return;
-    if (video.current) {
-      video.current.pause();
-      if (duration > 0) {
-        video.current.currentTime = duration;
-        setCurrentTime(duration);
-      }
-    }
-    setCompleted(true);
-    await saveProgress(duration || 100, true);
-
-    // If there are checkpoint questions for this lesson, open the quiz right after the video
-    if (checkpointState.length > 0) {
-      setPostVideo({
-        started: true,
-        queue: checkpointState,
-        index: 0,
-        score: 0,
-        total: checkpointState.filter((cp) => cp.kind === "QUIZ").length,
-        done: false,
-      });
-    } else {
-      confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
-      router.refresh();
-      if (effectiveNextHref) {
-        setTimeout(() => {
-          router.push(effectiveNextHref);
-        }, 400);
-      }
+  function skipVideo() {
+    video.current?.pause();
+    if (practiceHref) {
+      const practice = document.getElementById(practiceHref.slice(1));
+      practice?.focus();
+      practice?.scrollIntoView({ block: "start" });
+    } else if (effectiveNextHref) {
+      router.push(effectiveNextHref);
     }
   }
 
   // When video reaches end naturally: trigger post-video quiz if any, and save completion
   async function onEnded() {
     setIsPlaying(false);
-    await saveProgress(duration || video.current?.currentTime || 0, true);
-    setCompleted(true);
-
+    if (!completed) await saveProgress(duration || video.current?.currentTime || 0, true);
     if (checkpointState.length > 0) {
       setPostVideo({
         started: true,
@@ -346,15 +343,17 @@ export function VideoLessonPlayer({
     const current = postVideo.queue[postVideo.index];
     if (!current || responding) return;
     setResponding(true);
+    setCheckpointError(false);
     const response = await fetch(`/api/lessons/${lessonId}/checkpoints/${current.id}/respond`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    });
-    const body = response.ok
+    }).catch(() => null);
+    const body = response?.ok
       ? ((await response.json().catch(() => null)) as { correct?: boolean | null } | null)
       : null;
     setResponding(false);
+    if (!response?.ok || !body) { setCheckpointError(true); return; }
 
     const delta = current.kind === "QUIZ" && body?.correct ? 1 : 0;
     const nextIndex = postVideo.index + 1;
@@ -365,7 +364,7 @@ export function VideoLessonPlayer({
 
     if (nextIndex >= postVideo.queue.length) {
       setPostVideo((state) => ({ ...state, score: state.score + delta, done: true }));
-      await saveProgress(duration, true);
+      if (!completed) await saveProgress(duration, true);
       confetti({ particleCount: 160, spread: 85, origin: { y: 0.55 } });
     } else {
       setPostVideo((state) => ({ ...state, index: nextIndex, score: state.score + delta }));
@@ -382,46 +381,6 @@ export function VideoLessonPlayer({
     return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
   }, []);
 
-  // Keyboard controls
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      const tag = (event.target as HTMLElement)?.tagName?.toLowerCase();
-      if (tag === "input" || tag === "textarea") return;
-
-      if (event.shiftKey) {
-        const key = event.key.toLowerCase();
-        if (key === "n" && nextLessonHref) {
-          event.preventDefault();
-          router.push(nextLessonHref);
-        }
-        if (key === "p" && previousLessonHref) {
-          event.preventDefault();
-          router.push(previousLessonHref);
-        }
-        return;
-      }
-
-      if (event.code === "Space") {
-        event.preventDefault();
-        togglePlay();
-      } else if (event.code === "ArrowLeft") {
-        event.preventDefault();
-        skipTime(-10);
-      } else if (event.code === "ArrowRight") {
-        event.preventDefault();
-        skipTime(10);
-      } else if (event.code === "KeyM") {
-        event.preventDefault();
-        toggleMute();
-      } else if (event.code === "KeyF") {
-        event.preventDefault();
-        toggleFullscreen();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [nextLessonHref, previousLessonHref, router, togglePlay, skipTime, toggleMute, toggleFullscreen]);
-
   function onContainerMouseMove() {
     setHudVisible(true);
     if (hudTimer.current) clearTimeout(hudTimer.current);
@@ -432,39 +391,47 @@ export function VideoLessonPlayer({
 
   const hudHidden = isFullscreen && !hudVisible && isPlaying;
   const effectiveNextHref = nextLessonHref || assessmentHref;
+  const canSkip = Boolean(practiceHref || nextLessonHref || assessmentHref);
 
   return (
     <div className="lesson-player">
       <div
         ref={container}
+        tabIndex={0}
+        role="group"
+        aria-label={title}
         onMouseMove={onContainerMouseMove}
         onMouseLeave={() => {
           if (isPlaying) setHudVisible(false);
         }}
-        className="relative overflow-hidden rounded-2xl bg-black shadow-lg"
+        className="lesson-video-stage relative overflow-hidden rounded-2xl bg-black"
       >
         <video
           ref={video}
-          className="aspect-video w-full cursor-pointer"
+          {...controls.bindings}
+          className="aspect-video w-full cursor-pointer touch-pan-y"
+          aria-label={title}
+          playsInline
           preload="metadata"
-          poster="/demo/video-poster.svg"
-          onClick={togglePlay}
+          onClick={() => { if (!controls.consumeHoldClick()) togglePlay(); }}
+          onError={() => setPlaybackError(true)}
           onLoadedMetadata={() => {
             if (!video.current) return;
-            setDuration(video.current.duration);
+            if (Number.isFinite(video.current.duration)) setDuration(video.current.duration);
+            controls.prepareCaptions(video.current);
             if (initialSeconds > 0) {
               video.current.currentTime = Math.min(initialSeconds, Math.max(0, video.current.duration - 1));
             }
           }}
           onTimeUpdate={onTimeUpdate}
-          onPlay={() => setIsPlaying(true)}
+          onPlay={() => { setIsPlaying(true); setPlaybackError(false); }}
           onPause={() => {
             setIsPlaying(false);
-            void saveProgress();
+            if (!video.current?.ended && !completed) void saveProgress();
           }}
           onEnded={() => void onEnded()}
         >
-          <source src={videoUrl} type="video/mp4" />
+          <source src={videoUrl} />
           {ar
             ? "المتصفح لا يدعم تشغيل الفيديو."
             : en
@@ -500,67 +467,20 @@ export function VideoLessonPlayer({
               ) : null}
             </div>
 
-            <button
-              type="button"
-              onClick={passVideoAndComplete}
-              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3.5 py-1.5 text-xs font-semibold text-white shadow-md backdrop-blur-md transition hover:bg-[#082D55] hover:border-[#C9913F]"
-              title={
-                ar
-                  ? "تجاوز الفيديو وتأكيد إكمال الدرس والانتقال للاختبار"
-                  : "Passer la vidéo et valider la leçon pour débloquer la suite"
-              }
-            >
-              <FastForward size={14} className="text-[#C9913F]" />
-              <span>
-                {checkpointState.length > 0
-                  ? ar
-                    ? "تجاوز الفيديو إلى الاختبار"
-                    : "Passer au quiz"
-                  : ar
-                  ? "تجاوز الفيديو وإكمال الدرس"
-                  : "Passer la vidéo"}
-              </span>
-            </button>
+            {controls.holding && <span className="lesson-hold-rate" aria-hidden="true" dir="ltr">1.5×</span>}
+            {canSkip && (
+              <button type="button" onClick={skipVideo} className="lesson-video-skip">
+                <FastForward size={15} aria-hidden="true" />
+                {ar ? "تجاوز الفيديو" : en ? "Skip video" : "Passer la vidéo"}
+              </button>
+            )}
           </div>
-        ) : null}
-
-        {/* Post-Video Quiz Panel (Quizzes appear after the video completes) */}
-        {postVideo.started ? (
-          <PostVideoQuizPanel
-            locale={locale}
-            queue={postVideo.queue}
-            index={postVideo.index}
-            score={postVideo.score}
-            total={postVideo.total}
-            done={postVideo.done}
-            responding={responding}
-            quizSelected={quizSelected}
-            onQuizSelect={setQuizSelected}
-            reflectionText={reflectionText}
-            onReflectionChange={setReflectionText}
-            onSubmit={(current) =>
-              respondToPostVideo(
-                current.kind === "QUIZ"
-                  ? { selectedOptionId: quizSelected ?? undefined }
-                  : { responseText: reflectionText }
-              )
-            }
-            onReplayVideo={() => {
-              setPostVideo((prev) => ({ ...prev, started: false }));
-              if (video.current) {
-                video.current.currentTime = 0;
-                void video.current.play();
-              }
-            }}
-            nextHref={effectiveNextHref}
-            hasNextLesson={Boolean(nextLessonHref)}
-          />
         ) : null}
 
         {/* HUD Video Controls Bar */}
         {!postVideo.started ? (
           <div
-            className={`absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-4 pb-3 pt-8 transition-opacity duration-200 ${
+            className={`lesson-video-hud absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-4 pb-3 pt-8 transition-opacity duration-200 ${
               hudHidden ? "pointer-events-none opacity-0" : "opacity-100"
             }`}
           >
@@ -569,6 +489,13 @@ export function VideoLessonPlayer({
               className="group relative flex h-4 w-full cursor-pointer items-center"
               onClick={onSeekBarClick}
               role="slider"
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                  event.preventDefault();
+                  skipTime(event.key === "ArrowLeft" ? -10 : 10);
+                }
+              }}
               aria-valuemin={0}
               aria-valuemax={duration || 0}
               aria-valuenow={currentTime}
@@ -629,7 +556,7 @@ export function VideoLessonPlayer({
                 <button
                   type="button"
                   onClick={() => skipTime(-10)}
-                  className="grid h-8 w-8 place-items-center rounded-full text-white/80 transition hover:bg-white/15 hover:text-white"
+                  className="lesson-hud-extra grid h-8 w-8 place-items-center rounded-full text-white/80 transition hover:bg-white/15 hover:text-white"
                   title={ar ? "رجوع 10 ثوانٍ" : "Reculer de 10s"}
                   aria-label={ar ? "رجوع 10 ثوانٍ" : "Reculer de 10 secondes"}
                 >
@@ -640,7 +567,7 @@ export function VideoLessonPlayer({
                 <button
                   type="button"
                   onClick={() => skipTime(10)}
-                  className="grid h-8 w-8 place-items-center rounded-full text-white/80 transition hover:bg-white/15 hover:text-white"
+                  className="lesson-hud-extra grid h-8 w-8 place-items-center rounded-full text-white/80 transition hover:bg-white/15 hover:text-white"
                   title={ar ? "تقديم 10 ثوانٍ" : "Avancer de 10s"}
                   aria-label={ar ? "تقديم 10 ثوانٍ" : "Avancer de 10 secondes"}
                 >
@@ -729,8 +656,8 @@ export function VideoLessonPlayer({
                 {/* Playback speed */}
                 <button
                   type="button"
-                  onClick={cyclePlaybackRate}
-                  className="rounded-md border border-white/20 px-2 py-0.5 text-xs font-semibold text-white/90 transition hover:bg-white/15"
+                  onClick={() => controls.setSpeed(currentRate === 1.5 ? 1 : 1.5)}
+                  className="lesson-hud-extra rounded-md border border-white/20 px-2 py-0.5 text-xs font-semibold text-white/90 transition hover:bg-white/15"
                   title={ar ? "سرعة التشغيل" : "Vitesse de lecture"}
                 >
                   {currentRate}x
@@ -740,7 +667,7 @@ export function VideoLessonPlayer({
                 <button
                   type="button"
                   onClick={() => void togglePiP()}
-                  className="grid h-8 w-8 place-items-center rounded-full text-white/80 transition hover:bg-white/15 hover:text-white"
+                  className="lesson-hud-extra grid h-8 w-8 place-items-center rounded-full text-white/80 transition hover:bg-white/15 hover:text-white"
                   title={ar ? "صورة داخل صورة" : "Incrustation vidéo (PiP)"}
                   aria-label={ar ? "صورة داخل صورة" : "Incrustation vidéo"}
                 >
@@ -748,39 +675,31 @@ export function VideoLessonPlayer({
                 </button>
 
                 {/* Subtitles / Captions Toggle */}
-                <button
+                {transcript && <button
                   type="button"
-                  onClick={() => setCaptionsEnabled((prev) => !prev)}
-                  className={`grid h-8 w-8 place-items-center rounded-full transition ${
-                    captionsEnabled ? "bg-[#C9913F] text-white" : "text-white/80 hover:bg-white/15 hover:text-white"
+                  onClick={controls.toggleCaptions}
+                  className={`lesson-hud-extra grid h-8 w-8 place-items-center rounded-full transition ${
+                    controls.captionMode ? "bg-[#C9913F] text-white" : "text-white/80 hover:bg-white/15 hover:text-white"
                   }`}
                   title={ar ? "الترجمة والنسخ النصي (C)" : "Sous-titres / Transcription (C)"}
                   aria-label={ar ? "الترجمة" : "Sous-titres"}
-                  aria-pressed={captionsEnabled}
+                  aria-pressed={controls.captionMode}
                 >
                   <Subtitles size={15} />
-                </button>
+                </button>}
 
                 {/* Keyboard Shortcuts Help Button */}
                 <button
                   type="button"
                   onClick={() => setShowShortcutsHelp(true)}
-                  className="grid h-8 w-8 place-items-center rounded-full text-white/80 transition hover:bg-white/15 hover:text-white"
+                  className="lesson-hud-extra grid h-8 w-8 place-items-center rounded-full text-white/80 transition hover:bg-white/15 hover:text-white"
                   title={ar ? "اختصارات لوحة المفاتيح (?)" : "Raccourcis clavier (?)"}
                   aria-label={ar ? "اختصارات لوحة المفاتيح" : "Raccourcis clavier"}
                 >
                   <Keyboard size={15} />
                 </button>
 
-                {/* Quick Pass button inside HUD */}
-                <button
-                  type="button"
-                  onClick={passVideoAndComplete}
-                  className="hidden sm:inline-flex items-center gap-1 rounded-md bg-white/15 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-[#082D55]"
-                >
-                  <FastForward size={12} className="text-[#C9913F]" />
-                  <span>{ar ? "تجاوز" : "Passer"}</span>
-                </button>
+
 
                 {/* Fullscreen */}
                 <button
@@ -859,6 +778,46 @@ export function VideoLessonPlayer({
         )}
       </div>
 
+        {/* Post-Video Quiz Panel (Quizzes appear after the video completes) */}
+        {postVideo.started ? (
+          <PostVideoQuizPanel
+            locale={locale}
+            queue={postVideo.queue}
+            index={postVideo.index}
+            score={postVideo.score}
+            total={postVideo.total}
+            done={postVideo.done}
+            responding={responding}
+            quizSelected={quizSelected}
+            onQuizSelect={setQuizSelected}
+            reflectionText={reflectionText}
+            onReflectionChange={setReflectionText}
+            onSubmit={(current) =>
+              respondToPostVideo(
+                current.kind === "QUIZ"
+                  ? { selectedOptionId: quizSelected ?? undefined }
+                  : { responseText: reflectionText }
+              )
+            }
+            onReplayVideo={() => {
+              setPostVideo((prev) => ({ ...prev, started: false }));
+              if (video.current) {
+                video.current.currentTime = 0;
+                void video.current.play().catch(() => setPlaybackError(true));
+              }
+            }}
+            nextHref={practiceHref || effectiveNextHref}
+            hasNextLesson={Boolean(nextLessonHref)}
+            practiceHref={practiceHref}
+            saveError={checkpointError}
+          />
+        ) : null}
+
+      {!postVideo.started && <LessonPlaybackToolbar locale={locale} rate={currentRate} setSpeed={controls.setSpeed}
+        seekBy={controls.seekBy} captions={controls.captionMode} toggleCaptions={transcript ? controls.toggleCaptions : undefined} />}
+      {playbackError && <p role="alert" className="lesson-playback-message">{ar ? "تعذّر تشغيل الفيديو. أعد تحميل الصفحة للمحاولة." : en ? "The video could not play. Reload the page to retry." : "La vidéo n’a pas pu être lue. Rechargez la page pour réessayer."}</p>}
+      {progressError && <p role="status" className="lesson-playback-message">{ar ? "تعذّر حفظ تقدّمك." : en ? "Progress could not be saved." : "La progression n’a pas pu être enregistrée."}</p>}
+
       {/* Completion Modal */}
       {courseComplete ? (
         <CourseCompletionModal
@@ -891,25 +850,7 @@ export function VideoLessonPlayer({
           </div>
 
           <div className="flex items-center gap-2">
-            {!completed ? (
-              <button
-                type="button"
-                onClick={passVideoAndComplete}
-                disabled={saving}
-                className="inline-flex items-center gap-2 rounded-xl border border-[#082D55] bg-[#082D55] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#061F3D]"
-              >
-                <FastForward size={14} className="text-[#C9913F]" />
-                <span>
-                  {checkpointState.length > 0
-                    ? ar
-                      ? "تجاوز الفيديو إلى الاختبار"
-                      : "Passer au quiz"
-                    : ar
-                    ? "تجاوز الفيديو وإكمال الدرس"
-                    : "Marquer comme terminé"}
-                </span>
-              </button>
-            ) : (
+            {completed ? (
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-emerald-800">
                   <CheckCircle2 size={14} className="text-emerald-600" />
@@ -954,7 +895,7 @@ export function VideoLessonPlayer({
                   </Link>
                 ) : null}
               </div>
-            )}
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -1050,6 +991,8 @@ function PostVideoQuizPanel({
   onReplayVideo,
   nextHref,
   hasNextLesson,
+  practiceHref,
+  saveError,
 }: {
   locale: Locale;
   queue: LearnerCheckpoint[];
@@ -1066,6 +1009,8 @@ function PostVideoQuizPanel({
   onReplayVideo: () => void;
   nextHref?: string;
   hasNextLesson?: boolean;
+  practiceHref?: string;
+  saveError: boolean;
 }) {
   const ar = locale === "ar";
   const en = locale === "en";
@@ -1074,7 +1019,7 @@ function PostVideoQuizPanel({
 
   if (done) {
     return (
-      <div className="absolute inset-0 z-20 grid place-items-center bg-black/85 p-6 text-center backdrop-blur-md">
+      <div className="lesson-checkpoint-panel grid place-items-center bg-[#0b172a] p-4 text-center sm:p-6">
         <div className="max-w-md rounded-3xl border border-white/10 bg-[#082D55]/90 p-8 text-white shadow-2xl">
           <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#C9913F]/20 text-[#C9913F]">
             <CheckCircle2 size={32} />
@@ -1100,7 +1045,7 @@ function PostVideoQuizPanel({
                 className="inline-flex items-center gap-2 rounded-xl border border-[#C9913F] bg-[#C9913F] px-5 py-2.5 text-sm font-semibold text-[#082D55] shadow-lg transition hover:bg-[#e2bd7d]"
               >
                 <span>
-                  {hasNextLesson
+                  {practiceHref ? (ar ? "إلى التدريب" : en ? "Go to practice" : "Passer à l’exercice") : hasNextLesson
                     ? ar
                       ? "الدرس التالي"
                       : "Leçon suivante"
@@ -1129,7 +1074,7 @@ function PostVideoQuizPanel({
   if (!current) return null;
 
   return (
-    <div className="absolute inset-0 z-20 grid place-items-center bg-black/80 p-4 backdrop-blur-md overflow-y-auto">
+    <div className="lesson-checkpoint-panel grid place-items-center bg-[#0b172a] p-4">
       <div className="w-full max-w-lg rounded-2xl border border-[#E7E0D3] bg-[#FCFBF8] p-6 text-start shadow-2xl my-auto">
         <div className="flex items-center justify-between border-b border-[#E7E0D3] pb-3">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F6F1E7] px-3 py-1 text-xs font-semibold text-[#a9752f]">
@@ -1152,6 +1097,7 @@ function PostVideoQuizPanel({
           {ar ? current.promptAr : current.promptFr}
         </p>
 
+        {saveError && <p role="alert" className="text-sm text-red-800">{ar ? "تعذّر حفظ الإجابة. حاول مجددًا." : "La réponse n’a pas été enregistrée. Réessayez."}</p>}
         {current.kind === "QUIZ" ? (
           <div className="mt-4 flex flex-col gap-2">
             {(current.options ?? []).map((option) => (

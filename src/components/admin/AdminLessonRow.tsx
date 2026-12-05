@@ -17,6 +17,7 @@ type LessonRow = {
 export function AdminLessonRow({ locale, courseId, lesson, modules = [] }: { locale: Locale; courseId: string; lesson: LessonRow; modules?: Array<{ id: string; title: string }> }) {
   const ar = locale === "ar";
   const router = useRouter();
+  const [pendingUpload, setPendingUpload] = useState(false);
   const [editing, setEditing] = useState(false);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
   const [position, setPosition] = useState(lesson.position);
@@ -27,6 +28,9 @@ export function AdminLessonRow({ locale, courseId, lesson, modules = [] }: { loc
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const busy = Boolean(event.currentTarget.querySelector('[data-video-upload-busy="true"]'));
+    setPendingUpload(busy);
+    if (busy) return;
     setState("loading");
     const f = new FormData(event.currentTarget);
     const rawProvider = String(f.get("mediaProvider") || "");
@@ -105,6 +109,7 @@ export function AdminLessonRow({ locale, courseId, lesson, modules = [] }: { loc
       <button type="button" className="btn btn-ghost btn-sm" disabled={state === "loading"} onClick={() => move(-1)} aria-label={ar ? "نقل لأعلى" : "Monter"}>↑</button>
       <button type="button" className="btn btn-ghost btn-sm" disabled={state === "loading"} onClick={() => move(1)} aria-label={ar ? "نقل لأسفل" : "Descendre"}>↓</button>
       <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>{ar ? "تعديل" : "Modifier"}</button>
+      <Link className="btn btn-secondary btn-sm" href={`/${locale}/admin/courses/editor/${courseId}/lessons/${lesson.id}/learning`}>{ar ? "النص والتدريب" : "Transcription et QCM"}</Link>
       <Link className="btn btn-ghost btn-sm" href={`/${locale}/admin/courses/editor/${courseId}/lessons/${lesson.id}/checkpoints`}>{ar ? "نقاط التفاعل" : "Checkpoints"}</Link>
       <AdminDeleteButton locale={locale} endpoint={`/api/admin/lessons/${lesson.id}`} confirmMessage={ar ? "هل تريد حذف هذا الدرس؟" : "Supprimer cette leçon ?"} />
       {state === "error" ? <small className="form-error">{ar ? "تعذر التحريك." : "Échec du déplacement."}</small> : null}
@@ -137,13 +142,14 @@ export function AdminLessonRow({ locale, courseId, lesson, modules = [] }: { loc
         />
         <div>
           {lesson.documentUrl ? <p className="small-muted">{ar ? "الوثيقة الحالية:" : "Document actuel :"} <code className="object-key-preview">{lesson.documentUrl}</code></p> : null}
-          <AdminObjectUpload locale={locale} name="documentObjectKey" category="course" accept="application/pdf,text/vtt" labelFr="Remplacer le document / sous-titres" labelAr="استبدال الوثيقة / الترجمة"/>
+          <AdminObjectUpload locale={locale} name="documentObjectKey" category="course" accept="application/pdf" labelFr="Remplacer le document PDF" labelAr="استبدال ملف PDF"/>
         </div>
       </div>
 
       <div className="admin-row-actions">
         <button className="btn btn-primary btn-sm" disabled={state === "loading"}>{ar ? "حفظ" : "Enregistrer"}</button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>{ar ? "إلغاء" : "Annuler"}</button>
+        {pendingUpload && <p role="alert" className="form-error">{ar ? "انتظر اكتمال رفع الفيديو." : "Attendez la fin du transfert avant d’enregistrer."}</p>}
         {state === "error" ? <small className="form-error">{ar ? "تعذر الحفظ." : "Échec de l’enregistrement."}</small> : null}
       </div>
     </form>

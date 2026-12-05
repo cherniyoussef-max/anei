@@ -11,6 +11,7 @@ export function AdminCoursePublicationAction({ locale, courseId, published }: {
 }) {
   const ar = locale === "ar";
   const router = useRouter();
+  const [error, setError] = useState("");
   const [state, setState] = useState<"idle" | "saving" | "error">("idle");
 
   async function updatePublication() {
@@ -18,6 +19,7 @@ export function AdminCoursePublicationAction({ locale, courseId, published }: {
       ? (ar ? "هل تريد إلغاء نشر هذه الدورة؟" : "Dépublier cette formation ?")
       : (ar ? "هل تريد نشر هذه الدورة؟" : "Publier cette formation ?");
     if (!window.confirm(message)) return;
+    setError("");
     setState("saving");
     const response = await fetch(`/api/admin/courses/${courseId}`, {
       method: "PATCH",
@@ -25,13 +27,22 @@ export function AdminCoursePublicationAction({ locale, courseId, published }: {
       body: JSON.stringify({ published: !published }),
     }).catch(() => null);
     setState(response?.ok ? "idle" : "error");
-    if (response?.ok) router.refresh();
+    if (response?.ok) {
+      router.refresh();
+      return;
+    }
+    const result = await response?.json().catch(() => null);
+    const messages: Record<string, string> = {
+      COURSE_OBJECTIVES_REQUIRED: ar ? "أضف أهداف التعلّم باللغتين في تبويب المعلومات." : "Ajoutez des objectifs dans les deux langues dans Informations.",
+      ASSESSMENT_QCM_REQUIRED: ar ? "أنشئ تقييمًا نهائيًا يتضمّن أسئلة، ثم انشره من تبويب التقييم." : "Ajoutez des questions à l’évaluation finale et publiez-la depuis Évaluation.",
+    };
+    setError(messages[result?.error] ?? (ar ? "تعذّر تحديث حالة النشر." : "Impossible de modifier la publication."));
   }
 
   return <span className="admin-publication-action">
     <button type="button" className={published ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"} disabled={state === "saving"} onClick={updatePublication}>
       {state === "saving" ? (ar ? "جارٍ التحديث..." : "Mise à jour...") : published ? (ar ? "إلغاء النشر" : "Dépublier") : (ar ? "نشر" : "Publier")}
     </button>
-    {state === "error" ? <small role="alert" className="form-error">{ar ? "تعذر تحديث حالة النشر." : "Impossible de modifier la publication."}</small> : null}
+    {state === "error" ? <small role="alert" className="form-error">{error}</small> : null}
   </span>;
 }

@@ -447,6 +447,7 @@ export function AdminCloudflareVideoUploader({
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
+  const uploadBusy = ["preparing", "uploading", "processing"].includes(state);
   const effectiveProvider = videoUrl
     ? "internal"
     : provider === "cloudflare_stream" && !mediaRef
@@ -454,7 +455,7 @@ export function AdminCloudflareVideoUploader({
     : provider;
 
   return (
-    <div className="w-full space-y-3 font-[family-name:var(--font-sans)]" dir={ar ? "rtl" : "ltr"}>
+    <div className="w-full space-y-3" dir={ar ? "rtl" : "ltr"} data-video-upload-busy={uploadBusy} aria-busy={uploadBusy}>
       {/* Hidden inputs submitted with the parent HTML form */}
       <input type="hidden" name="mediaProvider" value={effectiveProvider} />
       <input
@@ -476,14 +477,7 @@ export function AdminCloudflareVideoUploader({
 
       {/* Header bar and Provider Tabs */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <label className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-          <span>{ar ? "فيديو الدرس" : "Vidéo de la leçon"}</span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 border border-blue-200">
-            <span className="h-1.5 w-1.5 rounded-full bg-blue-600 animate-pulse" />
-            {ar ? "مشغل فائق الدقة" : "Lecteur HD Multi-Sources"}
-          </span>
-        </label>
-
+        <h3 className="text-sm font-semibold text-slate-900">{ar ? "فيديو الدرس" : "Vidéo de la leçon"}</h3>
         {/* Tab switcher */}
         <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-xs">
           <button
@@ -493,6 +487,8 @@ export function AdminCloudflareVideoUploader({
                 ? "bg-white text-slate-900 shadow-xs border border-slate-200 font-semibold"
                 : "text-slate-600 hover:text-slate-900"
             }`}
+            disabled={uploadBusy}
+            aria-pressed={provider === "cloudflare_stream"}
             onClick={() => setProvider("cloudflare_stream")}
           >
             {ar ? "رفع ملف فيديو" : "Téléverser un fichier"}
@@ -504,6 +500,8 @@ export function AdminCloudflareVideoUploader({
                 ? "bg-white text-slate-900 shadow-xs border border-slate-200 font-semibold"
                 : "text-slate-600 hover:text-slate-900"
             }`}
+            disabled={uploadBusy}
+            aria-pressed={provider === "internal"}
             onClick={() => setProvider("internal")}
           >
             {ar ? "رابط فيديو مباشر" : "URL vidéo directe"}
@@ -515,6 +513,8 @@ export function AdminCloudflareVideoUploader({
                 ? "bg-white text-slate-900 shadow-xs border border-slate-200 font-semibold"
                 : "text-slate-600 hover:text-slate-900"
             }`}
+            disabled={uploadBusy}
+            aria-pressed={provider === "youtube"}
             onClick={() => setProvider("youtube")}
           >
             YouTube
@@ -534,7 +534,6 @@ export function AdminCloudflareVideoUploader({
               }}
               onDragLeave={() => setIsDragOver(false)}
               onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
               className={`relative flex flex-col items-center justify-center p-8 text-center rounded-xl border-2 border-dashed transition-all cursor-pointer ${
                 isDragOver
                   ? "border-blue-600 bg-blue-50/70 scale-[1.01]"
@@ -543,6 +542,7 @@ export function AdminCloudflareVideoUploader({
             >
               <input
                 id={fileInputId}
+                aria-label={ar ? "اختيار ملف فيديو" : "Choisir un fichier vidéo"}
                 ref={fileInputRef}
                 type="file"
                 accept="video/mp4,video/quicktime,video/webm,video/x-matroska,video/x-m4v"
@@ -564,13 +564,14 @@ export function AdminCloudflareVideoUploader({
               </h4>
               <p className="text-xs text-slate-500 max-w-md mb-4 leading-relaxed">
                 {ar
-                  ? "يدعم صيغ MP4, MOV, WebM, MKV للفيديوهات الطويلة حتى 8 ساعات. تشفير تلقائي عالي الدقة بدون إعدادات معقدة."
-                  : "Prend en charge MP4, MOV, WebM, MKV pour les vidéos longues (jusqu'à 8h). Encodage multi-débit automatique sans configuration."}
+                  ? "يوصى بملف MP4. انتظر اكتمال الرفع قبل حفظ الدرس."
+                  : "MP4 recommandé. Attendez la fin du transfert avant d’enregistrer la leçon."}
               </p>
 
               <button
                 type="button"
-                className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-slate-700 border border-slate-300 shadow-xs hover:bg-slate-50 transition"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-slate-700 border border-slate-300 shadow-xs hover:bg-slate-50 transition"
               >
                 <Icon name="book" size={14} />
                 <span>{ar ? "اختيار ملف فيديو من الجهاز" : "Parcourir les fichiers"}</span>
@@ -584,8 +585,8 @@ export function AdminCloudflareVideoUploader({
               <div className="h-8 w-8 animate-spin rounded-full border-3 border-blue-600 border-t-transparent" />
               <p className="text-xs font-semibold text-blue-900">
                 {ar
-                  ? "جارٍ تهيئة جلسة الرفع المباشرة الآمنة إلى Cloudflare..."
-                  : "Initialisation de la session d'envoi direct vers Cloudflare..."}
+                  ? "جارٍ تجهيز رفع الفيديو…"
+                  : "Préparation du téléversement…"}
               </p>
             </div>
           )}
@@ -598,8 +599,8 @@ export function AdminCloudflareVideoUploader({
                   <span className="flex h-2 w-2 rounded-full bg-blue-600 animate-ping" />
                   <span>
                     {ar
-                      ? "المرحلة 1 : جارٍ رفع الفيديو مباشرة إلى السحابة..."
-                      : "Phase 1 : Envoi de la vidéo vers le Cloud..."}
+                      ? "جارٍ رفع الفيديو…"
+                      : "Téléversement de la vidéo…"}
                   </span>
                 </div>
                 <span className="font-mono text-blue-700 font-bold">{uploadPercent}%</span>
@@ -617,9 +618,7 @@ export function AdminCloudflareVideoUploader({
                 <span>
                   {formatBytes(bytesUploaded)} / {formatBytes(totalBytes)}
                 </span>
-                <span>
-                  {ar ? "تجاوز خوادم الاستضافة لسرعة قصوى" : "Transfert direct ultra-rapide"}
-                </span>
+
               </div>
             </div>
           )}

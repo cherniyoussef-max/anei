@@ -22,6 +22,8 @@ interface LessonTranscriptViewerProps {
   onSeek?: (seconds: number) => void;
   locale: Locale;
   lessonTitle: string;
+  language?: string;
+  canSeek?: boolean;
 }
 
 export function LessonTranscriptViewer({
@@ -30,6 +32,8 @@ export function LessonTranscriptViewer({
   onSeek,
   locale,
   lessonTitle,
+  language,
+  canSeek = true,
 }: LessonTranscriptViewerProps) {
   const [internalTime, setInternalTime] = useState(currentTime ?? 0);
   const [search, setSearch] = useState("");
@@ -62,7 +66,7 @@ export function LessonTranscriptViewer({
 
   // Find currently active cue index
   const activeIndex = useMemo(() => {
-    return cues.findIndex((c) => effectiveTime >= c.start && effectiveTime <= c.end + 0.5);
+    return cues.findIndex((c) => effectiveTime >= c.start && effectiveTime < c.end);
   }, [cues, effectiveTime]);
 
   // Filtered cues based on user search
@@ -74,17 +78,18 @@ export function LessonTranscriptViewer({
 
   // Auto-scroll active cue into view smoothly
   useEffect(() => {
-    if (!search && activeCueRef.current && containerRef.current) {
-      activeCueRef.current.scrollIntoView({
-        behavior: "smooth",
-        block: "nearest",
-      });
-    }
+    const list = containerRef.current;
+    const cue = activeCueRef.current;
+    if (search || !list || !cue || list.contains(document.activeElement)) return;
+    const bounds = list.getBoundingClientRect();
+    const row = cue.getBoundingClientRect();
+    if (row.top < bounds.top) list.scrollTop -= bounds.top - row.top;
+    else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom;
   }, [activeIndex, search]);
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     const fullText = cues.map((c) => `[${formatSeconds(c.start)}] ${c.text}`).join("\n");
-    navigator.clipboard.writeText(fullText);
+    try { await navigator.clipboard.writeText(fullText); } catch { return; }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -112,20 +117,21 @@ export function LessonTranscriptViewer({
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden flex flex-col h-[520px]">
+    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col max-h-[440px]">
       {/* Search & Actions Header */}
       <div className="p-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="relative flex-1 min-w-[200px]">
+        <div className="relative flex-1 min-w-[min(100%,12rem)]">
           <Search
             size={16}
             className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
           />
           <input
-            type="text"
+            type="search"
+            aria-label={isAr ? "البحث في النص" : "Rechercher dans la transcription"}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={isAr ? "بحث في التفريغ النصي..." : "Rechercher dans la transcription..."}
-            className="w-full h-9 ps-9 pe-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-hidden focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
+            className="w-full h-11 ps-9 pe-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-hidden focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
           />
         </div>
 
@@ -133,7 +139,7 @@ export function LessonTranscriptViewer({
           <button
             type="button"
             onClick={handleCopy}
-            className="h-8 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-11 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             title={isAr ? "نسخ النص" : "Copier"}
           >
             {copied ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
@@ -142,7 +148,7 @@ export function LessonTranscriptViewer({
           <button
             type="button"
             onClick={handleDownload}
-            className="h-8 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-11 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             title={isAr ? "تحميل النص TXT" : "Télécharger TXT"}
           >
             <Download size={13} />
@@ -154,30 +160,29 @@ export function LessonTranscriptViewer({
       {/* Synchronized Cues List */}
       <div
         ref={containerRef}
-        className="flex-1 overflow-y-auto p-3 space-y-1 scrollbar-thin scroll-smooth"
+        className="min-h-0 flex-1 overflow-y-auto p-3 space-y-1 scrollbar-thin"
+        lang={language}
+        dir={language === "ar" ? "rtl" : "ltr"}
         role="region"
         aria-label={isAr ? "نص الدرس المتزامن" : "Transcription synchronisée"}
       >
-        {filteredCues.map((cue) => {
-          const isCurrent = effectiveTime >= cue.start && effectiveTime <= cue.end + 0.5;
+        {filteredCues.map((cue, index) => {
+          const isCurrent = canSeek && cue === cues[activeIndex];
           return (
             <div
-              key={`${cue.start}-${cue.end}`}
+              key={`${cue.start}-${cue.end}-${index}`}
               ref={isCurrent ? activeCueRef : undefined}
-              onClick={() => handleSeek(cue.start)}
-              className={`group flex items-start gap-3 p-2.5 rounded-xl transition-all cursor-pointer select-text ${
+              className={`group flex items-start gap-3 p-2.5 rounded-xl transition-colors select-text ${
                 isCurrent
                   ? "bg-[#F0F6FF] border-s-4 border-s-[#0056D2] text-[#0A192F] font-medium shadow-2xs"
                   : "hover:bg-slate-50 text-slate-700 border-s-4 border-s-transparent"
               }`}
             >
-              <button
+              {canSeek ? <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleSeek(cue.start);
-                }}
-                className={`flex-none font-mono text-[11px] px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors ${
+                onClick={() => handleSeek(cue.start)}
+                aria-current={isCurrent ? "time" : undefined}
+                className={`flex-none font-mono text-[11px] min-h-11 px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors ${
                   isCurrent
                     ? "bg-[#0056D2] text-white font-bold"
                     : "bg-slate-100 text-slate-600 group-hover:bg-[#E2E8F0] group-hover:text-[#0056D2]"
@@ -186,7 +191,7 @@ export function LessonTranscriptViewer({
               >
                 <Play size={10} className={isCurrent ? "fill-white" : "group-hover:fill-[#0056D2]"} />
                 <span dir="ltr">{formatSeconds(cue.start)}</span>
-              </button>
+              </button> : <span className="text-xs tabular-nums" dir="ltr">{formatSeconds(cue.start)}</span>}
 
               <p className="text-[13px] sm:text-sm leading-relaxed flex-1 mt-0.5">
                 {cue.text}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, XCircle, RotateCcw, Award, Play, AlertCircle, ArrowRight } from "lucide-react";
+import { CheckCircle2, XCircle, RotateCcw, Play, AlertCircle, ArrowRight } from "lucide-react";
 import type { Locale } from "@/types";
 
 export type QuizQuestionItem = {
@@ -111,22 +111,12 @@ export function LessonValidationQuiz({
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-2xs space-y-6">
+    <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-6 space-y-5">
       {/* Quiz Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-[#0056D2] text-white flex items-center justify-center shadow-2xs">
-            <Award size={22} />
-          </div>
-          <div>
-            <span className="text-[11px] font-bold text-[#0056D2] uppercase tracking-wider block">
-              {isAr ? "تحقق فوري من الفهم" : "Quiz de validation formative"}
-            </span>
-            <h3 className="text-base sm:text-lg font-bold text-[#0A192F]">
-              {isAr ? "اختبار التثبيت البيداغوجي" : "Contrôle des connaissances"}
-            </h3>
-          </div>
-        </div>
+        <p className="text-sm font-semibold text-slate-700">
+          {isAr ? `تمت الإجابة عن ${Object.keys(selectedAnswers).length} من ${questions.length}` : `${Object.keys(selectedAnswers).length} sur ${questions.length} réponses`}
+        </p>
 
         {bestAttempt && !result && (
           <div className="text-end">
@@ -259,7 +249,7 @@ export function LessonValidationQuiz({
                     } else if (isChecked && !isThisCorrect) {
                       optionBorder = "border-red-300 bg-red-50 text-red-900";
                     } else {
-                      optionBorder = "border-slate-100 bg-slate-50/50 text-slate-400 opacity-60";
+                      optionBorder = "border-slate-100 bg-slate-50/50 text-slate-600";
                     }
                   } else if (isChecked) {
                     optionBorder = "border-[#0056D2] bg-[#F0F6FF] text-[#0056D2] font-semibold";
@@ -268,7 +258,7 @@ export function LessonValidationQuiz({
                   return (
                     <label
                       key={opt.id}
-                      className={`flex items-center gap-3 p-3 rounded-xl border text-xs sm:text-sm cursor-pointer transition-all select-none ${optionBorder}`}
+                      className={`flex min-h-11 items-center gap-3 p-3 rounded-xl border text-xs sm:text-sm cursor-pointer transition-all select-none ${optionBorder}`}
                     >
                       <input
                         type={question.type === "MULTIPLE_CHOICE" ? "checkbox" : "radio"}

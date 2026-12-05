@@ -173,6 +173,10 @@ export default async function CourseRoomPage({
   const groups = [...modules, ...(ungrouped.length ? [{ module: null, lessons: ungrouped }] : [])];
   const firstIncomplete = data.lessons.find((lesson) => !progress.get(lesson.id)?.completed) ?? data.lessons[0];
   const activeLesson = data.lessons.find((lesson) => lesson.id === requestedLessonId) ?? firstIncomplete;
+  // Keep the open lesson in the URL when progress refreshes the server view.
+  if (activeLesson && requestedLessonId !== activeLesson.id) {
+    redirect(`/${locale}/apprendre/${slug}?lesson=${activeLesson.id}`);
+  }
   const activeLessonIndex = activeLesson ? data.lessons.findIndex((lesson) => lesson.id === activeLesson.id) : -1;
   const previousLesson = activeLessonIndex > 0 ? data.lessons[activeLessonIndex - 1] : null;
   const nextLesson =
@@ -182,7 +186,8 @@ export default async function CourseRoomPage({
     : null;
   const activeProgress = activeLesson ? progress.get(activeLesson.id) : null;
   const lessonHref = (lessonId: string) => `/${locale}/apprendre/${slug}?lesson=${lessonId}#lessons`;
-  const firstAssessment = data.assessments[0]?.assessment;
+  const finalAssessments = data.assessments.filter(({ assessment }) => assessment.moduleId === null);
+  const firstAssessment = (finalAssessments.find(({ bestAttempt }) => !bestAttempt?.passed) ?? finalAssessments[0])?.assessment;
   const assessmentHref = firstAssessment ? `/${locale}/apprendre/${slug}/quiz/${firstAssessment.id}` : undefined;
   const isNativeVideoLesson = Boolean(
     activeLesson &&
@@ -197,11 +202,13 @@ export default async function CourseRoomPage({
   const learningData = activeLesson
     ? await getLessonLearningData(activeLesson.id, session.user.id, locale)
     : null;
+  const hasPractice = Boolean(learningData?.quizQuestions.length);
+  const hasVideo = Boolean(activeLesson?.videoUrl || activeLesson?.mediaRef);
   const completedLessonsCount = data.lessons.filter((l) => progress.get(l.id)?.completed).length;
   const progressPercent = data.enrollment?.progressPercent ?? 0;
   const allLessonsDone = data.lessons.length > 0 && completedLessonsCount === data.lessons.length;
-  const hasPublishedAssessments = data.assessments.length > 0;
-  const hasPassedAllAssessments = hasPublishedAssessments && data.assessments.every((a) => a.bestAttempt?.passed);
+  const hasPublishedAssessments = finalAssessments.length > 0;
+  const hasPassedAllAssessments = hasPublishedAssessments && finalAssessments.every((a) => a.bestAttempt?.passed);
   const pendingMandatoryQuiz = allLessonsDone && hasPublishedAssessments && !hasPassedAllAssessments;
 
   return (
@@ -238,7 +245,7 @@ export default async function CourseRoomPage({
         {/* MAIN STAGE (72%) */}
         <main className="course-main-stage" id="lessons">
           {/* MANDATORY QUIZ CALL-TO-ACTION BANNER */}
-          {pendingMandatoryQuiz && firstAssessment && (
+          {pendingMandatoryQuiz && firstAssessment && !hasPractice && (
             <div
               className="course-mandatory-quiz-banner"
               style={{
@@ -315,8 +322,23 @@ export default async function CourseRoomPage({
 
           {activeLesson ? (
             <article className="course-player-card">
-              {/* VIDEO / MEDIA PLAYER AT TOP */}
-              <div className="course-player-container">
+              <header className="course-lesson-header course-lesson-intro">
+                <div className="course-lesson-header-top">
+                  <span className="course-lesson-module-tag">{activeGroup?.module
+                    ? (ar ? activeGroup.module.titleAr : activeGroup.module.titleFr)
+                    : c.programme} · {c.lesson} {activeLessonIndex + 1}/{data.lessons.length}</span>
+                  {activeLesson.durationSeconds > 0 && <span className="course-lesson-duration-badge">
+                    <Clock size={13} aria-hidden="true" /><span>{Math.ceil(activeLesson.durationSeconds / 60)} {ar ? "د" : "min"}</span>
+                  </span>}
+                </div>
+                <h1 className="course-lesson-heading">{ar ? activeLesson.titleAr : activeLesson.titleFr}</h1>
+                {(hasVideo || hasPractice) && <nav className="course-lesson-flow" aria-label={ar ? "خطوات الدرس" : en ? "Lesson steps" : "Étapes de la leçon"}>
+                  {hasVideo && <a href="#lesson-video">{ar ? "شاهد الفيديو" : en ? "Watch the video" : "Regarder la vidéo"}</a>}
+                  {learningData?.transcript && <a href="#transcript">{ar ? "النص" : en ? "Transcript" : "Transcription"}</a>}
+                  {hasPractice && <a href="#validation-quiz">{ar ? "تدرّب" : en ? "Practice" : "S’exercer"}</a>}
+                </nav>}
+              </header>
+              <div id="lesson-video" className="course-player-container">
                 {activeLesson.mediaProvider === "youtube" && activeLesson.mediaRef ? (
                   <YoutubeLessonPlayer
                     videoId={activeLesson.mediaRef}
@@ -331,9 +353,11 @@ export default async function CourseRoomPage({
                     locale={locale}
                     initialSeconds={activeProgress?.watchedSeconds ?? 0}
                     initiallyCompleted={activeProgress?.completed ?? false}
+                    transcript={learningData?.transcript}
                   />
                 ) : activeLesson.videoUrl ? (
                   <VideoLessonPlayer
+                    key={activeLesson.id}
                     lessonId={activeLesson.id}
                     videoUrl={activeLesson.videoUrl}
                     title={ar ? activeLesson.titleAr : activeLesson.titleFr}
@@ -345,6 +369,8 @@ export default async function CourseRoomPage({
                     nextLessonHref={nextLesson ? lessonHref(nextLesson.id) : undefined}
                     previousLessonHref={previousLesson ? lessonHref(previousLesson.id) : undefined}
                     assessmentHref={assessmentHref}
+                    transcript={learningData?.transcript}
+                    practiceHref={hasPractice ? "#validation-quiz" : undefined}
                     hideMetaBar={true}
                   />
                 ) : (
@@ -354,6 +380,30 @@ export default async function CourseRoomPage({
                   </div>
                 )}
               </div>
+
+              {learningData?.transcript && (
+                <details id="transcript" className="lesson-transcript-disclosure" open>
+                  <summary>{ar ? "النص المزامن" : en ? "Transcript" : "Transcription synchronisée"}{ar && learningData.transcript.language === "fr" ? " · Français" : ""}</summary>
+                  <LessonTranscriptViewer
+                    key={activeLesson.id}
+                    cues={learningData.transcript.cues}
+                    language={learningData.transcript.language}
+                    canSeek={isNativeVideoLesson || activeLesson.mediaProvider === "cloudflare_stream"}
+                    locale={locale}
+                    lessonTitle={ar ? activeLesson.titleAr : activeLesson.titleFr}
+                  />
+                </details>
+              )}
+              {hasPractice && learningData && (
+                <section className="lesson-practice-section" id="validation-quiz" tabIndex={-1} aria-labelledby="course-validation-quiz-title">
+                  <header>
+                    <h2 id="course-validation-quiz-title">{ar ? "تدرّب بعد الفيديو" : en ? "Practice after the video" : "S’exercer après la vidéo"}</h2>
+                    <p>{ar ? "أجب عن الأسئلة وراجع تفسير الإجابات قبل المتابعة. يمكنك إعادة التدريب." : en ? "Answer the questions and read the explanations before moving on. You can try again." : "Répondez aux questions et lisez les explications avant de continuer. Vous pouvez recommencer."}</p>
+                  </header>
+                  <LessonValidationQuiz key={activeLesson.id} lessonId={activeLesson.id}
+                    questions={learningData.quizQuestions} bestAttempt={learningData.bestQuizAttempt} locale={locale} />
+                </section>
+              )}
 
               {/* Lesson completion and navigation */}
               <div className="course-step-action-bar">
@@ -396,27 +446,7 @@ export default async function CourseRoomPage({
                 </div>
               </div>
 
-              {/* LESSON DETAILS HEADER */}
               <div className="course-lesson-header">
-                <div className="course-lesson-header-top">
-                  <span className="course-lesson-module-tag">
-                    {activeGroup?.module
-                      ? ar
-                        ? activeGroup.module.titleAr
-                        : activeGroup.module.titleFr
-                      : c.programme}{" "}
-                    • {c.lesson} {activeLesson.position}
-                  </span>
-                  <span className="course-lesson-duration-badge">
-                    <Clock size={13} />
-                    <span>{Math.max(1, Math.round(activeLesson.durationSeconds / 60))} min</span>
-                  </span>
-                </div>
-
-                <h1 className="course-lesson-heading">
-                  {ar ? activeLesson.titleAr : activeLesson.titleFr}
-                </h1>
-
                 {data.course.slug === "trouble-spectre-autisme-accompagnement-scolaire" ? (
                   <AutismLessonInteractiveContent
                     courseSlug={data.course.slug}
@@ -542,31 +572,6 @@ export default async function CourseRoomPage({
             </section>
           )}
 
-          {/* TAB SECTION: TRANSCRIPT */}
-          {learningData && learningData.transcript && (
-            <section
-              className="course-section-card"
-              id="transcript"
-              aria-labelledby="course-transcript-title"
-            >
-              <div className="course-overview-header" style={{ marginBottom: 16 }}>
-                <h2 id="course-transcript-title">
-                  {ar ? "التفريغ النصي المتزامن" : "Transcription intégrale synchronisée"}
-                </h2>
-                <p>
-                  {ar
-                    ? "ابحث في النص وتنقّل فورياً إلى أي لحظة في الشرح بنقرة واحدة."
-                    : "Recherchez un mot-clé dans l'explication et synchronisez la lecture vidéo en un clic."}
-                </p>
-              </div>
-              <LessonTranscriptViewer
-                cues={learningData.transcript.cues}
-                locale={locale as Locale}
-                lessonTitle={ar ? activeLesson?.titleAr ?? "" : activeLesson?.titleFr ?? ""}
-              />
-            </section>
-          )}
-
           {/* TAB SECTION: PERSONAL NOTES */}
           {learningData && (
             <section
@@ -612,33 +617,6 @@ export default async function CourseRoomPage({
               </div>
               <LessonPracticeAction
                 practiceAction={learningData.practiceAction}
-                locale={locale as Locale}
-              />
-            </section>
-          )}
-
-          {/* TAB SECTION: FORMATIVE VALIDATION QUIZ */}
-          {learningData && learningData.quizQuestions.length > 0 && (
-            <section
-              className="course-section-card"
-              id="validation-quiz"
-              aria-labelledby="course-validation-quiz-title"
-            >
-              <div className="course-overview-header" style={{ marginBottom: 16 }}>
-                <h2 id="course-validation-quiz-title">
-                  {ar ? "اختبار التثبيت والتحقق من الفهم" : "Validation formative des connaissances"}
-                </h2>
-                <p>
-                  {ar
-                    ? "تحقق من تمكنك من المفاهيم الأساسية للدرس (عتبة الإتقان: 80%). تُبرمج المفاهيم غير المؤكدة تلقائياً في مراجعاتك اليومية."
-                    : "Vérifiez votre maîtrise des notions fondamentales (seuil : 80%). Les concepts à renforcer sont automatiquement intégrés à vos révisions espacées."}
-                </p>
-              </div>
-              <LessonValidationQuiz
-                key={activeLesson?.id}
-                lessonId={activeLesson?.id ?? ""}
-                questions={learningData.quizQuestions}
-                bestAttempt={learningData.bestQuizAttempt}
                 locale={locale as Locale}
               />
             </section>

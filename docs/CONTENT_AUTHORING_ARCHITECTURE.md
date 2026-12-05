@@ -20,7 +20,7 @@ Better Auth writes users, provider accounts, sessions and verification records t
 
 | Workflow | HTTP entry points | Stored data |
 | --- | --- | --- |
-| Course create, edit and publish | `POST /api/admin/courses`, `PATCH /api/admin/courses/:id` | `courses` stores bilingual metadata, objectives, pricing, cover references and visibility. Initial course and required final assessment are written in one transaction. |
+| Course create, edit and publish | `POST /api/admin/courses`, `PATCH /api/admin/courses/:id` | `courses` stores bilingual metadata, objectives, pricing, cover references and visibility. A draft can be saved independently. If the request includes a final assessment, the course and its questions are written in one transaction. Publication requires learning objectives in both languages and a published final quiz. |
 | Program and lessons | `/api/admin/modules`, `/api/admin/lessons` and item routes | `course_modules` orders the program. `lessons` stores bilingual teaching content, position, media references and preview status. |
 | Course removal | `DELETE /api/admin/courses/:id` | Courses with enrollments are archived to preserve access and history. The destructive action requires course deletion permission and sudo confirmation. |
 | Library create, edit and remove | `POST /api/admin/resources`, `PATCH/DELETE /api/admin/resources/:id` | `resources` stores the bilingual record and cover/download references. `purchases` records paid entitlements. Removal archives resources with purchase history. |
@@ -42,6 +42,16 @@ Vercel production did not expose Cloudflare Stream configuration names in its ex
 - The course editor creates and edits evaluations through `/api/admin/learning-assessments` and its question and publication routes. `learning_assessment`, `learning_question` and `learning_question_option` hold the assessment settings, prompts and options. Correct-answer flags stay on the server until the assessment’s review policy permits disclosure.
 - `/api/learning/assessments/:id/attempts` handles course evaluation attempts. Server-side scoring writes `learning_attempt` and `learning_answer`. Existing attempts prevent destructive replacement of the final question set.
 - Short lesson practice uses `lesson_quiz_questions` and `learner_quiz_attempts` through `/api/learning/quiz-attempt`. In-video checkpoints and their submitted responses have separate tables. These interactions give learners feedback at different moments and do not share the final exam’s grading model.
+
+## Author a complete lesson sequence
+
+1. Open **Administration → Éditeur de cours** and save the bilingual draft. Add the specific learning objectives under **Informations**.
+2. Under **Leçons**, add a short video that teaches one skill. Use **Téléverser un fichier**, wait for **Vidéo prête**, and save the lesson.
+3. Open **Transcription et QCM** on that lesson. Import a French or Arabic VTT/SRT file or paste timestamped text. Add a short question with an explanation for both languages. You can add a video timestamp the learner can revisit after answering.
+4. Repeat for each video. For example, teach the difference between observation and interpretation, ask learners to select the factual statement, then show how to choose a classroom adaptation. Use the final assessment to ask learners to apply both skills to a new scenario.
+5. In **Évaluation**, add the timed final quiz and publish it. Review the language versions, then publish the course under **Publication**.
+
+The lesson-material endpoint writes transcripts to `lesson_transcripts` and practice questions to `lesson_quiz_questions`. The learner gets searchable text, timestamp navigation and captions on the native player. Touch and hold while a video is playing to preview it at 1.5×. Releasing or scrolling restores the selected speed. Jumping directly to an exercise leaves the existing watch progress in place.
 
 ## Remaining architectural priorities
 

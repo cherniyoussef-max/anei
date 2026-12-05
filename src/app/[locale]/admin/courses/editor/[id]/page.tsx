@@ -89,7 +89,7 @@ export default async function CourseEditorPage({ params, searchParams }: {
 
     {section === "lessons" && curriculum ? <section className="admin-surface admin-editor-section" aria-labelledby="editor-lessons-title">
       <header><div><span>{curriculum.lessons.length} {ar ? "دروس" : "leçons"}</span><h2 id="editor-lessons-title">{labels.lessons}</h2></div><p>{ar ? "أدر المحتوى والوسائط ضمن سياق الوحدة." : "Gérez le contenu et les médias dans le contexte de chaque module."}</p></header>
-      <details className="admin-editor-create-panel"><summary><Icon name="play" size={17}/>{ar ? "إضافة درس" : "Ajouter une leçon"}</summary><AdminLessonForm locale={locale} courses={courseOption} modules={curriculum.modules.map((module) => ({ id: module.id, courseId: module.courseId, title: ar ? module.titleAr : module.titleFr }))}/></details>
+      <details className="admin-editor-create-panel" open={!curriculum.lessons.length}><summary><Icon name="play" size={17}/>{ar ? "إضافة درس" : "Ajouter une leçon"}</summary><AdminLessonForm locale={locale} courses={courseOption} modules={curriculum.modules.map((module) => ({ id: module.id, courseId: module.courseId, title: ar ? module.titleAr : module.titleFr }))}/></details>
       <div className="admin-curriculum-list">{curriculum.lessons.map((lesson) => <AdminLessonRow key={lesson.id} locale={locale} courseId={course.id} lesson={lesson} modules={curriculum.modules.map((module) => ({ id: module.id, title: ar ? module.titleAr : module.titleFr }))}/>)}</div>
       {!curriculum.lessons.length ? <div className="admin-empty-state"><strong>{ar ? "لا توجد دروس بعد" : "Aucune leçon pour le moment"}</strong><p>{ar ? "أضف درساً واربطه بوحدة عند الحاجة." : "Ajoutez une leçon et rattachez-la à un module si nécessaire."}</p></div> : null}
     </section> : null}
@@ -114,10 +114,18 @@ export default async function CourseEditorPage({ params, searchParams }: {
     {section === "publication" && summary ? <section className="admin-surface admin-editor-section" aria-labelledby="editor-publication-title">
       <header><div><span>{ar ? "جاهزية" : "État de préparation"}</span><h2 id="editor-publication-title">{labels.publication}</h2></div><p>{ar ? "راجع العناصر الأساسية قبل إتاحة الدورة للمتعلمين." : "Vérifiez les éléments essentiels avant de rendre la formation accessible."}</p></header>
       <dl className="admin-readiness-list">
+        <div><dt>{ar ? "أهداف التعلّم" : "Objectifs d’apprentissage"}</dt><dd>
+          <Link href={`${base}?section=information`} className="admin-row-link">{course.objectives?.fr?.length && course.objectives?.ar?.length
+            ? (ar ? "موجودة باللغتين" : "Renseignés en FR et AR")
+            : (ar ? "إضافة الأهداف" : "Ajouter les objectifs")}</Link>
+        </dd></div>
         <div><dt>{ar ? "معلومات الدورة" : "Informations"}</dt><dd className="is-complete"><Icon name="check" size={16}/>{ar ? "مكتملة" : "Complètes"}</dd></div>
         <div><dt>{ar ? "الوحدات" : "Modules"}</dt><dd className={summary.modules ? "is-complete" : "is-missing"}>{summary.modules} {ar ? "وحدات" : "modules"}</dd></div>
         <div><dt>{ar ? "الدروس" : "Leçons"}</dt><dd className={summary.lessons ? "is-complete" : "is-missing"}>{summary.lessons} {ar ? "دروس" : "leçons"}</dd></div>
-        <div><dt>{ar ? "التقييم" : "Évaluation"}</dt><dd className={summary.assessments ? "is-complete" : "is-missing"}>{summary.assessments ? (ar ? "مهيأة" : "Configurée") : (ar ? "غير مهيأة" : "Absente")}</dd></div>
+        <div><dt>{ar ? "التقييم النهائي" : "Évaluation finale"}</dt><dd className={summary.finalQuizReady ? "is-complete" : "is-missing"}>
+          <Link className="admin-row-link" href={`${base}?section=evaluation`}>{summary.finalQuizReady
+            ? (ar ? "منشور" : "Publiée") : (ar ? "إعداد التقييم ونشره" : "Configurer et publier")}</Link>
+        </dd></div>
         <div><dt>{ar ? "صورة الغلاف" : "Image de couverture"}</dt><dd className={course.coverImage ? "is-complete" : "is-missing"}>{course.coverImage ? (ar ? "مهيأة" : "Configurée") : (ar ? "غير مهيأة" : "Absente")}</dd></div>
         <div><dt>{ar ? "السعر" : "Prix"}</dt><dd>{course.priceMillimes ? formatMillimes(course.priceMillimes, locale) : (ar ? "مجانية" : "Gratuite")}</dd></div>
         <div><dt>{ar ? "الرؤية" : "Visibilité"}</dt><dd><span className={`admin-status ${course.published ? "is-success" : "is-neutral"}`}>{course.published ? (ar ? "منشورة" : "Publiée") : (ar ? "مسودة" : "Brouillon")}</span></dd></div>

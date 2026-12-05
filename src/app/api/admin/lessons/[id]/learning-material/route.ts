@@ -1,0 +1,88 @@
+import { and, eq, max } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { parseLessonTranscript } from "@/lib/lesson-transcript";
+import { adminMutationRateLimit, getAdminSessionFor } from "@/server/auth/admin";
+import { db } from "@/server/db";
+import { auditLogs, lessons, lessonQuizQuestions, lessonTranscripts } from "@/server/db/schema";
+import { isTrustedMutation } from "@/server/security/origin";
+import { readLimitedJson } from "@/server/security/request-body";
+
+const text = (limit: number) => z.string().trim().min(1).max(limit);
+const schema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("transcript"), language: z.enum(["fr", "ar"]), source: z.string().max(72000).nullable() }).strict(),
+  z.object({
+    kind: z.literal("question"), questionId: z.string().min(1).max(64).optional(),
+    promptFr: text(600), promptAr: text(600), explanationFr: text(1200), explanationAr: text(1200),
+    options: z.array(z.object({ textFr: text(300), textAr: text(300) }).strict()).min(2).max(6),
+    timestampSeconds: z.number().int().min(0).max(86400).nullable().optional(),
+    correctIndex: z.number().int().min(0).max(5),
+  }).strict(),
+  z.object({ kind: z.literal("withdraw-question"), questionId: z.string().min(1).max(64) }).strict(),
+]);
+
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
+  const session = await getAdminSessionFor("courses.update");
+  if (!session) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  const rate = await adminMutationRateLimit(session.user.id);
+  if (!rate.allowed) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });
+  const id = z.string().uuid().safeParse((await params).id);
+  const parsed = schema.safeParse(await readLimitedJson(request, 280000).catch(() => null));
+  if (!id.success || !parsed.success) return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+
+  const lessonId = id.data;
+  const input = parsed.data;
+  let cues: ReturnType<typeof parseLessonTranscript> | null = null;
+  if (input.kind === "transcript" && input.source !== null) {
+    try { cues = parseLessonTranscript(input.source); }
+    catch { return NextResponse.json({ error: "INVALID_TRANSCRIPT" }, { status: 400 }); }
+  }
+  if (input.kind === "question" && input.correctIndex >= input.options.length) {
+    return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+  }
+
+  const status = await db.transaction(async tx => {
+    const [lesson] = await tx.select({ id: lessons.id }).from(lessons).where(eq(lessons.id, lessonId)).for("update");
+    if (!lesson) return 404;
+    if (input.kind === "transcript") {
+      if (cues) {
+        await tx.insert(lessonTranscripts).values({ lessonId, language: input.language, cues }).onConflictDoUpdate({
+          target: [lessonTranscripts.lessonId, lessonTranscripts.language], set: { cues },
+        });
+      } else {
+        await tx.delete(lessonTranscripts).where(and(eq(lessonTranscripts.lessonId, lessonId), eq(lessonTranscripts.language, input.language)));
+      }
+    } else if (input.kind === "withdraw-question") {
+      const rows = await tx.update(lessonQuizQuestions).set({ isDraft: true })
+        .where(and(eq(lessonQuizQuestions.id, input.questionId), eq(lessonQuizQuestions.lessonId, lessonId)))
+        .returning({ id: lessonQuizQuestions.id });
+      if (!rows.length) return 404;
+    } else {
+      const [previous] = input.questionId ? await tx.select().from(lessonQuizQuestions)
+        .where(and(eq(lessonQuizQuestions.id, input.questionId), eq(lessonQuizQuestions.lessonId, lessonId))) : [];
+      if (input.questionId && !previous) return 404;
+      if (previous && previous.type !== "SINGLE_CHOICE") return 409;
+      const options = input.options.map((option, index) => ({ ...option, id: previous?.options[index]?.id ?? crypto.randomUUID() }));
+      const fields = {
+        promptFr: input.promptFr, promptAr: input.promptAr, explanationFr: input.explanationFr,
+        explanationAr: input.explanationAr, type: "SINGLE_CHOICE", options,
+        correctOptionIds: [options[input.correctIndex].id], timestampSeconds: input.timestampSeconds ?? null, isDraft: false,
+      };
+      if (previous) {
+        await tx.update(lessonQuizQuestions).set(fields).where(eq(lessonQuizQuestions.id, previous.id));
+      } else {
+        const [{ position }] = await tx.select({ position: max(lessonQuizQuestions.position) })
+          .from(lessonQuizQuestions).where(eq(lessonQuizQuestions.lessonId, lessonId));
+        if ((position ?? 0) >= 100) return 409;
+        await tx.insert(lessonQuizQuestions).values({ ...fields, lessonId, position: (position ?? 0) + 1 });
+      }
+    }
+    await tx.insert(auditLogs).values({
+      actorUserId: session.user.id, action: `lesson.material.${input.kind}`,
+      entityType: "lesson", entityId: lessonId,
+    });
+    return 200;
+  });
+  return NextResponse.json(status === 200 ? { ok: true } : { error: status === 404 ? "NOT_FOUND" : "CONFLICT" }, { status });
+}
