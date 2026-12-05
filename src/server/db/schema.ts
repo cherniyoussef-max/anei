@@ -2610,7 +2610,7 @@ export const outboxEvent = pgTable(
     index("outbox_event_processing_idx").on(table.status, table.lockedAt),
     index("outbox_event_org_created_idx").on(table.organizationId, table.createdAt),
     check("outbox_event_status_check", sql`${table.status} in ('PENDING','PROCESSING','SUCCEEDED','FAILED')`),
-    check("outbox_event_event_type_check", sql`${table.eventType} in ('WHATSAPP_TEMPLATE_SEND','AUTOMATION_TRIGGER','WHATSAPP_AI_REPLY','BROADCAST_EMAIL_SEND')`),
+    check("outbox_event_event_type_check", sql`${table.eventType} in ('WHATSAPP_TEMPLATE_SEND','AUTOMATION_TRIGGER','WHATSAPP_AI_REPLY','BROADCAST_EMAIL_SEND','CONTACT_EMAIL_SEND')`),
     check("outbox_event_attempts_nonnegative", sql`${table.attempts} >= 0`),
     check("outbox_event_max_attempts_positive", sql`${table.maxAttempts} > 0`),
     check("outbox_event_payload_version_positive", sql`${table.payloadVersion} > 0`),

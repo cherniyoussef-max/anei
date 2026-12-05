@@ -1,117 +1,123 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import type { Locale } from "@/types";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
+import { contactFields, contactLimits, contactSchema, invalidContactFields, type ContactField } from "@/lib/contact-form";
+import type { Locale } from "@/types";
 
 export function ContactForm({ locale }: { locale: Locale }) {
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
-  const ar = locale === "ar";
-  const en = locale === "en";
+  const [sending, setSending] = useState(false);
+  const [receipt, setReceipt] = useState<string>();
+  const [errors, setErrors] = useState<ContactField[]>([]);
+  const [problem, setProblem] = useState("");
+  const requestId = useRef<string>(undefined);
+  const status = useRef<HTMLDivElement>(null);
+
+  const t = (fr: string, ar: string, en: string) => locale === "ar" ? ar : locale === "en" ? en : fr;
+  const labels = {
+    name: t("Nom complet", "الاسم الكامل", "Full name"),
+    email: t("Adresse e-mail", "البريد الإلكتروني", "Email address"),
+    subject: t("Sujet", "الموضوع", "Subject"),
+    message: t("Message", "الرسالة", "Message"),
+  };
+  const validation = {
+    name: t("Saisissez votre nom complet.", "أدخل اسمك الكامل.", "Enter your full name."),
+    email: t("Saisissez une adresse e-mail valide.", "أدخل بريدًا إلكترونيًا صالحًا.", "Enter a valid email address."),
+    subject: t("Indiquez un sujet d’au moins 3 caractères.", "أدخل موضوعًا من 3 أحرف على الأقل.", "Enter a subject of at least 3 characters."),
+    message: t("Ajoutez au moins 10 caractères pour préciser votre demande.", "اكتب 10 أحرف على الأقل لتوضيح طلبك.", "Add at least 10 characters to describe your request."),
+  };
+
+  useEffect(() => {
+    if (receipt || problem || errors.length) status.current?.focus();
+  }, [errors, problem, receipt]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setState("sending");
-    const form = new FormData(event.currentTarget);
-    const payload = { ...Object.fromEntries(form.entries()), locale };
-
-    const response = await fetch("/api/contact", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    }).catch(() => null);
-
-    setState(response?.ok ? "sent" : "error");
+    if (sending) return;
+    setProblem("");
+    const parsed = contactSchema.safeParse({ ...Object.fromEntries(new FormData(event.currentTarget)), locale });
+    if (!parsed.success) {
+      setErrors(invalidContactFields(parsed.error));
+      return;
+    }
+    setErrors([]);
+    setSending(true);
+    requestId.current ??= crypto.randomUUID();
+    try {
+      const response = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...parsed.data, requestId: requestId.current }),
+      });
+      const body = await response.json().catch(() => null);
+      if (response.ok && typeof body?.id === "string") {
+        setReceipt(body.id);
+      } else if (response.status === 429) {
+        setProblem(t("Trop de tentatives. Patientez quelques minutes avant de réessayer.", "محاولات كثيرة. انتظر بضع دقائق ثم حاول مجددًا.", "Too many attempts. Wait a few minutes, then try again."));
+      } else if (response.status === 400 && Array.isArray(body?.fields) && body.fields.length) {
+        setErrors(contactFields.filter(field => body.fields.includes(field)));
+      } else {
+        throw new Error("CONTACT_SUBMISSION_FAILED");
+      }
+    } catch {
+      setProblem(t(
+        "L’enregistrement n’a pas pu être confirmé. Votre texte est conservé, vous pouvez réessayer.",
+        "تعذّر تأكيد تسجيل الرسالة. بقي نصّك محفوظًا في النموذج، ويمكنك المحاولة مجددًا.",
+        "We couldn’t confirm the submission. Your text is still in the form so you can try again.",
+      ));
+    } finally {
+      setSending(false);
+    }
   }
 
-  if (state === "sent") {
-    return (
-      <div className="form-success bg-[#F4F7FA] border border-[#10b981]/30 rounded-2xl p-8 text-center space-y-3">
-        <div className="w-14 h-14 bg-[#10b981]/10 text-[#059669] rounded-full mx-auto flex items-center justify-center font-bold">
-          <Icon name="check" size={28} />
-        </div>
-        <strong className="text-xl font-bold text-slate-900 font-sans block">
-          {ar ? "تم إرسال الرسالة بنجاح" : en ? "Message sent successfully" : "Message transmis avec succès"}
-        </strong>
-        <p className="text-slate-600 text-sm max-w-md mx-auto">
-          {ar
-            ? "شكرًا لتواصلكم. تم إرسال إشعار تلقائي إلى فريق الدعم وتم إرسال تأكيد استلام إلى بريدكم الإلكتروني. سنوافيكم بالرد في غضون 24-48 ساعة عمل."
-            : en
-            ? "Thank you for reaching out. An automatic notification was sent to our support desk and a confirmation receipt was sent to your inbox. We will reply within 24-48 business hours."
-            : "Merci pour votre message. Une notification automatique a été transmise à notre pôle support et un accusé de réception vous a été envoyé par email. Notre équipe vous répondra sous 24 à 48 heures ouvrées."}
-        </p>
-      </div>
-    );
+  if (receipt) return (
+    <div className="anei-contact-receipt" ref={status} tabIndex={-1} role="status">
+      <span className="anei-contact-receipt-icon"><Icon name="check" size={24} aria-hidden="true" /></span>
+      <h3>{t("Votre message a été reçu", "تمّ استلام رسالتك", "We received your message")}</h3>
+      <p>{t("Votre demande est enregistrée auprès de l’équipe ANEI. Gardez cette référence si vous souhaitez faire un suivi.", "سُجّل طلبك لدى فريق الأكاديمية. احتفظ بهذا المرجع إذا أردت متابعة طلبك.", "Your request is recorded with the ANEI team. Keep this reference if you need to follow up.")}</p>
+      <dl><dt>{t("Référence", "المرجع", "Reference")}</dt><dd><bdi>{receipt}</bdi></dd></dl>
+      <Link href={`/${locale}`}>{t("Retour à l’accueil", "العودة إلى الرئيسية", "Back to home")}</Link>
+    </div>
+  );
+
+  function renderField(field: ContactField) {
+    const invalid = errors.includes(field);
+    const id = `contact-${field}`;
+    const errorId = `${id}-error`;
+    const attributes = {
+      id, name: field, required: true, maxLength: contactLimits[field].max,
+      "aria-invalid": invalid || undefined,
+      "aria-describedby": [field === "message" ? "contact-message-hint" : "", invalid ? errorId : ""].filter(Boolean).join(" ") || undefined,
+    };
+    return <div className="anei-contact-field" key={field}>
+      <label htmlFor={id}>{labels[field]}</label>
+      {field === "message" ? <>
+        <p id="contact-message-hint">{t("Précisez votre demande sans inclure de dossier médical ni de données identifiant un enfant.", "وضّح طلبك دون إرفاق ملف طبي أو معلومات تحدّد هوية طفل.", "Describe your request without including medical records or information that identifies a child.")}</p>
+        <textarea {...attributes} rows={5} />
+      </> : <input {...attributes} type={field === "email" ? "email" : "text"}
+        autoComplete={field === "email" ? "email" : field === "name" ? "name" : undefined} dir={field === "email" ? "ltr" : undefined} />}
+      {invalid && <p className="anei-contact-error-text" id={errorId}>{validation[field]}</p>}
+    </div>;
   }
 
   return (
-    <form className="contact-form space-y-4" onSubmit={submit}>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <label className="block">
-          <span className="block text-xs font-bold text-[#1B3A5C] uppercase tracking-wider mb-1.5">
-            {ar ? "الاسم الكامل" : en ? "Full name" : "Nom complet"}
-          </span>
-          <input
-            name="name"
-            required
-            placeholder={ar ? "اسمك الكامل" : en ? "Your name" : "Votre nom complet"}
-            className="w-full px-4 py-2.5 rounded-xl border border-[#E3E8EF] bg-white text-sm text-[#1B3A5C] focus:outline-none focus:ring-2 focus:ring-[#1B3A5C]/20 focus:border-[#1B3A5C] transition-all placeholder:text-slate-400"
-          />
-        </label>
-        <label className="block">
-          <span className="block text-xs font-bold text-[#1B3A5C] uppercase tracking-wider mb-1.5">
-            {ar ? "البريد الإلكتروني" : en ? "Email address" : "Adresse e-mail"}
-          </span>
-          <input
-            name="email"
-            type="email"
-            autoComplete="email"
-            required
-            placeholder={ar ? "example@domaine.tn" : "name@example.com"}
-            className="w-full px-4 py-2.5 rounded-xl border border-[#E3E8EF] bg-white text-sm text-[#1B3A5C] focus:outline-none focus:ring-2 focus:ring-[#1B3A5C]/20 focus:border-[#1B3A5C] transition-all placeholder:text-slate-400"
-          />
-        </label>
-      </div>
-      <label className="block">
-        <span className="block text-xs font-bold text-[#1B3A5C] uppercase tracking-wider mb-1.5">
-          {ar ? "الموضوع" : en ? "Subject" : "Sujet"}
-        </span>
-        <input
-          name="subject"
-          required
-          placeholder={ar ? "كيف يمكننا مساعدتك؟" : en ? "How can we help?" : "Comment pouvons-nous vous aider ?"}
-          className="w-full px-4 py-2.5 rounded-xl border border-[#E3E8EF] bg-white text-sm text-[#1B3A5C] focus:outline-none focus:ring-2 focus:ring-[#1B3A5C]/20 focus:border-[#1B3A5C] transition-all placeholder:text-slate-400"
-        />
-      </label>
-      <label className="block">
-        <span className="block text-xs font-bold text-[#1B3A5C] uppercase tracking-wider mb-1.5">
-          {ar ? "الرسالة" : en ? "Message" : "Message"}
-        </span>
-        <textarea
-          name="message"
-          required
-          rows={5}
-          placeholder={ar ? "اكتب تفاصيل طلبك هنا..." : en ? "Describe your request..." : "Décrivez votre demande avec précision..."}
-          className="w-full px-4 py-2.5 rounded-xl border border-[#E3E8EF] bg-white text-sm text-[#1B3A5C] focus:outline-none focus:ring-2 focus:ring-[#1B3A5C]/20 focus:border-[#1B3A5C] transition-all placeholder:text-slate-400 resize-y"
-        />
-      </label>
-      {state === "error" ? (
-        <small className="block text-rose-700 text-xs font-semibold" role="alert">
-          {ar ? "تعذر الإرسال. حاول مجددًا." : en ? "Unable to send. Please try again." : "Envoi impossible. Réessayez."}
-        </small>
-      ) : null}
-      <button
-        className="inline-flex items-center justify-center gap-2 py-3 px-8 bg-[#1B3A5C] hover:bg-[#24476E] text-white font-bold text-sm rounded-full transition-all shadow-xs active:scale-[0.98] disabled:opacity-70"
-        disabled={state === "sending"}
-        type="submit"
-      >
-        <span>
-          {state === "sending"
-            ? (ar ? "جارٍ الإرسال..." : en ? "Sending..." : "Envoi...")
-            : (ar ? "إرسال الرسالة" : en ? "Send message" : "Envoyer le message")}
-        </span>
-        <Icon name="arrow" size={16} className="directional-icon" />
-      </button>
+    <form className="anei-contact-form" noValidate onSubmit={submit} onChange={() => { requestId.current = undefined; }}>
+      {(problem || errors.length > 0) && (
+        <div className="anei-contact-errors" ref={status} tabIndex={-1} role="alert">
+          <strong>{problem || t("Vérifiez les champs indiqués", "راجع الحقول المشار إليها", "Check the fields below")}</strong>
+          {errors.length > 0 && <ul>{errors.map(field => <li key={field}><a href={`#contact-${field}`}>{validation[field]}</a></li>)}</ul>}
+        </div>
+      )}
+      <fieldset disabled={sending} aria-busy={sending}>
+        <div className="anei-contact-identity">{renderField("name")}{renderField("email")}</div>
+        {renderField("subject")}
+        {renderField("message")}
+        <button className="prototype-primary" type="submit">
+          {sending ? t("Enregistrement…", "جارٍ التسجيل…", "Submitting…") : t("Envoyer le message", "إرسال الرسالة", "Send message")}
+          <Icon name="arrow" size={17} className="directional-icon" aria-hidden="true" />
+        </button>
+      </fieldset>
     </form>
   );
 }

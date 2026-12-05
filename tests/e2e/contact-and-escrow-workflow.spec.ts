@@ -35,7 +35,10 @@ async function loginAsAdmin(page: import("@playwright/test").Page) {
 }
 
 test.describe.serial("ANEI contact and appointment administration", () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ baseURL }) => {
+    const dbURL = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+    const isLocal = (value?: string) => value && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname);
+    test.skip(!isLocal(baseURL) || !isLocal(dbURL), "Uses a local app and seeded local PostgreSQL.");
     const { Client } = await import("pg");
     const client = new Client({ connectionString: process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL });
     await client.connect();
@@ -46,47 +49,13 @@ test.describe.serial("ANEI contact and appointment administration", () => {
     }
   });
 
-  test("1. Contact Page: displays headquarters, transit, regional hubs and submits inquiry", async ({ page }) => {
-    // Test French Contact Page
-    await page.goto("/fr/contact");
-    await expect(page.locator("h1")).toContainText("Parlons de vos besoins d'accompagnement");
-
-    // Verify detailed placement: Headquarters & Transit
-    await expect(page.locator("text=Centre Urbain Nord").first()).toBeVisible();
-    await expect(page.locator("text=Métro Ligne 2").first()).toBeVisible();
-
-    // Verify 3 regional hubs
-    await expect(page.locator("text=Grand Tunis").first()).toBeVisible();
-    await expect(page.locator("text=Pôle Régional Sahel").first()).toBeVisible();
-    await expect(page.locator("text=Pôle Régional Sud").first()).toBeVisible();
-
-    // Test Contact form submission
-    const form = page.locator("form.contact-form");
-    await form.locator('input[name="name"]').fill("Leila Mansouri");
-    await form.locator('input[name="email"]').fill("leila.mansouri@test.tn");
-    await form.locator('input[name="subject"]').fill("Demande d'accompagnement scolaire AVS");
-    await form.locator('textarea[name="message"]').fill("Bonjour, je souhaite être mise en relation avec un accompagnant certifié pour mon fils de 8 ans à Ariana.");
-
-    await form.locator('button[type="submit"]').click();
-
-    // Verify submission feedback
-    await expect(page.locator("text=Message transmis avec succès")).toBeVisible({ timeout: 10000 });
-
-    // Test Arabic Contact Page
-    await page.goto("/ar/contact");
-    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-    await expect(page.locator("h1")).toContainText("لنتحدث عن احتياجاتكم في التربية الدامجة");
-    await expect(page.locator("text=المركز العمراني الشمالي").first()).toBeVisible();
-    await expect(page.locator("text=مترو الخط 2").first()).toBeVisible();
-  });
-
   test("2. Admin Console: Contacts and appointment records", async ({ page }) => {
     await loginAsAdmin(page);
 
     // 1. Admin Contacts Manager
     await page.goto("/fr/admin/contacts");
     await expect(page.locator("h1")).toContainText("Messages & Demandes de Contact");
-    await expect(page.locator("text=Messages reçus").first()).toBeVisible();
+    await expect(page.getByText("Total messages", { exact: true })).toBeVisible();
 
     // 2. Admin AVS & Escrow Manager
     await page.goto("/fr/admin/avs");

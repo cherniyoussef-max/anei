@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
+
+type Delivery = { status: string; error: string | null };
 
 export type ContactMessageItem = {
   id: string;
@@ -12,20 +14,30 @@ export type ContactMessageItem = {
   message: string;
   status: string;
   createdAt: Date | string;
+  notification: Delivery | null;
+  acknowledgment: Delivery | null;
 };
 
 export type AdminContactsManagerProps = {
   locale: Locale;
   initialMessages: ContactMessageItem[];
+  initialSearch: string;
 };
 
-export function AdminContactsManager({ locale, initialMessages }: AdminContactsManagerProps) {
+export function AdminContactsManager({ locale, initialMessages, initialSearch }: AdminContactsManagerProps) {
   const ar = locale === "ar";
   const [messages, setMessages] = useState<ContactMessageItem[]>(initialMessages);
   const [statusFilter, setStatusFilter] = useState<"ALL" | "new" | "read" | "closed">("ALL");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [selectedMessage, setSelectedMessage] = useState<ContactMessageItem | null>(null);
   const [isUpdating, setIsUpdating] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const selectedId = selectedMessage?.id;
+  useEffect(() => {
+    if (selectedId && dialog.current && !dialog.current.open) dialog.current.showModal();
+  }, [selectedId]);
+
 
   // Filter messages
   const filtered = messages.filter((m) => {
@@ -36,7 +48,7 @@ export function AdminContactsManager({ locale, initialMessages }: AdminContactsM
       const matchEmail = m.email.toLowerCase().includes(q);
       const matchSubject = m.subject.toLowerCase().includes(q);
       const matchBody = m.message.toLowerCase().includes(q);
-      if (!matchName && !matchEmail && !matchSubject && !matchBody) return false;
+      if (!matchName && !matchEmail && !matchSubject && !matchBody && !m.id.includes(q)) return false;
     }
     return true;
   });
@@ -60,28 +72,44 @@ export function AdminContactsManager({ locale, initialMessages }: AdminContactsM
         if (selectedMessage?.id === id) {
           setSelectedMessage((prev) => (prev ? { ...prev, status: newStatus } : null));
         }
+      } else {
+        throw new Error("CONTACT_STATUS_FAILED");
       }
     } catch {
-      // ignore
+      setFeedback({ message: ar ? "تعذّر تحديث حالة الرسالة." : "Le statut du message n’a pas pu être modifié.", error: true });
     } finally {
       setIsUpdating(null);
     }
   }
 
-  async function deleteMessage(id: string) {
-    if (!confirm(ar ? "هل أنت متأكد من حذف هذه الرسالة؟" : "Supprimer définitivement ce message ?")) return;
+  async function retryDelivery(id: string) {
     setIsUpdating(id);
+    setFeedback(null);
     try {
-      const res = await fetch(`/api/admin/contacts/${id}`, { method: "DELETE" });
-      if (res.ok) {
-        setMessages((prev) => prev.filter((m) => m.id !== id));
-        if (selectedMessage?.id === id) setSelectedMessage(null);
-      }
+      const response = await fetch(`/api/admin/contacts/${id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "retry-delivery" }),
+      });
+      if (!response.ok) throw new Error("RETRY_FAILED");
+      const { delivery } = await response.json() as { delivery: Array<Delivery & { key: string }> };
+      const getDelivery = (kind: string) => delivery.find(item => item.key === `contact:${id}:${kind}`) ?? null;
+      const patch = { notification: getDelivery("notification"), acknowledgment: getDelivery("acknowledgment") };
+      setMessages(previous => previous.map(message => message.id === id ? { ...message, ...patch } : message));
+      setSelectedMessage(previous => previous?.id === id ? { ...previous, ...patch } : previous);
+      setFeedback({ message: ar ? "تم تحديث حالة البريد." : "Statuts d’envoi mis à jour.", error: false });
     } catch {
-      // ignore
+      setFeedback({ message: ar ? "تعذّرت إعادة المحاولة. حدّث الصفحة." : "Relance indisponible. Actualisez la page.", error: true });
     } finally {
       setIsUpdating(null);
     }
+  }
+
+  function deliveryLabel(delivery: Delivery | null) {
+    if (!delivery) return ar ? "غير متتبّع" : "Non suivi";
+    if (delivery.status === "SUCCEEDED") return ar ? "قبله خادم البريد" : "Accepté par le serveur mail";
+    if (delivery.status === "FAILED") return ar ? "تعذّر الإرسال" : "Échec d’envoi";
+    if (delivery.error) return ar ? "بانتظار إعادة المحاولة" : "Nouvelle tentative prévue";
+    return ar ? "قيد الإرسال" : "En attente d’envoi";
   }
 
   function formatDate(val: Date | string) {
@@ -121,10 +149,11 @@ export function AdminContactsManager({ locale, initialMessages }: AdminContactsM
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-3 items-center justify-between">
         <div className="relative w-full sm:w-80">
           <input
-            type="text"
+            type="search"
+            aria-label={ar ? "البحث في الرسائل" : "Rechercher dans les messages"}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={ar ? "بحث بالاسم، البريد، أو الموضوع..." : "Rechercher par nom, email, objet..."}
+            placeholder={ar ? "بحث بالاسم أو الموضوع أو المرجع…" : "Nom, objet ou référence…"}
             className="w-full text-xs pl-8 pr-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:border-[#082D55]"
           />
           <span className="absolute left-2.5 top-2.5 text-slate-400">
@@ -156,6 +185,8 @@ export function AdminContactsManager({ locale, initialMessages }: AdminContactsM
           ))}
         </div>
       </div>
+
+      {!selectedMessage && feedback && <p role={feedback.error ? "alert" : "status"}>{feedback.message}</p>}
 
       {/* Messages Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -216,6 +247,7 @@ export function AdminContactsManager({ locale, initialMessages }: AdminContactsM
                       <button
                         type="button"
                         onClick={() => {
+                          setFeedback(null);
                           setSelectedMessage(msg);
                           if (msg.status === "new") updateStatus(msg.id, "read");
                         }}
@@ -252,15 +284,6 @@ export function AdminContactsManager({ locale, initialMessages }: AdminContactsM
                           <Icon name="arrow" size={15} />
                         </button>
                       )}
-                      <button
-                        type="button"
-                        disabled={isUpdating === msg.id}
-                        onClick={() => deleteMessage(msg.id)}
-                        className="p-1.5 rounded-md hover:bg-rose-50 text-rose-600"
-                        title={ar ? "حذف" : "Supprimer"}
-                      >
-                        <Icon name="close" size={15} />
-                      </button>
                     </td>
                   </tr>
                 ))}
@@ -272,21 +295,23 @@ export function AdminContactsManager({ locale, initialMessages }: AdminContactsM
 
       {/* Message Modal Detail */}
       {selectedMessage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 text-xs text-slate-800 space-y-4">
+        <dialog ref={dialog} onClose={() => setSelectedMessage(null)} aria-labelledby="contact-admin-message-title"
+          className="m-auto w-[calc(100%-2rem)] max-w-xl max-h-[calc(100dvh-2rem)] overflow-auto rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-800 backdrop:bg-slate-950/60">
+          <div className="space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <span className="text-[10px] uppercase font-bold tracking-wider text-[#a66f24]">
                   {ar ? "تفاصيل الرسالة" : "Détails du message reçu"}
                 </span>
-                <h3 className="text-base font-bold text-[#082D55] mt-0.5">
+                <h3 id="contact-admin-message-title" className="text-base font-bold text-[#082D55] mt-0.5 break-words">
                   {selectedMessage.subject}
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedMessage(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                onClick={() => dialog.current?.close()}
+                aria-label={ar ? "إغلاق" : "Fermer les détails"}
+                className="min-h-11 min-w-11 rounded-lg text-slate-600 hover:bg-slate-100"
               >
                 <Icon name="close" size={18} />
               </button>
@@ -316,7 +341,21 @@ export function AdminContactsManager({ locale, initialMessages }: AdminContactsM
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+            <section className="space-y-2 border-t border-slate-200 pt-3" aria-label={ar ? "متابعة البريد" : "Suivi des e-mails"}>
+              <p>{ar ? "المرجع" : "Référence"} <bdi className="font-mono break-all">{selectedMessage.id}</bdi></p>
+              <dl className="grid gap-2 sm:grid-cols-2">
+                <div><dt>{ar ? "إشعار الفريق" : "Notification à l’équipe"}</dt><dd className="font-semibold">{deliveryLabel(selectedMessage.notification)}</dd></div>
+                <div><dt>{ar ? "إشعار الاستلام" : "Accusé de réception"}</dt><dd className="font-semibold">{deliveryLabel(selectedMessage.acknowledgment)}</dd></div>
+              </dl>
+              {[selectedMessage.notification, selectedMessage.acknowledgment].some(item => item?.error && ["PENDING", "FAILED"].includes(item.status)) && (
+                <button className="btn btn-secondary btn-sm" type="button" disabled={isUpdating === selectedMessage.id} onClick={() => retryDelivery(selectedMessage.id)}>
+                  {ar ? "إعادة محاولة الإرسال" : "Relancer les e-mails en échec"}
+                </button>
+              )}
+              {feedback && <p role={feedback.error ? "alert" : "status"}>{feedback.message}</p>}
+            </section>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
               <div className="flex items-center gap-2">
                 {selectedMessage.status !== "closed" ? (
                   <button
@@ -348,7 +387,7 @@ export function AdminContactsManager({ locale, initialMessages }: AdminContactsM
                 </a>
                 <button
                   type="button"
-                  onClick={() => setSelectedMessage(null)}
+                  onClick={() => dialog.current?.close()}
                   className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold"
                 >
                   {ar ? "إغلاق" : "Fermer"}
@@ -356,7 +395,7 @@ export function AdminContactsManager({ locale, initialMessages }: AdminContactsM
               </div>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

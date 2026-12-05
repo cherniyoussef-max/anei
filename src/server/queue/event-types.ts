@@ -7,7 +7,7 @@ import { z } from "zod";
  * name in the database — the worker only ever dispatches through this fixed
  * registry (src/server/queue/worker-engine.ts).
  */
-export const outboxEventTypes = ["WHATSAPP_TEMPLATE_SEND", "AUTOMATION_TRIGGER", "WHATSAPP_AI_REPLY"] as const;
+export const outboxEventTypes = ["WHATSAPP_TEMPLATE_SEND", "AUTOMATION_TRIGGER", "WHATSAPP_AI_REPLY", "CONTACT_EMAIL_SEND"] as const;
 export type OutboxEventType = (typeof outboxEventTypes)[number];
 
 export function isOutboxEventType(value: string): value is OutboxEventType {
@@ -38,7 +38,15 @@ export type AutomationTriggerPayload = z.infer<typeof automationTriggerPayloadSc
 export const whatsappAiReplyPayloadSchema = z.object({ inboundMessageId: z.string().uuid() }).strict();
 export type WhatsAppAiReplyPayload = z.infer<typeof whatsappAiReplyPayloadSchema>;
 
+export const contactEmailPayloadSchema = z.object({
+  messageId: z.string().uuid(),
+  kind: z.enum(["notification", "acknowledgment"]),
+  locale: z.enum(["fr", "ar", "en"]),
+}).strict();
+export type ContactEmailPayload = z.infer<typeof contactEmailPayloadSchema>;
+
 type OutboxPayloadMap = {
+  CONTACT_EMAIL_SEND: ContactEmailPayload;
   WHATSAPP_TEMPLATE_SEND: WhatsAppTemplateSendPayload;
   AUTOMATION_TRIGGER: AutomationTriggerPayload;
   WHATSAPP_AI_REPLY: WhatsAppAiReplyPayload;
@@ -52,6 +60,10 @@ export function parseOutboxPayload<T extends OutboxEventType>(eventType: T, raw:
   }
   if (eventType === "WHATSAPP_AI_REPLY") {
     const parsed = whatsappAiReplyPayloadSchema.safeParse(raw);
+    return (parsed.success ? parsed.data : null) as OutboxPayloadMap[T] | null;
+  }
+  if (eventType === "CONTACT_EMAIL_SEND") {
+    const parsed = contactEmailPayloadSchema.safeParse(raw);
     return (parsed.success ? parsed.data : null) as OutboxPayloadMap[T] | null;
   }
   const parsed = automationTriggerPayloadSchema.safeParse(raw);

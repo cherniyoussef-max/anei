@@ -1,0 +1,71 @@
+.anei-contact {
+  max-inline-size: var(--prototype-shell);
+  margin-inline: auto;
+  padding: clamp(1.5rem, 4vw, 3.5rem) var(--prototype-space) clamp(2.5rem, 6vw, 5.5rem);
+  color: var(--prototype-ink);
+}
+.anei-contact-intro { margin-block-end: clamp(1.5rem, 3vw, 2.5rem); }
+.anei-contact-breadcrumb { display: flex; gap: .65rem; align-items: center; margin-block-end: 1.25rem; font-size: .875rem; }
+.anei-contact-breadcrumb a { color: var(--prototype-muted); }
+.anei-contact-intro h1 {
+  color: var(--prototype-ink);
+  font: 700 clamp(2.15rem, 5vw, 3.75rem) / 1.12 var(--prototype-display);
+  margin: 0;
+  text-wrap: balance;
+}
+.anei-contact-intro p { max-inline-size: 60ch; margin: .75rem 0 0; color: var(--prototype-muted); }
+.anei-contact-layout { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); align-items: start; gap: clamp(1.25rem, 3vw, 2.5rem); }
+.anei-contact-form-panel { padding: clamp(1rem, 3vw, 2rem); background: white; border: 1px solid var(--prototype-line); border-radius: 12px; }
+.anei-contact :is(h2, h3) { color: var(--prototype-ink); margin: 0; }
+.anei-contact :is(.anei-contact-form-panel, .anei-contact-aside) h2 { font-size: 1.22rem; }
+.anei-contact-form-panel header p { margin: .35rem 0 1.5rem; color: var(--prototype-muted); }
+.anei-contact-form {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  display: block;
+}
+.anei-contact-form fieldset { display: grid; gap: 1.1rem; padding: 0; border: 0; margin: 0; min-inline-size: 0; }
+.anei-contact-identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.anei-contact-field { display: grid; gap: .35rem; min-inline-size: 0; scroll-margin-block-start: 7rem; }
+.anei-contact-field label { color: var(--prototype-ink); font-size: .875rem; font-weight: 650; }
+.anei-contact-field :is(input, textarea) {
+  inline-size: 100%;
+  min-block-size: 48px;
+  padding: .65rem .8rem;
+  border: 1px solid color-mix(in srgb, var(--prototype-muted) 68%, white);
+  border-radius: 8px;
+  background: white;
+  color: var(--prototype-ink);
+  font: inherit;
+  scroll-margin-block-start: 7rem;
+}
+.anei-contact-field textarea { resize: vertical; }
+.anei-contact-field [aria-invalid=true] { border-color: var(--contact-error, #b91c1c); }
+.anei-contact-field p { margin: 0; color: var(--prototype-muted); font-size: .875rem; }
+.anei-contact-form button { justify-self: start; cursor: pointer; }
+.anei-contact-form button:disabled { opacity: .7; cursor: wait; }
+.anei-contact-errors { padding: .85rem 1rem; margin-block-end: 1rem; border: 1px solid currentColor; border-inline-start-width: 4px; border-radius: 8px; }
+.anei-contact-errors ul { padding-inline-start: 1.25rem; margin-block: .4rem 0; }
+.anei-contact :is(.anei-contact-errors, .anei-contact-error-text) { color: var(--contact-error, #b91c1c); }
+.anei-contact-receipt { display: grid; gap: .85rem; padding: 1rem; border: 1px solid var(--prototype-line); border-radius: 12px; overflow-wrap: anywhere; }
+.anei-contact-receipt p, .anei-contact-receipt dl { margin: 0; }
+.anei-contact-receipt dd { margin: .2rem 0 0; font-weight: 650; }
+.anei-contact-receipt-icon { display: grid; place-items: center; inline-size: 44px; block-size: 44px; color: #14765a; background: var(--prototype-paper); border-radius: 8px; }
+.anei-contact :is(a, button, input, textarea, [tabindex="-1"]):focus-visible { outline-offset: 3px; }
+.anei-contact :is(.anei-contact-receipt, .anei-contact-errors) a { text-decoration: underline; text-underline-offset: .2em; }
+.anei-contact-aside { border-block-start: 3px solid var(--prototype-ink); padding-block: 1.1rem; min-inline-size: 0; }
+.anei-contact-details { display: grid; list-style: none; padding: 0; margin: .6rem 0 1.2rem; }
+.anei-contact-details li { display: flex; gap: .75rem; padding-block: .9rem; border-block-end: 1px solid var(--prototype-line); }
+.anei-contact-details li > svg { flex: none; color: var(--prototype-gold); margin-block-start: .15rem; }
+.anei-contact-details li > div { display: grid; justify-items: start; min-inline-size: 0; color: var(--prototype-muted); font-size: .92rem; }
+.anei-contact-details strong, .anei-contact-shortcuts a { color: var(--prototype-ink); }
+.anei-contact-details a { color: var(--prototype-ink); text-decoration: underline; text-underline-offset: .2em; }
+.anei-contact-shortcuts h3 { font-size: 1rem; margin-block-end: .3rem; }
+.anei-contact-shortcuts a { display: flex; justify-content: space-between; align-items: center; gap: .6rem; min-block-size: 44px; border-block-end: 1px solid var(--prototype-line); }
+.anei-contact-shortcuts a:hover { text-decoration: underline; text-underline-offset: .2em; }
+@media (max-width: 719px) {
+  .anei-contact-layout, .anei-contact-identity { grid-template-columns: minmax(0, 1fr); }
+  .anei-contact-form button { justify-self: stretch; }
+}

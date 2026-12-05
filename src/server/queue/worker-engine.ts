@@ -51,6 +51,8 @@ export async function runOutboxCycle(options?: {
   leaseSeconds?: number;
   workerId?: string;
   organizationId?: string;
+  eventType?: OutboxEventType;
+  idempotencyKey?: string;
 }): Promise<OutboxCycleResult> {
   const batchSize = Math.min(Math.max(1, options?.batchSize ?? OUTBOX_BATCH_SIZE), 50);
   const leaseSeconds = options?.leaseSeconds ?? OUTBOX_LEASE_SECONDS;
@@ -65,6 +67,8 @@ export async function runOutboxCycle(options?: {
       .from(outboxEvent)
       .where(
         and(
+          options?.eventType ? eq(outboxEvent.eventType, options.eventType) : undefined,
+          options?.idempotencyKey ? eq(outboxEvent.idempotencyKey, options.idempotencyKey) : undefined,
           options?.organizationId ? eq(outboxEvent.organizationId, options.organizationId) : undefined,
           or(
             and(eq(outboxEvent.status, "PENDING"), lte(outboxEvent.availableAt, new Date())),
