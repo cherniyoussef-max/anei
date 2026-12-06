@@ -83,8 +83,8 @@ test("parent dashboard: parent sees only their ACTIVE-linked child, not an unrel
     const childB = await createUser(client, `child-b-${crypto.randomUUID()}@example.test`);
 
     await client.query(
-      `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, created_by, created_at, updated_at)
-       values (gen_random_uuid(), $1, $2, 'MOTHER', 'ACTIVE', $1, now(), now())`,
+      `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
+       values (gen_random_uuid(), $1, $2, 'MOTHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $1, now(), now())`,
       [parent, childA],
     );
 
@@ -190,8 +190,8 @@ test("parent dashboard: progress overview shows only the ACTIVE-linked child's e
     const courseOther = await seedCourse(client, `course-other-${crypto.randomUUID()}`);
 
     await client.query(
-      `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, created_by, created_at, updated_at)
-       values (gen_random_uuid(), $1, $2, 'MOTHER', 'ACTIVE', $1, now(), now())`,
+      `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
+       values (gen_random_uuid(), $1, $2, 'MOTHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $1, now(), now())`,
       [parent, ownChild],
     );
     // Enrollment for the parent's OWN child and one for an unrelated child.

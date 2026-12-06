@@ -69,6 +69,9 @@ export async function POST(request: Request) {
   if (result.kind === "forbidden_student") {
     return NextResponse.json({ error: "FORBIDDEN_STUDENT" }, { status: 403 });
   }
+  if (result.kind === "verification_required") {
+    return NextResponse.json({ error: "VERIFIED_FAMILY_LINK_REQUIRED" }, { status: 403 });
+  }
   if (result.kind === "invalid_persona") {
     return NextResponse.json({ error: "INVALID_PERSONA" }, { status: 403 });
   }

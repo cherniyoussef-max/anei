@@ -9,7 +9,7 @@ import {
   user,
   userProfile,
 } from "@/server/db/schema";
-import { canParentAccessStudent } from "@/server/queries/relationships";
+import { activeAccessibleParentLinkCondition, canParentAccessStudent } from "@/server/queries/relationships";
 
 export type SpecialistSearchParams = {
   specialty?: string;
@@ -310,7 +310,7 @@ export async function getParentCareRequests(parentUserId: string) {
     .where(
       and(
         eq(parentStudentLink.parentUserId, parentUserId),
-        eq(parentStudentLink.status, "ACTIVE"),
+        activeAccessibleParentLinkCondition(),
       ),
     );
 

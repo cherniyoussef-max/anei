@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   avsStudentAssignment,
@@ -12,14 +12,38 @@ import {
   specialistStudentAssignment,
   user,
 } from "@/server/db/schema";
+import {
+  accessibleParentLinkVerificationStatuses,
+  verifiedParentLinkVerificationStatuses,
+} from "@/modules/relationships/domain/permissions";
 import { hasActivePersona } from "@/server/queries/personas";
 
 /**
+ * Existing active access preserves pre-Phase-01 `LEGACY_UNREVIEWED` rows
+ * alongside verified links while blocking any unverified/revoked state.
+ */
+export function activeAccessibleParentLinkCondition() {
+  return and(
+    eq(parentStudentLink.status, "ACTIVE"),
+    inArray(parentStudentLink.verificationStatus, [...accessibleParentLinkVerificationStatuses]),
+  )!;
+}
+
+/**
+ * Verified family link requirement for any new child-data access capability
+ * (`VERIFIED_NEW_CHILD`, `VERIFIED_BY_STUDENT`, `VERIFIED_BY_ADMIN`).
+ */
+export function verifiedActiveParentLinkCondition() {
+  return and(
+    eq(parentStudentLink.status, "ACTIVE"),
+    inArray(parentStudentLink.verificationStatus, [...verifiedParentLinkVerificationStatuses]),
+  )!;
+}
+
+/**
  * Every check below is keyed off the caller's own `userId` (never a client-
- * supplied one) and requires ACTIVE status — a PENDING/REVOKED/ENDED row
- * grants no access. Mirrors getPurchasedResourceForDownload's shape: the
- * target id is checked *against* rows owned by the caller, never trusted as
- * the sole authorization input (docs/premium/SECURITY_MODEL.md §2).
+ * supplied one) and requires ACTIVE status with an accessible verification
+ * state — PENDING/REVOKED/ENDED or unverified rows grant no access.
  */
 export async function hasActiveParentLink(parentUserId: string, studentUserId: string): Promise<boolean> {
   const [row] = await db
@@ -29,7 +53,23 @@ export async function hasActiveParentLink(parentUserId: string, studentUserId: s
       and(
         eq(parentStudentLink.parentUserId, parentUserId),
         eq(parentStudentLink.studentUserId, studentUserId),
-        eq(parentStudentLink.status, "ACTIVE"),
+        activeAccessibleParentLinkCondition(),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
+
+/** True only when the parent-student link is ACTIVE AND explicitly verified. */
+export async function hasVerifiedParentLink(parentUserId: string, studentUserId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: parentStudentLink.id })
+    .from(parentStudentLink)
+    .where(
+      and(
+        eq(parentStudentLink.parentUserId, parentUserId),
+        eq(parentStudentLink.studentUserId, studentUserId),
+        verifiedActiveParentLinkCondition(),
       ),
     )
     .limit(1);
@@ -37,10 +77,8 @@ export async function hasActiveParentLink(parentUserId: string, studentUserId: s
 }
 
 /**
- * Centralized parent->student authorization rule shared across care reads,
- * writes, downloads, messaging, and notifications:
- * a PARENT persona alone never grants access, and a revoked/pending link
- * never grants access even if a session/page was opened beforehand.
+ * Centralized parent->student existing-access rule shared across care reads,
+ * writes, downloads, and established conversations (preserves LEGACY_UNREVIEWED).
  */
 export async function canParentAccessStudent(parentUserId: string, studentUserId: string): Promise<boolean> {
   if (!parentUserId || !studentUserId || parentUserId === studentUserId) return false;
@@ -52,10 +90,24 @@ export async function canParentAccessStudent(parentUserId: string, studentUserId
 }
 
 /**
- * Returns user IDs of parents holding BOTH an ACTIVE parent_student_link and an
- * ACTIVE PARENT persona for the given student. Used before dispatching care
- * notifications or adding conversation participants so revoked/unverified links
- * are excluded cleanly without breaking multi-guardian access.
+ * Verified-link parent->student authorization required before granting new
+ * child-data access (`requestCareRelationship`, AI child tools, new capabilities).
+ */
+export async function canParentAccessStudentWithVerifiedLink(
+  parentUserId: string,
+  studentUserId: string,
+): Promise<boolean> {
+  if (!parentUserId || !studentUserId || parentUserId === studentUserId) return false;
+  const [hasPersona, hasVerified] = await Promise.all([
+    hasActivePersona(parentUserId, "PARENT"),
+    hasVerifiedParentLink(parentUserId, studentUserId),
+  ]);
+  return hasPersona && hasVerified;
+}
+
+/**
+ * Returns user IDs of parents holding BOTH an accessible ACTIVE parent_student_link
+ * and an ACTIVE PARENT persona for the given student.
  */
 export async function getActiveLinkedParentIds(studentUserId: string): Promise<string[]> {
   const rows = await db
@@ -72,7 +124,7 @@ export async function getActiveLinkedParentIds(studentUserId: string): Promise<s
     .where(
       and(
         eq(parentStudentLink.studentUserId, studentUserId),
-        eq(parentStudentLink.status, "ACTIVE"),
+        activeAccessibleParentLinkCondition(),
       ),
     );
   return Array.from(new Set(rows.map((r) => r.parentUserId)));
@@ -176,21 +228,21 @@ export async function resolveCareConversationAccess(
   return { allowed: false };
 }
 
-/** Students linked to this parent with an ACTIVE relationship — drives the parent portal. */
+/** Students linked to this parent with an accessible ACTIVE relationship — drives the parent portal. */
 export async function getLinkedStudentsForParent(parentUserId: string) {
   return db
     .select({ link: parentStudentLink, student: user })
     .from(parentStudentLink)
     .innerJoin(user, eq(user.id, parentStudentLink.studentUserId))
-    .where(and(eq(parentStudentLink.parentUserId, parentUserId), eq(parentStudentLink.status, "ACTIVE")));
+    .where(and(eq(parentStudentLink.parentUserId, parentUserId), activeAccessibleParentLinkCondition()));
 }
 
 /**
  * Bounded course-progress overview for the parent dashboard: the caller's own
- * ACTIVE-linked children with their current enrollment progress. Scoped by
+ * ACTIVE-linked accessible children with their current enrollment progress. Scoped by
  * parent_student_link (never a client-supplied child list), inner-joined to
  * enrollments so only children who are actually enrolled appear — same
- * hasActiveParentLink authorization anchor as the rest of this file.
+ * activeAccessibleParentLinkCondition authorization anchor as the rest of this file.
  */
 export async function getLinkedStudentsProgressForParent(parentUserId: string) {
   return db
@@ -207,7 +259,7 @@ export async function getLinkedStudentsProgressForParent(parentUserId: string) {
     .innerJoin(user, eq(user.id, parentStudentLink.studentUserId))
     .innerJoin(enrollments, eq(enrollments.userId, parentStudentLink.studentUserId))
     .innerJoin(courses, eq(courses.id, enrollments.courseId))
-    .where(and(eq(parentStudentLink.parentUserId, parentUserId), eq(parentStudentLink.status, "ACTIVE")))
+    .where(and(eq(parentStudentLink.parentUserId, parentUserId), activeAccessibleParentLinkCondition()))
     .orderBy(user.name, courses.titleFr)
     .limit(60);
 }
@@ -446,7 +498,7 @@ export async function getStudentFamilyAccessOverview(studentUserId: string): Pro
       })
       .from(parentStudentLink)
       .innerJoin(user, eq(user.id, parentStudentLink.parentUserId))
-      .where(and(eq(parentStudentLink.studentUserId, studentUserId), eq(parentStudentLink.status, "ACTIVE")))
+      .where(and(eq(parentStudentLink.studentUserId, studentUserId), activeAccessibleParentLinkCondition()))
       .orderBy(desc(parentStudentLink.createdAt)),
   ]);
 

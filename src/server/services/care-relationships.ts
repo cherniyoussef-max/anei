@@ -8,7 +8,11 @@ import {
 } from "@/server/db/schema";
 import { dispatchCareNotification } from "@/server/services/care-notifications";
 import { hasActivePersona } from "@/server/queries/personas";
-import { canParentAccessStudent, getActiveLinkedParentIds } from "@/server/queries/relationships";
+import {
+  canParentAccessStudent,
+  canParentAccessStudentWithVerifiedLink,
+  getActiveLinkedParentIds,
+} from "@/server/queries/relationships";
 
 export type CareRequestInput = {
   parentUserId: string;
@@ -24,6 +28,7 @@ export type CareRequestResult =
   | { kind: "consent_required" }
   | { kind: "self_assignment" }
   | { kind: "forbidden_student" }
+  | { kind: "verification_required" }
   | { kind: "invalid_persona" }
   | { kind: "specialist_not_active" }
   | { kind: "already_exists" };
@@ -47,9 +52,9 @@ export type EndCareRelationshipResult =
   | { kind: "invalid_status"; currentStatus: string };
 
 /**
- * Parent creates a care request to an active specialist for an active linked child.
- * Validates parental link (no IDOR), active specialist persona, mandatory consent,
- * and uniqueness of pending/active assignments.
+ * Parent creates a care request to an active specialist for a verified linked child.
+ * Existing LEGACY_UNREVIEWED links keep their established access, whereas opening
+ * a new specialist care relationship requires an explicitly verified family link.
  */
 export async function requestCareRelationship(input: CareRequestInput): Promise<CareRequestResult> {
   if (!input.consentAccepted) {
@@ -73,10 +78,13 @@ export async function requestCareRelationship(input: CareRequestInput): Promise<
     return { kind: "invalid_persona" };
   }
 
-  // Parent must have an active link to this student
-  const isLinked = await canParentAccessStudent(input.parentUserId, input.studentUserId);
-  if (!isLinked) {
-    return { kind: "forbidden_student" };
+  const isVerifiedLinked = await canParentAccessStudentWithVerifiedLink(
+    input.parentUserId,
+    input.studentUserId,
+  );
+  if (!isVerifiedLinked) {
+    const hasLegacyLink = await canParentAccessStudent(input.parentUserId, input.studentUserId);
+    return { kind: hasLegacyLink ? "verification_required" : "forbidden_student" };
   }
 
   // Specialist must have an ACTIVE persona

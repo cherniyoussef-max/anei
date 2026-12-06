@@ -122,6 +122,12 @@ export function ParentSpecialistDirectory({
               ? "لا يمكنك تقديم طلب إلا لأبنائك المرتبطين بحسابك."
               : "Vous ne pouvez faire une demande que pour un enfant lié à votre compte.",
           );
+        } else if (data.error === "VERIFIED_FAMILY_LINK_REQUIRED") {
+          setErrorMessage(
+            ar
+              ? "مطلوب ربط عائلي موثق لبدء متابعة مختص جديدة لهذا الطفل."
+              : "Un lien familial vérifié est requis pour ouvrir un nouveau suivi spécialisé pour cet enfant.",
+          );
         } else {
           setErrorMessage(
             ar

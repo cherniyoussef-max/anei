@@ -22,5 +22,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const result = await setParentStudentLinkStatus(session.user.id, id.data, parsed.data.status);
   if (result.kind === "not_found") return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  if (result.kind === "invalid_persona") return NextResponse.json({ error: "INVALID_PERSONA" }, { status: 422 });
   return NextResponse.json({ ok: true });
 }

@@ -230,7 +230,7 @@ test("10C.5: get_student_progress relationship isolation", async () => {
     );
 
     await client.query(
-      `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, created_by, created_at, updated_at) values ($1,$2,$3,'MOTHER','ACTIVE',$2,now(),now())`,
+      `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at) values ($1,$2,$3,'MOTHER','ACTIVE','EXISTING_ACCOUNT','VERIFIED_BY_STUDENT',now(),$2,now(),now())`,
       [uuid(), parent, student],
     );
     await client.query(

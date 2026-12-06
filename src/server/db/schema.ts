@@ -1395,7 +1395,7 @@ export const parentStudentLink = pgTable(
     relationshipType: text("relationship_type").notNull(),
     status: text("status").notNull().default("PENDING"),
     linkOrigin: text("link_origin"),
-    verificationStatus: text("verification_status").notNull().default("LEGACY_UNREVIEWED"),
+    verificationStatus: text("verification_status").notNull().default("PENDING_APPROVAL"),
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
     verifiedByUserId: text("verified_by_user_id").references(() => user.id, { onDelete: "set null" }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
@@ -1424,6 +1424,14 @@ export const parentStudentLink = pgTable(
     check(
       "parent_student_link_verification_status_check",
       sql`${table.verificationStatus} in ('VERIFIED_NEW_CHILD','VERIFIED_BY_STUDENT','VERIFIED_BY_ADMIN','PENDING_APPROVAL','PENDING_ADMIN_REVIEW','EXPIRED','DECLINED','CANCELLED','LEGACY_UNREVIEWED','REVOKED')`,
+    ),
+    check(
+      "parent_student_link_active_verification_check",
+      sql`${table.status} != 'ACTIVE' or ${table.verificationStatus} in ('VERIFIED_NEW_CHILD','VERIFIED_BY_STUDENT','VERIFIED_BY_ADMIN','LEGACY_UNREVIEWED')`,
+    ),
+    check(
+      "parent_student_link_verified_timestamp_check",
+      sql`${table.verificationStatus} not in ('VERIFIED_NEW_CHILD','VERIFIED_BY_STUDENT','VERIFIED_BY_ADMIN') or ${table.verifiedAt} is not null`,
     ),
   ],
 );

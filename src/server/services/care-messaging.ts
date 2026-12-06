@@ -1,4 +1,4 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   auditLogs,
@@ -8,6 +8,7 @@ import {
   parentStudentLink,
   personaMembership,
 } from "@/server/db/schema";
+import { accessibleParentLinkVerificationStatuses } from "@/modules/relationships/domain/permissions";
 import { dispatchCareNotification } from "@/server/services/care-notifications";
 import { acquireFamilyPairLock } from "@/server/services/relationships";
 
@@ -100,6 +101,7 @@ export async function sendCareMessage(
             eq(parentStudentLink.parentUserId, input.callerUserId),
             eq(parentStudentLink.studentUserId, conversation.studentUserId),
             eq(parentStudentLink.status, "ACTIVE"),
+            inArray(parentStudentLink.verificationStatus, [...accessibleParentLinkVerificationStatuses]),
           ),
         )
         .limit(1);
@@ -211,6 +213,7 @@ export async function sendCareMessage(
               eq(parentStudentLink.parentUserId, recipient.userId),
               eq(parentStudentLink.studentUserId, freshConv.studentUserId),
               eq(parentStudentLink.status, "ACTIVE"),
+              inArray(parentStudentLink.verificationStatus, [...accessibleParentLinkVerificationStatuses]),
             ),
           )
           .limit(1);

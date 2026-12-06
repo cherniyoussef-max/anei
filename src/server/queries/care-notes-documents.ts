@@ -18,7 +18,7 @@ import {
 } from "@/server/db/schema";
 import { logCareAccess } from "@/server/services/care-notes-documents";
 import { calculateChildAge } from "@/server/queries/care-relationships";
-import { canParentAccessStudent } from "@/server/queries/relationships";
+import { activeAccessibleParentLinkCondition, canParentAccessStudent } from "@/server/queries/relationships";
 import { hasActivePersona } from "@/server/queries/personas";
 
 export type CareTeamMember = {
@@ -526,7 +526,7 @@ export async function getParentAllChildrenCareSummary(
     .where(
       and(
         eq(parentStudentLink.parentUserId, parentUserId),
-        eq(parentStudentLink.status, "ACTIVE"),
+        activeAccessibleParentLinkCondition(),
       ),
     );
 

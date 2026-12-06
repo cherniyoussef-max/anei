@@ -93,8 +93,8 @@ test("parent-children-flow: parent creates a new child and active relationship l
 
       // 4. Link child to parent
       await client.query(
-        `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, created_by, created_at, updated_at)
-         values ($1, $2, $3, 'FATHER', 'ACTIVE', $2, now(), now())`,
+        `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
+         values ($1, $2, $3, 'FATHER', 'ACTIVE', 'NEW_CHILD', 'VERIFIED_NEW_CHILD', now(), $2, now(), now())`,
         [linkId, parent.userId, childUserId]
       );
 
@@ -133,8 +133,8 @@ test("parent-children-flow: parent links an existing student by email", async ()
 
     try {
       await client.query(
-        `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, created_by, created_at, updated_at)
-         values ($1, $2, $3, 'MOTHER', 'ACTIVE', $2, now(), now())`,
+        `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
+         values ($1, $2, $3, 'MOTHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $2, now(), now())`,
         [linkId, parent.userId, student.userId]
       );
 

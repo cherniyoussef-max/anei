@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   auditLogs,
@@ -1119,6 +1119,8 @@ export async function createParentStudentLink(
   if (!parentOk || !studentOk) return { kind: "invalid_persona" };
 
   return db.transaction(async (tx) => {
+    await acquireFamilyPairLock(tx, parentUserId, studentUserId);
+
     const [existing] = await tx
       .select()
       .from(parentStudentLink)
@@ -1147,7 +1149,16 @@ export async function createParentStudentLink(
       })
       .onConflictDoUpdate({
         target: [parentStudentLink.parentUserId, parentStudentLink.studentUserId],
-        set: { relationshipType, updatedAt: new Date() },
+        set: {
+          relationshipType,
+          ...(existing?.status !== "ACTIVE"
+            ? {
+                status: "PENDING",
+                verificationStatus: "PENDING_ADMIN_REVIEW",
+              }
+            : {}),
+          updatedAt: new Date(),
+        },
       })
       .returning();
 
@@ -1174,12 +1185,45 @@ export async function setParentStudentLinkStatus(
   status: ParentLinkStatus,
 ): Promise<MutationResult> {
   return db.transaction(async (tx) => {
+    const [initial] = await tx
+      .select({
+        parentUserId: parentStudentLink.parentUserId,
+        studentUserId: parentStudentLink.studentUserId,
+      })
+      .from(parentStudentLink)
+      .where(eq(parentStudentLink.id, linkId))
+      .limit(1);
+    if (!initial) return { kind: "not_found" };
+
+    await acquireFamilyPairLock(tx, initial.parentUserId, initial.studentUserId);
+
     const [existing] = await tx
       .select()
       .from(parentStudentLink)
       .where(eq(parentStudentLink.id, linkId))
       .limit(1);
     if (!existing) return { kind: "not_found" };
+
+    if (status === "ACTIVE") {
+      const activePersonas = await tx
+        .select({ userId: personaMembership.userId, persona: personaMembership.persona })
+        .from(personaMembership)
+        .where(
+          and(
+            eq(personaMembership.status, "ACTIVE"),
+            inArray(personaMembership.userId, [existing.parentUserId, existing.studentUserId]),
+          ),
+        );
+      const hasParent = activePersonas.some(
+        (p) => p.userId === existing.parentUserId && p.persona === "PARENT",
+      );
+      const hasStudent = activePersonas.some(
+        (p) => p.userId === existing.studentUserId && p.persona === "STUDENT",
+      );
+      if (!hasParent || !hasStudent) {
+        return { kind: "invalid_persona" };
+      }
+    }
 
     const now = new Date();
     const verificationStatus =

@@ -40,6 +40,52 @@ export const parentLinkVerificationStatuses = [
 ] as const;
 export type ParentLinkVerificationStatus = (typeof parentLinkVerificationStatuses)[number];
 
+/** Verification statuses representing explicitly verified family links required for new child-data access. */
+export const verifiedParentLinkVerificationStatuses = [
+  "VERIFIED_NEW_CHILD",
+  "VERIFIED_BY_STUDENT",
+  "VERIFIED_BY_ADMIN",
+] as const;
+export type VerifiedParentLinkVerificationStatus =
+  (typeof verifiedParentLinkVerificationStatuses)[number];
+
+/** Historical pre-Phase-01 status whose existing access is preserved pending explicit owner policy change. */
+export const legacyPreservedParentLinkVerificationStatuses = ["LEGACY_UNREVIEWED"] as const;
+
+/** All verification statuses permitted for existing active family-link reads and established care access. */
+export const accessibleParentLinkVerificationStatuses = [
+  ...verifiedParentLinkVerificationStatuses,
+  ...legacyPreservedParentLinkVerificationStatuses,
+] as const;
+
+export function isVerifiedParentLinkVerificationStatus(status: string): boolean {
+  return (verifiedParentLinkVerificationStatuses as readonly string[]).includes(status);
+}
+
+export function isAccessibleParentLinkVerificationStatus(status: string): boolean {
+  return (accessibleParentLinkVerificationStatuses as readonly string[]).includes(status);
+}
+
+export function canAccessExistingChildData(link: {
+  status: string;
+  verificationStatus: string;
+}): boolean {
+  return (
+    link.status === "ACTIVE" &&
+    isAccessibleParentLinkVerificationStatus(link.verificationStatus)
+  );
+}
+
+export function canGrantNewChildDataAccess(link: {
+  status: string;
+  verificationStatus: string;
+}): boolean {
+  return (
+    link.status === "ACTIVE" &&
+    isVerifiedParentLinkVerificationStatus(link.verificationStatus)
+  );
+}
+
 export const parentLinkInvitationStatuses = ["PENDING", "ACCEPTED", "DECLINED", "CANCELLED", "EXPIRED"] as const;
 export type ParentLinkInvitationStatus = (typeof parentLinkInvitationStatuses)[number];
 

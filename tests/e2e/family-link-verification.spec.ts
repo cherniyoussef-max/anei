@@ -917,3 +917,218 @@ test("Phase 01 API E2E: request -> recipient signup -> retry -> approval and pre
     }
   }
 });
+
+test("Phase 02 E2E policy: LEGACY_UNREVIEWED keeps existing care reads/docs/messaging while new care requests require a verified link", async ({
+  browser,
+}, testInfo) => {
+  const origin = testInfo.project.use.baseURL ?? "http://127.0.0.1:3100";
+  const suffix = crypto.randomUUID().slice(0, 8);
+  const password = "Phase02!Password#2026";
+
+  const legacyParentCtx = await browser.newContext({ baseURL: origin });
+  const verifiedParentCtx = await browser.newContext({ baseURL: origin });
+  const legacyChildCtx = await browser.newContext({ baseURL: origin });
+  const verifiedChildCtx = await browser.newContext({ baseURL: origin });
+  const oldSpecCtx = await browser.newContext({ baseURL: origin });
+  const newSpecCtx = await browser.newContext({ baseURL: origin });
+
+  const createdUserIds: string[] = [];
+  let docObjectKey: string | null = null;
+
+  try {
+    const legacyParentId = await signUpAndSeedUser(legacyParentCtx, origin, {
+      name: "Parent Historique",
+      email: `p2-legacy-parent-${suffix}@example.test`,
+      password,
+      persona: "PARENT",
+    });
+    const verifiedParentId = await signUpAndSeedUser(verifiedParentCtx, origin, {
+      name: "Parent Vérifié",
+      email: `p2-verified-parent-${suffix}@example.test`,
+      password,
+      persona: "PARENT",
+    });
+    const legacyChildId = await signUpAndSeedUser(legacyChildCtx, origin, {
+      name: "Enfant Historique",
+      email: `p2-legacy-child-${suffix}@example.test`,
+      password,
+      persona: "STUDENT",
+    });
+    const verifiedChildId = await signUpAndSeedUser(verifiedChildCtx, origin, {
+      name: "Enfant Vérifié",
+      email: `p2-verified-child-${suffix}@example.test`,
+      password,
+      persona: "STUDENT",
+    });
+    const oldSpecId = await signUpAndSeedUser(oldSpecCtx, origin, {
+      name: "Dr. Ancien",
+      email: `p2-old-spec-${suffix}@example.test`,
+      password,
+      persona: "SPECIALIST",
+    });
+    const newSpecId = await signUpAndSeedUser(newSpecCtx, origin, {
+      name: "Dr. Nouveau",
+      email: `p2-new-spec-${suffix}@example.test`,
+      password,
+      persona: "SPECIALIST",
+    });
+
+    createdUserIds.push(
+      legacyParentId,
+      verifiedParentId,
+      legacyChildId,
+      verifiedChildId,
+      oldSpecId,
+      newSpecId,
+    );
+
+    const seeded = await withDb(async (client) => {
+      await client.query(
+        `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
+         values ($1, $2, $3, 'MOTHER', 'ACTIVE', 'LEGACY_BACKFILL', 'LEGACY_UNREVIEWED', null, $2, now(), now()),
+                ($4, $5, $6, 'FATHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $6, now(), now())`,
+        [
+          crypto.randomUUID(),
+          legacyParentId,
+          legacyChildId,
+          crypto.randomUUID(),
+          verifiedParentId,
+          verifiedChildId,
+        ],
+      );
+
+      const assignmentId = crypto.randomUUID();
+      await client.query(
+        `insert into specialist_student_assignment (id, specialist_user_id, student_user_id, requested_by_user_id, status, consent_accepted_at, consent_version, start_date, created_by, created_at, updated_at)
+         values ($1, $2, $3, $4, 'ACTIVE', now(), 'v1.0', now(), $4, now(), now())`,
+        [assignmentId, oldSpecId, legacyChildId, legacyParentId],
+      );
+
+      const convId = crypto.randomUUID();
+      await client.query(
+        `insert into care_conversation (id, specialist_user_id, student_user_id, care_relationship_id, status, created_at, updated_at)
+         values ($1, $2, $3, $4, 'OPEN', now(), now())`,
+        [convId, oldSpecId, legacyChildId, assignmentId],
+      );
+      await client.query(
+        `insert into care_conversation_participant (id, conversation_id, user_id, role, created_at)
+         values ($1, $2, $3, 'PARENT', now()), ($4, $2, $5, 'SPECIALIST', now())`,
+        [crypto.randomUUID(), convId, legacyParentId, crypto.randomUUID(), oldSpecId],
+      );
+
+      await client.query(
+        `insert into specialist_session_note (id, assignment_id, specialist_user_id, student_id, title, content, visibility, session_date, is_addendum, created_at, updated_at)
+         values ($1, $2, $3, $4, 'Note Historique', 'Contenu existant.', 'SHARED', now(), false, now(), now())`,
+        [crypto.randomUUID(), assignmentId, oldSpecId, legacyChildId],
+      );
+
+      const docId = crypto.randomUUID();
+      const key = `care/${legacyChildId}/legacy-e2e-${suffix}.pdf`;
+      const pdfBytes = Buffer.from(`%PDF-1.4\n% ANEI Phase 02 Legacy Preserved Bytes ${suffix}\n`, "utf8");
+      const { client: s3, bucket } = createIsolatedS3Client();
+      try {
+        await s3.send(new CreateBucketCommand({ Bucket: bucket }));
+      } catch {
+        // Bucket already exists
+      }
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          Body: pdfBytes,
+          ContentType: "application/pdf",
+        }),
+      );
+      await client.query(
+        `insert into care_document (id, assignment_id, student_id, uploaded_by_user_id, file_name, object_key, mime_type, size_bytes, title, document_type, visibility, created_at)
+         values ($1, $2, $3, $4, 'legacy-e2e.pdf', $5, 'application/pdf', $6, 'Bilan Legacy E2E', 'ASSESSMENT', 'SHARED', now())`,
+        [docId, assignmentId, legacyChildId, oldSpecId, key, pdfBytes.length],
+      );
+
+      return { convId, docId, key, pdfBytes };
+    });
+
+    docObjectKey = seeded.key;
+
+    // 1. Existing access preserved for LEGACY_UNREVIEWED parent
+    const notesRes = await legacyParentCtx.request.get(`${origin}/api/care/children/${legacyChildId}/notes`);
+    expect(notesRes.status()).toBe(200);
+    const docsRes = await legacyParentCtx.request.get(`${origin}/api/care/children/${legacyChildId}/documents`);
+    expect(docsRes.status()).toBe(200);
+
+    const downloadRes = await legacyParentCtx.request.get(
+      `${origin}/api/care/documents/${seeded.docId}/download?raw=1`,
+    );
+    expect(downloadRes.status()).toBe(200);
+    expect(Buffer.from(await downloadRes.body()).equals(seeded.pdfBytes)).toBe(true);
+
+    const msgRes = await legacyParentCtx.request.post(
+      `${origin}/api/care/conversations/${seeded.convId}/messages`,
+      {
+        headers: { Origin: origin, "Content-Type": "application/json" },
+        data: { content: "Message de suivi existant." },
+      },
+    );
+    expect(msgRes.status()).toBe(201);
+
+    // 2. NEW child-data access request is denied with 403 VERIFIED_FAMILY_LINK_REQUIRED for LEGACY_UNREVIEWED
+    const deniedCareReq = await legacyParentCtx.request.post(`${origin}/api/care/relationships/request`, {
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      data: {
+        specialistUserId: newSpecId,
+        studentUserId: legacyChildId,
+        consentAccepted: true,
+        requestMessage: "Nouvelle demande sur lien historique",
+      },
+    });
+    expect(deniedCareReq.status()).toBe(403);
+    expect(((await deniedCareReq.json()) as { error: string }).error).toBe(
+      "VERIFIED_FAMILY_LINK_REQUIRED",
+    );
+
+    // 3. Verified parent link succeeds with 201 on new specialist request
+    const allowedCareReq = await verifiedParentCtx.request.post(`${origin}/api/care/relationships/request`, {
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      data: {
+        specialistUserId: newSpecId,
+        studentUserId: verifiedChildId,
+        consentAccepted: true,
+        requestMessage: "Nouvelle demande avec lien vérifié",
+      },
+    });
+    expect(allowedCareReq.status()).toBe(201);
+  } finally {
+    if (docObjectKey) {
+      const { client: s3, bucket } = createIsolatedS3Client();
+      await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: docObjectKey })).catch(() => undefined);
+    }
+    await legacyParentCtx.close().catch(() => undefined);
+    await verifiedParentCtx.close().catch(() => undefined);
+    await legacyChildCtx.close().catch(() => undefined);
+    await verifiedChildCtx.close().catch(() => undefined);
+    await oldSpecCtx.close().catch(() => undefined);
+    await newSpecCtx.close().catch(() => undefined);
+
+    if (createdUserIds.length > 0) {
+      await withDb(async (client) => {
+        await client.query(`delete from audit_logs where actor_user_id = any($1) or entity_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from care_access_log where actor_user_id = any($1) or student_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from care_message where sender_user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from care_conversation_participant where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from care_conversation where specialist_user_id = any($1) or student_user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from specialist_session_note where specialist_user_id = any($1) or student_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from care_document where uploaded_by_user_id = any($1) or student_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from specialist_student_assignment where specialist_user_id = any($1) or student_user_id = any($1) or created_by = any($1)`, [createdUserIds]);
+        await client.query(`delete from parent_link_invitation where parent_user_id = any($1) or student_user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from parent_student_link where parent_user_id = any($1) or student_user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from notifications where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from auth_session_assurance where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from session where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from account where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from persona_membership where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from user_profile where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from "user" where id = any($1::text[])`, [createdUserIds]);
+      }).catch(() => undefined);
+    }
+  }
+});
