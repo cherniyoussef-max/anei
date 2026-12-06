@@ -334,10 +334,19 @@ test("automation: outbox worker dispatches AUTOMATION_TRIGGER and marks DISPATCH
   };
   setN8NClient(mockClient);
 
+  const scopedKey = `auto-test-dispatch-${uuid()}`;
+  let createdExecutionId: string | null = null;
   try {
-    const { executionId } = await triggerAutomation({ workflowName: "automation.teacher_notification", organizationId: null, requestedByUserId: null });
-    const result = await runOutboxCycle({ workerId: "test-worker" });
-    assert.ok(result.succeeded >= 1);
+    const { executionId } = await triggerAutomation({
+      workflowName: "automation.teacher_notification",
+      organizationId: null,
+      requestedByUserId: null,
+      idempotencyKey: scopedKey,
+    });
+    createdExecutionId = executionId;
+    const result = await runOutboxCycle({ workerId: `test-worker-${uuid()}`, idempotencyKey: scopedKey });
+    assert.equal(result.claimed, 1);
+    assert.equal(result.succeeded, 1);
 
     const [execution] = await db.select().from(automationExecution).where(eq(automationExecution.id, executionId));
     assert.equal(execution.status, "DISPATCHED");
@@ -346,16 +355,36 @@ test("automation: outbox worker dispatches AUTOMATION_TRIGGER and marks DISPATCH
     assert.deepEqual(dispatched!.input, { automationExecutionId: executionId });
   } finally {
     setN8NClient(null as never);
+    if (createdExecutionId) {
+      await db.delete(outboxEvent).where(eq(outboxEvent.aggregateId, createdExecutionId));
+      await db.delete(automationExecution).where(eq(automationExecution.id, createdExecutionId));
+    }
   }
 });
 
 test("automation: no n8n client configured → execution FAILED_TO_DISPATCH, non-retryable", { skip: !url }, async () => {
   setN8NClient(null as never);
-  const { executionId } = await triggerAutomation({ workflowName: "automation.knowledge_sync", organizationId: null, requestedByUserId: null });
-  const result = await runOutboxCycle({ workerId: "test-worker" });
-  assert.ok(result.terminal >= 1);
-  const [execution] = await db.select().from(automationExecution).where(eq(automationExecution.id, executionId));
-  assert.equal(execution.status, "FAILED_TO_DISPATCH");
+  const scopedKey = `auto-test-no-client-${uuid()}`;
+  let createdExecutionId: string | null = null;
+  try {
+    const { executionId } = await triggerAutomation({
+      workflowName: "automation.knowledge_sync",
+      organizationId: null,
+      requestedByUserId: null,
+      idempotencyKey: scopedKey,
+    });
+    createdExecutionId = executionId;
+    const result = await runOutboxCycle({ workerId: `test-worker-${uuid()}`, idempotencyKey: scopedKey });
+    assert.equal(result.claimed, 1);
+    assert.equal(result.terminal, 1);
+    const [execution] = await db.select().from(automationExecution).where(eq(automationExecution.id, executionId));
+    assert.equal(execution.status, "FAILED_TO_DISPATCH");
+  } finally {
+    if (createdExecutionId) {
+      await db.delete(outboxEvent).where(eq(outboxEvent.aggregateId, createdExecutionId));
+      await db.delete(automationExecution).where(eq(automationExecution.id, createdExecutionId));
+    }
+  }
 });
 
 test("automation: transient n8n dispatch failure is retryable and keeps PENDING", { skip: !url }, async () => {
@@ -367,16 +396,29 @@ test("automation: transient n8n dispatch failure is retryable and keeps PENDING"
     },
   };
   setN8NClient(mockClient);
+  const scopedKey = `auto-test-retry-${uuid()}`;
+  let createdExecutionId: string | null = null;
   try {
-    const { executionId } = await triggerAutomation({ workflowName: "automation.onboarding_followup", organizationId: null, requestedByUserId: null });
-    const result = await runOutboxCycle({ workerId: "test-worker" });
-    assert.ok(result.retried >= 1);
+    const { executionId } = await triggerAutomation({
+      workflowName: "automation.onboarding_followup",
+      organizationId: null,
+      requestedByUserId: null,
+      idempotencyKey: scopedKey,
+    });
+    createdExecutionId = executionId;
+    const result = await runOutboxCycle({ workerId: `test-worker-${uuid()}`, idempotencyKey: scopedKey });
+    assert.equal(result.claimed, 1);
+    assert.equal(result.retried, 1);
     const [execution] = await db.select().from(automationExecution).where(eq(automationExecution.id, executionId));
     assert.equal(execution.status, "PENDING", "transient failure keeps execution PENDING for retry");
     assert.equal(execution.attemptCount, 1);
     assert.equal(calls, 1);
   } finally {
     setN8NClient(null as never);
+    if (createdExecutionId) {
+      await db.delete(outboxEvent).where(eq(outboxEvent.aggregateId, createdExecutionId));
+      await db.delete(automationExecution).where(eq(automationExecution.id, createdExecutionId));
+    }
   }
 });
 

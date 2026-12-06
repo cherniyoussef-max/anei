@@ -28,15 +28,16 @@ export function chunkText(text: string, options: ChunkOptions): DocumentChunk[] 
       }
     }
 
-    const chunkText = text.slice(start, end).trim();
-    if (chunkText.length > 0) {
-      chunks.push({ index, text: chunkText });
+    const slice = text.slice(start, end).trim();
+    if (slice.length > 0) {
+      chunks.push({ index, text: slice });
       index++;
     }
 
-    start = end - overlapChars;
-    if (start < 0) start = 0;
-    if (start >= text.length) break;
+    if (end >= text.length) break;
+
+    const nextStart = end - overlapChars;
+    start = nextStart > start ? nextStart : end;
   }
 
   return chunks;

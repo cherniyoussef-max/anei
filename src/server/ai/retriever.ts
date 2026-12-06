@@ -184,24 +184,48 @@ export async function retrieveKnowledgeChunks(
   const allowedDocMap = new Map(allowedDocs.map((d) => [d.id, d]));
   const allowedDocIds = allowedDocs.map((d) => d.id);
 
-  // 5. Vector Search
+  // 5. Vector Search (pgvector HNSW / configured VectorStore) + PostgreSQL GIN tsvector FTS
   const vectorStore = getVectorStore();
-  const vectorResults = await vectorStore.search({
+  const orgScope = isOrgMember && organizationId ? organizationId : null;
+
+  let vectorResults = await vectorStore.search({
     queryEmbedding,
-    filter: { documentIds: allowedDocIds },
-    limit: safeLimit * 3,
+    filter: {
+      documentIds: allowedDocIds,
+      visibility: allowedVisibilities,
+      organizationId: orgScope,
+      language: locale,
+      courseId,
+    },
+    limit: safeLimit * 4,
   });
 
-  // Also query knowledgeChunk table directly from DB if vector store is sparse
-  const dbChunkConditions = [
+  if (vectorResults.length === 0) {
+    vectorResults = await vectorStore.search({
+      queryEmbedding,
+      filter: {
+        documentIds: allowedDocIds,
+        visibility: allowedVisibilities,
+        organizationId: orgScope,
+        courseId,
+      },
+      limit: safeLimit * 4,
+    });
+  }
+
+  const ftsBaseConditions = [
     inArray(knowledgeChunk.documentId, allowedDocIds),
     inArray(knowledgeChunk.visibility, allowedVisibilities),
   ];
   if (courseId) {
-    dbChunkConditions.push(sql`${knowledgeChunk.metadata}->>'courseId' = ${courseId}`);
+    ftsBaseConditions.push(sql`${knowledgeChunk.metadata}->>'courseId' = ${courseId}`);
   }
 
-  const dbChunks = await db
+  const tsVectorExpr = sql`coalesce(${knowledgeChunk.searchVector}, to_tsvector('simple', ${knowledgeChunk.text}))`;
+  const tsQueryExpr = sql`plainto_tsquery('simple', ${query})`;
+  const tsRankExpr = sql<number>`ts_rank_cd(${tsVectorExpr}, ${tsQueryExpr})`;
+
+  let ftsChunks = await db
     .select({
       id: knowledgeChunk.id,
       documentId: knowledgeChunk.documentId,
@@ -210,10 +234,30 @@ export async function retrieveKnowledgeChunks(
       visibility: knowledgeChunk.visibility,
       language: knowledgeChunk.language,
       metadata: knowledgeChunk.metadata,
+      tsRank: tsRankExpr,
     })
     .from(knowledgeChunk)
-    .where(and(...dbChunkConditions))
+    .where(and(...ftsBaseConditions, eq(knowledgeChunk.language, locale), sql`${tsVectorExpr} @@ ${tsQueryExpr}`))
+    .orderBy(sql`${tsRankExpr} DESC`, knowledgeChunk.chunkIndex)
     .limit(safeLimit * 4);
+
+  if (ftsChunks.length === 0) {
+    ftsChunks = await db
+      .select({
+        id: knowledgeChunk.id,
+        documentId: knowledgeChunk.documentId,
+        chunkIndex: knowledgeChunk.chunkIndex,
+        text: knowledgeChunk.text,
+        visibility: knowledgeChunk.visibility,
+        language: knowledgeChunk.language,
+        metadata: knowledgeChunk.metadata,
+        tsRank: tsRankExpr,
+      })
+      .from(knowledgeChunk)
+      .where(and(...ftsBaseConditions, sql`${tsVectorExpr} @@ ${tsQueryExpr}`))
+      .orderBy(sql`${tsRankExpr} DESC`, knowledgeChunk.chunkIndex)
+      .limit(safeLimit * 4);
+  }
 
   // Combine candidates
   type Candidate = {
@@ -230,7 +274,7 @@ export async function retrieveKnowledgeChunks(
 
   const candidateMap = new Map<string, Candidate>();
 
-  for (const c of dbChunks) {
+  for (const c of ftsChunks) {
     candidateMap.set(c.id, {
       id: c.id,
       documentId: c.documentId,
@@ -240,7 +284,7 @@ export async function retrieveKnowledgeChunks(
       language: c.language,
       metadata: (c.metadata as Record<string, unknown>) ?? undefined,
       vectorScore: 0,
-      textScore: 0,
+      textScore: Number.isFinite(Number(c.tsRank)) ? Number(c.tsRank) : 0,
     });
   }
 
@@ -256,8 +300,8 @@ export async function retrieveKnowledgeChunks(
           documentId: vr.documentId,
           chunkIndex: vr.chunkIndex,
           text: vr.text,
-          visibility: parentDoc.visibility,
-          language: parentDoc.language,
+          visibility: vr.visibility ?? parentDoc.visibility,
+          language: vr.language ?? parentDoc.language,
           metadata: vr.metadata,
           vectorScore: vr.score,
           textScore: 0,
@@ -275,7 +319,7 @@ export async function retrieveKnowledgeChunks(
   );
   const activeCandidates = filteredCandidates.length > 0 ? filteredCandidates : candidates;
 
-  // 6. Text relevance scoring (Lexical/BM25 style matching)
+  // 6. Supplement text score with normalized term overlap for substring / vector-only candidates
   const queryTerms = query
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
@@ -288,19 +332,27 @@ export async function retrieveKnowledgeChunks(
     for (const term of queryTerms) {
       if (textLower.includes(term)) termMatches += 1;
     }
-    cand.textScore = queryTerms.length > 0 ? termMatches / queryTerms.length : 0;
+    const overlapScore = queryTerms.length > 0 ? termMatches / queryTerms.length : 0;
+    cand.textScore = Math.max(cand.textScore, overlapScore);
   }
 
   // 7. Compute Ranks for Vector & Text
   const vectorRankMap = new Map<string, number>();
   [...activeCandidates]
+    .filter((item) => item.vectorScore > 0)
     .sort((a, b) => b.vectorScore - a.vectorScore)
     .forEach((item, index) => vectorRankMap.set(item.id, index + 1));
 
   const textRankMap = new Map<string, number>();
   [...activeCandidates]
+    .filter((item) => item.textScore > 0)
     .sort((a, b) => b.textScore - a.textScore)
     .forEach((item, index) => textRankMap.set(item.id, index + 1));
+
+  // If neither scorer yielded positive scores (e.g. zero-vector test inputs), rank deterministically
+  if (vectorRankMap.size === 0 && textRankMap.size === 0) {
+    activeCandidates.forEach((item, index) => vectorRankMap.set(item.id, index + 1));
+  }
 
   // 8. Reciprocal Rank Fusion
   const rrfScores = calculateRRF(vectorRankMap, textRankMap);

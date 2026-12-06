@@ -2920,6 +2920,7 @@ export const knowledgeDocument = pgTable(
     visibility: text("visibility").notNull().default("PUBLIC"),
     language: text("language").notNull().default("fr"),
     contentHash: text("content_hash").notNull(),
+    sourceContent: text("source_content"),
     status: text("status").notNull().default("PENDING"),
     metadata: jsonb("metadata"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),

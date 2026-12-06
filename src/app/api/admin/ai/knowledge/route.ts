@@ -1,17 +1,21 @@
+import { z } from "zod";
 import { getAdminSessionFor, adminMutationRateLimit } from "@/server/auth/admin";
 import { isTrustedMutation } from "@/server/security/origin";
-import { readLimitedJson } from "@/server/security/request";
+import { readLimitedJson } from "@/server/security/request-body";
 import { ingestDocument } from "@/server/ai/ingestion";
 import { env } from "@/server/env";
 
-interface IngestRequest {
-  sourceType: string;
-  sourceId?: string;
-  title: string;
-  visibility: "PUBLIC" | "PLATFORM" | "ORGANIZATION" | "PRIVATE";
-  content: string;
-  metadata?: Record<string, unknown>;
-}
+const ingestRequestSchema = z
+  .object({
+    sourceType: z.string().trim().min(1).max(80),
+    sourceId: z.string().trim().max(200).optional(),
+    title: z.string().trim().min(1).max(300),
+    visibility: z.enum(["PUBLIC", "TEACHER", "PLATFORM", "ORGANIZATION", "PRIVATE"]),
+    language: z.enum(["fr", "ar"]).optional(),
+    content: z.string().trim().min(1).max(500_000),
+    metadata: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
 
 export async function POST(request: Request): Promise<Response> {
   if (!env.ENABLE_AI) {
@@ -44,16 +48,10 @@ export async function POST(request: Request): Promise<Response> {
     });
   }
 
-  const body = await readLimitedJson<IngestRequest>(request, 100_000);
-  if (!body?.title || !body?.content || !body?.sourceType || !body?.visibility) {
-    return new Response(JSON.stringify({ error: "Missing required fields" }), {
-      status: 400,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
-
-  if (body.content.length > 500_000) {
-    return new Response(JSON.stringify({ error: "Content too large (max 500KB)" }), {
+  const rawBody = await readLimitedJson(request, 600_000).catch(() => null);
+  const parsed = ingestRequestSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return new Response(JSON.stringify({ error: "Invalid request payload" }), {
       status: 400,
       headers: { "Content-Type": "application/json" },
     });
@@ -62,12 +60,13 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const result = await ingestDocument({
       organizationId: null,
-      sourceType: body.sourceType,
-      sourceId: body.sourceId,
-      title: body.title,
-      visibility: body.visibility,
-      content: body.content,
-      metadata: body.metadata,
+      sourceType: parsed.data.sourceType,
+      sourceId: parsed.data.sourceId,
+      title: parsed.data.title,
+      visibility: parsed.data.visibility,
+      language: parsed.data.language,
+      content: parsed.data.content,
+      metadata: parsed.data.metadata,
     });
 
     return new Response(JSON.stringify(result), {

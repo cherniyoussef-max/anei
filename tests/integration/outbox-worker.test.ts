@@ -600,3 +600,54 @@ test("outbox worker: OTP sends are delivered with the decrypted OTP to the provi
     await cleanup(client, [org.id], [adminId]);
   });
 });
+
+test("cron/contact-email: authorized Bearer CRON_SECRET claims and delivers pending CONTACT_EMAIL_SEND outbox batch", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    process.env.TEST_DATABASE_URL = url;
+    const { GET } = await import("../../src/app/api/cron/contact-email/route");
+
+    const messageId = crypto.randomUUID();
+    const outboxId = crypto.randomUUID();
+    const previousSecret = process.env.CRON_SECRET;
+    process.env.CRON_SECRET = `cron-secret-${crypto.randomUUID()}`;
+
+    await client.query(
+      `insert into contact_messages (id, name, email, subject, message, status, created_at)
+       values ($1, 'Cron Test', $2, 'Cron Subject', 'Cron Body Message', 'new', now())`,
+      [messageId, `cron-${messageId}@example.test`],
+    );
+    await client.query(
+      `insert into outbox_event (id, organization_id, aggregate_type, aggregate_id, event_type, payload, status, idempotency_key, attempts, max_attempts, available_at, created_at, updated_at)
+       values ($1, null, 'contactMessage', $2, 'CONTACT_EMAIL_SEND', $3::jsonb, 'PENDING', $4, 0, 8, now() - interval '1 minute', now(), now())`,
+      [
+        outboxId,
+        messageId,
+        JSON.stringify({ messageId, kind: "acknowledgment", locale: "fr" }),
+        `contact:${messageId}:acknowledgment`,
+      ],
+    );
+
+    try {
+      const unauth = await GET(new Request("https://anei.example/api/cron/contact-email", {
+        headers: { authorization: "Bearer invalid" },
+      }));
+      assert.equal(unauth.status, 401);
+
+      const res = await GET(new Request("https://anei.example/api/cron/contact-email", {
+        headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+      }));
+      assert.equal(res.status, 200);
+      const json = (await res.json()) as { claimed: number; succeeded: number };
+      assert.ok(json.claimed >= 1);
+      assert.ok(json.succeeded >= 1);
+
+      const check = await client.query(`select status from outbox_event where id = $1`, [outboxId]);
+      assert.equal(check.rows[0].status, "SUCCEEDED");
+    } finally {
+      if (previousSecret === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = previousSecret;
+      await client.query(`delete from outbox_event where id = $1`, [outboxId]);
+      await client.query(`delete from contact_messages where id = $1`, [messageId]);
+    }
+  });
+});

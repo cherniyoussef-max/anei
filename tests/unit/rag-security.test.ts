@@ -173,3 +173,52 @@ test("Scalability: calculateJitteredTtl bounds jitter within ratio", () => {
     assert.ok(jittered <= 4140, `Jittered TTL ${jittered} should be <= 4140`);
   }
 });
+
+test("RAG Ingestion: chunkText terminates cleanly without repeating short or final chunks", async () => {
+  const { chunkText } = await import("@/server/ai/chunking");
+
+  const shortChunks = chunkText("Guide court ANEI sur l'inclusion.", {
+    maxChars: 1200,
+    overlapChars: 200,
+    maxChunks: 200,
+  });
+  assert.equal(shortChunks.length, 1);
+  assert.equal(shortChunks[0].index, 0);
+
+  const multiText = Array.from({ length: 60 }, (_, idx) => `Phrase pedagogique numero ${idx} pour classe inclusive.`).join(" ");
+  const multiChunks = chunkText(multiText, {
+    maxChars: 400,
+    overlapChars: 100,
+    maxChunks: 200,
+  });
+  assert.ok(multiChunks.length >= 2 && multiChunks.length < 30, `Expected bounded chunk count, got ${multiChunks.length}`);
+  assert.notEqual(multiChunks[multiChunks.length - 1].text, multiChunks[multiChunks.length - 2].text);
+});
+
+test("RAG VectorStore: toPgVectorLiteral sanitizes non-finite entries and InMemoryVectorStore applies filters", async () => {
+  const { InMemoryVectorStore, toPgVectorLiteral } = await import("@/server/ai/vector-store");
+
+  assert.equal(toPgVectorLiteral([0.25, Number.NaN, -0.5]), "[0.25,0,-0.5]");
+  assert.throws(() => toPgVectorLiteral([]), /non-empty/);
+
+  const store = new InMemoryVectorStore();
+  await store.upsertChunks([
+    { id: "c1", documentId: "d1", chunkIndex: 0, text: "Public FR", embedding: [1, 0], visibility: "PUBLIC", language: "fr", metadata: { courseId: "c-a" } },
+    { id: "c2", documentId: "d2", chunkIndex: 0, text: "Teacher AR", embedding: [1, 0], visibility: "TEACHER", language: "ar", metadata: { courseId: "c-b" } },
+  ]);
+
+  const filtered = await store.search({
+    queryEmbedding: [1, 0],
+    filter: { visibility: ["PUBLIC"], language: "fr", courseId: "c-a" },
+    limit: 5,
+  });
+  assert.deepEqual(filtered.map((r) => r.id), ["c1"]);
+
+  await store.deleteDocumentChunks("d1");
+  const afterDelete = await store.search({
+    queryEmbedding: [1, 0],
+    filter: { visibility: ["PUBLIC"] },
+    limit: 5,
+  });
+  assert.equal(afterDelete.length, 0);
+});
