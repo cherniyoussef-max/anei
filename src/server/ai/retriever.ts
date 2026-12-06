@@ -1,9 +1,9 @@
 import "server-only";
 import { db } from "@/server/db";
 import { knowledgeChunk, knowledgeDocument, organizationMembership } from "@/server/db/schema";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getEmbeddingProvider } from "./embedding-provider";
-import { getVectorStore } from "./vector-store";
+import { buildKnowledgeAccessConditions, getVectorStore } from "./vector-store";
 import type { Retriever, RetrievalResult } from "./contracts";
 
 const DEFAULT_LIMIT = 5;
@@ -147,102 +147,30 @@ export async function retrieveKnowledgeChunks(
   const embeddingProvider = getEmbeddingProvider();
   const [queryEmbedding] = await embeddingProvider.embed([query]);
 
-  // 4. Retrieve allowed document IDs from database
-  const docConditions = [
-    eq(knowledgeDocument.status, "INDEXED"),
-    inArray(knowledgeDocument.visibility, allowedVisibilities),
-  ];
-
-  if (organizationId && isOrgMember) {
-    docConditions.push(
-      or(
-        inArray(knowledgeDocument.visibility, ["PUBLIC", "TEACHER", "PLATFORM"]),
-        and(
-          eq(knowledgeDocument.visibility, "ORGANIZATION"),
-          eq(knowledgeDocument.organizationId, organizationId),
-        ),
-      )!,
-    );
-  }
-
-  const allowedDocs = await db
-    .select({
-      id: knowledgeDocument.id,
-      title: knowledgeDocument.title,
-      sourceType: knowledgeDocument.sourceType,
-      visibility: knowledgeDocument.visibility,
-      language: knowledgeDocument.language,
-    })
-    .from(knowledgeDocument)
-    .where(and(...docConditions))
-    .limit(100);
-
-  if (allowedDocs.length === 0) {
-    return [];
-  }
-
-  const allowedDocMap = new Map(allowedDocs.map((d) => [d.id, d]));
-  const allowedDocIds = allowedDocs.map((d) => d.id);
-
-  // 5. Vector Search (pgvector HNSW / configured VectorStore) + PostgreSQL GIN tsvector FTS
+  // 4. Full-corpus Vector Search (pgvector HNSW / configured VectorStore) + PostgreSQL GIN tsvector FTS
+  // Both SQL search paths apply status, visibility, organization, language, and courseId directly without pre-ranking doc caps.
   const vectorStore = getVectorStore();
   const orgScope = isOrgMember && organizationId ? organizationId : null;
-
-  let vectorResults = await vectorStore.search({
-    queryEmbedding,
-    filter: {
-      documentIds: allowedDocIds,
-      visibility: allowedVisibilities,
-      organizationId: orgScope,
-      language: locale,
-      courseId,
-    },
-    limit: safeLimit * 4,
-  });
-
-  if (vectorResults.length === 0) {
-    vectorResults = await vectorStore.search({
-      queryEmbedding,
-      filter: {
-        documentIds: allowedDocIds,
-        visibility: allowedVisibilities,
-        organizationId: orgScope,
-        courseId,
-      },
-      limit: safeLimit * 4,
-    });
-  }
-
-  const ftsBaseConditions = [
-    inArray(knowledgeChunk.documentId, allowedDocIds),
-    inArray(knowledgeChunk.visibility, allowedVisibilities),
-  ];
-  if (courseId) {
-    ftsBaseConditions.push(sql`${knowledgeChunk.metadata}->>'courseId' = ${courseId}`);
-  }
+  const localizedFilter = {
+    visibility: allowedVisibilities,
+    organizationId: orgScope,
+    language: locale,
+    courseId,
+  };
+  const fallbackFilter = {
+    visibility: allowedVisibilities,
+    organizationId: orgScope,
+    courseId,
+  };
 
   const tsVectorExpr = sql`coalesce(${knowledgeChunk.searchVector}, to_tsvector('simple', ${knowledgeChunk.text}))`;
   const tsQueryExpr = sql`plainto_tsquery('simple', ${query})`;
   const tsRankExpr = sql<number>`ts_rank_cd(${tsVectorExpr}, ${tsQueryExpr})`;
+  const candidatePoolLimit = safeLimit * 4;
 
-  let ftsChunks = await db
-    .select({
-      id: knowledgeChunk.id,
-      documentId: knowledgeChunk.documentId,
-      chunkIndex: knowledgeChunk.chunkIndex,
-      text: knowledgeChunk.text,
-      visibility: knowledgeChunk.visibility,
-      language: knowledgeChunk.language,
-      metadata: knowledgeChunk.metadata,
-      tsRank: tsRankExpr,
-    })
-    .from(knowledgeChunk)
-    .where(and(...ftsBaseConditions, eq(knowledgeChunk.language, locale), sql`${tsVectorExpr} @@ ${tsQueryExpr}`))
-    .orderBy(sql`${tsRankExpr} DESC`, knowledgeChunk.chunkIndex)
-    .limit(safeLimit * 4);
-
-  if (ftsChunks.length === 0) {
-    ftsChunks = await db
+  const runFtsQuery = async (filter: typeof localizedFilter | typeof fallbackFilter) => {
+    const ftsConditions = buildKnowledgeAccessConditions(filter);
+    return db
       .select({
         id: knowledgeChunk.id,
         documentId: knowledgeChunk.documentId,
@@ -250,16 +178,39 @@ export async function retrieveKnowledgeChunks(
         text: knowledgeChunk.text,
         visibility: knowledgeChunk.visibility,
         language: knowledgeChunk.language,
+        docTitle: knowledgeDocument.title,
+        docSourceType: knowledgeDocument.sourceType,
         metadata: knowledgeChunk.metadata,
         tsRank: tsRankExpr,
       })
       .from(knowledgeChunk)
-      .where(and(...ftsBaseConditions, sql`${tsVectorExpr} @@ ${tsQueryExpr}`))
+      .innerJoin(knowledgeDocument, eq(knowledgeChunk.documentId, knowledgeDocument.id))
+      .where(and(...ftsConditions, sql`${tsVectorExpr} @@ ${tsQueryExpr}`))
       .orderBy(sql`${tsRankExpr} DESC`, knowledgeChunk.chunkIndex)
-      .limit(safeLimit * 4);
+      .limit(candidatePoolLimit);
+  };
+
+  let [vectorResults, ftsChunks] = await Promise.all([
+    vectorStore.search({
+      queryEmbedding,
+      filter: localizedFilter,
+      limit: candidatePoolLimit,
+    }),
+    runFtsQuery(localizedFilter),
+  ]);
+
+  if (vectorResults.length === 0 && ftsChunks.length === 0) {
+    [vectorResults, ftsChunks] = await Promise.all([
+      vectorStore.search({
+        queryEmbedding,
+        filter: fallbackFilter,
+        limit: candidatePoolLimit,
+      }),
+      runFtsQuery(fallbackFilter),
+    ]);
   }
 
-  // Combine candidates
+  // 5. Combine candidates from both SQL paths
   type Candidate = {
     id: string;
     documentId: string;
@@ -267,6 +218,8 @@ export async function retrieveKnowledgeChunks(
     text: string;
     visibility: string;
     language: string;
+    title: string;
+    sourceType: string;
     metadata?: Record<string, unknown>;
     vectorScore: number;
     textScore: number;
@@ -282,6 +235,8 @@ export async function retrieveKnowledgeChunks(
       text: c.text,
       visibility: c.visibility,
       language: c.language,
+      title: c.docTitle,
+      sourceType: c.docSourceType,
       metadata: (c.metadata as Record<string, unknown>) ?? undefined,
       vectorScore: 0,
       textScore: Number.isFinite(Number(c.tsRank)) ? Number(c.tsRank) : 0,
@@ -292,28 +247,33 @@ export async function retrieveKnowledgeChunks(
     const existing = candidateMap.get(vr.id);
     if (existing) {
       existing.vectorScore = vr.score;
-    } else {
-      const parentDoc = allowedDocMap.get(vr.documentId);
-      if (parentDoc) {
-        candidateMap.set(vr.id, {
-          id: vr.id,
-          documentId: vr.documentId,
-          chunkIndex: vr.chunkIndex,
-          text: vr.text,
-          visibility: vr.visibility ?? parentDoc.visibility,
-          language: vr.language ?? parentDoc.language,
-          metadata: vr.metadata,
-          vectorScore: vr.score,
-          textScore: 0,
-        });
+      if (vr.title && existing.title === "Document") {
+        existing.title = vr.title;
       }
+      if (vr.sourceType && existing.sourceType === "library") {
+        existing.sourceType = vr.sourceType;
+      }
+    } else {
+      candidateMap.set(vr.id, {
+        id: vr.id,
+        documentId: vr.documentId,
+        chunkIndex: vr.chunkIndex,
+        text: vr.text,
+        visibility: vr.visibility ?? "PUBLIC",
+        language: vr.language ?? locale,
+        title: vr.title ?? "Document",
+        sourceType: vr.sourceType ?? "library",
+        metadata: vr.metadata,
+        vectorScore: vr.score,
+        textScore: 0,
+      });
     }
   }
 
   const candidates = Array.from(candidateMap.values());
   if (candidates.length === 0) return [];
 
-  // Filter candidates strictly matching language if specified
+  // Filter candidates matching preferred language when present
   const filteredCandidates = candidates.filter(
     (c) => !c.language || c.language === locale,
   );
@@ -360,7 +320,6 @@ export async function retrieveKnowledgeChunks(
   // 9. Format final results
   const rankedResults: KnowledgeChunkResult[] = activeCandidates
     .map((c) => {
-      const doc = allowedDocMap.get(c.documentId);
       const rrfScore = rrfScores.get(c.id) ?? 0;
       return {
         id: c.id,
@@ -370,8 +329,8 @@ export async function retrieveKnowledgeChunks(
         score: rrfScore,
         visibility: c.visibility,
         language: c.language,
-        title: doc?.title ?? "Document",
-        source: (c.metadata?.source as string) ?? doc?.sourceType ?? "library",
+        title: c.title || "Document",
+        source: (c.metadata?.source as string) ?? c.sourceType ?? "library",
         courseId: c.metadata?.courseId as string | undefined,
         resourceId: c.metadata?.resourceId as string | undefined,
       };

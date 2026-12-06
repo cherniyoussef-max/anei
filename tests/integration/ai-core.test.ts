@@ -806,3 +806,763 @@ test("RAG durability: ingestDocument persists pgvector chunks, survives cold vec
   });
 });
 
+test("RAG revision safety: keeps last indexed revision on provider or DB failure, retries cleanly, and rejects stale rebuilds", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    process.env.TEST_DATABASE_URL = url;
+    const {
+      ingestDocument,
+      reindexDocument,
+      getDocumentStatus,
+      StaleDocumentRebuildError,
+    } = await import("../../src/server/ai/ingestion");
+    const { retrieveKnowledgeChunks } = await import("../../src/server/ai/retriever");
+    const { resetVectorStore } = await import("../../src/server/ai/vector-store");
+    const { setEmbeddingProvider, TestEmbeddingProvider } = await import("../../src/server/ai/embedding-provider");
+
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const sourceType = `rev_safety_${suffix}`;
+    const sourceId = `doc-${suffix}`;
+    const orgId = crypto.randomUUID();
+    const guestId = crypto.randomUUID();
+    const createdDocIds: string[] = [];
+
+    await client.query(
+      `insert into "user" (id, name, email, email_verified, role, profile_type, locale, created_at, updated_at)
+       values ($1, 'Rev Guest', $2, true, 'USER', 'learner', 'fr', now(), now())`,
+      [guestId, `rev-guest-${suffix}@example.test`],
+    );
+    await client.query(
+      `insert into organization (id, name, slug, status, created_at, updated_at)
+       values ($1, 'Rev Org', $2, 'ACTIVE', now(), now())`,
+      [orgId, `rev-org-${suffix}`],
+    );
+
+    const baseProvider = new TestEmbeddingProvider();
+    setEmbeddingProvider(baseProvider);
+    resetVectorStore();
+
+    try {
+      // 1. Initial successful indexed revision (rev 1)
+      const rev1Text = `revision_alpha_marker_${suffix} Guide initial ANEI sur la classe inclusive.`;
+      const v1 = await ingestDocument({
+        sourceType,
+        sourceId,
+        title: "Guide Revision Safe",
+        visibility: "PUBLIC",
+        language: "fr",
+        content: rev1Text,
+      });
+      createdDocIds.push(v1.documentId);
+      assert.equal(v1.status, "INDEXED");
+      assert.equal(v1.revision, 1);
+
+      // 2. Provider failure on v2 must NOT mark doc FAILED and MUST keep v1 searchable
+      setEmbeddingProvider({
+        name: "failing-provider",
+        dimensions: 1536,
+        async embed(texts: string[]) {
+          if (texts.some((t) => t.includes("revision_beta_fail"))) {
+            throw new Error("Simulated upstream OpenAI 503 failure");
+          }
+          return baseProvider.embed(texts);
+        },
+      });
+
+      await assert.rejects(
+        ingestDocument({
+          sourceType,
+          sourceId,
+          title: "Guide Revision Safe",
+          visibility: "PUBLIC",
+          language: "fr",
+          content: `revision_beta_fail_${suffix} Contenu non commis.`,
+        }),
+        /Simulated upstream OpenAI 503 failure/,
+      );
+
+      const [statusAfterProviderErr] = await getDocumentStatus(v1.documentId);
+      assert.equal(statusAfterProviderErr?.status, "INDEXED");
+      assert.equal(statusAfterProviderErr?.revision, 1);
+
+      const hitsAfterProviderErr = await retrieveKnowledgeChunks({
+        query: `revision_alpha_marker_${suffix}`,
+        locale: "fr",
+        audience: "PUBLIC",
+        userId: guestId,
+        role: "USER",
+        limit: 5,
+      });
+      assert.ok(hitsAfterProviderErr.some((h) => h.documentId === v1.documentId));
+
+      // 3. Simulated DB failure inside replacement transaction rolls back atomically, preserving v1
+      setEmbeddingProvider(baseProvider);
+      const safeSuffix = suffix.replace(/[^a-zA-Z0-9_]/g, "_");
+      const trigName = `trg_block_chunk_replace_${safeSuffix}`;
+      const fnName = `public.test_block_chunk_replace_${safeSuffix}`;
+      try {
+        await client.query(`
+          CREATE OR REPLACE FUNCTION ${fnName}()
+          RETURNS trigger AS $$
+          BEGIN
+            IF NEW.text LIKE '%revision_db_abort_${suffix}%' THEN
+              RAISE EXCEPTION 'Simulated database write abort';
+            END IF;
+            RETURN NEW;
+          END;
+          $$ LANGUAGE plpgsql;
+        `);
+        await client.query(`
+          CREATE TRIGGER ${trigName}
+          BEFORE INSERT ON knowledge_chunk
+          FOR EACH ROW
+          EXECUTE FUNCTION ${fnName}();
+        `);
+
+        await assert.rejects(
+          ingestDocument({
+            sourceType,
+            sourceId,
+            title: "Guide Revision Safe",
+            visibility: "PUBLIC",
+            language: "fr",
+            content: `revision_db_abort_${suffix} Changement bloque en base.`,
+          }),
+          (err: unknown) =>
+            err instanceof Error &&
+            (err.message.includes("Simulated database write abort") ||
+              (err.cause instanceof Error && err.cause.message.includes("Simulated database write abort"))),
+        );
+      } finally {
+        await client.query(`DROP TRIGGER IF EXISTS ${trigName} ON knowledge_chunk`);
+        await client.query(`DROP FUNCTION IF EXISTS ${fnName}()`);
+      }
+
+      const [statusAfterDbErr] = await getDocumentStatus(v1.documentId);
+      assert.equal(statusAfterDbErr?.status, "INDEXED");
+      assert.equal(statusAfterDbErr?.revision, 1);
+
+      const hitsAfterDbErr = await retrieveKnowledgeChunks({
+        query: `revision_alpha_marker_${suffix}`,
+        locale: "fr",
+        audience: "PUBLIC",
+        userId: guestId,
+        role: "USER",
+        limit: 5,
+      });
+      assert.ok(hitsAfterDbErr.some((h) => h.documentId === v1.documentId));
+
+      // 4. Retry succeeds cleanly and advances to revision 2
+      const v2Text = `revision_beta_ok_${suffix} Guide mis a jour avec succes.`;
+      const v2 = await ingestDocument({
+        sourceType,
+        sourceId,
+        title: "Guide Revision Safe",
+        visibility: "PUBLIC",
+        language: "fr",
+        content: v2Text,
+      });
+      assert.equal(v2.revision, 2);
+
+      // 5. Stale rebuild rejected when newer CONTENT commits while rebuild is in flight
+      let triggerConcurrentContentUpdate = false;
+      setEmbeddingProvider({
+        name: "racy-content-provider",
+        dimensions: 1536,
+        async embed(texts: string[]) {
+          if (triggerConcurrentContentUpdate) {
+            triggerConcurrentContentUpdate = false;
+            // Concurrent newer commit via baseProvider
+            setEmbeddingProvider(baseProvider);
+            await ingestDocument({
+              sourceType,
+              sourceId,
+              title: "Guide Revision Safe",
+              visibility: "PUBLIC",
+              language: "fr",
+              content: `revision_gamma_newer_${suffix} Nouvelle version prioritaire.`,
+            });
+          }
+          return baseProvider.embed(texts);
+        },
+      });
+      triggerConcurrentContentUpdate = true;
+
+      await assert.rejects(
+        reindexDocument(v2.documentId),
+        (err: unknown) => err instanceof StaleDocumentRebuildError && err.statusCode === 409,
+      );
+
+      const [statusAfterContentRace] = await getDocumentStatus(v2.documentId);
+      assert.equal(statusAfterContentRace?.revision, 3);
+      const newerHits = await retrieveKnowledgeChunks({
+        query: `revision_gamma_newer_${suffix}`,
+        locale: "fr",
+        audience: "PUBLIC",
+        userId: guestId,
+        role: "USER",
+        limit: 5,
+      });
+      assert.ok(newerHits.some((h) => h.documentId === v2.documentId));
+      const oldStaleHits = await retrieveKnowledgeChunks({
+        query: `revision_beta_ok_${suffix}`,
+        locale: "fr",
+        audience: "PUBLIC",
+        userId: guestId,
+        role: "USER",
+        limit: 5,
+      });
+      assert.equal(oldStaleHits.some((h) => h.text.includes(`revision_beta_ok_${suffix}`)), false);
+
+      // 6. Stale rebuild rejected when concurrent VISIBILITY change commits while rebuild is in flight
+      let triggerConcurrentVisibilityChange = false;
+      setEmbeddingProvider({
+        name: "racy-vis-provider",
+        dimensions: 1536,
+        async embed(texts: string[]) {
+          if (triggerConcurrentVisibilityChange) {
+            triggerConcurrentVisibilityChange = false;
+            setEmbeddingProvider(baseProvider);
+            await ingestDocument({
+              organizationId: orgId,
+              sourceType,
+              sourceId: `${sourceId}-vis`,
+              title: "Doc Vis Lock",
+              visibility: "ORGANIZATION",
+              language: "fr",
+              content: `vis_restricted_${suffix} Contenu restreint.`,
+            });
+          }
+          return baseProvider.embed(texts);
+        },
+      });
+
+      const visDoc = await ingestDocument({
+        organizationId: orgId,
+        sourceType,
+        sourceId: `${sourceId}-vis`,
+        title: "Doc Vis Public",
+        visibility: "PUBLIC",
+        language: "fr",
+        content: `vis_public_${suffix} Contenu public initial.`,
+      });
+      createdDocIds.push(visDoc.documentId);
+
+      // Reset racy provider after initial PUBLIC ingest
+      setEmbeddingProvider({
+        name: "racy-vis-provider",
+        dimensions: 1536,
+        async embed(texts: string[]) {
+          if (triggerConcurrentVisibilityChange) {
+            triggerConcurrentVisibilityChange = false;
+            setEmbeddingProvider(baseProvider);
+            await ingestDocument({
+              organizationId: orgId,
+              sourceType,
+              sourceId: `${sourceId}-vis`,
+              title: "Doc Vis Restricted",
+              visibility: "ORGANIZATION",
+              language: "fr",
+              content: `vis_restricted_${suffix} Contenu restreint.`,
+            });
+          }
+          return baseProvider.embed(texts);
+        },
+      });
+      triggerConcurrentVisibilityChange = true;
+
+      await assert.rejects(
+        reindexDocument(visDoc.documentId),
+        (err: unknown) => err instanceof StaleDocumentRebuildError,
+      );
+
+      const [visStatus] = await getDocumentStatus(visDoc.documentId);
+      assert.equal(visStatus?.visibility, "ORGANIZATION");
+      const guestAfterRestrict = await retrieveKnowledgeChunks({
+        query: `vis_restricted_${suffix}`,
+        locale: "fr",
+        audience: "PUBLIC",
+        userId: guestId,
+        role: "USER",
+        limit: 5,
+      });
+      assert.equal(guestAfterRestrict.some((h) => h.documentId === visDoc.documentId), false);
+    } finally {
+      setEmbeddingProvider(baseProvider);
+      await client.query(`delete from knowledge_chunk where document_id = any($1)`, [createdDocIds]);
+      await client.query(`delete from knowledge_document where id = any($1)`, [createdDocIds]);
+      await client.query(`delete from organization where id = $1`, [orgId]);
+      await client.query(`delete from "user" where id = $1`, [guestId]);
+    }
+  });
+});
+
+test("RAG multi-batch & dimension validation: indexes full FR/AR multi-batch text past 200 chunks and validates PG vector dimension", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    process.env.TEST_DATABASE_URL = url;
+    const {
+      ingestDocument,
+      EmbeddingDimensionError,
+      KnowledgeValidationError,
+    } = await import("../../src/server/ai/ingestion");
+    const { retrieveKnowledgeChunks } = await import("../../src/server/ai/retriever");
+    const {
+      setEmbeddingProvider,
+      TestEmbeddingProvider,
+      MAX_BATCH_SIZE,
+      MAX_INPUT_TOKENS_PER_BATCH,
+    } = await import("../../src/server/ai/embedding-provider");
+    const { estimateTokenCount } = await import("../../src/server/ai/chunking");
+    const { resetVectorStore } = await import("../../src/server/ai/vector-store");
+
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const guestId = crypto.randomUUID();
+    const createdDocIds: string[] = [];
+    const baseProvider = new TestEmbeddingProvider();
+
+    await client.query(
+      `insert into "user" (id, name, email, email_verified, role, profile_type, locale, created_at, updated_at)
+       values ($1, 'Batch Guest', $2, true, 'USER', 'learner', 'fr', now(), now())`,
+      [guestId, `batch-guest-${suffix}@example.test`],
+    );
+
+    const prevDim = process.env.AI_EMBEDDING_DIMENSIONS;
+    resetVectorStore();
+
+    try {
+      const recordedBatches: Array<{ size: number; estimatedTokens: number }> = [];
+      setEmbeddingProvider({
+        name: "recording-provider",
+        dimensions: 1536,
+        async embed(texts: string[]) {
+          const estimatedTokens = texts.reduce((sum, t) => sum + estimateTokenCount(t), 0);
+          recordedBatches.push({ size: texts.length, estimatedTokens });
+          assert.ok(texts.length <= MAX_BATCH_SIZE, `Batch size ${texts.length} exceeded ${MAX_BATCH_SIZE}`);
+          assert.ok(
+            estimatedTokens <= MAX_INPUT_TOKENS_PER_BATCH,
+            `Batch tokens ${estimatedTokens} exceeded ${MAX_INPUT_TOKENS_PER_BATCH}`,
+          );
+          return baseProvider.embed(texts);
+        },
+      });
+
+      // 1. Multi-batch French document exceeding 200 chunks (~225k chars -> >210 chunks, >60k tokens)
+      const tailMarkerFr = `fr_tail_untruncated_${suffix}`;
+      const frSegment =
+        "Accompagnement scolaire inclusif pour les eleves a besoins specifiques avec suivi pedagogique adapte. ";
+      const largeFrContent = `${frSegment.repeat(2280)} ${tailMarkerFr}`;
+      assert.ok(largeFrContent.length > 210_000 && largeFrContent.length < 500_000);
+
+      const frRes = await ingestDocument({
+        sourceType: `batch_fr_${suffix}`,
+        sourceId: "fr-large",
+        title: "Grand Guide Francais",
+        visibility: "PUBLIC",
+        language: "fr",
+        content: largeFrContent,
+      });
+      createdDocIds.push(frRes.documentId);
+
+      assert.ok(frRes.chunksCreated > 200, `Expected >200 chunks indexed without truncation, got ${frRes.chunksCreated}`);
+      assert.ok(recordedBatches.length >= 3, `Expected multiple FR batches, got ${recordedBatches.length}`);
+
+      const frTailHits = await retrieveKnowledgeChunks({
+        query: tailMarkerFr,
+        locale: "fr",
+        audience: "PUBLIC",
+        userId: guestId,
+        role: "USER",
+        limit: 5,
+      });
+      assert.ok(
+        frTailHits.some((h) => h.documentId === frRes.documentId && h.text.includes(tailMarkerFr)),
+        "End-of-document French chunk past 200 chunks must be indexed and searchable",
+      );
+
+      // 2. Multi-batch Arabic document exceeding 8,000 estimated tokens across batches
+      recordedBatches.length = 0;
+      const tailMarkerAr = `ar_tail_untruncated_${suffix}`;
+      const arSegment =
+        "الدليل البيداغوجي الشامل لمرافقة التلاميذ في الفصول الدامجة وتعزيز الاستقلالية والتعلم المستمر ";
+      const largeArContent = `${arSegment.repeat(200)} ${tailMarkerAr}`;
+
+      const arRes = await ingestDocument({
+        sourceType: `batch_ar_${suffix}`,
+        sourceId: "ar-large",
+        title: "الدليل الكبير",
+        visibility: "PUBLIC",
+        language: "ar",
+        content: largeArContent,
+      });
+      createdDocIds.push(arRes.documentId);
+
+      assert.ok(recordedBatches.length >= 2, `Expected multiple Arabic batches under token budget, got ${recordedBatches.length}`);
+      assert.ok(arRes.chunksCreated >= 15);
+
+      const arTailHits = await retrieveKnowledgeChunks({
+        query: tailMarkerAr,
+        locale: "ar",
+        audience: "PUBLIC",
+        userId: guestId,
+        role: "USER",
+        limit: 5,
+      });
+      assert.ok(
+        arTailHits.some((h) => h.documentId === arRes.documentId && h.text.includes(tailMarkerAr)),
+        "Arabic multi-batch tail chunk must be indexed and searchable",
+      );
+
+      // 3. Clear validation errors before writing or embedding
+      recordedBatches.length = 0;
+      await assert.rejects(
+        ingestDocument({
+          sourceType: `invalid_${suffix}`,
+          sourceId: "empty",
+          title: "Empty",
+          visibility: "PUBLIC",
+          content: "   \n  ",
+        }),
+        (err: unknown) => err instanceof KnowledgeValidationError && err.statusCode === 400,
+      );
+      await assert.rejects(
+        ingestDocument({
+          sourceType: `invalid_${suffix}`,
+          sourceId: "huge",
+          title: "Too Large",
+          visibility: "PUBLIC",
+          content: "x ".repeat(260_000),
+        }),
+        (err: unknown) => err instanceof KnowledgeValidationError && err.code === "CONTENT_TOO_LARGE",
+      );
+      assert.equal(recordedBatches.length, 0, "Validation errors must reject before calling embedding provider");
+
+      // 4. Configured dimension mismatch rejected against PostgreSQL vector(1536) column before writing
+      process.env.AI_EMBEDDING_DIMENSIONS = "768";
+      await assert.rejects(
+        ingestDocument({
+          sourceType: `batch_fr_${suffix}`,
+          sourceId: "fr-large",
+          title: "Dimension Mismatch Attempt",
+          visibility: "PUBLIC",
+          language: "fr",
+          content: "Nouveau texte rejete pour mauvais parametre dimensionnel.",
+        }),
+        (err: unknown) => err instanceof EmbeddingDimensionError && err.statusCode === 400,
+      );
+      assert.equal(recordedBatches.length, 0, "Dimension mismatch must fail before embedding or DB overwrite");
+    } finally {
+      if (prevDim === undefined) {
+        delete process.env.AI_EMBEDDING_DIMENSIONS;
+      } else {
+        process.env.AI_EMBEDDING_DIMENSIONS = prevDim;
+      }
+      setEmbeddingProvider(baseProvider);
+      await client.query(`delete from knowledge_chunk where document_id = any($1)`, [createdDocIds]);
+      await client.query(`delete from knowledge_document where id = any($1)`, [createdDocIds]);
+      await client.query(`delete from "user" where id = $1`, [guestId]);
+    }
+  });
+});
+
+test("RAG full-corpus ranking: ranks across >100 documents and enforces org, visibility, language, and course filters in both SQL paths", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    process.env.TEST_DATABASE_URL = url;
+    const { retrieveKnowledgeChunks } = await import("../../src/server/ai/retriever");
+    const { PgVectorStore, resetVectorStore } = await import("../../src/server/ai/vector-store");
+    const { setEmbeddingProvider, TestEmbeddingProvider } = await import("../../src/server/ai/embedding-provider");
+
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const createdDocIds: string[] = [];
+    const orgA = crypto.randomUUID();
+    const orgB = crypto.randomUUID();
+    const memberA = crypto.randomUUID();
+    const teacherA = crypto.randomUUID();
+    const guestId = crypto.randomUUID();
+
+    await client.query(
+      `insert into "user" (id, name, email, email_verified, role, profile_type, locale, created_at, updated_at)
+       values
+         ($1, 'Member A', $4, true, 'USER', 'learner', 'fr', now(), now()),
+         ($2, 'Teacher A', $5, true, 'USER', 'teacher', 'fr', now(), now()),
+         ($3, 'Guest', $6, true, 'USER', 'learner', 'fr', now(), now())`,
+      [
+        memberA,
+        teacherA,
+        guestId,
+        `corpus-ma-${suffix}@example.test`,
+        `corpus-ta-${suffix}@example.test`,
+        `corpus-g-${suffix}@example.test`,
+      ],
+    );
+    await client.query(
+      `insert into organization (id, name, slug, status, created_at, updated_at)
+       values ($1, 'Org A', $3, 'ACTIVE', now(), now()), ($2, 'Org B', $4, 'ACTIVE', now(), now())`,
+      [orgA, orgB, `org-a-${suffix}`, `org-b-${suffix}`],
+    );
+    await client.query(
+      `insert into organization_membership (id, organization_id, user_id, role, status, created_at, updated_at)
+       values ($1, $2, $3, 'STAFF', 'ACTIVE', now(), now()), ($4, $2, $5, 'STAFF', 'ACTIVE', now(), now())`,
+      [crypto.randomUUID(), orgA, memberA, crypto.randomUUID(), teacherA],
+    );
+
+    const baseProvider = new TestEmbeddingProvider();
+    setEmbeddingProvider(baseProvider);
+    resetVectorStore();
+
+    try {
+      // Seed 120 filler PUBLIC FR docs first, plus targeted corpus docs AFTER #120 (well beyond 100-doc cap!)
+      const fillerVec = new Array(1536).fill(0);
+      fillerVec[0] = 1;
+      const fillerVecLit = `[${fillerVec.join(",")}]`;
+
+      for (let i = 0; i < 120; i++) {
+        const docId = crypto.randomUUID();
+        createdDocIds.push(docId);
+        await client.query(
+          `insert into knowledge_document (id, source_type, source_id, title, visibility, language, content_hash, source_content, status, revision)
+           values ($1, $2, $3, $4, 'PUBLIC', 'fr', $5, $6, 'INDEXED', 1)`,
+          [docId, `filler_${suffix}`, `f-${i}`, `Filler ${i}`, `h-${i}`, `Contenu general de remplissage ${i}`],
+        );
+        await client.query(
+          `insert into knowledge_chunk (id, document_id, chunk_index, text, embedding, visibility, language)
+           values ($1, $2, 0, $3, $4::vector, 'PUBLIC', 'fr')`,
+          [crypto.randomUUID(), docId, `Contenu general de remplissage ${i} classe ordinaire`, fillerVecLit],
+        );
+      }
+
+      // Target docs inserted AFTER #120
+      const makeTargetVec = (axis: number) => {
+        const v = new Array(1536).fill(0);
+        v[axis] = 1;
+        return v;
+      };
+
+      const insertTargetDoc = async (opts: {
+        title: string;
+        text: string;
+        visibility: string;
+        language: "fr" | "ar";
+        organizationId?: string | null;
+        courseId?: string;
+        axis: number;
+      }) => {
+        const docId = crypto.randomUUID();
+        createdDocIds.push(docId);
+        const vec = makeTargetVec(opts.axis);
+        const vecLit = `[${vec.join(",")}]`;
+        const meta = opts.courseId ? JSON.stringify({ courseId: opts.courseId }) : null;
+        await client.query(
+          `insert into knowledge_document (id, organization_id, source_type, source_id, title, visibility, language, content_hash, source_content, status, revision, metadata)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'INDEXED', 1, $10::jsonb)`,
+          [
+            docId,
+            opts.organizationId ?? null,
+            `target_${suffix}`,
+            docId,
+            opts.title,
+            opts.visibility,
+            opts.language,
+            `hash-${docId}`,
+            opts.text,
+            meta,
+          ],
+        );
+        await client.query(
+          `insert into knowledge_chunk (id, document_id, chunk_index, text, embedding, visibility, language, metadata)
+           values ($1, $2, 0, $3, $4::vector, $5, $6, $7::jsonb)`,
+          [crypto.randomUUID(), docId, opts.text, vecLit, opts.visibility, opts.language, meta],
+        );
+        return { docId, vec };
+      };
+
+      const exactToken = `exactcorpusmatch${suffix}`;
+      const docBeyond100 = await insertTargetDoc({
+        title: "Document #121 Exact Match",
+        text: `Protocole exact ${exactToken} pour accompagnement individualise.`,
+        visibility: "PUBLIC",
+        language: "fr",
+        courseId: `course-a-${suffix}`,
+        axis: 1,
+      });
+
+      const orgADoc = await insertTargetDoc({
+        title: "Org A Secret",
+        text: `Confidentiel OrgA ${suffix} protocole interne.`,
+        visibility: "ORGANIZATION",
+        language: "fr",
+        organizationId: orgA,
+        axis: 2,
+      });
+
+      const orgBDoc = await insertTargetDoc({
+        title: "Org B Secret",
+        text: `Confidentiel OrgB ${suffix} protocole concurrent.`,
+        visibility: "ORGANIZATION",
+        language: "fr",
+        organizationId: orgB,
+        axis: 3,
+      });
+
+      const teacherDoc = await insertTargetDoc({
+        title: "Guide Enseignant",
+        text: `Pedagogie avancee enseignant ${suffix} grille PAI.`,
+        visibility: "TEACHER",
+        language: "fr",
+        axis: 4,
+      });
+
+      const arLangDoc = await insertTargetDoc({
+        title: "المورد العربي",
+        text: `محتوى عربي حصري ${suffix} التقييم التربوي`,
+        visibility: "PUBLIC",
+        language: "ar",
+        courseId: `course-lang-${suffix}`,
+        axis: 5,
+      });
+
+      const frLangDoc = await insertTargetDoc({
+        title: "Ressource Francaise",
+        text: `Contenu francais exclusif ${suffix} evaluation scolaire`,
+        visibility: "PUBLIC",
+        language: "fr",
+        courseId: `course-lang-${suffix}`,
+        axis: 6,
+      });
+
+      const pgStore = new PgVectorStore();
+
+      // 1. Exact match above 100 docs succeeds in full-corpus search (both FTS & PgVectorStore)
+      baseProvider.setEmbedding(exactToken, docBeyond100.vec);
+      const exactHits = await retrieveKnowledgeChunks({
+        query: exactToken,
+        locale: "fr",
+        audience: "PUBLIC",
+        userId: guestId,
+        role: "USER",
+        limit: 5,
+      });
+      assert.equal(exactHits[0]?.documentId, docBeyond100.docId, "Exact match in doc #121 must rank #1 without 100-doc cap");
+
+      const vectorExactHits = await pgStore.search({
+        queryEmbedding: docBeyond100.vec,
+        filter: { visibility: ["PUBLIC"], organizationId: null, language: "fr" },
+        limit: 5,
+      });
+      assert.equal(vectorExactHits[0]?.documentId, docBeyond100.docId);
+
+      // 2. Organization filtering in BOTH SQL paths (Org A member sees Org A, never Org B)
+      const orgVector = await pgStore.search({
+        queryEmbedding: orgBDoc.vec,
+        filter: { visibility: ["PUBLIC", "ORGANIZATION"], organizationId: orgA, language: "fr" },
+        limit: 20,
+      });
+      assert.equal(orgVector.some((r) => r.documentId === orgBDoc.docId), false);
+
+      baseProvider.setEmbedding(`Confidentiel OrgA ${suffix}`, orgADoc.vec);
+      const orgAResults = await retrieveKnowledgeChunks({
+        query: `Confidentiel OrgA ${suffix}`,
+        locale: "fr",
+        audience: "PUBLIC",
+        userId: memberA,
+        role: "USER",
+        organizationId: orgA,
+        limit: 5,
+      });
+      assert.ok(orgAResults.some((r) => r.documentId === orgADoc.docId));
+
+      baseProvider.setEmbedding(`Confidentiel OrgB ${suffix}`, orgBDoc.vec);
+      const orgBLeakCheck = await retrieveKnowledgeChunks({
+        query: `Confidentiel OrgB ${suffix}`,
+        locale: "fr",
+        audience: "PUBLIC",
+        userId: memberA,
+        role: "USER",
+        organizationId: orgA,
+        limit: 10,
+      });
+      assert.equal(orgBLeakCheck.some((r) => r.documentId === orgBDoc.docId), false);
+
+      // 3. Visibility filtering in BOTH SQL paths (guest blocked from TEACHER, teacher allowed)
+      const guestTeacherVector = await pgStore.search({
+        queryEmbedding: teacherDoc.vec,
+        filter: { visibility: ["PUBLIC"], organizationId: null, language: "fr" },
+        limit: 10,
+      });
+      assert.equal(guestTeacherVector.some((r) => r.documentId === teacherDoc.docId), false);
+
+      baseProvider.setEmbedding(`grille PAI ${suffix}`, teacherDoc.vec);
+      const guestTeacherHits = await retrieveKnowledgeChunks({
+        query: `grille PAI ${suffix}`,
+        locale: "fr",
+        audience: "TEACHER",
+        userId: guestId,
+        role: "USER",
+        limit: 10,
+      });
+      assert.equal(guestTeacherHits.some((r) => r.documentId === teacherDoc.docId), false);
+
+      const verifiedTeacherHits = await retrieveKnowledgeChunks({
+        query: `grille PAI ${suffix}`,
+        locale: "fr",
+        audience: "TEACHER",
+        userId: teacherA,
+        role: "TEACHER",
+        organizationId: orgA,
+        limit: 5,
+      });
+      assert.ok(verifiedTeacherHits.some((r) => r.documentId === teacherDoc.docId));
+
+      // 4. Language filtering in BOTH SQL paths
+      baseProvider.setEmbedding(`التقييم التربوي ${suffix}`, arLangDoc.vec);
+      const arHits = await retrieveKnowledgeChunks({
+        query: `التقييم التربوي ${suffix}`,
+        locale: "ar",
+        audience: "PUBLIC",
+        userId: guestId,
+        role: "USER",
+        courseId: `course-lang-${suffix}`,
+        limit: 5,
+      });
+      assert.deepEqual(arHits.map((r) => r.documentId), [arLangDoc.docId]);
+
+      baseProvider.setEmbedding(`evaluation scolaire ${suffix}`, frLangDoc.vec);
+      const frHits = await retrieveKnowledgeChunks({
+        query: `evaluation scolaire ${suffix}`,
+        locale: "fr",
+        audience: "PUBLIC",
+        userId: guestId,
+        role: "USER",
+        courseId: `course-lang-${suffix}`,
+        limit: 5,
+      });
+      assert.deepEqual(frHits.map((r) => r.documentId), [frLangDoc.docId]);
+
+      // 5. Course filtering in BOTH SQL paths
+      const courseVector = await pgStore.search({
+        queryEmbedding: docBeyond100.vec,
+        filter: { visibility: ["PUBLIC"], organizationId: null, courseId: `course-a-${suffix}` },
+        limit: 10,
+      });
+      assert.deepEqual(courseVector.map((r) => r.documentId), [docBeyond100.docId]);
+
+      const wrongCourseHits = await retrieveKnowledgeChunks({
+        query: exactToken,
+        locale: "fr",
+        audience: "PUBLIC",
+        userId: guestId,
+        role: "USER",
+        courseId: `course-other-${suffix}`,
+        limit: 5,
+      });
+      assert.equal(wrongCourseHits.length, 0);
+    } finally {
+      setEmbeddingProvider(baseProvider);
+      await client.query(`delete from knowledge_chunk where document_id = any($1)`, [createdDocIds]);
+      await client.query(`delete from knowledge_document where id = any($1)`, [createdDocIds]);
+      await client.query(`delete from organization_membership where organization_id = any($1)`, [[orgA, orgB]]);
+      await client.query(`delete from organization where id = any($1)`, [[orgA, orgB]]);
+      await client.query(`delete from "user" where id = any($1)`, [[memberA, teacherA, guestId]]);
+    }
+  });
+});
+
+

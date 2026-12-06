@@ -44,5 +44,17 @@ export function chunkText(text: string, options: ChunkOptions): DocumentChunk[] 
 }
 
 export function estimateTokenCount(text: string): number {
-  return Math.ceil(text.length / 4);
+  if (!text) return 0;
+
+  let asciiCount = 0;
+  let nonAsciiCount = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) <= 0x7f) {
+      asciiCount++;
+    } else {
+      nonAsciiCount++;
+    }
+  }
+
+  return Math.ceil(asciiCount / 4) + nonAsciiCount;
 }

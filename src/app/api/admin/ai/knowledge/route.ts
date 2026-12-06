@@ -2,7 +2,11 @@ import { z } from "zod";
 import { getAdminSessionFor, adminMutationRateLimit } from "@/server/auth/admin";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
-import { ingestDocument } from "@/server/ai/ingestion";
+import {
+  ingestDocument,
+  KnowledgeValidationError,
+  StaleDocumentRebuildError,
+} from "@/server/ai/ingestion";
 import { env } from "@/server/env";
 
 const ingestRequestSchema = z
@@ -74,6 +78,18 @@ export async function POST(request: Request): Promise<Response> {
       headers: { "Content-Type": "application/json" },
     });
   } catch (error) {
+    if (error instanceof KnowledgeValidationError) {
+      return new Response(JSON.stringify({ error: error.message, code: error.code }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (error instanceof StaleDocumentRebuildError) {
+      return new Response(JSON.stringify({ error: error.message, code: error.code }), {
+        status: 409,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     const message = error instanceof Error ? error.message : "Ingestion failed";
     return new Response(JSON.stringify({ error: message }), {
       status: 500,

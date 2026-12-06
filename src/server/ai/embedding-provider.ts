@@ -1,14 +1,102 @@
 import "server-only";
 import { env } from "@/server/env";
 import type { EmbeddingProvider } from "./contracts";
+import { estimateTokenCount } from "./chunking";
+import { EmbeddingDimensionError, KnowledgeValidationError } from "./errors";
 
 interface OpenAIEmbeddingResponse {
   data: Array<{ embedding: number[]; index: number }>;
   usage: { prompt_tokens: number; total_tokens: number };
 }
 
-const MAX_BATCH_SIZE = 100;
-const MAX_INPUT_TOKENS_PER_BATCH = 8_000;
+export const MAX_BATCH_SIZE = 100;
+export const MAX_INPUT_TOKENS_PER_BATCH = 8_000;
+export const PG_EMBEDDING_DIMENSIONS = 1536;
+
+export interface EmbeddingBatch {
+  texts: string[];
+  startIndex: number;
+  estimatedTokens: number;
+}
+
+export function getConfiguredEmbeddingDimensions(): number {
+  const raw = process.env.AI_EMBEDDING_DIMENSIONS;
+  if (raw !== undefined && raw.trim().length > 0) {
+    if (!/^\d+$/.test(raw.trim())) {
+      throw new EmbeddingDimensionError(
+        `Invalid AI_EMBEDDING_DIMENSIONS configuration: "${raw}" must be a positive integer.`,
+      );
+    }
+    const parsed = Number.parseInt(raw.trim(), 10);
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+      throw new EmbeddingDimensionError(
+        `Invalid AI_EMBEDDING_DIMENSIONS configuration: "${raw}" must be positive.`,
+      );
+    }
+    return parsed;
+  }
+
+  return env.AI_EMBEDDING_DIMENSIONS ?? PG_EMBEDDING_DIMENSIONS;
+}
+
+export function buildEmbeddingBatches(
+  texts: string[],
+  options?: { maxBatchSize?: number; maxInputTokensPerBatch?: number },
+): EmbeddingBatch[] {
+  const maxBatchSize = options?.maxBatchSize ?? MAX_BATCH_SIZE;
+  const maxInputTokensPerBatch = options?.maxInputTokensPerBatch ?? MAX_INPUT_TOKENS_PER_BATCH;
+
+  if (texts.length === 0) {
+    return [];
+  }
+
+  const batches: EmbeddingBatch[] = [];
+  let currentTexts: string[] = [];
+  let currentStartIndex = 0;
+  let currentTokens = 0;
+
+  for (let i = 0; i < texts.length; i++) {
+    const text = texts[i];
+    const tokens = estimateTokenCount(text);
+
+    if (tokens > maxInputTokensPerBatch) {
+      throw new KnowledgeValidationError(
+        `Chunk at index ${i} exceeds per-batch embedding token budget (${tokens} > ${maxInputTokensPerBatch}).`,
+        "CHUNK_EXCEEDS_TOKEN_BUDGET",
+      );
+    }
+
+    const wouldExceedCount = currentTexts.length >= maxBatchSize;
+    const wouldExceedTokens = currentTexts.length > 0 && currentTokens + tokens > maxInputTokensPerBatch;
+
+    if (wouldExceedCount || wouldExceedTokens) {
+      batches.push({
+        texts: currentTexts,
+        startIndex: currentStartIndex,
+        estimatedTokens: currentTokens,
+      });
+      currentTexts = [text];
+      currentStartIndex = i;
+      currentTokens = tokens;
+    } else {
+      if (currentTexts.length === 0) {
+        currentStartIndex = i;
+      }
+      currentTexts.push(text);
+      currentTokens += tokens;
+    }
+  }
+
+  if (currentTexts.length > 0) {
+    batches.push({
+      texts: currentTexts,
+      startIndex: currentStartIndex,
+      estimatedTokens: currentTokens,
+    });
+  }
+
+  return batches;
+}
 
 export class OpenAIEmbeddingProvider implements EmbeddingProvider {
   readonly name = "openai";
@@ -17,27 +105,25 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
   private baseUrl: string;
   private model: string;
 
-  constructor() {
+  constructor(dimensions?: number) {
     this.apiKey = env.OPENAI_API_KEY ?? "";
     this.baseUrl = env.OPENAI_API_BASE_URL ?? "https://api.openai.com/v1";
     this.model = env.AI_EMBEDDING_MODEL ?? "text-embedding-3-small";
-    this.dimensions = env.AI_EMBEDDING_DIMENSIONS ?? 1536;
+    this.dimensions = dimensions ?? getConfiguredEmbeddingDimensions();
   }
 
   async embed(texts: string[]): Promise<number[][]> {
+    if (texts.length === 0) {
+      return [];
+    }
     if (!this.apiKey) {
       throw new Error("OPENAI_API_KEY not configured");
     }
 
+    const batches = buildEmbeddingBatches(texts);
     const results: number[][] = [];
 
-    for (let i = 0; i < texts.length; i += MAX_BATCH_SIZE) {
-      const batch = texts.slice(i, i + MAX_BATCH_SIZE);
-      const estimatedTokens = batch.reduce((sum, t) => sum + Math.ceil(t.length / 4), 0);
-      if (estimatedTokens > MAX_INPUT_TOKENS_PER_BATCH) {
-        throw new Error(`Batch exceeds token limit: ${estimatedTokens} > ${MAX_INPUT_TOKENS_PER_BATCH}`);
-      }
-
+    for (const batch of batches) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 30_000);
 
@@ -50,7 +136,7 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
           },
           body: JSON.stringify({
             model: this.model,
-            input: batch,
+            input: batch.texts,
             dimensions: this.dimensions,
           }),
           signal: controller.signal,
@@ -67,6 +153,21 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
         const batchEmbeddings = data.data
           .sort((a, b) => a.index - b.index)
           .map((d) => d.embedding);
+
+        if (batchEmbeddings.length !== batch.texts.length) {
+          throw new EmbeddingDimensionError(
+            `Embedding count mismatch: expected ${batch.texts.length}, received ${batchEmbeddings.length}.`,
+          );
+        }
+
+        for (const embedding of batchEmbeddings) {
+          if (!Array.isArray(embedding) || embedding.length !== this.dimensions) {
+            throw new EmbeddingDimensionError(
+              `Embedding vector dimension mismatch: expected ${this.dimensions}, got ${Array.isArray(embedding) ? embedding.length : "non-array"}.`,
+            );
+          }
+        }
+
         results.push(...batchEmbeddings);
       } catch (error) {
         clearTimeout(timeoutId);
@@ -83,8 +184,12 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
 
 export class TestEmbeddingProvider implements EmbeddingProvider {
   readonly name = "test";
-  readonly dimensions = 1536;
+  readonly dimensions: number;
   private embeddings: Map<string, number[]> = new Map();
+
+  constructor(dimensions = PG_EMBEDDING_DIMENSIONS) {
+    this.dimensions = dimensions;
+  }
 
   setEmbedding(text: string, embedding: number[]): void {
     this.embeddings.set(text, embedding);

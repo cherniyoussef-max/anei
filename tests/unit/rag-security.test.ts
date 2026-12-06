@@ -222,3 +222,73 @@ test("RAG VectorStore: toPgVectorLiteral sanitizes non-finite entries and InMemo
   });
   assert.equal(afterDelete.length, 0);
 });
+
+test("RAG Batching & Validation: FR/AR token budgeting packs within 8000 tokens and validates dimensions", async () => {
+  const { chunkText, estimateTokenCount } = await import("@/server/ai/chunking");
+  const {
+    buildEmbeddingBatches,
+    getConfiguredEmbeddingDimensions,
+    MAX_BATCH_SIZE,
+    MAX_INPUT_TOKENS_PER_BATCH,
+  } = await import("@/server/ai/embedding-provider");
+  const { EmbeddingDimensionError, KnowledgeValidationError } = await import("@/server/ai/errors");
+  const { toPgVectorLiteral } = await import("@/server/ai/vector-store");
+
+  const frText = Array.from(
+    { length: 220 },
+    (_, i) => `Module pedagogique numero ${i}: accompagnement scolaire inclusif pour chaque eleve.`,
+  ).join(" ");
+  const frChunks = chunkText(frText, { maxChars: 1200, overlapChars: 200 }).map((c) => c.text);
+  assert.ok(frChunks.length >= 10, `Expected multi-chunk FR text, got ${frChunks.length}`);
+  const frBatches = buildEmbeddingBatches(frChunks, {
+    maxBatchSize: MAX_BATCH_SIZE,
+    maxInputTokensPerBatch: 2_500,
+  });
+  assert.ok(frBatches.length >= 2, "FR chunks must split into multiple batches when exceeding budget");
+  for (const batch of frBatches) {
+    assert.ok(batch.texts.length <= MAX_BATCH_SIZE);
+    assert.ok(batch.estimatedTokens <= 2_500);
+  }
+  assert.deepEqual(
+    frBatches.flatMap((b) => b.texts),
+    frChunks,
+  );
+
+  // Arabic characters are multi-byte UTF-8 and tokenize far more densely than ASCII;
+  // estimateTokenCount must pack conservatively well under 8,000 tokens.
+  const arChunk = "الدليل البيداغوجي الشامل لمرافقة التلاميذ ذوي الاحتياجات الخاصة في المدرسة الدامجة ".repeat(14).trim();
+  const arEst = estimateTokenCount(arChunk);
+  assert.ok(arEst >= arChunk.length / 2, `Arabic estimator must not underestimate UTF-8 tokens (${arEst} vs len=${arChunk.length})`);
+
+  const arChunks = Array.from({ length: 14 }, (_, i) => `${arChunk} ${i}`);
+  const arBatches = buildEmbeddingBatches(arChunks);
+  assert.ok(arBatches.length >= 2, "14 dense Arabic chunks must split across multiple batches under 8,000 tokens");
+  for (const batch of arBatches) {
+    assert.ok(batch.estimatedTokens <= MAX_INPUT_TOKENS_PER_BATCH);
+  }
+
+  assert.throws(
+    () => buildEmbeddingBatches(["أ".repeat(8_500)]),
+    (err: unknown) => err instanceof KnowledgeValidationError && err.statusCode === 400,
+  );
+
+  assert.throws(
+    () => toPgVectorLiteral([0.1, 0.2, 0.3], 1536),
+    (err: unknown) => err instanceof EmbeddingDimensionError,
+  );
+
+  const prevDim = process.env.AI_EMBEDDING_DIMENSIONS;
+  try {
+    process.env.AI_EMBEDDING_DIMENSIONS = "invalid-dim";
+    assert.throws(() => getConfiguredEmbeddingDimensions(), EmbeddingDimensionError);
+    process.env.AI_EMBEDDING_DIMENSIONS = "768";
+    assert.equal(getConfiguredEmbeddingDimensions(), 768);
+  } finally {
+    if (prevDim === undefined) {
+      delete process.env.AI_EMBEDDING_DIMENSIONS;
+    } else {
+      process.env.AI_EMBEDDING_DIMENSIONS = prevDim;
+    }
+  }
+});
+
