@@ -106,4 +106,29 @@ test("admin analytics and operations contain no runtime DDL, no 0::int placehold
   assert.equal(learningPageSource.includes("loadLearningOperationsSnapshot"), true);
 });
 
+test("degraded reporting outage E2E spec is excluded from default suite, removes DATABASE_URL fallback, and verifies run ownership before DDL", async () => {
+  const [pwConfig, pkgJson, degradedSpec, runnerScript] = await Promise.all([
+    readFile("playwright.config.ts", "utf8"),
+    readFile("package.json", "utf8"),
+    readFile("tests/e2e/admin-reporting-degraded.spec.ts", "utf8"),
+    readFile("scripts/run-admin-reporting-degraded-e2e.sh", "utf8"),
+  ]);
+
+  assert.equal(pwConfig.includes("admin-reporting-degraded.spec.ts"), true);
+  assert.equal(pwConfig.includes("testIgnore"), true);
+  assert.equal(pkgJson.includes('"test:e2e:reporting-degraded"'), true);
+  assert.equal(degradedSpec.includes("process.env.DATABASE_URL"), false);
+  assert.equal(degradedSpec.includes("process.env.TEST_DATABASE_URL"), false);
+  assert.equal(degradedSpec.includes('import "dotenv/config"'), false);
+  assert.equal(degradedSpec.includes("verifyIsolatedRunDatabaseOwnership"), true);
+  assert.equal(degradedSpec.includes("_anei_e2e_degraded_run_ownership"), true);
+  assert.equal(degradedSpec.includes("current_database()"), true);
+  assert.equal(runnerScript.includes("_anei_e2e_degraded_run_ownership"), true);
+
+  const ownershipPos = degradedSpec.indexOf("await verifyIsolatedRunDatabaseOwnership(");
+  const insertPos = degradedSpec.indexOf('insert into "user"');
+  const ddlPos = degradedSpec.indexOf("ALTER TABLE enrollments RENAME");
+  assert.ok(ownershipPos > 0 && insertPos > ownershipPos && ddlPos > insertPos, "Ownership check must precede fixture writes and DDL");
+});
+
 
