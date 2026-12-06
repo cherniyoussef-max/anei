@@ -30,8 +30,8 @@ export function AdminActionCard({
         <IconComponent className="h-4.5 w-4.5 stroke-[1.6]" />
       </div>
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="text-[13.5px] font-semibold text-[#0A192F] truncate">{title}</span>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-[13.5px] font-semibold text-[#0A192F] break-words">{title}</span>
           {badge && (
             <span className="rounded bg-[#EFF6FF] px-1.5 py-0.5 text-[11px] font-medium text-[#0056D2] shrink-0">
               {badge}
@@ -43,7 +43,7 @@ export function AdminActionCard({
     </>
   );
 
-  const containerClasses = `group rounded-lg border bg-white p-4 transition-all flex items-start gap-3.5 text-start cursor-pointer ${
+  const containerClasses = `group min-w-0 w-full rounded-lg border bg-white p-4 transition-all flex items-start gap-3.5 text-start cursor-pointer ${
     selected
       ? "border-[#0056D2] ring-1 ring-[#0056D2]/20 bg-[#F8FAFC]/90"
       : "border-slate-200 hover:border-[#0056D2]/60 hover:bg-[#F8FAFC]/60"

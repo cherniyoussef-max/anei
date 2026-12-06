@@ -13,6 +13,9 @@ export function parseAdminPeriod(value?: string): AdminPeriod {
 
 type DashboardRedisClient = Awaited<ReturnType<typeof getRedis>>;
 let redisResolver: () => Promise<DashboardRedisClient> = getRedis;
+type AnalyticsDbExecutor = typeof db.execute;
+const defaultDbExecute: AnalyticsDbExecutor = db.execute.bind(db);
+let dbExecute: AnalyticsDbExecutor = defaultDbExecute;
 
 interface MemoryCacheEntry<T> {
   data: T;
@@ -41,6 +44,16 @@ export function setAdminDashboardRedisResolverForTests(resolver: (() => Promise<
   memoryCache.clear();
 }
 
+/** Test-only seam to simulate PostgreSQL query failures without patching global pools. */
+export function setAdminAnalyticsDbExecutorForTests(executor: AnalyticsDbExecutor | null) {
+  dbExecute = executor ?? defaultDbExecute;
+  memoryCache.clear();
+}
+
+function resolveErrorName(error: unknown): string {
+  return error instanceof Error ? error.name : "UnknownError";
+}
+
 /**
  * Cache-aside helper for the dashboard overview queries, matching the
  * pattern in admin-users.ts. Multi-tier L1 (memory) + L2 (Redis) caching:
@@ -49,11 +62,11 @@ export function setAdminDashboardRedisResolverForTests(resolver: (() => Promise<
  * multi-subquery DB aggregations.
  * Cache is non-authoritative: a connection failure, get/set failure, or a
  * corrupted cache value must all degrade to a direct DB read, not fail
- * the request.
+ * the request. Database query errors propagate without populating cache.
  */
 async function withDashboardCache<T>(cacheKey: string, compute: () => Promise<T>): Promise<T> {
   const now = Date.now();
-  if (redisResolver === getRedis) {
+  if (redisResolver === getRedis && dbExecute === defaultDbExecute) {
     const mem = memoryCache.get(cacheKey);
     if (mem && mem.expiresAt > now) {
       return mem.data as T;
@@ -87,28 +100,6 @@ async function withDashboardCache<T>(cacheKey: string, compute: () => Promise<T>
   return value;
 }
 
-let avsBookingColumnsChecked = false;
-async function ensureAvsBookingColumns() {
-  if (avsBookingColumnsChecked) return;
-  try {
-    await db.execute(sql`
-      ALTER TABLE "avs_booking_requests"
-        ADD COLUMN IF NOT EXISTS "amount_millimes" integer NOT NULL DEFAULT 35000,
-        ADD COLUMN IF NOT EXISTS "platform_fee_millimes" integer NOT NULL DEFAULT 3500,
-        ADD COLUMN IF NOT EXISTS "avs_payout_millimes" integer NOT NULL DEFAULT 31500,
-        ADD COLUMN IF NOT EXISTS "payment_status" text NOT NULL DEFAULT 'HELD_IN_ESCROW',
-        ADD COLUMN IF NOT EXISTS "payment_method" text,
-        ADD COLUMN IF NOT EXISTS "payment_reference" text,
-        ADD COLUMN IF NOT EXISTS "paid_at" timestamp with time zone,
-        ADD COLUMN IF NOT EXISTS "escrow_released_at" timestamp with time zone,
-        ADD COLUMN IF NOT EXISTS "refunded_at" timestamp with time zone;
-    `);
-    avsBookingColumnsChecked = true;
-  } catch (error) {
-    logger.warn("admin.ensure_avs_columns_warning", { error: String(error) });
-  }
-}
-
 type OverviewRow = {
   total_users: number; new_users: number; active_learners: number;
   published_courses: number; enrollments: number; completed_enrollments: number;
@@ -127,12 +118,10 @@ export async function getAdminOverview(period: AdminPeriod) {
 }
 
 async function computeAdminOverview(period: AdminPeriod) {
-  await ensureAvsBookingColumns();
   const days = periodDays[period];
 
-  let row: Partial<OverviewRow> = {};
-  try {
-    const result = await db.execute<OverviewRow>(sql`
+  const [result, avsMetrics] = await Promise.all([
+    dbExecute<OverviewRow>(sql`
       select
         (select count(*)::int from "user") as total_users,
         (select count(*)::int from "user" where created_at >= now() - (${days} * interval '1 day')) as new_users,
@@ -158,18 +147,11 @@ async function computeAdminOverview(period: AdminPeriod) {
           inner join webinars w on w.id = wr.webinar_id
           inner join enrollments e on e.user_id = wr.user_id and e.course_id = w.course_id
           where w.course_id is not null) as webinar_to_course_conversions_count
-    `);
-    row = result.rows[0] ?? {};
-  } catch (error) {
-    logger.error("admin.overview_primary_query_failed", { error: String(error) });
-  }
-
-  // Safe isolated query for booking / escrow metrics so column drift never breaks the dashboard
-  let activeEscrowMillimes = 0;
-  let platformCommissionsMillimes = 0;
-  let inPersonConsultationsCount = 0;
-  try {
-    const avsMetrics = await db.execute<{
+    `).catch((error) => {
+      logger.error("admin.overview_primary_query_failed", { error: String(error) });
+      throw error;
+    }),
+    dbExecute<{
       active_escrow: number;
       commissions: number;
       in_person: number;
@@ -179,15 +161,18 @@ async function computeAdminOverview(period: AdminPeriod) {
         coalesce(sum(case when status in ('CONFIRMED', 'COMPLETED') then platform_fee_millimes else 0 end), 0)::int as commissions,
         coalesce(sum(case when payment_mode = 'PAY_ON_SITE' then 1 else 0 end), 0)::int as in_person
       from avs_booking_requests
-    `);
-    if (avsMetrics.rows[0]) {
-      activeEscrowMillimes = avsMetrics.rows[0].active_escrow ?? 0;
-      platformCommissionsMillimes = avsMetrics.rows[0].commissions ?? 0;
-      inPersonConsultationsCount = avsMetrics.rows[0].in_person ?? 0;
-    }
-  } catch (error) {
-    logger.warn("admin.overview_avs_metrics_fallback", { error: String(error) });
-  }
+    `).catch((error) => {
+      logger.error("admin.overview_avs_metrics_failed", { error: String(error) });
+      throw error;
+    }),
+  ]);
+
+  const row = result.rows[0];
+  const avsRow = avsMetrics.rows[0];
+
+  const activeEscrowMillimes = avsRow?.active_escrow ?? 0;
+  const platformCommissionsMillimes = avsRow?.commissions ?? 0;
+  const inPersonConsultationsCount = avsRow?.in_person ?? 0;
 
   const webinarRegistrationsCount = row?.webinar_registrations_count ?? 0;
   const webinarToCourseConversionsCount = row?.webinar_to_course_conversions_count ?? 0;
@@ -231,7 +216,7 @@ export async function getAdminGrowth(period: AdminPeriod) {
 async function computeAdminGrowth(period: AdminPeriod) {
   const days = periodDays[period];
   try {
-    const result = await db.execute<GrowthRow>(sql`
+    const result = await dbExecute<GrowthRow>(sql`
       with buckets as (
         select generate_series(
           date_trunc('day', now() - (${days - 1} * interval '1 day')),
@@ -250,7 +235,7 @@ async function computeAdminGrowth(period: AdminPeriod) {
     return result.rows.map((row) => ({ date: row.bucket, users: row.users, enrollments: row.enrollments }));
   } catch (error) {
     logger.error("admin.growth_failed", { error: String(error) });
-    return [];
+    throw error;
   }
 }
 
@@ -262,28 +247,28 @@ export async function getAdminDistributions() {
 async function computeAdminDistributions() {
   try {
     const [roles, providers, courses, governorates, disciplines] = await Promise.all([
-      db.execute<DistributionRow>(sql`select role label, count(*)::int value from "user" group by role order by value desc`).catch(() => ({ rows: [] })),
-      db.execute<DistributionRow>(sql`
+      dbExecute<DistributionRow>(sql`select role label, count(*)::int value from "user" group by role order by value desc`),
+      dbExecute<DistributionRow>(sql`
         select case when provider_id = 'credential' then 'email' else provider_id end label,
           count(distinct user_id)::int value
         from account group by 1 order by value desc
-      `).catch(() => ({ rows: [] })),
-      db.execute<DistributionRow>(sql`
+      `),
+      dbExecute<DistributionRow>(sql`
         select c.id, c.title_fr label, count(e.id)::int value from courses c
         left join enrollments e on e.course_id = c.id
         group by c.id, c.title_fr order by value desc, c.title_fr limit 6
-      `).catch(() => ({ rows: [] })),
-      db.execute<DistributionRow>(sql`
+      `),
+      dbExecute<DistributionRow>(sql`
         select coalesce(governorate_fr, 'Tunis') label, count(*)::int value
         from avs_profiles where visible = true
         group by 1 order by value desc limit 8
-      `).catch(() => ({ rows: [] })),
-      db.execute<DistributionRow>(sql`
+      `),
+      dbExecute<DistributionRow>(sql`
         select case when directory_type = 'AVS' then 'AVS / Accompagnant' else coalesce(category, 'Spécialiste') end label,
           count(*)::int value
         from avs_profiles where visible = true
         group by 1 order by value desc limit 8
-      `).catch(() => ({ rows: [] })),
+      `),
     ]);
     return {
       roles: roles.rows,
@@ -294,7 +279,7 @@ async function computeAdminDistributions() {
     };
   } catch (error) {
     logger.error("admin.distributions_failed", { error: String(error) });
-    return { roles: [], providers: [], topCourses: [], governorates: [], disciplines: [] };
+    throw error;
   }
 }
 
@@ -326,7 +311,7 @@ export async function getAdminOnboardingAnalytics(): Promise<OnboardingAnalytics
 async function computeAdminOnboardingAnalytics(): Promise<OnboardingAnalyticsData> {
   try {
     const [categoriesRes, subSpecialtiesRes, territorialRes, sourcesRes, pathologiesRes] = await Promise.all([
-      db.execute<{ category: string; count: number }>(sql`
+      dbExecute<{ category: string; count: number }>(sql`
         select
           coalesce(o.category, case when u.profile_type = 'avs' then 'AVS' when u.profile_type = 'specialist' then 'SPECIALIST' else 'LEARNER' end) as category,
           count(*)::int as count
@@ -334,16 +319,16 @@ async function computeAdminOnboardingAnalytics(): Promise<OnboardingAnalyticsDat
         left join user_onboarding_analytics o on o.user_id = u.id
         group by 1
         order by count desc
-      `).catch(() => ({ rows: [] })),
-      db.execute<{ label: string; count: number }>(sql`
+      `),
+      dbExecute<{ label: string; count: number }>(sql`
         select coalesce(category, specialty_fr) as label, count(*)::int as count
         from avs_profiles
         where visible = true and directory_type = 'SPECIALIST'
         group by 1
         order by count desc
         limit 6
-      `).catch(() => ({ rows: [] })),
-      db.execute<{ governorate: string; learners_count: number; practitioners_count: number }>(sql`
+      `),
+      dbExecute<{ governorate: string; learners_count: number; practitioners_count: number }>(sql`
         with learner_gov as (
           select coalesce(o.governorate, p.governorate, 'Tunis') as gov, count(*)::int as cnt
           from "user" u
@@ -366,16 +351,16 @@ async function computeAdminOnboardingAnalytics(): Promise<OnboardingAnalyticsDat
         full outer join practitioner_gov p on l.gov = p.gov
         order by learners_count desc, practitioners_count desc
         limit 8
-      `).catch(() => ({ rows: [] })),
-      db.execute<{ source: string; count: number }>(sql`
+      `),
+      dbExecute<{ source: string; count: number }>(sql`
         select
           coalesce(acquisition_source, 'DIRECT') as source,
           count(*)::int as count
         from user_onboarding_analytics
         group by 1
         order by count desc
-      `).catch(() => ({ rows: [] })),
-      db.execute<{ name: string; learners_count: number; practitioners_count: number }>(sql`
+      `),
+      dbExecute<{ name: string; learners_count: number; practitioners_count: number }>(sql`
         with p_list as (
           select unnest(array['Autisme (TSA)', 'Troubles DYS', 'TDAH', 'Trisomie 21', 'Retard de langage', 'Troubles sensoriels']) as name
         )
@@ -385,10 +370,10 @@ async function computeAdminOnboardingAnalytics(): Promise<OnboardingAnalyticsDat
           coalesce((select count(*)::int from avs_profiles a where a.visible = true and p.name = any(a.intervention_domains)), 0) as practitioners_count
         from p_list p
         order by learners_count desc, practitioners_count desc
-      `).catch(() => ({ rows: [] })),
+      `),
     ]);
 
-    const totalUsers = categoriesRes.rows.reduce((sum, r) => sum + r.count, 0) || 1;
+    const totalUsers = categoriesRes.rows.reduce((sum, r) => sum + r.count, 0);
     const categories = categoriesRes.rows.map((r) => {
       const label = r.category === "LEARNER"
         ? "Apprenants & Familles"
@@ -398,11 +383,11 @@ async function computeAdminOnboardingAnalytics(): Promise<OnboardingAnalyticsDat
       return {
         label,
         count: r.count,
-        percentage: Math.round((r.count / totalUsers) * 100),
+        percentage: totalUsers > 0 ? Math.round((r.count / totalUsers) * 100) : 0,
       };
     });
 
-    const totalSources = sourcesRes.rows.reduce((sum, r) => sum + r.count, 0) || 1;
+    const totalSources = sourcesRes.rows.reduce((sum, r) => sum + r.count, 0);
     const sourceLabels: Record<string, string> = {
       FACEBOOK_INSTAGRAM: "Meta Ads (Facebook / Instagram)",
       WHATSAPP: "WhatsApp Direct",
@@ -413,11 +398,11 @@ async function computeAdminOnboardingAnalytics(): Promise<OnboardingAnalyticsDat
       DIRECT: "Accès Direct",
     };
 
-    const acquisitionSources = (sourcesRes.rows.length > 0 ? sourcesRes.rows : [{ source: "DIRECT", count: 1 }]).map((r) => ({
+    const acquisitionSources = sourcesRes.rows.map((r) => ({
       source: r.source,
       label: sourceLabels[r.source] || r.source,
       count: r.count,
-      percentage: Math.round((r.count / totalSources) * 100),
+      percentage: totalSources > 0 ? Math.round((r.count / totalSources) * 100) : 0,
     }));
 
     const territorialBalancing = territorialRes.rows.map((r) => {
@@ -451,14 +436,52 @@ async function computeAdminOnboardingAnalytics(): Promise<OnboardingAnalyticsDat
     };
   } catch (error) {
     logger.error("admin.onboarding_analytics_failed", { error: String(error) });
-    return {
-      categories: [],
-      subSpecialties: [],
-      territorialBalancing: [],
-      pathologiesCoverage: [],
-      acquisitionSources: [],
-    };
+    throw error;
   }
+}
+
+export type AdminDashboardSectionName = "overview" | "growth" | "distributions" | "onboarding";
+
+export type AdminSectionResult<T> =
+  | { status: "ok"; data: T }
+  | { status: "degraded"; errorName: string };
+
+export type AdminDashboardSnapshot = {
+  overview: AdminSectionResult<Awaited<ReturnType<typeof getAdminOverview>>>;
+  growth: AdminSectionResult<Awaited<ReturnType<typeof getAdminGrowth>>>;
+  distributions: AdminSectionResult<Awaited<ReturnType<typeof getAdminDistributions>>>;
+  onboarding: AdminSectionResult<Awaited<ReturnType<typeof getAdminOnboardingAnalytics>>>;
+  degradedSections: AdminDashboardSectionName[];
+};
+
+export async function loadAdminDashboardSnapshot(period: AdminPeriod): Promise<AdminDashboardSnapshot> {
+  const [overviewRes, growthRes, distributionsRes, onboardingRes] = await Promise.allSettled([
+    getAdminOverview(period),
+    getAdminGrowth(period),
+    getAdminDistributions(),
+    getAdminOnboardingAnalytics(),
+  ]);
+
+  const degradedSections: AdminDashboardSectionName[] = [];
+
+  const toSection = <T>(
+    name: AdminDashboardSectionName,
+    res: PromiseSettledResult<T>,
+  ): AdminSectionResult<T> => {
+    if (res.status === "fulfilled") {
+      return { status: "ok", data: res.value };
+    }
+    degradedSections.push(name);
+    return { status: "degraded", errorName: resolveErrorName(res.reason) };
+  };
+
+  return {
+    overview: toSection("overview", overviewRes),
+    growth: toSection("growth", growthRes),
+    distributions: toSection("distributions", distributionsRes),
+    onboarding: toSection("onboarding", onboardingRes),
+    degradedSections,
+  };
 }
 
 // -----------------------------------------------------------------------------
@@ -521,7 +544,7 @@ async function computeAdminMarketingAnalytics(): Promise<MarketingAnalyticsPaylo
     referralsRes,
     providersRes,
   ] = await Promise.all([
-    db.execute<{
+    dbExecute<{
       total_registered: number;
       active_30d: number;
       dormant_users: number;
@@ -542,7 +565,7 @@ async function computeAdminMarketingAnalytics(): Promise<MarketingAnalyticsPaylo
         (select count(*)::int from user_profile where onboarding_completed_at is not null) as onboarding_completed
     `),
 
-    db.execute<{ governorate: string; count: number }>(sql`
+    dbExecute<{ governorate: string; count: number }>(sql`
       select
         coalesce(nullif(initcap(trim(governorate)), ''), 'Non renseigné') as governorate,
         count(*)::int as count
@@ -551,7 +574,7 @@ async function computeAdminMarketingAnalytics(): Promise<MarketingAnalyticsPaylo
       order by count desc, governorate
     `),
 
-    db.execute<{ persona: string; count: number }>(sql`
+    dbExecute<{ persona: string; count: number }>(sql`
       with resolved as (
         select
           u.id,
@@ -570,7 +593,7 @@ async function computeAdminMarketingAnalytics(): Promise<MarketingAnalyticsPaylo
       order by count desc
     `),
 
-    db.execute<{ education_level: string; count: number }>(sql`
+    dbExecute<{ education_level: string; count: number }>(sql`
       select
         coalesce(nullif(upper(trim(education_level)), ''), 'NON RENSEIGNÉ') as education_level,
         count(*)::int as count
@@ -579,7 +602,7 @@ async function computeAdminMarketingAnalytics(): Promise<MarketingAnalyticsPaylo
       order by count desc
     `),
 
-    db.execute<{
+    dbExecute<{
       id: string;
       title: string;
       enrollments: number;
@@ -604,7 +627,7 @@ async function computeAdminMarketingAnalytics(): Promise<MarketingAnalyticsPaylo
       limit 12
     `),
 
-    db.execute<{ id: string; title: string; type: string; orders_count: number }>(sql`
+    dbExecute<{ id: string; title: string; type: string; orders_count: number }>(sql`
       select
         r.id,
         r.title_fr as title,
@@ -618,7 +641,7 @@ async function computeAdminMarketingAnalytics(): Promise<MarketingAnalyticsPaylo
       limit 6
     `),
 
-    db.execute<{ id: string; title: string; registrations_count: number; attended_count: number }>(sql`
+    dbExecute<{ id: string; title: string; registrations_count: number; attended_count: number }>(sql`
       select
         w.id,
         w.title_fr as title,
@@ -632,7 +655,7 @@ async function computeAdminMarketingAnalytics(): Promise<MarketingAnalyticsPaylo
       limit 6
     `),
 
-    db.execute<{ referral_code: string; user_count: number; enrollments_count: number }>(sql`
+    dbExecute<{ referral_code: string; user_count: number; enrollments_count: number }>(sql`
       select
         coalesce(nullif(trim(u.referred_by_code), ''), 'DIRECT') as referral_code,
         count(distinct u.id)::int as user_count,
@@ -644,7 +667,7 @@ async function computeAdminMarketingAnalytics(): Promise<MarketingAnalyticsPaylo
       limit 8
     `),
 
-    db.execute<{ provider: string; count: number }>(sql`
+    dbExecute<{ provider: string; count: number }>(sql`
       with prov as (
         select user_id,
           case when bool_or(provider_id = 'google') then 'Google' else 'Email' end as provider
@@ -785,7 +808,7 @@ export async function getMarketingAudienceDirectory(input: MarketingAudienceFilt
   const statusFilter = input.status === "active" || input.status === "dormant" ? input.status : null;
   const hasPhoneFilter = input.hasPhone === "yes" || input.hasPhone === "no" ? input.hasPhone : null;
 
-  const result = await db.execute<{
+  const result = await dbExecute<{
     id: string;
     name: string;
     email: string;
@@ -905,7 +928,7 @@ export async function getMarketingAudienceDirectory(input: MarketingAudienceFilt
 }
 
 export async function getMarketingAudienceForExport(limit = 5000): Promise<MarketingAudienceRow[]> {
-  const result = await db.execute<{
+  const result = await dbExecute<{
     id: string;
     name: string;
     email: string;

@@ -1,16 +1,33 @@
 import type { ReactNode } from "react";
-import { Info } from "lucide-react";
+import { AlertTriangle, Info } from "lucide-react";
+
+type AdminBannerVariant = "info" | "warning" | "error";
+
+const variantStyles: Record<AdminBannerVariant, string> = {
+  info: "border-[#BFDBFE] bg-[#EFF6FF]/90 text-[#1E40AF]",
+  warning: "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]",
+  error: "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]",
+};
 
 export function AdminInfoBanner({
   children,
+  variant = "info",
   className = "",
 }: {
   children: ReactNode;
+  variant?: AdminBannerVariant;
   className?: string;
 }) {
+  const Icon = variant === "info" ? Info : AlertTriangle;
+  const iconColor =
+    variant === "info" ? "text-[#0056D2]" : variant === "warning" ? "text-[#B45309]" : "text-[#DC2626]";
+
   return (
-    <div className={`rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/90 px-4 py-2.5 flex items-center gap-2.5 text-[13px] font-medium text-[#1E40AF] ${className}`} role="status">
-      <Info className="h-4 w-4 shrink-0 text-[#0056D2]" />
+    <div
+      className={`rounded-lg border px-4 py-2.5 flex items-center gap-2.5 text-[13px] font-medium ${variantStyles[variant]} ${className}`}
+      role={variant === "info" ? "status" : "alert"}
+    >
+      <Icon className={`h-4 w-4 shrink-0 ${iconColor}`} aria-hidden="true" />
       <div className="flex-1 leading-snug">{children}</div>
     </div>
   );

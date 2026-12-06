@@ -20,11 +20,9 @@ import {
 import { formatMillimes, isLocale } from "@/lib/i18n";
 import { requireAdminPermission } from "@/server/auth/session";
 import {
-  getAdminDistributions,
-  getAdminGrowth,
-  getAdminOnboardingAnalytics,
-  getAdminOverview,
+  loadAdminDashboardSnapshot,
   parseAdminPeriod,
+  type AdminDashboardSectionName,
 } from "@/modules/admin/queries/admin-analytics";
 import { AdminPageHeader } from "@/modules/admin/components/AdminPageHeader";
 import { AdminSectionCard } from "@/modules/admin/components/AdminSectionCard";
@@ -46,136 +44,111 @@ export default async function AdminOverview({
   if (!isLocale(locale)) notFound();
   await requireAdminPermission(locale, "overview.read");
   const period = parseAdminPeriod((await searchParams).period);
-  const fallbackOverview = {
-    period,
-    totalUsers: 0,
-    newUsers: 0,
-    activeLearners: 0,
-    publishedCourses: 0,
-    enrollments: 0,
-    completionRate: 0,
-    certificatesIssued: 0,
-    upcomingWebinars: 0,
-    pendingContacts: 0,
-    revenueMillimes: 0,
-    successfulPayments: 0,
-    failedPayments: 0,
-    activeEscrowMillimes: 0,
-    platformCommissionsMillimes: 0,
-    inPersonConsultationsCount: 0,
-    candidatesUnderReviewCount: 0,
-    passedInterviewsCount: 0,
-    approvedPractitionersCount: 0,
-    courseSalesCount: 0,
-    webinarRegistrationsCount: 0,
-    webinarToCourseConversionsCount: 0,
-    webinarConversionRate: 0,
-  };
-  const fallbackDistributions = {
-    roles: [],
-    providers: [],
-    topCourses: [],
-    governorates: [],
-    disciplines: [],
-  };
-  const fallbackOnboarding = {
-    categories: [],
-    subSpecialties: [],
-    territorialBalancing: [],
-    pathologiesCoverage: [],
-    acquisitionSources: [],
-  };
 
-  const [overview, growth, distributions, onboardingAnalytics] = await Promise.all([
-    getAdminOverview(period).catch(() => fallbackOverview),
-    getAdminGrowth(period).catch(() => []),
-    getAdminDistributions().catch(() => fallbackDistributions),
-    getAdminOnboardingAnalytics().catch(() => fallbackOnboarding),
-  ]);
+  const snapshot = await loadAdminDashboardSnapshot(period);
+  const overview = snapshot.overview.status === "ok" ? snapshot.overview.data : null;
+  const growth = snapshot.growth.status === "ok" ? snapshot.growth.data : null;
+  const distributions = snapshot.distributions.status === "ok" ? snapshot.distributions.data : null;
+  const onboardingAnalytics = snapshot.onboarding.status === "ok" ? snapshot.onboarding.data : null;
   const ar = locale === "ar";
   const number = new Intl.NumberFormat(ar ? "ar-TN" : "fr-FR");
+  const unavailableLabel = ar ? "غير متاح" : "Indisponible";
+  const sectionLabels: Record<AdminDashboardSectionName, string> = {
+    overview: ar ? "المؤشرات الرئيسية" : "Indicateurs clés",
+    growth: ar ? "منحنى النمو" : "Évolution temporelle",
+    distributions: ar ? "التوزيعات" : "Répartitions",
+    onboarding: ar ? "التحليلات الديموغرافية" : "Intelligence démographique",
+  };
+  const degradedLabels = snapshot.degradedSections.map((section) => sectionLabels[section]).join(" • ");
+
+  const formatMetricInt = (value: number | undefined | null) =>
+    overview && typeof value === "number" ? number.format(value) : unavailableLabel;
+  const formatMetricPct = (value: number | undefined | null) =>
+    overview && typeof value === "number" ? `${value}%` : unavailableLabel;
+  const formatMetricMillimes = (value: number | undefined | null) =>
+    overview && typeof value === "number" ? formatMillimes(value, locale) : unavailableLabel;
 
   const kpis = [
     {
       label: ar ? "إجمالي المستخدمين" : "Total utilisateurs",
-      value: number.format(overview.totalUsers),
+      value: formatMetricInt(overview?.totalUsers),
       icon: Users,
       tone: "navy" as const,
       sub: ar ? "حسابات مسجلة" : "Comptes enregistrés",
     },
     {
       label: ar ? "متعلمون نشطون" : "Apprenants actifs",
-      value: number.format(overview.activeLearners),
+      value: formatMetricInt(overview?.activeLearners),
       icon: UserCheck,
       tone: "gold" as const,
       sub: ar ? "تسجيلات جارية" : "Inscriptions actives",
     },
     {
       label: ar ? "مستخدمون جدد" : "Nouveaux utilisateurs",
-      value: number.format(overview.newUsers),
+      value: formatMetricInt(overview?.newUsers),
       icon: UserPlus,
       tone: "cream" as const,
       sub: ar ? `خلال ${period}` : `Sur ${period}`,
     },
     {
       label: ar ? "دورات منشورة" : "Formations publiées",
-      value: number.format(overview.publishedCourses),
+      value: formatMetricInt(overview?.publishedCourses),
       icon: BookOpen,
       tone: "navy" as const,
       sub: ar ? "متاحة في الكتالوج" : "Visibles au catalogue",
     },
     {
       label: ar ? "التسجيلات" : "Inscriptions",
-      value: number.format(overview.enrollments),
+      value: formatMetricInt(overview?.enrollments),
       icon: GraduationCap,
       tone: "gold" as const,
       sub: ar ? "إجمالي الاشتراكات" : "Total des accès",
     },
     {
       label: ar ? "نسبة الإكمال" : "Taux de complétion",
-      value: `${overview.completionRate}%`,
+      value: formatMetricPct(overview?.completionRate),
       icon: TrendingUp,
       tone: "navy" as const,
       sub: ar ? "دورات مكتملة" : "Formations menées à terme",
     },
     {
       label: ar ? "الضمان المالي (السيولة المحجوزة)" : "Séquestre actif (Garantie)",
-      value: formatMillimes(overview.activeEscrowMillimes, locale),
+      value: formatMetricMillimes(overview?.activeEscrowMillimes),
       icon: ShieldCheck,
       tone: "gold" as const,
       sub: ar ? "جلسات فيديو جارية" : "Consultations visio en attente",
     },
     {
       label: ar ? "عمولات ANEI (15% عن بعد)" : "Commissions ANEI perçues",
-      value: formatMillimes(overview.platformCommissionsMillimes, locale),
+      value: formatMetricMillimes(overview?.platformCommissionsMillimes),
       icon: CreditCard,
       tone: "navy" as const,
       sub: ar ? "15% عن بعد + 0% حضوري" : "15% visio • 0% présentiel",
     },
     {
       label: ar ? "استشارات حضورية (0% عمولة)" : "Consultations cabinet (0%)",
-      value: number.format(overview.inPersonConsultationsCount),
+      value: formatMetricInt(overview?.inPersonConsultationsCount),
       icon: Stethoscope,
       tone: "cream" as const,
       sub: ar ? "دفع مباشر بالعيادة" : "Paiement direct sur place",
     },
     {
       label: ar ? "مرشحون للاعتماد المهني" : "Candidats à l'agrément",
-      value: number.format(overview.candidatesUnderReviewCount),
+      value: formatMetricInt(overview?.candidatesUnderReviewCount),
       icon: Briefcase,
       tone: "gold" as const,
       sub: ar ? "بانتظار المقابلة الشفوية" : "Sous revue académique",
     },
     {
       label: ar ? "شهادات صادرة" : "Certificats délivrés",
-      value: number.format(overview.certificatesIssued),
+      value: formatMetricInt(overview?.certificatesIssued),
       icon: Award,
       tone: "gold" as const,
       sub: ar ? "شهادات قابلة للتحقق" : "Attestations officielles",
     },
     {
       label: ar ? "ندوات قادمة" : "Webinaires à venir",
-      value: number.format(overview.upcomingWebinars),
+      value: formatMetricInt(overview?.upcomingWebinars),
       icon: Calendar,
       tone: "cream" as const,
       sub: ar ? "جلسات مبرمجة" : "Sessions programmées",
@@ -229,12 +202,20 @@ export default async function AdminOverview({
         }
       />
 
-      {/* Info Status Banner */}
-      <AdminInfoBanner>
-        {ar
-          ? "وحدة تحكم الإدارة متصلة بقاعدة البيانات الحية. جميع المؤشرات والعمليات يتم تحديثها فوريًا على الخادم."
-          : "Console d'administration connectée à la base de production PostgreSQL. Toutes les métriques opérationnelles sont calculées en temps réel."}
-      </AdminInfoBanner>
+      {/* Status / Degraded Alert Banner */}
+      {snapshot.degradedSections.length > 0 ? (
+        <AdminInfoBanner variant="error">
+          {ar
+            ? `تنبيه موثوقية البيانات: تعذّر تحميل بعض مؤشرات لوحة القيادة من قاعدة البيانات (${degradedLabels}). لا يتم عرض أرقام تقديرية بدلاً من البيانات المفقودة.`
+            : `Alerte intégrité des données : certaines requêtes PostgreSQL ont échoué (${degradedLabels}). Aucune valeur fictive n'est affichée à la place des données indisponibles.`}
+        </AdminInfoBanner>
+      ) : (
+        <AdminInfoBanner>
+          {ar
+            ? "وحدة تحكم الإدارة متصلة بقاعدة البيانات الحية. جميع المؤشرات والعمليات يتم تحديثها فوريًا على الخادم."
+            : "Console d'administration connectée à la base de production PostgreSQL. Toutes les métriques opérationnelles sont calculées en temps réel."}
+        </AdminInfoBanner>
+      )}
 
       {/* Quick Action Navigation Grid */}
       <AdminSectionCard
@@ -244,16 +225,16 @@ export default async function AdminOverview({
         <AdminActionGrid>
           <AdminActionCard
             title={ar ? "إدارة التكوينات والمحتوى" : "Gestion des Formations & Modules"}
-            description={ar ? "إضافة وتعديل الدورات، رفع الفيديوهات وتنظيم الوحدات التعليمية." : "Créer et éditer les cours, vidéos Cloudflare Stream, chapitres et leçons."}
+            description={ar ? "إضافة وتعديل الدورات، رفع الفيديوهات وتنظيم الوثائق." : "Créer et éditer les cours, vidéos Cloudflare Stream, chapitres et leçons."}
             icon={BookOpen}
-            badge={ar ? `${overview.publishedCourses} دورة` : `${overview.publishedCourses} cours`}
+            badge={overview ? (ar ? `${overview.publishedCourses} دورة` : `${overview.publishedCourses} cours`) : unavailableLabel}
             href={`/${locale}/admin/courses`}
           />
           <AdminActionCard
             title={ar ? "إدارة الحسابات والمستخدمين" : "Utilisateurs & Profils"}
             description={ar ? "البحث، ترقية الحسابات، مراجعة الوثائق وتعيين الأدوار والصلاحيات." : "Filtrer les comptes, attribuer des rôles et instruire les agréments professionnels."}
             icon={Users}
-            badge={ar ? `${number.format(overview.totalUsers)} مستخدم` : `${number.format(overview.totalUsers)} comptes`}
+            badge={overview ? (ar ? `${number.format(overview.totalUsers)} مستخدم` : `${number.format(overview.totalUsers)} comptes`) : unavailableLabel}
             href={`/${locale}/admin/users`}
           />
           <AdminActionCard
@@ -274,14 +255,14 @@ export default async function AdminOverview({
             title={ar ? "الندوات التفاعلية والبث المباشر" : "Directs & Webinaires"}
             description={ar ? "برمجة الندوات، إدارة قوائم الحضور وأكواد الدخول الآمنة." : "Planifier les sessions en direct, listes d'émargement et codes d'accès sécurisés."}
             icon={Video}
-            badge={ar ? `${overview.upcomingWebinars} قادمة` : `${overview.upcomingWebinars} à venir`}
+            badge={overview ? (ar ? `${overview.upcomingWebinars} قادمة` : `${overview.upcomingWebinars} à venir`) : unavailableLabel}
             href={`/${locale}/admin/live`}
           />
           <AdminActionCard
             title={ar ? "التقييمات والشهادات الرسمية" : "Évaluations & Certificats"}
             description={ar ? "مراجعة نتائج الاختبارات الأكاديمية وإصدار الشهادات المعتمدة." : "Vérifier les scores des apprenants et valider la délivrance des diplômes ANEI."}
             icon={Award}
-            badge={ar ? `${number.format(overview.certificatesIssued)} شهادة` : `${number.format(overview.certificatesIssued)} délivrés`}
+            badge={overview ? (ar ? `${number.format(overview.certificatesIssued)} شهادة` : `${number.format(overview.certificatesIssued)} délivrés`) : unavailableLabel}
             href={`/${locale}/admin/assessments`}
           />
         </AdminActionGrid>
@@ -337,21 +318,21 @@ export default async function AdminOverview({
             <div className="bg-[#F8FAFC] p-3 rounded-md border border-slate-200">
               <span className="text-[11px] text-slate-500 block">{ar ? "قيد الدراسة" : "En revue"}</span>
               <strong className="text-lg font-bold text-amber-600 block mt-1">
-                {overview.candidatesUnderReviewCount}
+                {formatMetricInt(overview?.candidatesUnderReviewCount)}
               </strong>
               <small className="text-[10px] text-slate-400">{ar ? "أكملوا التكوين" : "Validés"}</small>
             </div>
             <div className="bg-[#F8FAFC] p-3 rounded-md border border-slate-200">
               <span className="text-[11px] text-slate-500 block">{ar ? "مقابلات ناجحة" : "Entretiens OK"}</span>
               <strong className="text-lg font-bold text-[#0056D2] block mt-1">
-                {overview.passedInterviewsCount}
+                {formatMetricInt(overview?.passedInterviewsCount)}
               </strong>
               <small className="text-[10px] text-slate-400">{ar ? "جاهزون للاعتماد" : "Prêts"}</small>
             </div>
             <div className="bg-emerald-50/70 p-3 rounded-md border border-emerald-200/80">
               <span className="text-[11px] text-emerald-800 block">{ar ? "معتمدون رسميًا" : "Agréés"}</span>
               <strong className="text-lg font-bold text-emerald-700 block mt-1">
-                {overview.approvedPractitionersCount}
+                {formatMetricInt(overview?.approvedPractitionersCount)}
               </strong>
               <small className="text-[10px] text-emerald-600">{ar ? "في الدليل" : "En ligne"}</small>
             </div>
@@ -378,7 +359,7 @@ export default async function AdminOverview({
                 {ar ? "استشارات فيديو (15%)" : "Consultations Visio (15%)"}
               </span>
               <strong className="text-base font-bold text-[#1D4ED8] block mt-1">
-                {formatMillimes(overview.activeEscrowMillimes, locale)}
+                {formatMetricMillimes(overview?.activeEscrowMillimes)}
               </strong>
               <small className="text-[10px] text-blue-600 block mt-0.5">
                 {ar ? "محمية بالضمان المالي" : "Sous séquestre"}
@@ -389,7 +370,7 @@ export default async function AdminOverview({
                 {ar ? "استشارات بالعيادة (0%)" : "Séances Cabinet (0%)"}
               </span>
               <strong className="text-base font-bold text-[#0A192F] block mt-1">
-                {number.format(overview.inPersonConsultationsCount)} {ar ? "جلسة" : "RDV"}
+                {overview ? `${number.format(overview.inPersonConsultationsCount)} ${ar ? "جلسة" : "RDV"}` : unavailableLabel}
               </strong>
               <small className="text-[10px] text-slate-500 block mt-0.5">
                 {ar ? "دفع مباشر 100%" : "100% direct praticien"}
@@ -416,21 +397,21 @@ export default async function AdminOverview({
             <div className="bg-[#F8FAFC] p-3 rounded-md border border-slate-200">
               <span className="text-[11px] text-slate-500 block">{ar ? "المسجلون" : "Inscrits"}</span>
               <strong className="text-lg font-bold text-[#0A192F] block mt-1">
-                {overview.webinarRegistrationsCount}
+                {formatMetricInt(overview?.webinarRegistrationsCount)}
               </strong>
               <small className="text-[10px] text-slate-400">{ar ? "مشاركون" : "Participants"}</small>
             </div>
             <div className="bg-[#F8FAFC] p-3 rounded-md border border-slate-200">
               <span className="text-[11px] text-slate-500 block">{ar ? "تحويل" : "Convertis"}</span>
               <strong className="text-lg font-bold text-[#0056D2] block mt-1">
-                {overview.webinarToCourseConversionsCount}
+                {formatMetricInt(overview?.webinarToCourseConversionsCount)}
               </strong>
               <small className="text-[10px] text-slate-400">{ar ? "في الدورات" : "Formations"}</small>
             </div>
             <div className="bg-emerald-50/70 p-3 rounded-md border border-emerald-200/80">
               <span className="text-[11px] text-emerald-800 block">{ar ? "النسبة" : "Taux"}</span>
               <strong className="text-lg font-bold text-emerald-700 block mt-1">
-                {overview.webinarConversionRate}%
+                {formatMetricPct(overview?.webinarConversionRate)}
               </strong>
               <small className="text-[10px] text-emerald-600">{ar ? "تحويل" : "Ratio"}</small>
             </div>
@@ -452,92 +433,104 @@ export default async function AdminOverview({
           </Link>
         }
       >
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {/* Pillar 1: Categories */}
-          <div className="p-4 rounded-md border border-slate-200 bg-[#F8FAFC]/50">
-            <h3 className="text-[13px] font-bold text-[#0A192F] mb-3">
-              {ar ? "توزيع المستخدمين حسب الفئة" : "Répartition par Profil"}
-            </h3>
-            <div className="space-y-3">
-              {onboardingAnalytics.categories.map((cat) => (
-                <div key={cat.label} className="text-[12px]">
-                  <div className="flex justify-between mb-1">
-                    <span className="font-medium text-slate-700">{cat.label}</span>
-                    <span className="font-bold text-[#0A192F]">
-                      {cat.count} ({cat.percentage}%)
-                    </span>
+        {!onboardingAnalytics ? (
+          <p className="text-[13px] font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-md px-3 py-2" role="alert">
+            {ar
+              ? "تعذّر تحميل التحليلات الديموغرافية من قاعدة البيانات."
+              : "Impossible de charger les indicateurs démographiques depuis PostgreSQL."}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {/* Pillar 1: Categories */}
+            <div className="p-4 rounded-md border border-slate-200 bg-[#F8FAFC]/50">
+              <h3 className="text-[13px] font-bold text-[#0A192F] mb-3">
+                {ar ? "توزيع المستخدمين حسب الفئة" : "Répartition par Profil"}
+              </h3>
+              <div className="space-y-3">
+                {onboardingAnalytics.categories.length === 0 ? (
+                  <p className="text-[12px] text-slate-500">{ar ? "لا توجد بيانات" : "Aucune donnée"}</p>
+                ) : onboardingAnalytics.categories.map((cat) => (
+                  <div key={cat.label} className="text-[12px]">
+                    <div className="flex justify-between mb-1">
+                      <span className="font-medium text-slate-700">{cat.label}</span>
+                      <span className="font-bold text-[#0A192F]">
+                        {cat.count} ({cat.percentage}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#0A192F] rounded-full"
+                        style={{ width: `${cat.percentage > 0 ? Math.min(100, Math.max(5, cat.percentage)) : 0}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#0A192F] rounded-full"
-                      style={{ width: `${Math.min(100, Math.max(5, cat.percentage))}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
 
-          {/* Pillar 2: Territorial Balancing */}
-          <div className="p-4 rounded-md border border-slate-200 bg-[#F8FAFC]/50">
-            <h3 className="text-[13px] font-bold text-[#0A192F] mb-3">
-              {ar ? "التوازن الإقليمي (أسر vs ممارسون)" : "Équilibre Régional (Familles / Praticiens)"}
-            </h3>
-            <div className="space-y-2">
-              {onboardingAnalytics.territorialBalancing.slice(0, 5).map((row) => (
-                <div
-                  key={row.governorate}
-                  className="flex items-center justify-between text-[12px] py-1 border-b border-slate-200/60 last:border-0"
-                >
-                  <div>
-                    <strong className="text-slate-800 block leading-tight">{row.governorate}</strong>
-                    <span className="text-[10.5px] text-slate-400">
-                      {row.learnersCount} {ar ? "متعلم" : "apprenants"} • {row.practitionersCount} {ar ? "ممارس" : "praticiens"}
-                    </span>
-                  </div>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-                      row.practitionersCount === 0
-                        ? "bg-rose-50 text-rose-700 border-rose-200"
-                        : "bg-emerald-50 text-emerald-700 border-emerald-200"
-                    }`}
+            {/* Pillar 2: Territorial Balancing */}
+            <div className="p-4 rounded-md border border-slate-200 bg-[#F8FAFC]/50">
+              <h3 className="text-[13px] font-bold text-[#0A192F] mb-3">
+                {ar ? "التوازن الإقليمي (أسر vs ممارسون)" : "Équilibre Régional (Familles / Praticiens)"}
+              </h3>
+              <div className="space-y-2">
+                {onboardingAnalytics.territorialBalancing.length === 0 ? (
+                  <p className="text-[12px] text-slate-500">{ar ? "لا توجد بيانات" : "Aucune donnée"}</p>
+                ) : onboardingAnalytics.territorialBalancing.slice(0, 5).map((row) => (
+                  <div
+                    key={row.governorate}
+                    className="flex items-center justify-between text-[12px] py-1 border-b border-slate-200/60 last:border-0"
                   >
-                    {row.ratio}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Pillar 3: Pathologies */}
-          <div className="p-4 rounded-md border border-slate-200 bg-[#F8FAFC]/50">
-            <h3 className="text-[13px] font-bold text-[#0A192F] mb-3">
-              {ar ? "تغطية الاحتياجات (طلب vs عرض)" : "Couverture des Besoins (Demande vs Offre)"}
-            </h3>
-            <div className="space-y-3">
-              {onboardingAnalytics.pathologiesCoverage.slice(0, 5).map((patho) => (
-                <div key={patho.name} className="text-[12px]">
-                  <div className="flex justify-between mb-1">
-                    <span className="font-medium text-slate-700">{patho.name}</span>
-                    <span className="text-[10.5px] text-slate-500">
-                      {ar ? "طلب:" : "Demande:"} <b className="text-[#0A192F]">{patho.learnersDemand}</b> • {ar ? "عرض:" : "Offre:"} <b className="text-[#0056D2]">{patho.practitionersSupply}</b>
+                    <div>
+                      <strong className="text-slate-800 block leading-tight">{row.governorate}</strong>
+                      <span className="text-[10.5px] text-slate-400">
+                        {row.learnersCount} {ar ? "متعلم" : "apprenants"} • {row.practitionersCount} {ar ? "ممارس" : "praticiens"}
+                      </span>
+                    </div>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                        row.practitionersCount === 0
+                          ? "bg-rose-50 text-rose-700 border-rose-200"
+                          : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      }`}
+                    >
+                      {row.ratio}
                     </span>
                   </div>
-                  <div className="h-1.5 w-full bg-slate-200 rounded-full flex overflow-hidden">
-                    <div
-                      className="h-full bg-[#0056D2]"
-                      style={{ width: `${Math.min(100, Math.max(10, patho.learnersDemand * 10))}%` }}
-                    />
-                    <div
-                      className="h-full bg-emerald-500"
-                      style={{ width: `${Math.min(100, Math.max(10, patho.practitionersSupply * 10))}%` }}
-                    />
+                ))}
+              </div>
+            </div>
+
+            {/* Pillar 3: Pathologies */}
+            <div className="p-4 rounded-md border border-slate-200 bg-[#F8FAFC]/50">
+              <h3 className="text-[13px] font-bold text-[#0A192F] mb-3">
+                {ar ? "تغطية الاحتياجات (طلب vs عرض)" : "Couverture des Besoins (Demande vs Offre)"}
+              </h3>
+              <div className="space-y-3">
+                {onboardingAnalytics.pathologiesCoverage.slice(0, 5).map((patho) => (
+                  <div key={patho.name} className="text-[12px]">
+                    <div className="flex justify-between mb-1">
+                      <span className="font-medium text-slate-700">{patho.name}</span>
+                      <span className="text-[10.5px] text-slate-500">
+                        {ar ? "طلب:" : "Demande:"} <b className="text-[#0A192F]">{patho.learnersDemand}</b> • {ar ? "عرض:" : "Offre:"} <b className="text-[#0056D2]">{patho.practitionersSupply}</b>
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full bg-slate-200 rounded-full flex overflow-hidden">
+                      <div
+                        className="h-full bg-[#0056D2]"
+                        style={{ width: `${patho.learnersDemand > 0 ? Math.min(100, Math.max(10, patho.learnersDemand * 10)) : 0}%` }}
+                      />
+                      <div
+                        className="h-full bg-emerald-500"
+                        style={{ width: `${patho.practitionersSupply > 0 ? Math.min(100, Math.max(10, patho.practitionersSupply * 10)) : 0}%` }}
+                      />
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </AdminSectionCard>
 
       {/* Growth Trend & Distributions Section */}
@@ -546,18 +539,30 @@ export default async function AdminOverview({
           title={ar ? "تطور التسجيلات والمستخدمين" : "Évolution des Inscriptions & Utilisateurs"}
           infoTooltip={ar ? "مخطط زمني للمنحنى اليومي" : "Évolution chronologique sur la période"}
         >
-          <TrendChart points={growth} locale={locale} />
+          {growth ? (
+            <TrendChart points={growth} locale={locale} />
+          ) : (
+            <p className="text-[13px] font-medium text-[#991B1B]" role="alert">
+              {ar ? "تعذّر تحميل منحنى النمو." : "Évolution indisponible suite à une erreur de requête."}
+            </p>
+          )}
         </AdminSectionCard>
 
         <AdminSectionCard
           title={ar ? "التخصصات المهنية والعيادات" : "Disciplines & Spécialités"}
           infoTooltip={ar ? "توزيع الممارسين حسب التخصص" : "Répartition des praticiens par discipline d'exercice"}
         >
-          <Distribution
-            rows={distributions.disciplines || []}
-            locale={locale}
-            empty={ar ? "لا توجد بيانات" : "Aucune donnée"}
-          />
+          {distributions ? (
+            <Distribution
+              rows={distributions.disciplines || []}
+              locale={locale}
+              empty={ar ? "لا توجد بيانات" : "Aucune donnée"}
+            />
+          ) : (
+            <p className="text-[13px] font-medium text-[#991B1B]" role="alert">
+              {unavailableLabel}
+            </p>
+          )}
         </AdminSectionCard>
       </div>
 
@@ -566,33 +571,51 @@ export default async function AdminOverview({
           title={ar ? "أكثر الدورات تسجيلاً" : "Formations les Plus Suivies"}
           infoTooltip={ar ? "ترتيب الدورات حسب الإقبال" : "Top des cours par volume d'apprenants"}
         >
-          <Distribution
-            rows={distributions.topCourses}
-            locale={locale}
-            empty={ar ? "لا توجد تسجيلات" : "Aucune inscription"}
-          />
+          {distributions ? (
+            <Distribution
+              rows={distributions.topCourses}
+              locale={locale}
+              empty={ar ? "لا توجد تسجيلات" : "Aucune inscription"}
+            />
+          ) : (
+            <p className="text-[13px] font-medium text-[#991B1B]" role="alert">
+              {unavailableLabel}
+            </p>
+          )}
         </AdminSectionCard>
 
         <AdminSectionCard
           title={ar ? "توزيع الأدوار والصلاحيات" : "Répartition des Rôles"}
           infoTooltip={ar ? "توزيع المستخدمين حسب الرتبة" : "Statut des comptes de la plateforme"}
         >
-          <Distribution
-            rows={distributions.roles}
-            locale={locale}
-            empty={ar ? "لا توجد بيانات" : "Aucune donnée"}
-          />
+          {distributions ? (
+            <Distribution
+              rows={distributions.roles}
+              locale={locale}
+              empty={ar ? "لا توجد بيانات" : "Aucune donnée"}
+            />
+          ) : (
+            <p className="text-[13px] font-medium text-[#991B1B]" role="alert">
+              {unavailableLabel}
+            </p>
+          )}
         </AdminSectionCard>
 
         <AdminSectionCard
           title={ar ? "طرق الدخول والمصادقة" : "Fournisseurs de Connexion"}
           infoTooltip={ar ? "Google vs البريد الإلكتروني" : "Part de Google OAuth vs authentification par e-mail"}
         >
-          <Distribution
-            rows={distributions.providers}
-            locale={locale}
-            empty={ar ? "لا توجد حسابات" : "Aucun compte"}
-          />
+          {distributions ? (
+            <Distribution
+              rows={distributions.providers}
+              locale={locale}
+              empty={ar ? "لا توجد حسابات" : "Aucun compte"}
+            />
+          ) : (
+            <p className="text-[13px] font-medium text-[#991B1B]" role="alert">
+              {unavailableLabel}
+            </p>
+          )}
         </AdminSectionCard>
       </div>
 

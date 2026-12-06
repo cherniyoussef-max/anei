@@ -61,3 +61,38 @@ test("Google provider is conditional and credentials remain server-only", async 
   assert.equal(authSource.includes("oneTap()"), false);
   assert.equal(authSource.includes("encryptOAuthTokens: true"), true);
 });
+
+test("admin analytics and operations contain no runtime DDL, no 0::int placeholders, and no silent zero/fake-row fallbacks", async () => {
+  const [analyticsSource, operationsSource, adminPageSource, usersSource, learningSource] = await Promise.all([
+    readFile("src/modules/admin/queries/admin-analytics.ts", "utf8"),
+    readFile("src/modules/admin/queries/admin-operations.ts", "utf8"),
+    readFile("src/app/[locale]/admin/page.tsx", "utf8"),
+    readFile("src/modules/admin/queries/admin-users.ts", "utf8"),
+    readFile("src/modules/admin/queries/admin-learning.ts", "utf8"),
+  ]);
+
+  for (const source of [analyticsSource, operationsSource, usersSource, learningSource]) {
+    assert.equal(source.includes("ALTER TABLE"), false, "Admin queries must never run runtime DDL");
+    assert.equal(source.includes("ensureAvsBookingColumns"), false, "Removed runtime AVS schema mutation helper must stay gone");
+  }
+
+  assert.equal(operationsSource.includes("0::int"), false, "admin-operations.ts must not contain 0::int placeholder columns");
+  assert.equal(
+    analyticsSource.includes('{ source: "DIRECT", count: 1 }'),
+    false,
+    "admin-analytics.ts must not invent a synthetic DIRECT onboarding row when none exist",
+  );
+  assert.equal(
+    analyticsSource.includes(".catch(() => ({ rows: [] }))"),
+    false,
+    "admin-analytics.ts must not silently convert SQL errors into empty rows",
+  );
+  assert.equal(
+    adminPageSource.includes("fallbackOverview"),
+    false,
+    "admin/page.tsx must render degraded error state instead of silent zero fallbacks",
+  );
+  assert.equal(adminPageSource.includes("loadAdminDashboardSnapshot"), true);
+  assert.equal(operationsSource.includes('error instanceof Error ? error.name : "unknown"'), true);
+});
+

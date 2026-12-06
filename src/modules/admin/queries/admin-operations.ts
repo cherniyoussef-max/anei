@@ -20,60 +20,93 @@ function pruneMemoryCache() {
   }
 }
 
+type OperationsRedisClient = Awaited<ReturnType<typeof getRedis>>;
+let operationsRedisResolver: () => Promise<OperationsRedisClient> = getRedis;
+type OperationsDbExecutor = typeof db.execute;
+const defaultOperationsDbExecute: OperationsDbExecutor = db.execute.bind(db);
+let operationsDbExecute: OperationsDbExecutor = defaultOperationsDbExecute;
+
+export function clearAdminOperationsMemoryCacheForTests() {
+  memoryCache.clear();
+}
+
+export function setAdminOperationsRedisResolverForTests(resolver: (() => Promise<OperationsRedisClient>) | null) {
+  operationsRedisResolver = resolver ?? getRedis;
+  memoryCache.clear();
+}
+
+export function setAdminOperationsDbExecutorForTests(executor: OperationsDbExecutor | null) {
+  operationsDbExecute = executor ?? defaultOperationsDbExecute;
+  memoryCache.clear();
+}
+
 async function withOperationsCache<T>(cacheKey: string, compute: () => Promise<T>): Promise<T> {
   const now = Date.now();
-  const mem = memoryCache.get(cacheKey);
-  if (mem && mem.expiresAt > now) {
-    return mem.data as T;
+  if (operationsRedisResolver === getRedis && operationsDbExecute === defaultOperationsDbExecute) {
+    const mem = memoryCache.get(cacheKey);
+    if (mem && mem.expiresAt > now) {
+      return mem.data as T;
+    }
   }
 
+  let redis: OperationsRedisClient = null;
   try {
-    const redis = await getRedis();
-    if (redis) {
-      const cached = await redis.get(cacheKey).catch(() => null);
-      if (cached) {
+    redis = await operationsRedisResolver();
+  } catch (error) {
+    logger.error("admin.operations_cache_unavailable", { cacheKey, error: String(error) });
+  }
+
+  if (redis) {
+    const cached = await redis.get(cacheKey).catch(() => null);
+    if (cached) {
+      try {
         const parsed = JSON.parse(cached) as T;
         if (memoryCache.size > 100) pruneMemoryCache();
         memoryCache.set(cacheKey, { data: parsed, expiresAt: now + OPERATIONS_CACHE_TTL_MS });
         return parsed;
+      } catch (error) {
+        logger.error("admin.operations_cache_corrupt", {
+          cacheKey,
+          error: error instanceof Error ? error.name : "unknown",
+        });
       }
     }
-  } catch (error) {
-    logger.error("admin.operations_cache_unavailable", { cacheKey, error: String(error) });
   }
 
   const value = await compute();
   if (memoryCache.size > 100) pruneMemoryCache();
   memoryCache.set(cacheKey, { data: value, expiresAt: now + OPERATIONS_CACHE_TTL_MS });
 
-  try {
-    const redis = await getRedis();
-    if (redis) {
-      redis.set(cacheKey, JSON.stringify(value), { EX: 60 }).catch(() => undefined);
-    }
-  } catch {
-    // Non-blocking
+  if (redis) {
+    redis.set(cacheKey, JSON.stringify(value), { EX: 60 }).catch(() => undefined);
   }
 
   return value;
 }
 
 type MetricRow = { total: number; secondary: number; tertiary: number; amount: number };
+export type LearningOperationsMetrics = {
+  total: number;
+  secondary: number;
+  tertiary: number;
+  certificates: number;
+};
 
-export async function getLearningOperations() {
+export async function getLearningOperations(): Promise<LearningOperationsMetrics> {
   return withOperationsCache("admin:ops:learning", async () => {
-    const result = await db.execute<MetricRow>(sql`select
-      count(*)::int total,
-      count(*) filter(where status='completed')::int secondary,
-      coalesce(round(avg(progress_percent)),0)::int tertiary,
-      0::int amount from enrollments`);
-    return result.rows[0] ?? { total: 0, secondary: 0, tertiary: 0, amount: 0 };
+    const result = await operationsDbExecute<LearningOperationsMetrics>(sql`select
+      count(*)::int as total,
+      count(*) filter(where status='completed')::int as secondary,
+      coalesce(round(avg(progress_percent)),0)::int as tertiary,
+      (select count(*)::int from certificates) as certificates
+      from enrollments`);
+    return result.rows[0] ?? { total: 0, secondary: 0, tertiary: 0, certificates: 0 };
   });
 }
 
 export async function getCourseOperations() {
   return withOperationsCache("admin:ops:courses", async () => {
-    const result = await db.execute<MetricRow>(sql`select
+    const result = await operationsDbExecute<MetricRow>(sql`select
       count(*)::int total, count(*) filter(where published)::int secondary,
       (select count(*)::int from enrollments)::int tertiary,
       (select count(*)::int from certificates)::int amount from courses`);
@@ -83,7 +116,7 @@ export async function getCourseOperations() {
 
 export async function getCommerceOperations() {
   return withOperationsCache("admin:ops:commerce", async () => {
-    const result = await db.execute<MetricRow>(sql`select
+    const result = await operationsDbExecute<MetricRow>(sql`select
       count(*)::int total, count(*) filter(where status='paid')::int secondary,
       count(*) filter(where status='pending')::int tertiary,
       coalesce(sum(amount_millimes) filter(where status='paid'),0)::int amount from orders`);
@@ -93,7 +126,7 @@ export async function getCommerceOperations() {
 
 export async function getContentCounts() {
   return withOperationsCache("admin:ops:content", async () => {
-    const result = await db.execute<{ courses:number; webinars:number; resources:number; news:number; contacts:number; certificates:number }>(sql`select
+    const result = await operationsDbExecute<{ courses:number; webinars:number; resources:number; news:number; contacts:number; certificates:number }>(sql`select
       (select count(*)::int from courses) courses,(select count(*)::int from webinars) webinars,
       (select count(*)::int from resources) resources,(select count(*)::int from news_posts) news,
       (select count(*)::int from contact_messages) contacts,(select count(*)::int from certificates) certificates`);
