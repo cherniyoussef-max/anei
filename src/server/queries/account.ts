@@ -131,7 +131,13 @@ export async function getLearnerAppointments(userId: string, history = false, li
     .from(appointment)
     .innerJoin(crmContact, and(eq(appointment.contactId, crmContact.id), eq(appointment.organizationId, crmContact.organizationId)))
     .innerJoin(user, eq(appointment.assignedToUserId, user.id))
-    .where(and(eq(crmContact.linkedUserId, userId), history ? lt(appointment.startAt, now) : gte(appointment.startAt, now)))
+    .where(
+      and(
+        eq(crmContact.linkedUserId, userId),
+        eq(appointment.studentUserId, userId),
+        history ? lt(appointment.startAt, now) : gte(appointment.startAt, now),
+      ),
+    )
     .orderBy(history ? desc(appointment.startAt) : asc(appointment.startAt))
     .limit(Math.min(50, Math.max(1, limit)));
 }

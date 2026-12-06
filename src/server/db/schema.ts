@@ -2122,7 +2122,7 @@ export const appointment = pgTable(
     endAt: timestamp("end_at", { withTimezone: true }).notNull(),
     status: text("status").notNull().default("SCHEDULED"),
     requiresVerifiedParent: boolean("requires_verified_parent").notNull().default(true),
-    legacyStudentUserId: text("legacy_student_user_id").references(() => user.id, { onDelete: "restrict" }),
+    studentUserId: text("student_user_id").references(() => user.id, { onDelete: "restrict" }),
     note: text("note"),
     meetingUrl: text("meeting_url"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
@@ -2143,10 +2143,11 @@ export const appointment = pgTable(
     index("appointment_org_start_idx").on(table.organizationId, table.startAt),
     index("appointment_assignee_start_idx").on(table.assignedToUserId, table.startAt),
     index("appointment_contact_idx").on(table.contactId),
+    index("appointment_student_idx").on(table.studentUserId),
     check("appointment_status_check", sql`${table.status} in ('SCHEDULED','CONFIRMED','COMPLETED','CANCELLED','NO_SHOW')`),
     check("appointment_type_check", sql`${table.type} in ('ASSESSMENT','INFO_MEETING','FOLLOW_UP','OTHER')`),
     check("appointment_time_range_check", sql`${table.endAt} > ${table.startAt}`),
-    check("appointment_legacy_student_check", sql`${table.requiresVerifiedParent} or ${table.legacyStudentUserId} is not null`),
+    check("appointment_student_ownership_check", sql`${table.requiresVerifiedParent} or ${table.studentUserId} is not null`),
   ],
 );
 

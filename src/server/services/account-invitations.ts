@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   accountInvitation,
@@ -545,6 +545,7 @@ export async function claimAccountInvitation(claimantUserId: string, rawToken: s
       .select({ id: crmContact.id, status: crmContact.status, linkedUserId: crmContact.linkedUserId })
       .from(crmContact)
       .where(and(eq(crmContact.id, fresh.contactId), eq(crmContact.organizationId, fresh.organizationId)))
+      .for("update")
       .limit(1);
     if (!contact || contact.status !== "ACTIVE") return { kind: "not_eligible" as const };
     if (contact.linkedUserId && contact.linkedUserId !== claimantUserId) return { kind: "link_conflict" as const };
@@ -563,19 +564,11 @@ export async function claimAccountInvitation(claimantUserId: string, rawToken: s
         await tx
           .update(appointment)
           .set({
+            studentUserId: claimantUserId,
             requiresVerifiedParent: true,
-            legacyStudentUserId: null,
             updatedAt: now,
           })
-          .where(
-            and(
-              eq(appointment.contactId, contact.id),
-              or(
-                isNull(appointment.legacyStudentUserId),
-                ne(appointment.legacyStudentUserId, claimantUserId),
-              ),
-            ),
-          );
+          .where(and(eq(appointment.contactId, contact.id), isNull(appointment.studentUserId)));
       } catch {
         return { kind: "link_conflict" as const };
       }

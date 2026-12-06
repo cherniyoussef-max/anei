@@ -62,7 +62,7 @@ async function cleanupUsers(client: Client, userIds: string[]) {
     [userIds],
   );
   await client.query(
-    `delete from appointment where assigned_to_user_id = any($1) or created_by_user_id = any($1) or legacy_student_user_id = any($1)`,
+    `delete from appointment where assigned_to_user_id = any($1) or created_by_user_id = any($1) or student_user_id = any($1)`,
     [userIds],
   );
   await client.query(
@@ -1325,7 +1325,7 @@ test(
         const establishedApptId = crypto.randomUUID();
         const establishedMeetingUrl = "https://meet.jit.si/p3-est-meeting";
         await client.query(
-          `insert into appointment (id, organization_id, contact_id, assigned_to_user_id, created_by_user_id, type, start_at, end_at, status, meeting_url, requires_verified_parent, legacy_student_user_id, created_at, updated_at)
+          `insert into appointment (id, organization_id, contact_id, assigned_to_user_id, created_by_user_id, type, start_at, end_at, status, meeting_url, requires_verified_parent, student_user_id, created_at, updated_at)
            values ($1, $2, $3, $4, $5, 'FOLLOW_UP', $6, $7, 'SCHEDULED', $8, false, $9, now(), now())`,
           [
             establishedApptId,
@@ -1362,6 +1362,11 @@ test(
         assert.equal(newApptRes.kind, "ok");
         const newApptId = newApptRes.id;
         await client.query(`update appointment set meeting_url = $1 where id = $2`, [newMeetingUrl, newApptId]);
+        const { rows: newApptOwner } = await client.query<{ student_user_id: string | null }>(
+          `select student_user_id from appointment where id = $1`,
+          [newApptId],
+        );
+        assert.equal(newApptOwner[0]?.student_user_id, student.userId);
 
         // 1. Care team isolation: LEGACY_UNREVIEWED sees ONLY established specialist + established AVS + established appointment (+2d) and its meetingUrl
         const legacyTeam = await getChildCareTeam(student.userId, legacyParent.userId);
@@ -1442,264 +1447,420 @@ test(
 );
 
 test(
-  "Phase 03 CRM contact linking & reassignment: previously unlinked contacts and cross-child reassigned contacts never grant LEGACY_UNREVIEWED access or meetingUrl across dashboard queries and care-team API",
+  "Phase 03 appointment ownership & CRM reassignment: neither verified nor unreviewed guardians of child B see child A appointments across CRM reassignment, unlink+link, or direct SQL changes, while explicit first association binds unlinked appointments",
   { skip: !url },
   async () => {
     await withClient(async (client) => {
-      const { linkCrmContactUser } = await import("../../src/server/services/crm");
+      const { createAppointment } = await import("../../src/server/services/appointments");
+      const { linkCrmContactUser, unlinkCrmContactUser } = await import("../../src/server/services/crm");
+      const { cancelLearnerAppointment } = await import("../../src/server/services/learner-appointments");
       const { getChildCareTeam } = await import("../../src/server/queries/care-notes-documents");
+      const { getLearnerAppointments } = await import("../../src/server/queries/account");
       const { getNextAppointmentForStudent, getNextAppointmentForParentStudent } = await import(
         "../../src/server/queries/appointments"
       );
 
       const admin = await seedUserWithPersona(client, "ADMIN");
-      const legacyParent = await seedUserWithPersona(client, "PARENT");
-      const verifiedParent = await seedUserWithPersona(client, "PARENT");
-      const targetStudent = await seedUserWithPersona(client, "STUDENT");
-      const otherStudent = await seedUserWithPersona(client, "STUDENT");
-      const specA = await seedUserWithPersona(client, "SPECIALIST");
-      const specB = await seedUserWithPersona(client, "SPECIALIST");
-      const specC = await seedUserWithPersona(client, "SPECIALIST");
-      const specEst = await seedUserWithPersona(client, "SPECIALIST");
-      const orgId = crypto.randomUUID();
+      const childA = await seedUserWithPersona(client, "STUDENT");
+      const childB = await seedUserWithPersona(client, "STUDENT");
+      const legacyParentA = await seedUserWithPersona(client, "PARENT");
+      const verifiedParentA = await seedUserWithPersona(client, "PARENT");
+      const legacyParentB = await seedUserWithPersona(client, "PARENT");
+      const verifiedParentB = await seedUserWithPersona(client, "PARENT");
 
-      const orgUnlinkedId = crypto.randomUUID();
+      const specEst = await seedUserWithPersona(client, "SPECIALIST");
+      const specUnlSvc = await seedUserWithPersona(client, "SPECIALIST");
+      const specUnlSql = await seedUserWithPersona(client, "SPECIALIST");
+      const specSvcReassign = await seedUserWithPersona(client, "SPECIALIST");
+      const specUnlinkReassign = await seedUserWithPersona(client, "SPECIALIST");
+      const specSqlReassign = await seedUserWithPersona(client, "SPECIALIST");
+      const specPostReassign = await seedUserWithPersona(client, "SPECIALIST");
+
+      const orgEstId = crypto.randomUUID();
+      const orgUnlSvcId = crypto.randomUUID();
+      const orgUnlSqlId = crypto.randomUUID();
       const orgSvcId = crypto.randomUUID();
+      const orgUnlinkId = crypto.randomUUID();
       const orgSqlId = crypto.randomUUID();
+
       try {
         await client.query(
           `insert into organization (id, name, slug, status, created_at, updated_at)
            values
-             ($1, 'Phase 03 CRM Isolation Org Est', $2, 'ACTIVE', now(), now()),
-             ($3, 'Phase 03 CRM Isolation Org Unlinked', $4, 'ACTIVE', now(), now()),
-             ($5, 'Phase 03 CRM Isolation Org Svc', $6, 'ACTIVE', now(), now()),
-             ($7, 'Phase 03 CRM Isolation Org Sql', $8, 'ACTIVE', now(), now())`,
+             ($1, 'P3 Own Est', $2, 'ACTIVE', now(), now()),
+             ($3, 'P3 Own Unl Svc', $4, 'ACTIVE', now(), now()),
+             ($5, 'P3 Own Unl Sql', $6, 'ACTIVE', now(), now()),
+             ($7, 'P3 Own Svc', $8, 'ACTIVE', now(), now()),
+             ($9, 'P3 Own Unlink', $10, 'ACTIVE', now(), now()),
+             ($11, 'P3 Own Sql', $12, 'ACTIVE', now(), now())`,
           [
-            orgId,
-            `p3-crm-org-${orgId}`,
-            orgUnlinkedId,
-            `p3-crm-org-${orgUnlinkedId}`,
+            orgEstId,
+            `p3-own-est-${orgEstId}`,
+            orgUnlSvcId,
+            `p3-own-usvc-${orgUnlSvcId}`,
+            orgUnlSqlId,
+            `p3-own-usql-${orgUnlSqlId}`,
             orgSvcId,
-            `p3-crm-org-${orgSvcId}`,
+            `p3-own-svc-${orgSvcId}`,
+            orgUnlinkId,
+            `p3-own-unl-${orgUnlinkId}`,
             orgSqlId,
-            `p3-crm-org-${orgSqlId}`,
+            `p3-own-sql-${orgSqlId}`,
           ],
         );
+
         await client.query(
           `insert into organization_membership (id, organization_id, user_id, role, status, created_at, updated_at)
            values
              ($1, $2, $3, 'MANAGER', 'ACTIVE', now(), now()),
              ($4, $5, $3, 'MANAGER', 'ACTIVE', now(), now()),
-             ($6, $7, $3, 'MANAGER', 'ACTIVE', now(), now())`,
+             ($6, $7, $3, 'MANAGER', 'ACTIVE', now(), now()),
+             ($8, $9, $3, 'MANAGER', 'ACTIVE', now(), now()),
+             ($10, $11, $3, 'MANAGER', 'ACTIVE', now(), now()),
+             ($12, $9, $13, 'STAFF', 'ACTIVE', now(), now()),
+             ($14, $9, $15, 'STAFF', 'ACTIVE', now(), now())`,
           [
             crypto.randomUUID(),
-            orgId,
+            orgEstId,
             admin.userId,
             crypto.randomUUID(),
-            orgUnlinkedId,
+            orgUnlSvcId,
+            crypto.randomUUID(),
+            orgUnlSqlId,
             crypto.randomUUID(),
             orgSvcId,
+            crypto.randomUUID(),
+            orgUnlinkId,
+            crypto.randomUUID(),
+            specSvcReassign.userId,
+            crypto.randomUUID(),
+            specPostReassign.userId,
           ],
         );
+
         await client.query(
           `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
            values
              ($1, $2, $3, 'MOTHER', 'ACTIVE', 'LEGACY_BACKFILL', 'LEGACY_UNREVIEWED', null, $2, now(), now()),
              ($4, $5, $3, 'FATHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $3, now(), now()),
-             ($6, $2, $7, 'MOTHER', 'ACTIVE', 'LEGACY_BACKFILL', 'LEGACY_UNREVIEWED', null, $2, now(), now())`,
+             ($6, $7, $8, 'MOTHER', 'ACTIVE', 'LEGACY_BACKFILL', 'LEGACY_UNREVIEWED', null, $7, now(), now()),
+             ($9, $10, $8, 'FATHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $8, now(), now())`,
           [
             crypto.randomUUID(),
-            legacyParent.userId,
-            targetStudent.userId,
+            legacyParentA.userId,
+            childA.userId,
             crypto.randomUUID(),
-            verifiedParent.userId,
+            verifiedParentA.userId,
             crypto.randomUUID(),
-            otherStudent.userId,
+            legacyParentB.userId,
+            childB.userId,
+            crypto.randomUUID(),
+            verifiedParentB.userId,
           ],
         );
 
-        // Pre-cutover active specialist assignments on targetStudent so getChildCareTeam resolves all 4 specialists
-        const assignIds = {
-          est: crypto.randomUUID(),
-          unlinked: crypto.randomUUID(),
-          svcReassigned: crypto.randomUUID(),
-          sqlReassigned: crypto.randomUUID(),
-        };
-        await client.query(
-          `insert into specialist_student_assignment
-             (id, specialist_user_id, student_user_id, requested_by_user_id, status, requires_verified_parent, consent_accepted_at, consent_version, start_date, created_by, created_at, updated_at)
-           values
-             ($1, $2, $3, $4, 'ACTIVE', false, now(), 'v1.0', now(), $4, now(), now()),
-             ($5, $6, $3, $4, 'ACTIVE', false, now(), 'v1.0', now(), $4, now(), now()),
-             ($7, $8, $3, $4, 'ACTIVE', false, now(), 'v1.0', now(), $4, now(), now()),
-             ($9, $10, $3, $4, 'ACTIVE', false, now(), 'v1.0', now(), $4, now(), now())`,
-          [
-            assignIds.est,
-            specEst.userId,
-            targetStudent.userId,
-            legacyParent.userId,
-            assignIds.unlinked,
-            specA.userId,
-            assignIds.svcReassigned,
-            specB.userId,
-            assignIds.sqlReassigned,
-            specC.userId,
-          ],
-        );
+        // Pre-cutover active specialist assignments on childB for all 7 specialists
+        const specsForB = [
+          specEst.userId,
+          specUnlSvc.userId,
+          specUnlSql.userId,
+          specSvcReassign.userId,
+          specUnlinkReassign.userId,
+          specSqlReassign.userId,
+          specPostReassign.userId,
+        ];
+        for (const spId of specsForB) {
+          await client.query(
+            `insert into specialist_student_assignment
+               (id, specialist_user_id, student_user_id, requested_by_user_id, status, requires_verified_parent, consent_accepted_at, consent_version, start_date, created_by, created_at, updated_at)
+             values ($1, $2, $3, $4, 'ACTIVE', false, now(), 'v1.0', now(), $4, now(), now())`,
+            [crypto.randomUUID(), spId, childB.userId, legacyParentB.userId],
+          );
+        }
+        // Specialist assignments on childA to verify childA continuity/revocation after round-trip
+        for (const spId of [specSvcReassign.userId, specPostReassign.userId]) {
+          await client.query(
+            `insert into specialist_student_assignment
+               (id, specialist_user_id, student_user_id, requested_by_user_id, status, requires_verified_parent, consent_accepted_at, consent_version, start_date, created_by, created_at, updated_at)
+             values ($1, $2, $3, $4, 'ACTIVE', false, now(), 'v1.0', now(), $4, now(), now())`,
+            [crypto.randomUUID(), spId, childA.userId, legacyParentA.userId],
+          );
+        }
 
-        const contactEstId = crypto.randomUUID();
-        const contactUnlinkedId = crypto.randomUUID();
+        const contactEstBId = crypto.randomUUID();
+        const contactUnlSvcId = crypto.randomUUID();
+        const contactUnlSqlId = crypto.randomUUID();
         const contactSvcReassignId = crypto.randomUUID();
+        const contactUnlinkReassignId = crypto.randomUUID();
         const contactSqlReassignId = crypto.randomUUID();
 
         await client.query(
           `insert into crm_contact (id, organization_id, linked_user_id, first_name, last_name, status, created_by_user_id, created_at, updated_at)
            values
-             ($1, $2, $3, 'Est', 'Child', 'ACTIVE', $4, now(), now()),
-             ($5, $6, null, 'Unlinked', 'Child', 'ACTIVE', $4, now(), now()),
-             ($7, $8, $9, 'SvcReassign', 'Child', 'ACTIVE', $4, now(), now()),
-             ($10, $11, $9, 'SqlReassign', 'Child', 'ACTIVE', $4, now(), now())`,
+             ($1, $2, $3, 'Est', 'ChildB', 'ACTIVE', $4, now(), now()),
+             ($5, $6, null, 'UnlSvc', 'None', 'ACTIVE', $4, now(), now()),
+             ($7, $8, null, 'UnlSql', 'None', 'ACTIVE', $4, now(), now()),
+             ($9, $10, $11, 'SvcRe', 'ChildA', 'ACTIVE', $4, now(), now()),
+             ($12, $13, $11, 'UnlinkRe', 'ChildA', 'ACTIVE', $4, now(), now()),
+             ($14, $15, $11, 'SqlRe', 'ChildA', 'ACTIVE', $4, now(), now())`,
           [
-            contactEstId,
-            orgId,
-            targetStudent.userId,
+            contactEstBId,
+            orgEstId,
+            childB.userId,
             admin.userId,
-            contactUnlinkedId,
-            orgUnlinkedId,
+            contactUnlSvcId,
+            orgUnlSvcId,
+            contactUnlSqlId,
+            orgUnlSqlId,
             contactSvcReassignId,
             orgSvcId,
-            otherStudent.userId,
+            childA.userId,
+            contactUnlinkReassignId,
+            orgUnlinkId,
             contactSqlReassignId,
             orgSqlId,
           ],
         );
 
         const nowMs = Date.now();
-        const tPlus4d = new Date(nowMs + 96 * 60 * 60 * 1000);
-        const tPlus3d = new Date(nowMs + 72 * 60 * 60 * 1000);
-        const tPlus2d = new Date(nowMs + 48 * 60 * 60 * 1000);
-        const tPlus1d = new Date(nowMs + 24 * 60 * 60 * 1000);
+        const plusDays = (d: number) => new Date(nowMs + d * 24 * 60 * 60 * 1000);
         const add45m = (d: Date) => new Date(d.getTime() + 45 * 60 * 1000);
 
-        const apptEstId = crypto.randomUUID();
-        const apptUnlinkedId = crypto.randomUUID();
-        const apptSvcReassignId = crypto.randomUUID();
-        const apptSqlReassignId = crypto.randomUUID();
+        const apptSqlAId = crypto.randomUUID(); // +1d
+        const apptSvcEstAId = crypto.randomUUID(); // +3d
+        const apptUnlSqlId = crypto.randomUUID(); // +4d
+        const apptUnlinkAId = crypto.randomUUID(); // +5d
+        const apptUnlSvcId = crypto.randomUUID(); // +6d
+        const apptEstBId = crypto.randomUUID(); // +7d
 
-        const urlEst = "https://meet.jit.si/p3-own-est";
-        const urlUnlinked = "https://meet.jit.si/p3-unlinked-later";
-        const urlSvcReassign = "https://meet.jit.si/p3-svc-reassigned";
-        const urlSqlReassign = "https://meet.jit.si/p3-sql-reassigned";
+        const urlSqlA = "https://meet.jit.si/p3-childA-sql";
+        const urlSvcNewA = "https://meet.jit.si/p3-childA-svc-new";
+        const urlSvcEstA = "https://meet.jit.si/p3-childA-svc-est";
+        const urlUnlSql = "https://meet.jit.si/p3-unlinked-sql";
+        const urlUnlinkA = "https://meet.jit.si/p3-childA-unlink";
+        const urlUnlSvc = "https://meet.jit.si/p3-unlinked-svc-first";
+        const urlEstB = "https://meet.jit.si/p3-childB-own-est";
+        const urlPostReassignB = "https://meet.jit.si/p3-childB-post-reassign";
 
         await client.query(
           `insert into appointment
-             (id, organization_id, contact_id, assigned_to_user_id, created_by_user_id, type, start_at, end_at, status, meeting_url, requires_verified_parent, legacy_student_user_id, created_at, updated_at)
+             (id, organization_id, contact_id, assigned_to_user_id, created_by_user_id, type, start_at, end_at, status, meeting_url, requires_verified_parent, student_user_id, created_at, updated_at)
            values
              ($1, $2, $3, $4, $5, 'FOLLOW_UP', $6, $7, 'SCHEDULED', $8, false, $9, now(), now()),
-             ($10, $11, $12, $13, $5, 'FOLLOW_UP', $14, $15, 'SCHEDULED', $16, true, null, now(), now()),
-             ($17, $18, $19, $20, $5, 'FOLLOW_UP', $21, $22, 'SCHEDULED', $23, false, $24, now(), now()),
-             ($25, $26, $27, $28, $5, 'FOLLOW_UP', $29, $30, 'SCHEDULED', $31, false, $24, now(), now())`,
+             ($10, $11, $12, $13, $5, 'FOLLOW_UP', $14, $15, 'SCHEDULED', $16, false, $9, now(), now()),
+             ($17, $18, $19, $20, $5, 'FOLLOW_UP', $21, $22, 'SCHEDULED', $23, true, null, now(), now()),
+             ($24, $25, $26, $27, $5, 'FOLLOW_UP', $28, $29, 'SCHEDULED', $30, false, $9, now(), now()),
+             ($31, $32, $33, $34, $5, 'FOLLOW_UP', $35, $36, 'SCHEDULED', $37, true, null, now(), now()),
+             ($38, $39, $40, $41, $5, 'FOLLOW_UP', $42, $43, 'SCHEDULED', $44, false, $45, now(), now())`,
           [
-            apptEstId,
-            orgId,
-            contactEstId,
-            specEst.userId,
-            admin.userId,
-            tPlus4d,
-            add45m(tPlus4d),
-            urlEst,
-            targetStudent.userId,
-            apptUnlinkedId,
-            orgUnlinkedId,
-            contactUnlinkedId,
-            specA.userId,
-            tPlus3d,
-            add45m(tPlus3d),
-            urlUnlinked,
-            apptSvcReassignId,
-            orgSvcId,
-            contactSvcReassignId,
-            specB.userId,
-            tPlus2d,
-            add45m(tPlus2d),
-            urlSvcReassign,
-            otherStudent.userId,
-            apptSqlReassignId,
+            apptSqlAId,
             orgSqlId,
             contactSqlReassignId,
-            specC.userId,
-            tPlus1d,
-            add45m(tPlus1d),
-            urlSqlReassign,
+            specSqlReassign.userId,
+            admin.userId,
+            plusDays(1),
+            add45m(plusDays(1)),
+            urlSqlA,
+            childA.userId,
+            apptSvcEstAId,
+            orgSvcId,
+            contactSvcReassignId,
+            specSvcReassign.userId,
+            plusDays(3),
+            add45m(plusDays(3)),
+            urlSvcEstA,
+            apptUnlSqlId,
+            orgUnlSqlId,
+            contactUnlSqlId,
+            specUnlSql.userId,
+            plusDays(4),
+            add45m(plusDays(4)),
+            urlUnlSql,
+            apptUnlinkAId,
+            orgUnlinkId,
+            contactUnlinkReassignId,
+            specUnlinkReassign.userId,
+            plusDays(5),
+            add45m(plusDays(5)),
+            urlUnlinkA,
+            apptUnlSvcId,
+            orgUnlSvcId,
+            contactUnlSvcId,
+            specUnlSvc.userId,
+            plusDays(6),
+            add45m(plusDays(6)),
+            urlUnlSvc,
+            apptEstBId,
+            orgEstId,
+            contactEstBId,
+            specEst.userId,
+            plusDays(7),
+            add45m(plusDays(7)),
+            urlEstB,
+            childB.userId,
           ],
         );
 
-        // 1. Link previously unlinked contact to targetStudent after cutover
-        const linkUnlinkedRes = await linkCrmContactUser(admin.userId, orgUnlinkedId, contactUnlinkedId, targetStudent.userId);
-        assert.equal(linkUnlinkedRes.kind, "ok");
+        // Post-cutover appointment on childA BEFORE reassignment (+2d): owned by childA
+        const svcNewARes = await createAppointment(admin.userId, "MANAGER", orgSvcId, {
+          contactId: contactSvcReassignId,
+          assignedToUserId: specSvcReassign.userId,
+          type: "ASSESSMENT",
+          startAt: plusDays(2),
+          endAt: add45m(plusDays(2)),
+        });
+        assert.equal(svcNewARes.kind, "ok");
+        const apptSvcNewAId = svcNewARes.id;
+        await client.query(`update appointment set meeting_url = $1 where id = $2`, [urlSvcNewA, apptSvcNewAId]);
 
-        // 2. Reassign contactSvcReassignId from otherStudent to targetStudent via service
-        const linkSvcRes = await linkCrmContactUser(admin.userId, orgSvcId, contactSvcReassignId, targetStudent.userId);
-        assert.equal(linkSvcRes.kind, "ok");
-        const { rows: svcApptRow } = await client.query<{
+        // 1. Explicit authorized first association on contactUnlSvcId (null -> childB): binds apptUnlSvcId to childB with requires_verified_parent = true
+        const linkUnlRes = await linkCrmContactUser(admin.userId, orgUnlSvcId, contactUnlSvcId, childB.userId);
+        assert.equal(linkUnlRes.kind, "ok");
+        const { rows: unlBoundRows } = await client.query<{
+          student_user_id: string | null;
           requires_verified_parent: boolean;
-          legacy_student_user_id: string | null;
-        }>(
-          `select requires_verified_parent, legacy_student_user_id from appointment where id = $1`,
-          [apptSvcReassignId],
-        );
-        assert.equal(svcApptRow[0]?.requires_verified_parent, true);
-        assert.equal(svcApptRow[0]?.legacy_student_user_id, null);
+        }>(`select student_user_id, requires_verified_parent from appointment where id = $1`, [apptUnlSvcId]);
+        assert.equal(unlBoundRows[0]?.student_user_id, childB.userId);
+        assert.equal(unlBoundRows[0]?.requires_verified_parent, true);
 
-        // 3. Simulate raw SQL reassignment on contactSqlReassignId (requires_verified_parent stays false, legacy_student_user_id stays otherStudent)
-        await client.query(`update crm_contact set linked_user_id = $1 where id = $2`, [
-          targetStudent.userId,
-          contactSqlReassignId,
+        // 2. Normal CRM reassignment from childA -> childB preserves childA ownership & sets requires_verified_parent = true
+        const reassignRes = await linkCrmContactUser(admin.userId, orgSvcId, contactSvcReassignId, childB.userId);
+        assert.equal(reassignRes.kind, "ok");
+        const { rows: svcOwnedRows } = await client.query<{
+          id: string;
+          student_user_id: string | null;
+          requires_verified_parent: boolean;
+        }>(
+          `select id, student_user_id, requires_verified_parent from appointment where id = any($1::text[])`,
+          [[apptSvcEstAId, apptSvcNewAId]],
+        );
+        for (const r of svcOwnedRows) {
+          assert.equal(r.student_user_id, childA.userId);
+          assert.equal(r.requires_verified_parent, true);
+        }
+
+        // New appointment created AFTER reassignment on contactSvcReassignId belongs cleanly to childB (+8d)
+        const postReassignBRes = await createAppointment(admin.userId, "MANAGER", orgSvcId, {
+          contactId: contactSvcReassignId,
+          assignedToUserId: specPostReassign.userId,
+          type: "FOLLOW_UP",
+          startAt: plusDays(8),
+          endAt: add45m(plusDays(8)),
+        });
+        assert.equal(postReassignBRes.kind, "ok");
+        const apptPostReassignBId = postReassignBRes.id;
+        await client.query(`update appointment set meeting_url = $1 where id = $2`, [urlPostReassignB, apptPostReassignBId]);
+
+        // 3. Unlink childA then re-link to childB: childA appointment MUST still remain owned by childA and denied to childB
+        assert.equal((await unlinkCrmContactUser(admin.userId, orgUnlinkId, contactUnlinkReassignId)).kind, "ok");
+        assert.equal(
+          (await linkCrmContactUser(admin.userId, orgUnlinkId, contactUnlinkReassignId, childB.userId)).kind,
+          "ok",
+        );
+        const { rows: unlinkOwned } = await client.query<{
+          student_user_id: string | null;
+          requires_verified_parent: boolean;
+        }>(`select student_user_id, requires_verified_parent from appointment where id = $1`, [apptUnlinkAId]);
+        assert.equal(unlinkOwned[0]?.student_user_id, childA.userId);
+        assert.equal(unlinkOwned[0]?.requires_verified_parent, true);
+
+        // 4. Direct SQL changes to crm_contact.linked_user_id -> childB on BOTH childA's contact AND unlinked contact
+        await client.query(`update crm_contact set linked_user_id = $1 where id = any($2::text[])`, [
+          childB.userId,
+          [contactSqlReassignId, contactUnlSqlId],
         ]);
 
-        // LEGACY_UNREVIEWED parent of targetStudent sees ONLY established own-child appointment (+4d), NEVER unlinked/reassigned (+3d/+2d/+1d)
-        assert.equal((await getNextAppointmentForStudent(targetStudent.userId))?.appointment.id, apptEstId);
-        const legNext = await getNextAppointmentForParentStudent(legacyParent.userId, targetStudent.userId);
-        assert.equal(legNext?.appointment.id, apptEstId);
-        assert.equal(legNext?.appointment.meetingUrl, urlEst);
+        // LEGACY_UNREVIEWED guardian of childB sees ONLY childB's own established appointment (+7d) & urlEstB
+        assert.equal((await getNextAppointmentForStudent(childB.userId))?.appointment.id, apptEstBId);
+        const legNextB = await getNextAppointmentForParentStudent(legacyParentB.userId, childB.userId);
+        assert.equal(legNextB?.appointment.id, apptEstBId);
+        assert.equal(legNextB?.appointment.meetingUrl, urlEstB);
 
-        const legTeam = await getChildCareTeam(targetStudent.userId, legacyParent.userId);
-        assert.ok(legTeam);
-        assert.equal(legTeam.find((m) => m.specialist.userId === specEst.userId)?.nextAppointment?.id, apptEstId);
-        assert.equal(legTeam.find((m) => m.specialist.userId === specEst.userId)?.nextAppointment?.meetingUrl, urlEst);
-        assert.equal(legTeam.find((m) => m.specialist.userId === specA.userId)?.nextAppointment, null);
-        assert.equal(legTeam.find((m) => m.specialist.userId === specB.userId)?.nextAppointment, null);
-        assert.equal(legTeam.find((m) => m.specialist.userId === specC.userId)?.nextAppointment, null);
+        const legTeamB = await getChildCareTeam(childB.userId, legacyParentB.userId);
+        assert.ok(legTeamB);
+        assert.equal(legTeamB.find((m) => m.specialist.userId === specEst.userId)?.nextAppointment?.id, apptEstBId);
+        assert.equal(legTeamB.find((m) => m.specialist.userId === specEst.userId)?.nextAppointment?.meetingUrl, urlEstB);
+        for (const deniedSpecId of [
+          specUnlSvc.userId,
+          specUnlSql.userId,
+          specSvcReassign.userId,
+          specUnlinkReassign.userId,
+          specSqlReassign.userId,
+          specPostReassign.userId,
+        ]) {
+          assert.equal(legTeamB.find((m) => m.specialist.userId === deniedSpecId)?.nextAppointment, null);
+        }
 
-        // VERIFIED_BY_STUDENT parent of targetStudent sees soonest appointment (+1d) and all care-team meetingUrls
-        const verNext = await getNextAppointmentForParentStudent(verifiedParent.userId, targetStudent.userId);
-        assert.equal(verNext?.appointment.id, apptSqlReassignId);
-        assert.equal(verNext?.appointment.meetingUrl, urlSqlReassign);
+        // VERIFIED_BY_STUDENT guardian of childB sees ONLY first-associated unlinked (+6d), childB est (+7d), and post-reassign B (+8d);
+        // NEVER sees childA's +1d/+2d/+3d/+5d OR raw-SQL-linked unlinked (+4d)
+        const verNextB = await getNextAppointmentForParentStudent(verifiedParentB.userId, childB.userId);
+        assert.equal(verNextB?.appointment.id, apptUnlSvcId);
+        assert.equal(verNextB?.appointment.meetingUrl, urlUnlSvc);
+        assert.equal(
+          (await getNextAppointmentForStudent(childB.userId, { includeVerifiedOnly: true }))?.appointment.id,
+          apptUnlSvcId,
+        );
 
-        const verTeam = await getChildCareTeam(targetStudent.userId, verifiedParent.userId);
-        assert.ok(verTeam);
-        assert.equal(verTeam.find((m) => m.specialist.userId === specEst.userId)?.nextAppointment?.meetingUrl, urlEst);
-        assert.equal(verTeam.find((m) => m.specialist.userId === specA.userId)?.nextAppointment?.meetingUrl, urlUnlinked);
-        assert.equal(verTeam.find((m) => m.specialist.userId === specB.userId)?.nextAppointment?.meetingUrl, urlSvcReassign);
-        assert.equal(verTeam.find((m) => m.specialist.userId === specC.userId)?.nextAppointment?.meetingUrl, urlSqlReassign);
+        const verTeamB = await getChildCareTeam(childB.userId, verifiedParentB.userId);
+        assert.ok(verTeamB);
+        assert.equal(verTeamB.find((m) => m.specialist.userId === specEst.userId)?.nextAppointment?.meetingUrl, urlEstB);
+        assert.equal(verTeamB.find((m) => m.specialist.userId === specUnlSvc.userId)?.nextAppointment?.meetingUrl, urlUnlSvc);
+        assert.equal(
+          verTeamB.find((m) => m.specialist.userId === specPostReassign.userId)?.nextAppointment?.meetingUrl,
+          urlPostReassignB,
+        );
+        // Denial assertions for verified guardian of childB:
+        for (const deniedSpecId of [
+          specUnlSql.userId,
+          specSvcReassign.userId,
+          specUnlinkReassign.userId,
+          specSqlReassign.userId,
+        ]) {
+          assert.equal(verTeamB.find((m) => m.specialist.userId === deniedSpecId)?.nextAppointment, null);
+        }
 
-        // Relinking contactSvcReassignId back to otherStudent does NOT restore legacy exception for otherStudent
-        await linkCrmContactUser(admin.userId, orgSvcId, contactSvcReassignId, otherStudent.userId);
-        assert.equal(await getNextAppointmentForParentStudent(legacyParent.userId, otherStudent.userId), null);
+        // Learner workspace appointment queries & cancel IDOR also enforce student_user_id on childB
+        const childBAppts = await getLearnerAppointments(childB.userId);
+        const childBApptIds = new Set(childBAppts.map((a) => a.id));
+        assert.equal(childBApptIds.has(apptEstBId), true);
+        assert.equal(childBApptIds.has(apptUnlSvcId), true);
+        assert.equal(childBApptIds.has(apptPostReassignBId), true);
+        assert.equal(childBApptIds.has(apptSqlAId), false);
+        assert.equal(childBApptIds.has(apptSvcEstAId), false);
+        assert.equal(childBApptIds.has(apptSvcNewAId), false);
+        assert.equal(childBApptIds.has(apptUnlinkAId), false);
+        assert.equal(childBApptIds.has(apptUnlSqlId), false);
+        assert.deepEqual(await cancelLearnerAppointment(childB.userId, apptSqlAId), { kind: "not_found" });
+
+        // Round-tripping contactSvcReassignId back to childA restores verifiedParentA access to childA appointments
+        // while keeping LEGACY_UNREVIEWED invalidated (true) AND never exposing childB's apptPostReassignBId to childA
+        assert.equal((await linkCrmContactUser(admin.userId, orgSvcId, contactSvcReassignId, childA.userId)).kind, "ok");
+        assert.equal(await getNextAppointmentForParentStudent(legacyParentA.userId, childA.userId), null);
+        const verTeamA = await getChildCareTeam(childA.userId, verifiedParentA.userId);
+        assert.ok(verTeamA);
+        assert.equal(verTeamA.find((m) => m.specialist.userId === specSvcReassign.userId)?.nextAppointment?.id, apptSvcNewAId);
+        assert.equal(verTeamA.find((m) => m.specialist.userId === specPostReassign.userId)?.nextAppointment, null);
       } finally {
         await client
-          .query(`delete from organization where id = any($1::text[])`, [[orgId, orgUnlinkedId, orgSvcId, orgSqlId]])
+          .query(`delete from organization where id = any($1::text[])`, [
+            [orgEstId, orgUnlSvcId, orgUnlSqlId, orgSvcId, orgUnlinkId, orgSqlId],
+          ])
           .catch(() => undefined);
         await cleanupUsers(client, [
           admin.userId,
-          legacyParent.userId,
-          verifiedParent.userId,
-          targetStudent.userId,
-          otherStudent.userId,
-          specA.userId,
-          specB.userId,
-          specC.userId,
+          childA.userId,
+          childB.userId,
+          legacyParentA.userId,
+          verifiedParentA.userId,
+          legacyParentB.userId,
+          verifiedParentB.userId,
           specEst.userId,
+          specUnlSvc.userId,
+          specUnlSql.userId,
+          specSvcReassign.userId,
+          specUnlinkReassign.userId,
+          specSqlReassign.userId,
+          specPostReassign.userId,
         ]);
       }
     });
@@ -1707,7 +1868,7 @@ test(
 );
 
 test(
-  "Phase 03 migration 0065 regression: empty-table rollback, child-bound pre-0065 backfill, unlinked-contact fail-closed, and rollback-window reassignment invalidation",
+  "Phase 03 migration 0065 regression: empty-table rollback, child-bound pre-0065 backfill, unlinked-contact fail-closed, and rollback-window ownership preservation",
   { skip: !url },
   async () => {
     const emptySchema = `mig0065_empty_${crypto.randomUUID().replace(/-/g, "")}`;
@@ -1791,14 +1952,14 @@ test(
       );
       const { rows: apptAfterEmpty } = await migClient.query<{
         requires_verified_parent: boolean;
-        legacy_student_user_id: string | null;
+        student_user_id: string | null;
       }>(
-        `SELECT "requires_verified_parent", "legacy_student_user_id" FROM "appointment" WHERE "id" = $1`,
+        `SELECT "requires_verified_parent", "student_user_id" FROM "appointment" WHERE "id" = $1`,
         [emptyApptId],
       );
       assert.equal(avsAfterEmpty[0]?.requires_verified_parent, true);
       assert.equal(apptAfterEmpty[0]?.requires_verified_parent, true);
-      assert.equal(apptAfterEmpty[0]?.legacy_student_user_id, null);
+      assert.equal(apptAfterEmpty[0]?.student_user_id, null);
 
       const { rows: snapDropCheck1 } = await migClient.query<{ avs: string | null; appt: string | null }>(
         `SELECT to_regclass('"_anei_rollback_0065_avs_classification"')::text AS avs, to_regclass('"_anei_rollback_0065_appt_classification"')::text AS appt`,
@@ -1806,7 +1967,8 @@ test(
       assert.equal(snapDropCheck1[0].avs, null);
       assert.equal(snapDropCheck1[0].appt, null);
 
-      // Scenario 2: Populated pre-0065 backfill (linked -> false+child; unlinked -> true+null) + post-0065 (true) + rollback-window link/reassign/inserts -> fail closed
+      // Scenario 2: Populated pre-0065 backfill (linked -> false+child; unlinked -> true+null)
+      // + post-0065 bound rows (true+child) + rollback-window reassign/SQL-link/inserts
       await migClient.query(`SET search_path TO public`);
       await migClient.query(`CREATE SCHEMA "${populatedSchema}"`);
       await migClient.query(`SET search_path TO "${populatedSchema}", public`);
@@ -1844,6 +2006,7 @@ test(
       const preApptReassignId = `pre_appt_reassign_${crypto.randomUUID()}`;
       const preApptUnlinkedId = `pre_appt_unlinked_${crypto.randomUUID()}`;
       const postApptId = `post_appt_${crypto.randomUUID()}`;
+      const postApptReassignId = `post_appt_reassign_${crypto.randomUUID()}`;
       const rbApptId = `rb_appt_${crypto.randomUUID()}`;
 
       await migClient.query(
@@ -1880,18 +2043,18 @@ test(
       const { rows: initialAppts } = await migClient.query<{
         id: string;
         requires_verified_parent: boolean;
-        legacy_student_user_id: string | null;
+        student_user_id: string | null;
       }>(
-        `SELECT "id", "requires_verified_parent", "legacy_student_user_id" FROM "appointment" WHERE "id" = ANY($1::text[])`,
+        `SELECT "id", "requires_verified_parent", "student_user_id" FROM "appointment" WHERE "id" = ANY($1::text[])`,
         [[preApptLinkedId, preApptReassignId, preApptUnlinkedId]],
       );
       const initMap = new Map(initialAppts.map((r) => [r.id, r]));
       assert.equal(initMap.get(preApptLinkedId)?.requires_verified_parent, false);
-      assert.equal(initMap.get(preApptLinkedId)?.legacy_student_user_id, stuA.userId);
+      assert.equal(initMap.get(preApptLinkedId)?.student_user_id, stuA.userId);
       assert.equal(initMap.get(preApptReassignId)?.requires_verified_parent, false);
-      assert.equal(initMap.get(preApptReassignId)?.legacy_student_user_id, stuA.userId);
+      assert.equal(initMap.get(preApptReassignId)?.student_user_id, stuA.userId);
       assert.equal(initMap.get(preApptUnlinkedId)?.requires_verified_parent, true);
-      assert.equal(initMap.get(preApptUnlinkedId)?.legacy_student_user_id, null);
+      assert.equal(initMap.get(preApptUnlinkedId)?.student_user_id, null);
 
       await migClient.query(
         `INSERT INTO "avs_student_assignment"
@@ -1901,9 +2064,11 @@ test(
       );
       await migClient.query(
         `INSERT INTO "appointment"
-          ("id", "organization_id", "contact_id", "assigned_to_user_id", "created_by_user_id", "type", "start_at", "end_at", "status", "requires_verified_parent", "legacy_student_user_id", "created_at", "updated_at")
-         VALUES ($1, $2, $3, $4, $5, 'ASSESSMENT', $6, $7, 'CONFIRMED', true, null, now(), now())`,
-        [postApptId, orgId, cntLinkedId, `sp2_${crypto.randomUUID()}`, admId, startAt, endAt],
+          ("id", "organization_id", "contact_id", "assigned_to_user_id", "created_by_user_id", "type", "start_at", "end_at", "status", "requires_verified_parent", "student_user_id", "created_at", "updated_at")
+         VALUES
+          ($1, $2, $3, $4, $5, 'ASSESSMENT', $6, $7, 'CONFIRMED', true, $8, now(), now()),
+          ($9, $2, $10, $4, $5, 'ASSESSMENT', $6, $7, 'CONFIRMED', true, $8, now(), now())`,
+        [postApptId, orgId, cntLinkedId, `sp2_${crypto.randomUUID()}`, admId, startAt, endAt, stuA.userId, postApptReassignId, cntReassignId],
       );
 
       // Roll back -> mutate contacts & insert new rows during rollback window -> reapply
@@ -1939,22 +2104,28 @@ test(
       const { rows: apptPop } = await migClient.query<{
         id: string;
         requires_verified_parent: boolean;
-        legacy_student_user_id: string | null;
+        student_user_id: string | null;
       }>(
-        `SELECT "id", "requires_verified_parent", "legacy_student_user_id" FROM "appointment" WHERE "id" = ANY($1::text[])`,
-        [[preApptLinkedId, preApptReassignId, preApptUnlinkedId, postApptId, rbApptId]],
+        `SELECT "id", "requires_verified_parent", "student_user_id" FROM "appointment" WHERE "id" = ANY($1::text[])`,
+        [[preApptLinkedId, preApptReassignId, postApptReassignId, preApptUnlinkedId, postApptId, rbApptId]],
       );
       const apptMap = new Map(apptPop.map((r) => [r.id, r]));
+      // Correctly bound appointments retain ownership & verification tier:
       assert.equal(apptMap.get(preApptLinkedId)?.requires_verified_parent, false);
-      assert.equal(apptMap.get(preApptLinkedId)?.legacy_student_user_id, stuA.userId);
-      assert.equal(apptMap.get(preApptReassignId)?.requires_verified_parent, true);
-      assert.equal(apptMap.get(preApptReassignId)?.legacy_student_user_id, null);
-      assert.equal(apptMap.get(preApptUnlinkedId)?.requires_verified_parent, true);
-      assert.equal(apptMap.get(preApptUnlinkedId)?.legacy_student_user_id, null);
+      assert.equal(apptMap.get(preApptLinkedId)?.student_user_id, stuA.userId);
       assert.equal(apptMap.get(postApptId)?.requires_verified_parent, true);
-      assert.equal(apptMap.get(postApptId)?.legacy_student_user_id, null);
+      assert.equal(apptMap.get(postApptId)?.student_user_id, stuA.userId);
+      // Reassigned contact appointments retain child A ownership & revoke legacy tier (never transfer to stuB):
+      assert.equal(apptMap.get(preApptReassignId)?.requires_verified_parent, true);
+      assert.equal(apptMap.get(preApptReassignId)?.student_user_id, stuA.userId);
+      assert.equal(apptMap.get(postApptReassignId)?.requires_verified_parent, true);
+      assert.equal(apptMap.get(postApptReassignId)?.student_user_id, stuA.userId);
+      // Unlinked contact mutated directly in SQL during rollback stays unassociated (null):
+      assert.equal(apptMap.get(preApptUnlinkedId)?.requires_verified_parent, true);
+      assert.equal(apptMap.get(preApptUnlinkedId)?.student_user_id, null);
+      // Rollback-window insert fails closed:
       assert.equal(apptMap.get(rbApptId)?.requires_verified_parent, true);
-      assert.equal(apptMap.get(rbApptId)?.legacy_student_user_id, null);
+      assert.equal(apptMap.get(rbApptId)?.student_user_id, null);
 
       const { rows: snapDropCheck2 } = await migClient.query<{ avs: string | null; appt: string | null }>(
         `SELECT to_regclass('"_anei_rollback_0065_avs_classification"')::text AS avs, to_regclass('"_anei_rollback_0065_appt_classification"')::text AS appt`,

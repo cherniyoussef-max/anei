@@ -26,9 +26,10 @@ export async function getUpcomingAppointmentsForAssignee(assignedToUserId: strin
 }
 
 /**
- * Next upcoming appointment for a single student, scoped through the
- * student's own CRM contact record (`crmContact.linkedUserId`), never a
- * client-supplied contact id. Fails closed to established (`requiresVerifiedParent = false`)
+ * Next upcoming appointment for a single student, scoped through BOTH the
+ * student's own CRM contact record (`crmContact.linkedUserId`) AND immutable
+ * appointment ownership (`appointment.studentUserId`), never a client-supplied
+ * contact id. Fails closed to established (`requiresVerifiedParent = false`)
  * appointments unless `includeVerifiedOnly` is explicitly true for a verified guardian.
  */
 export async function getNextAppointmentForStudent(
@@ -37,20 +38,21 @@ export async function getNextAppointmentForStudent(
 ) {
   const conditions = [
     eq(crmContact.linkedUserId, studentUserId),
+    eq(appointment.studentUserId, studentUserId),
     gte(appointment.startAt, new Date()),
     inArray(appointment.status, ["SCHEDULED", "CONFIRMED"]),
   ];
   if (!options.includeVerifiedOnly) {
-    conditions.push(
-      eq(appointment.requiresVerifiedParent, false),
-      eq(appointment.legacyStudentUserId, studentUserId),
-    );
+    conditions.push(eq(appointment.requiresVerifiedParent, false));
   }
 
   const [row] = await db
     .select({ appointment, assigneeName: user.name })
     .from(appointment)
-    .innerJoin(crmContact, eq(appointment.contactId, crmContact.id))
+    .innerJoin(
+      crmContact,
+      and(eq(appointment.contactId, crmContact.id), eq(appointment.organizationId, crmContact.organizationId)),
+    )
     .innerJoin(user, eq(appointment.assignedToUserId, user.id))
     .where(and(...conditions))
     .orderBy(asc(appointment.startAt))

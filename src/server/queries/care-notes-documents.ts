@@ -336,18 +336,17 @@ export async function getChildCareTeam(
       .where(eq(careConversation.careRelationshipId, row.assignment.id))
       .limit(1);
 
-    // Find next upcoming appointment with this specialist (new appointments require verified link)
+    // Find next upcoming appointment with this specialist, enforcing appointment ownership
+    // (`appointment.studentUserId`) separately from verified-link policy.
     const apptConditions = [
       eq(crmContact.linkedUserId, studentId),
+      eq(appointment.studentUserId, studentId),
       eq(appointment.assignedToUserId, row.specialistUser.id),
       gte(appointment.startAt, new Date()),
       inArray(appointment.status, ["SCHEDULED", "CONFIRMED"]),
     ];
     if (!isVerified) {
-      apptConditions.push(
-        eq(appointment.requiresVerifiedParent, false),
-        eq(appointment.legacyStudentUserId, studentId),
-      );
+      apptConditions.push(eq(appointment.requiresVerifiedParent, false));
     }
 
     const [nextAppt] = await db
@@ -358,7 +357,10 @@ export async function getChildCareTeam(
         meetingUrl: appointment.meetingUrl,
       })
       .from(appointment)
-      .innerJoin(crmContact, eq(appointment.contactId, crmContact.id))
+      .innerJoin(
+        crmContact,
+        and(eq(appointment.contactId, crmContact.id), eq(appointment.organizationId, crmContact.organizationId)),
+      )
       .where(and(...apptConditions))
       .orderBy(asc(appointment.startAt))
       .limit(1);

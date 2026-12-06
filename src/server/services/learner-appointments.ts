@@ -122,7 +122,7 @@ export async function bookLearnerAppointment(userId: string, ruleId: string, sta
       return { kind: "slot_conflict" as const };
     }
     const meetingUrl = generateMeetingLink(`${rule.id}:${startAt.toISOString()}`);
-    const [row] = await tx.insert(appointment).values({ organizationId: rule.organizationId, contactId: contact.id, assignedToUserId: rule.assignedToUserId, createdByUserId: userId, type: rule.type, startAt, endAt, status: "SCHEDULED", requiresVerifiedParent: true, legacyStudentUserId: null, meetingUrl }).returning({ id: appointment.id });
+    const [row] = await tx.insert(appointment).values({ organizationId: rule.organizationId, contactId: contact.id, assignedToUserId: rule.assignedToUserId, createdByUserId: userId, type: rule.type, startAt, endAt, status: "SCHEDULED", requiresVerifiedParent: true, studentUserId: userId, meetingUrl }).returning({ id: appointment.id });
     await tx.insert(appointmentEvent).values({ appointmentId: row.id, actorUserId: userId, eventType: "CREATED", newStatus: "SCHEDULED", newStartAt: startAt, newEndAt: endAt });
     await tx.insert(crmContactActivity).values({ contactId: contact.id, actorUserId: userId, type: "APPOINTMENT_CREATED", metadata: { appointmentId: row.id, source: "learner_workspace" } });
     await tx.insert(auditLogs).values({ actorUserId: userId, action: "learner.appointment.create", entityType: "appointment", entityId: row.id, metadata: { organizationId: rule.organizationId } });
@@ -132,7 +132,7 @@ export async function bookLearnerAppointment(userId: string, ruleId: string, sta
 
 export async function cancelLearnerAppointment(userId: string, appointmentId: string) {
   return db.transaction(async (tx) => {
-    const [row] = await tx.select({ appointment, linkedUserId: crmContact.linkedUserId }).from(appointment).innerJoin(crmContact, and(eq(appointment.contactId, crmContact.id), eq(appointment.organizationId, crmContact.organizationId))).where(and(eq(appointment.id, appointmentId), eq(crmContact.linkedUserId, userId))).limit(1);
+    const [row] = await tx.select({ appointment, linkedUserId: crmContact.linkedUserId }).from(appointment).innerJoin(crmContact, and(eq(appointment.contactId, crmContact.id), eq(appointment.organizationId, crmContact.organizationId))).where(and(eq(appointment.id, appointmentId), eq(crmContact.linkedUserId, userId), eq(appointment.studentUserId, userId))).limit(1);
     if (!row) return { kind: "not_found" as const };
     if (!["SCHEDULED", "CONFIRMED"].includes(row.appointment.status) || row.appointment.startAt <= new Date()) return { kind: "invalid_transition" as const };
     await tx.update(appointment).set({ status: "CANCELLED", cancelledAt: new Date(), updatedAt: new Date() }).where(eq(appointment.id, appointmentId));
@@ -144,7 +144,7 @@ export async function cancelLearnerAppointment(userId: string, appointmentId: st
 
 export async function rescheduleLearnerAppointment(userId: string, appointmentId: string, ruleId: string, startAt: Date) {
   return db.transaction(async (tx) => {
-    const [existing] = await tx.select({ appointment }).from(appointment).innerJoin(crmContact, and(eq(appointment.contactId, crmContact.id), eq(appointment.organizationId, crmContact.organizationId))).where(and(eq(appointment.id, appointmentId), eq(crmContact.linkedUserId, userId))).limit(1);
+    const [existing] = await tx.select({ appointment }).from(appointment).innerJoin(crmContact, and(eq(appointment.contactId, crmContact.id), eq(appointment.organizationId, crmContact.organizationId))).where(and(eq(appointment.id, appointmentId), eq(crmContact.linkedUserId, userId), eq(appointment.studentUserId, userId))).limit(1);
     if (!existing) return { kind: "not_found" as const };
     if (!["SCHEDULED", "CONFIRMED"].includes(existing.appointment.status) || existing.appointment.startAt <= new Date()) return { kind: "invalid_transition" as const };
     const [rule] = await tx.select().from(appointmentAvailabilityRule).where(and(eq(appointmentAvailabilityRule.id, ruleId), eq(appointmentAvailabilityRule.organizationId, existing.appointment.organizationId), eq(appointmentAvailabilityRule.assignedToUserId, existing.appointment.assignedToUserId), eq(appointmentAvailabilityRule.active, true))).limit(1);

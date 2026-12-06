@@ -122,9 +122,10 @@ export async function createAppointment(
 
   return db.transaction(async (tx) => {
     const [contact] = await tx
-      .select({ id: crmContact.id })
+      .select({ id: crmContact.id, linkedUserId: crmContact.linkedUserId })
       .from(crmContact)
       .where(and(eq(crmContact.id, data.contactId), eq(crmContact.organizationId, organizationId)))
+      .for("share")
       .limit(1);
     if (!contact) return { kind: "invalid_contact" };
 
@@ -149,7 +150,7 @@ export async function createAppointment(
         endAt: data.endAt,
         status: "SCHEDULED",
         requiresVerifiedParent: true,
-        legacyStudentUserId: null,
+        studentUserId: contact.linkedUserId ?? null,
         note: data.note ?? null,
       })
       .returning();

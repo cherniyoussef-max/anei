@@ -180,31 +180,51 @@ export async function linkCrmContactUser(
 ): Promise<MutationResult> {
   return db.transaction(async (tx) => {
     const [existing] = await tx
-      .select({ id: crmContact.id })
+      .select({ id: crmContact.id, linkedUserId: crmContact.linkedUserId })
       .from(crmContact)
       .where(and(eq(crmContact.id, contactId), eq(crmContact.organizationId, organizationId)))
+      .for("update")
       .limit(1);
     if (!existing) return { kind: "not_found" };
 
+    const isFirstAssociation = existing.linkedUserId === null;
+
     try {
       const now = new Date();
-      await tx.update(crmContact).set({ linkedUserId, updatedAt: now }).where(eq(crmContact.id, contactId));
-      await tx
-        .update(appointment)
-        .set({
-          requiresVerifiedParent: true,
-          legacyStudentUserId: null,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(appointment.contactId, contactId),
-            or(
-              isNull(appointment.legacyStudentUserId),
-              ne(appointment.legacyStudentUserId, linkedUserId),
+      if (existing.linkedUserId !== linkedUserId) {
+        await tx.update(crmContact).set({ linkedUserId, updatedAt: now }).where(eq(crmContact.id, contactId));
+      }
+      if (isFirstAssociation) {
+        // Explicit, authorized first association binds previously unlinked
+        // appointments on this contact while still requiring verified family access.
+        await tx
+          .update(appointment)
+          .set({
+            studentUserId: linkedUserId,
+            requiresVerifiedParent: true,
+            updatedAt: now,
+          })
+          .where(and(eq(appointment.contactId, contactId), isNull(appointment.studentUserId)));
+      } else if (existing.linkedUserId !== linkedUserId) {
+        // Reassigning a contact from child A to child B must preserve child A's
+        // appointment ownership (never transfer it to child B) and invalidate any
+        // legacy exemption so child A's unreviewed access cannot silently resume.
+        await tx
+          .update(appointment)
+          .set({
+            requiresVerifiedParent: true,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(appointment.contactId, contactId),
+              or(
+                isNull(appointment.studentUserId),
+                ne(appointment.studentUserId, linkedUserId),
+              ),
             ),
-          ),
-        );
+          );
+      }
     } catch {
       return { kind: "conflict" };
     }
@@ -220,6 +240,7 @@ export async function unlinkCrmContactUser(actorUserId: string, organizationId: 
       .select({ id: crmContact.id })
       .from(crmContact)
       .where(and(eq(crmContact.id, contactId), eq(crmContact.organizationId, organizationId)))
+      .for("update")
       .limit(1);
     if (!existing) return { kind: "not_found" };
 
@@ -229,7 +250,6 @@ export async function unlinkCrmContactUser(actorUserId: string, organizationId: 
       .update(appointment)
       .set({
         requiresVerifiedParent: true,
-        legacyStudentUserId: null,
         updatedAt: now,
       })
       .where(eq(appointment.contactId, contactId));
