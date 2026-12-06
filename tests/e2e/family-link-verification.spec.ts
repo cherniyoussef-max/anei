@@ -676,14 +676,22 @@ test("Phase 01 API E2E: request -> recipient signup -> retry -> approval and pre
     });
     createdUserIds.push(parentId, matchedId, bystanderId);
 
-    // Part A: Request -> Recipient Signup -> Retry -> Approval via normal HTTP endpoints
-    const initLateRes = await parentCtx.request.post(`${origin}/api/parent/children`, {
-      headers: { Origin: origin, "Content-Type": "application/json" },
-      data: { mode: "existing", existingStudentEmail: lateSignupEmail, relationshipType: "FATHER" },
-    });
+    // Part A: Request -> Recipient Signup -> Unchanged Retry -> Approval via normal HTTP endpoints
+    const controlUnmatchedEmail = `control-unmatched-${suffix}@example.test`;
+    const [initLateRes, initControlRes] = await Promise.all([
+      parentCtx.request.post(`${origin}/api/parent/children`, {
+        headers: { Origin: origin, "Content-Type": "application/json" },
+        data: { mode: "existing", existingStudentEmail: lateSignupEmail, relationshipType: "FATHER" },
+      }),
+      parentCtx.request.post(`${origin}/api/parent/children`, {
+        headers: { Origin: origin, "Content-Type": "application/json" },
+        data: { mode: "existing", existingStudentEmail: controlUnmatchedEmail, relationshipType: "FATHER" },
+      }),
+    ]);
     expect(initLateRes.status()).toBe(202);
+    expect(initControlRes.status()).toBe(202);
 
-    // Verify GET /api/parent/children shows 1 PENDING_VERIFICATION and zero child exposure
+    // Capture GET /api/parent/children snapshot before recipient signup
     const preSignupGet = await parentCtx.request.get(`${origin}/api/parent/children`);
     expect(preSignupGet.status()).toBe(200);
     const preSignupJson = (await preSignupGet.json()) as {
@@ -694,14 +702,18 @@ test("Phase 01 API E2E: request -> recipient signup -> retry -> approval and pre
         state: string;
         relationshipType: string;
         maskedTarget: string;
+        expiresAt: string | null;
+        updatedAt: string;
       }>;
     };
     expect(preSignupJson.activeLinks.length).toBe(0);
-    expect(preSignupJson.nonActiveLinks.filter((i) => i.maskedTarget === "la***@example.test")).toHaveLength(1);
-    expect(preSignupJson.nonActiveLinks[0]!.state).toBe("PENDING_VERIFICATION");
-    expect(preSignupJson.nonActiveLinks[0]!.invitationId).toBeTruthy();
+    const preLateItem = preSignupJson.nonActiveLinks.find((i) => i.maskedTarget === "la***@example.test");
+    const preControlItem = preSignupJson.nonActiveLinks.find((i) => i.maskedTarget === "co***@example.test");
+    expect(preLateItem && preControlItem).toBeTruthy();
+    expect(preLateItem!.state).toBe("PENDING_VERIFICATION");
+    expect(preLateItem!.invitationId).toBeTruthy();
 
-    // Recipient creates eligible account now
+    // Recipient creates eligible account now (while control address stays unmatched)
     const lateRecipientId = await signUpAndSeedUser(lateRecipientCtx, origin, {
       name: "Late Signup Child",
       email: lateSignupEmail,
@@ -709,32 +721,48 @@ test("Phase 01 API E2E: request -> recipient signup -> retry -> approval and pre
     });
     createdUserIds.push(lateRecipientId);
 
-    // Retry via normal API after recipient signup -> returns 202 PENDING_VERIFICATION (not replayed, never active)
-    const retryLateRes = await parentCtx.request.post(`${origin}/api/parent/children`, {
-      headers: { Origin: origin, "Content-Type": "application/json" },
-      data: { mode: "existing", existingStudentEmail: lateSignupEmail, relationshipType: "FATHER" },
-    });
+    // Unchanged retry via normal API for BOTH newly registered recipient AND still-unmatched control
+    const [retryLateRes, retryControlRes] = await Promise.all([
+      parentCtx.request.post(`${origin}/api/parent/children`, {
+        headers: { Origin: origin, "Content-Type": "application/json" },
+        data: { mode: "existing", existingStudentEmail: lateSignupEmail, relationshipType: "FATHER" },
+      }),
+      parentCtx.request.post(`${origin}/api/parent/children`, {
+        headers: { Origin: origin, "Content-Type": "application/json" },
+        data: { mode: "existing", existingStudentEmail: controlUnmatchedEmail, relationshipType: "FATHER" },
+      }),
+    ]);
     expect(retryLateRes.status()).toBe(202);
+    expect(retryControlRes.status()).toBe(202);
     const retryLateJson = (await retryLateRes.json()) as {
       ok: boolean;
       status: string;
       replayed: boolean;
     };
-    expect(retryLateJson.status).toBe("PENDING_VERIFICATION");
-    expect(retryLateJson.replayed).toBe(false);
+    const retryControlJson = (await retryControlRes.json()) as typeof retryLateJson;
+    // Public HTTP retry response is identical whether address remained unmatched or registered
+    expect(retryLateJson).toEqual({
+      ok: true,
+      status: "PENDING_VERIFICATION",
+      replayed: true,
+    });
+    expect(retryLateJson).toEqual(retryControlJson);
 
-    // Parent GET /api/parent/children still has ZERO active links and ONE current pending request
+    // Parent GET /api/parent/children still has ZERO active links and preserves requestId, expiry, and timestamps
     const postRetryGet = await parentCtx.request.get(`${origin}/api/parent/children`);
     expect(postRetryGet.status()).toBe(200);
     const postRetryJson = (await postRetryGet.json()) as typeof preSignupJson;
     expect(postRetryJson.activeLinks.some((a) => a.student.id === lateRecipientId)).toBe(false);
-    const lateItems = postRetryJson.nonActiveLinks.filter((i) => i.maskedTarget === "la***@example.test");
-    expect(lateItems).toHaveLength(1);
-    expect(lateItems[0]!.state).toBe("PENDING_VERIFICATION");
-    const reconciledInvId = lateItems[0]!.invitationId!;
+    const postLateItems = postRetryJson.nonActiveLinks.filter((i) => i.maskedTarget === "la***@example.test");
+    const postControlItems = postRetryJson.nonActiveLinks.filter((i) => i.maskedTarget === "co***@example.test");
+    expect(postLateItems).toHaveLength(1);
+    expect(postControlItems).toHaveLength(1);
+    expect(postLateItems[0]).toEqual(preLateItem);
+    expect(postControlItems[0]).toEqual(preControlItem);
+    const reconciledInvId = postLateItems[0]!.invitationId!;
     expect(typeof reconciledInvId).toBe("string");
 
-    // Bystander cannot approve (403); intended recipient approves (200)
+    // Bystander cannot approve (403); intended recipient receives internal notification & approves (200)
     const bystanderResp = await bystanderCtx.request.post(
       `${origin}/api/account/parent-links/invitations/${reconciledInvId}/respond`,
       { headers: { Origin: origin, "Content-Type": "application/json" }, data: { decision: "APPROVE" } },
@@ -747,12 +775,13 @@ test("Phase 01 API E2E: request -> recipient signup -> retry -> approval and pre
     );
     expect(recipientResp.status()).toBe(200);
 
-    // Parent GET /api/parent/children now shows active link and clears non-active entry
+    // Parent GET /api/parent/children now shows active link and clears non-active entry for lateRecipient only
     const postApproveGet = await parentCtx.request.get(`${origin}/api/parent/children`);
     expect(postApproveGet.status()).toBe(200);
     const postApproveJson = (await postApproveGet.json()) as typeof preSignupJson;
     expect(postApproveJson.activeLinks.some((a) => a.student.id === lateRecipientId)).toBe(true);
     expect(postApproveJson.nonActiveLinks.filter((i) => i.maskedTarget === "la***@example.test")).toHaveLength(0);
+    expect(postApproveJson.nonActiveLinks.filter((i) => i.maskedTarget === "co***@example.test")).toHaveLength(1);
 
     // Part B: Matched vs unmatched pre-consent history parity across relationship change, cancel, expiry, retry
     for (const targetEmail of [matchedEmail, unmatchedEmail]) {

@@ -227,20 +227,24 @@ export async function requestExistingStudentLink(input: {
       .where(eq(user.email, normalizedTarget))
       .limit(1);
 
-    const [currentTargetPending] = await tx
-      .select()
-      .from(parentLinkInvitation)
-      .where(
-        and(
-          eq(parentLinkInvitation.parentUserId, input.parentUserId),
-          eq(parentLinkInvitation.targetEmailHash, targetEmailHash),
-          eq(parentLinkInvitation.status, "PENDING"),
-        ),
-      )
-      .orderBy(desc(parentLinkInvitation.createdAt))
-      .limit(1);
+    const readTargetPending = async () => {
+      const [row] = await tx
+        .select()
+        .from(parentLinkInvitation)
+        .where(
+          and(
+            eq(parentLinkInvitation.parentUserId, input.parentUserId),
+            eq(parentLinkInvitation.targetEmailHash, targetEmailHash),
+            eq(parentLinkInvitation.status, "PENDING"),
+          ),
+        )
+        .orderBy(desc(parentLinkInvitation.createdAt))
+        .limit(1);
+      return row;
+    };
 
     if (!target || ["ADMIN", "SUPER_ADMIN"].includes(String(target.role))) {
+      const currentTargetPending = await readTargetPending();
       if (currentTargetPending) {
         if (currentTargetPending.expiresAt > now) {
           if (currentTargetPending.relationshipType === input.relationshipType) {
@@ -254,7 +258,12 @@ export async function requestExistingStudentLink(input: {
               respondedByUserId: input.parentUserId,
               updatedAt: now,
             })
-            .where(eq(parentLinkInvitation.id, currentTargetPending.id));
+            .where(
+              and(
+                eq(parentLinkInvitation.id, currentTargetPending.id),
+                eq(parentLinkInvitation.status, "PENDING"),
+              ),
+            );
           if (currentTargetPending.parentStudentLinkId) {
             await tx
               .update(parentStudentLink)
@@ -271,7 +280,12 @@ export async function requestExistingStudentLink(input: {
           await tx
             .update(parentLinkInvitation)
             .set({ status: "EXPIRED", updatedAt: now })
-            .where(eq(parentLinkInvitation.id, currentTargetPending.id));
+            .where(
+              and(
+                eq(parentLinkInvitation.id, currentTargetPending.id),
+                eq(parentLinkInvitation.status, "PENDING"),
+              ),
+            );
           insertTime = new Date(now.getTime() + 1);
         }
       }
@@ -320,6 +334,8 @@ export async function requestExistingStudentLink(input: {
 
     await acquireFamilyPairLock(tx, input.parentUserId, target.id);
 
+    // Always re-read authoritative link and pending invitation rows AFTER acquiring acquireFamilyPairLock
+    // so concurrent learner approval/decline or revocation cannot be overwritten by stale reads.
     const [existingLink] = await tx
       .select()
       .from(parentStudentLink)
@@ -330,6 +346,8 @@ export async function requestExistingStudentLink(input: {
         ),
       )
       .limit(1);
+
+    const currentTargetPending = await readTargetPending();
 
     if (existingLink) {
       if (existingLink.status === "ACTIVE") {
@@ -342,7 +360,12 @@ export async function requestExistingStudentLink(input: {
               respondedByUserId: input.parentUserId,
               updatedAt: now,
             })
-            .where(eq(parentLinkInvitation.id, currentTargetPending.id));
+            .where(
+              and(
+                eq(parentLinkInvitation.id, currentTargetPending.id),
+                eq(parentLinkInvitation.status, "PENDING"),
+              ),
+            );
         }
         return { kind: "already_active" };
       }
@@ -357,7 +380,12 @@ export async function requestExistingStudentLink(input: {
               respondedByUserId: input.parentUserId,
               updatedAt: now,
             })
-            .where(eq(parentLinkInvitation.id, currentTargetPending.id));
+            .where(
+              and(
+                eq(parentLinkInvitation.id, currentTargetPending.id),
+                eq(parentLinkInvitation.status, "PENDING"),
+              ),
+            );
         }
         await tx.insert(auditLogs).values({
           actorUserId: input.parentUserId,
@@ -434,7 +462,12 @@ export async function requestExistingStudentLink(input: {
           respondedByUserId: currentLinkPending.expiresAt <= now ? null : input.parentUserId,
           updatedAt: now,
         })
-        .where(eq(parentLinkInvitation.id, currentLinkPending.id));
+        .where(
+          and(
+            eq(parentLinkInvitation.id, currentLinkPending.id),
+            eq(parentLinkInvitation.status, "PENDING"),
+          ),
+        );
     }
 
     if (activePending && activePending.expiresAt > now) {
@@ -454,16 +487,19 @@ export async function requestExistingStudentLink(input: {
             respondedByUserId: input.parentUserId,
             updatedAt: now,
           })
-          .where(eq(parentLinkInvitation.id, activePending.id));
+          .where(
+            and(
+              eq(parentLinkInvitation.id, activePending.id),
+              eq(parentLinkInvitation.status, "PENDING"),
+            ),
+          );
         insertTime = new Date(now.getTime() + 1);
       } else if (activePending.relationshipType === input.relationshipType) {
         // An unmatched opaque pending request now has an eligible registered recipient.
-        // Reconcile the single current pending row onto the recipient without activating the link.
+        // Reconcile the recipient internally onto the single pending row WITHOUT changing
+        // the public requestId, expiry, timestamps, or HTTP retry response.
         const freshRawToken = generateInvitationToken();
         const freshTokenHash = hashParentLinkToken(freshRawToken);
-        const refreshedExpiresAt = new Date(
-          now.getTime() + PARENT_LINK_INVITATION_TTL_HOURS * 60 * 60 * 1000,
-        );
 
         await tx
           .update(parentLinkInvitation)
@@ -471,12 +507,14 @@ export async function requestExistingStudentLink(input: {
             parentStudentLinkId: linkId,
             studentUserId: target.id,
             intendedApproverUserId: target.id,
-            maskedTarget: maskEmailTarget(target.email),
             tokenHash: freshTokenHash,
-            expiresAt: refreshedExpiresAt,
-            updatedAt: now,
           })
-          .where(eq(parentLinkInvitation.id, activePending.id));
+          .where(
+            and(
+              eq(parentLinkInvitation.id, activePending.id),
+              eq(parentLinkInvitation.status, "PENDING"),
+            ),
+          );
 
         await tx
           .update(parentStudentLink)
@@ -505,7 +543,7 @@ export async function requestExistingStudentLink(input: {
             previousStatus: existingLink?.status ?? null,
             newStatus: "PENDING",
             reconciledFromOpaque: true,
-            expiresAt: refreshedExpiresAt.toISOString(),
+            expiresAt: activePending.expiresAt.toISOString(),
           },
         });
 
@@ -514,7 +552,7 @@ export async function requestExistingStudentLink(input: {
           locale: target.locale === "ar" ? "ar" : "fr",
         };
 
-        return { kind: "accepted_opaque", dispatched: true };
+        return { kind: "accepted_opaque", dispatched: true, replayed: true };
       } else {
         await tx
           .update(parentLinkInvitation)
@@ -527,7 +565,12 @@ export async function requestExistingStudentLink(input: {
             respondedByUserId: input.parentUserId,
             updatedAt: now,
           })
-          .where(eq(parentLinkInvitation.id, activePending.id));
+          .where(
+            and(
+              eq(parentLinkInvitation.id, activePending.id),
+              eq(parentLinkInvitation.status, "PENDING"),
+            ),
+          );
         insertTime = new Date(now.getTime() + 1);
       }
     } else if (activePending && activePending.expiresAt <= now) {
@@ -540,7 +583,12 @@ export async function requestExistingStudentLink(input: {
           status: "EXPIRED",
           updatedAt: now,
         })
-        .where(eq(parentLinkInvitation.id, activePending.id));
+        .where(
+          and(
+            eq(parentLinkInvitation.id, activePending.id),
+            eq(parentLinkInvitation.status, "PENDING"),
+          ),
+        );
       insertTime = new Date(now.getTime() + 1);
     }
 
@@ -552,7 +600,12 @@ export async function requestExistingStudentLink(input: {
           verificationStatus: "PENDING_APPROVAL",
           updatedAt: insertTime,
         })
-        .where(eq(parentStudentLink.id, linkId));
+        .where(
+          and(
+            eq(parentStudentLink.id, linkId),
+            eq(parentStudentLink.status, "PENDING"),
+          ),
+        );
     }
 
     const rawToken = generateInvitationToken();
@@ -702,7 +755,12 @@ export async function respondToParentLinkInvitation(input: {
         await tx
           .update(parentLinkInvitation)
           .set({ status: "CANCELLED", respondedAt: now, respondedByUserId: input.actorUserId, updatedAt: now })
-          .where(eq(parentLinkInvitation.id, inv.id));
+          .where(
+            and(
+              eq(parentLinkInvitation.id, inv.id),
+              eq(parentLinkInvitation.status, "PENDING"),
+            ),
+          );
       }
       if (inv.status === "ACCEPTED" || inv.status === "DECLINED") {
         return { kind: "already_resolved", status: inv.status };
@@ -911,7 +969,7 @@ export async function cancelParentLinkInvitation(input: {
     }
 
     const now = new Date();
-    await tx
+    const [cancelledInv] = await tx
       .update(parentLinkInvitation)
       .set({
         status: "CANCELLED",
@@ -919,7 +977,17 @@ export async function cancelParentLinkInvitation(input: {
         respondedByUserId: input.actorUserId,
         updatedAt: now,
       })
-      .where(eq(parentLinkInvitation.id, inv.id));
+      .where(
+        and(
+          eq(parentLinkInvitation.id, inv.id),
+          eq(parentLinkInvitation.status, "PENDING"),
+        ),
+      )
+      .returning({ id: parentLinkInvitation.id });
+
+    if (!cancelledInv) {
+      return { kind: "not_pending", status: "CONCURRENT" };
+    }
 
     if (inv.parentStudentLinkId) {
       await tx

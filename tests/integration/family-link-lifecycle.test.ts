@@ -808,7 +808,8 @@ test("request -> recipient signup -> retry -> approval reconciles pending reques
       assert.equal(earlyBystander.kind, "forbidden");
       assert.equal(await hasActiveParentLink(parent.userId, lateRecipientId), false);
 
-      // Parent retries same target -> reconciles current pending row onto registered recipient WITHOUT activating
+      // Parent retries same target -> reconciles current pending row onto registered recipient internally
+      // WITHOUT changing public replayed flag, requestId, expiry, or visible timestamps, and WITHOUT activating
       const retryReq = await requestExistingStudentLink({
         parentUserId: parent.userId,
         parentEmail: parent.email,
@@ -817,7 +818,7 @@ test("request -> recipient signup -> retry -> approval reconciles pending reques
       });
       assert.equal(retryReq.kind, "accepted_opaque");
       assert.equal(retryReq.dispatched, true);
-      assert.ok(!retryReq.replayed);
+      assert.equal(retryReq.replayed, true);
 
       // Link exists only in PENDING, zero active access, zero STUDENT persona prior to consent
       assert.equal(await hasActiveParentLink(parent.userId, lateRecipientId), false);
@@ -840,6 +841,7 @@ test("request -> recipient signup -> retry -> approval reconciles pending reques
       );
       assert.equal(postRetryInvs.length, 1);
       const reconciledInvId = postRetryInvs[0]!.id;
+      assert.equal(reconciledInvId, preStates[0]!.requestId);
       assert.ok(postRetryInvs[0]!.parent_student_link_id);
       assert.equal(postRetryInvs[0]!.intended_approver_user_id, lateRecipientId);
 
@@ -847,6 +849,8 @@ test("request -> recipient signup -> retry -> approval reconciles pending reques
       assert.equal(postRetryStates.length, 1);
       assert.equal(postRetryStates[0]?.state, "PENDING_VERIFICATION");
       assert.equal(postRetryStates[0]?.invitationId, reconciledInvId);
+      assert.equal(postRetryStates[0]?.expiresAt?.toISOString(), preStates[0]?.expiresAt?.toISOString());
+      assert.equal(postRetryStates[0]?.updatedAt.toISOString(), preStates[0]?.updatedAt.toISOString());
 
       // Notification created for intended recipient without any raw token
       const { rows: notifs } = await client.query<{ href: string }>(
@@ -1155,6 +1159,167 @@ test("matched and unmatched parent-visible request histories match consistently 
       );
       // Child still hidden (zero active links)
       assert.equal((await getLinkedStudentsForParent(parentMatched.userId)).length, 0);
+    } finally {
+      await cleanupAll(client, trackedUsers);
+    }
+  });
+});
+
+test("overlapping approval and retry never overwrite ACCEPTED invitation back to CANCELLED", async () => {
+  await withClient(async (client) => {
+    const trackedUsers: string[] = [];
+
+    try {
+      // 1. Deterministic interleaving: hold family-pair lock while retry waits past its request-lock read
+      const parentDet = await seedUser(client, "Parent Det Race", "p-det-race");
+      const studentDet = await seedUser(client, "Student Det Race", "s-det-race");
+      await seedPersona(client, parentDet.userId, "PARENT");
+      await seedPersona(client, studentDet.userId, "STUDENT");
+      trackedUsers.push(parentDet.userId, studentDet.userId);
+
+      await requestExistingStudentLink({
+        parentUserId: parentDet.userId,
+        parentEmail: parentDet.email,
+        existingStudentEmail: studentDet.email,
+        relationshipType: "FATHER",
+      });
+
+      const { rows: detInvRows } = await client.query<{
+        id: string;
+        parent_student_link_id: string;
+      }>(
+        `select id, parent_student_link_id from parent_link_invitation
+         where parent_user_id = $1 and student_user_id = $2 and status = 'PENDING'`,
+        [parentDet.userId, studentDet.userId],
+      );
+      assert.equal(detInvRows.length, 1);
+      const detInvId = detInvRows[0]!.id;
+      const detLinkId = detInvRows[0]!.parent_student_link_id;
+
+      await withClient(async (holderClient) => {
+        const pairKey = `${parentDet.userId}:${studentDet.userId}`;
+        await holderClient.query("BEGIN");
+        await holderClient.query(
+          `select pg_advisory_xact_lock(hashtext('family-pair'), hashtext($1))`,
+          [pairKey],
+        );
+
+        // Start retry with changed relationshipType (worst-case: would cancel inv if stale read was trusted!)
+        const retryPromise = requestExistingStudentLink({
+          parentUserId: parentDet.userId,
+          parentEmail: parentDet.email,
+          existingStudentEmail: studentDet.email,
+          relationshipType: "MOTHER",
+        });
+
+        // Deterministically wait until PostgreSQL shows retryPromise blocked on the advisory lock
+        let waiting = false;
+        for (let i = 0; i < 60; i++) {
+          const { rows: waitRows } = await client.query(
+            `select 1 from pg_locks l
+             join pg_stat_activity a on a.pid = l.pid
+             where l.locktype = 'advisory'
+               and l.granted = false
+               and a.pid <> pg_backend_pid()
+               and a.datname = current_database()
+             limit 1`,
+          );
+          if (waitRows.length > 0) {
+            waiting = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 15));
+        }
+        assert.equal(waiting, true, "retry transaction should be blocked on family-pair advisory lock");
+
+        // Approval completes under the pair lock and commits BEFORE retry can proceed past pair lock
+        await holderClient.query(
+          `update parent_link_invitation
+           set status = 'ACCEPTED', responded_at = now(), responded_by_user_id = $2, updated_at = now()
+           where id = $1 and status = 'PENDING'`,
+          [detInvId, studentDet.userId],
+        );
+        await holderClient.query(
+          `update parent_student_link
+           set status = 'ACTIVE', verification_status = 'VERIFIED_BY_STUDENT', verified_at = now(), verified_by_user_id = $2, updated_at = now()
+           where id = $1 and status = 'PENDING'`,
+          [detLinkId, studentDet.userId],
+        );
+        await holderClient.query("COMMIT");
+
+        const retryOutcome = await retryPromise;
+        assert.equal(retryOutcome.kind, "already_active");
+      });
+
+      const { rows: finalDetState } = await client.query<{
+        link_status: string;
+        inv_status: string;
+      }>(
+        `select psl.status as link_status, pli.status as inv_status
+         from parent_student_link psl
+         join parent_link_invitation pli on pli.id = $2
+         where psl.id = $1`,
+        [detLinkId, detInvId],
+      );
+      assert.equal(finalDetState[0]?.link_status, "ACTIVE");
+      assert.equal(finalDetState[0]?.inv_status, "ACCEPTED");
+
+      // 2. Real parallel approve vs retry race across multiple trials (unchanged and relationship-changed retries)
+      for (let trial = 0; trial < 6; trial++) {
+        const p = await seedUser(client, `Parent Par ${trial}`, `p-par-${trial}`);
+        const s = await seedUser(client, `Student Par ${trial}`, `s-par-${trial}`);
+        await seedPersona(client, p.userId, "PARENT");
+        await seedPersona(client, s.userId, "STUDENT");
+        trackedUsers.push(p.userId, s.userId);
+
+        await requestExistingStudentLink({
+          parentUserId: p.userId,
+          parentEmail: p.email,
+          existingStudentEmail: s.email,
+          relationshipType: "FATHER",
+        });
+
+        const overview = await getStudentFamilyAccessOverview(s.userId);
+        const invId = overview.pendingInvitations[0]!.invitationId;
+        const retryRel = trial % 2 === 0 ? "FATHER" : "MOTHER";
+
+        const [approveRes, retryRes] = await Promise.all([
+          respondToParentLinkInvitation({
+            actorUserId: s.userId,
+            invitationId: invId,
+            decision: "APPROVE",
+          }),
+          requestExistingStudentLink({
+            parentUserId: p.userId,
+            parentEmail: p.email,
+            existingStudentEmail: s.email,
+            relationshipType: retryRel,
+          }),
+        ]);
+
+        const { rows: finalRows } = await client.query<{
+          link_status: string;
+          inv_status: string;
+        }>(
+          `select psl.status as link_status, pli.status as inv_status
+           from parent_student_link psl
+           join parent_link_invitation pli on pli.id = $3
+           where psl.parent_user_id = $1 and psl.student_user_id = $2`,
+          [p.userId, s.userId, invId],
+        );
+
+        if (approveRes.kind === "ok") {
+          assert.equal(retryRes.kind, "already_active");
+          assert.equal(finalRows[0]?.link_status, "ACTIVE");
+          assert.equal(finalRows[0]?.inv_status, "ACCEPTED");
+        } else {
+          // Only possible if relationship change cancelled invId ahead of approveRes
+          assert.equal(approveRes.kind, "already_resolved");
+          assert.equal(retryRel, "MOTHER");
+          assert.equal(finalRows[0]?.link_status, "PENDING");
+          assert.equal(finalRows[0]?.inv_status, "CANCELLED");
+        }
+      }
     } finally {
       await cleanupAll(client, trackedUsers);
     }
