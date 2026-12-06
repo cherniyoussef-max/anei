@@ -5,7 +5,8 @@
 - **Prior Phase 02 Submission SHAs:**
   - Initial: `adbb14d9db651d662b9d1d9af39bd914db8fb3eb` (report `1de4616176c5f80743ff88623f09e8a30aac909b`)
   - First correction: `8aac3afbdde741414c256f923a04287461f8fe6b` (report `cc1b1f3b6c2d1ed2775160b4657c70e59948185c`)
-- **Tested Final Phase 02 Implementation SHA:** `2ab28967cb5ad7c55cc27c376a711d3f4a8ae654`
+  - Second correction: `2ab28967cb5ad7c55cc27c376a711d3f4a8ae654` (report `e6ea69094ae7c0190267a454decc6d0dc9de7b50`)
+- **Tested Final Phase 02 Implementation SHA:** `51590ef4dd12c9188170901ead06259177155d5b`
 - **Isolated Database:** Disposable local `postgresql://anei:anei@127.0.0.1:5432/anei_v4_baseline_test` (on `pgvector/pgvector:0.8.6-pg17`, dropped after verification; shared DB untouched)
 - **Isolated Object Storage (E2E):** Ephemeral `minio/minio:RELEASE.2025-09-07T16-13-09Z` `--tmpfs /data` on `127.0.0.1:9100` (removed on teardown)
 
@@ -22,7 +23,7 @@
    - `drizzle/0064_care_relationship_verified_policy.sql`:
      - Preserves established care access (`requires_verified_parent = false` on pre-existing non-pending rows) while upgrading pre-migration `PENDING` requests (`UPDATE ... SET requires_verified_parent = true WHERE status = 'PENDING'`) so carried-forward `PENDING` requests require verified family authorization before becoming `ACTIVE`.
      - Sets `ALTER COLUMN requires_verified_parent SET DEFAULT true` for all new care relationships and expands `specialist_student_assignment_status_check` with `'CANCELLED'`.
-     - Restores saved per-assignment classifications (`requires_verified_parent`, `status = 'CANCELLED'`) when reapplied after rollback (`_anei_rollback_0064_care_classification`), marking any rows inserted during the rolled-back window as `requires_verified_parent = true`, then drops the temporary snapshot table.
+     - Restores saved per-assignment classifications (`requires_verified_parent`) and cancelled statuses (`status = 'CANCELLED'`) for rows present in `_anei_rollback_0064_care_classification`, and classifies **every assignment absent from that snapshot** via `WHERE NOT EXISTS (SELECT 1 FROM "_anei_rollback_0064_care_classification" AS c WHERE c."assignment_id" = a."id")` as `requires_verified_parent = true` (removing the prior `v_saved_cutoff` / `MAX("saved_at")` check so empty 0-row snapshots also classify rollback-window assignments as verified-only), then drops `_anei_rollback_0064_care_classification`.
    - `drizzle/rollbacks/0064_care_relationship_verified_policy.down.sql`: snapshots `specialist_student_assignment` (`id`, `requires_verified_parent`, `status = 'CANCELLED'`) into `_anei_rollback_0064_care_classification` before mapping `'CANCELLED'` rows to `'ENDED'`, restoring the 4-state check constraint, and dropping `requires_verified_parent`.
 
 3. **Verified-Family Authorization for New Care Relationships vs. Preserved `LEGACY_UNREVIEWED` Access**
@@ -44,14 +45,14 @@
 
 ---
 
-## 2. Verification Results (Against Tested SHA `2ab28967cb5ad7c55cc27c376a711d3f4a8ae654`)
+## 2. Verification Results (Against Tested SHA `51590ef4dd12c9188170901ead06259177155d5b`)
 
 ### A. Static, Security, Unit, Security-Test, and Build Checks
 - `npm run deps:check` — **PASSED** (`Dependency baseline is consistent.`)
 - `npm run check` (`typecheck`, `lint`, `test`, `security:audit`, `build`) — **PASSED** (exit `0`):
   - `npm run typecheck` (`tsc --noEmit`) — **PASSED** (`0` errors)
-  - `npm run lint` (`eslint .`) — **PASSED** (`0` errors)
-  - `npm run test:unit` — **395 passed, 0 failed, 0 skipped**
+  - `npm run lint` (`eslint .`) — **PASSED** (`0` errors; 3 pre-existing unused-var warnings outside Phase 02)
+  - `npm run test:unit` — **395 passed, 0 failed, 0 skipped** (includes updated `tests/unit/family-link-verified-policy.test.ts` asserting `WHERE NOT EXISTS` and absence of `v_saved_cutoff` in `0064`)
   - `npm run test:security` — **75 passed, 0 failed, 0 skipped**
   - `npm run security:audit` — **PASSED** (`Security audit passed across 833 source files and 189 mutating routes.`)
   - `npm run build` (`ANEI_BUILD_PHASE=1 next build && tsx scripts/prepare-standalone.ts`) — **PASSED** (`418/418` static pages + standalone runtime built)
@@ -59,30 +60,33 @@
 ### B. Full Integration Suite (`anei_v4_baseline_test`)
 - Command:
   `TEST_DATABASE_URL=postgresql://anei:anei@127.0.0.1:5432/anei_v4_baseline_test DATABASE_URL=postgresql://anei:anei@127.0.0.1:5432/anei_v4_baseline_test npm run test:integration`
-- Result: **340 passed, 0 failed, 0 skipped**
-  - Covers all pre-existing integration tests plus 7 Phase 02 tests in `tests/integration/family-link-verified-policy.test.ts`:
+- Result: **341 passed, 0 failed, 0 skipped**
+  - Covers all pre-existing integration tests plus 8 Phase 02 tests in `tests/integration/family-link-verified-policy.test.ts`:
     1. DB constraints (`PENDING_APPROVAL` default, unverified `ACTIVE` rejected, verified missing `verified_at` rejected, `LEGACY_UNREVIEWED` preserved)
     2. `LEGACY_UNREVIEWED` preservation vs verified gating on new specialist requests & AI `get_student_progress`
     3. Admin parent link status transitions requiring active personas & pair lock
     4. Same-child co-linked `VERIFIED_BY_STUDENT` + `LEGACY_UNREVIEWED` isolation across conversation participation, reads/writes, request history, care team, notes, documents, downloads, and notifications, while preserving established legacy access
     5. Acceptance revalidation & revocation coordination: revocation before accept, inactive `PARENT` persona before accept, and concurrent `Promise.all` revocation-vs-accept overlap
-    6. AI `get_student_progress` denial when a verified link has a `SUSPENDED` `PARENT` persona (plus active `PARENT` persona seed fix in `tools-expansion.test.ts` `10C.5`)
-    7. Deterministic `pg_locks`-synchronized accept-vs-decline competition proving BOTH outcomes:
-       - Accept wins: `status = ACTIVE`, `care_conversation` count = `1`, `audit_logs` = `['care.relationship.accept']`, `notifications` = `['CARE_REQUEST_ACCEPTED']`, decline returns `{ kind: "invalid_status", currentStatus: "ACTIVE" }`
-       - Decline wins: `status = DECLINED`, `care_conversation` count = `0`, `audit_logs` = `['care.relationship.decline']`, `notifications` = `['CARE_REQUEST_DECLINED']`, accept returns `{ kind: "invalid_status", currentStatus: "DECLINED" }`
+    6. AI `get_student_progress` denial when a verified link has a `SUSPENDED` `PARENT` persona
+    7. Deterministic `pg_locks`-synchronized accept-vs-decline competition proving BOTH outcomes (`accept` wins & `decline` wins)
+    8. **Migration `0064` regression (isolated schemas):**
+       - Empty-table `0064` apply -> `0064.down.sql` (`_anei_rollback_0064_care_classification` has `0` rows) -> `ACTIVE` insert during rollback window -> reapply `0064` -> `requires_verified_parent = true` and snapshot dropped.
+       - Populated pre-`0064` `ACTIVE` + pre-`0064` carried-forward `PENDING` -> `0064` (`ACTIVE -> false`, `PENDING -> true`) -> post-`0064` verified `ACTIVE` + `CANCELLED` -> `0064.down.sql` -> rollback-window `ACTIVE` insert -> reapply `0064` -> preserves `false` / `true` / `CANCELLED` classifications while setting rollback-window `ACTIVE` to `requires_verified_parent = true` and dropping snapshot.
 
-### C. Populated Disposable Migration, Pre-0064 `PENDING` Carry-Forward, Rollback & Reapply Drill (`anei_v4_baseline_test`)
-- Script executed via `tsx --conditions=react-server` against `anei_v4_baseline_test` with real app queries (`getChildCareTeam`, `getParentCareRequests`, `getSharedNotesForChild`, `getSharedDocumentsForChild`, `authorizeCareDocumentDownload`, `getCareMessages`, `acceptCareRelationship`) -> exited `0` with `POPULATED_0064_ROLLBACK_REAPPLY_AND_PENDING_CARRYFORWARD_PASSED`:
-  1. Seeded pre-`0064` database with co-linked `LEGACY_UNREVIEWED` and `VERIFIED_BY_STUDENT` guardians on one child, one established pre-`0064` `ACTIVE` assignment (`A_old`), and one pre-`0064` `PENDING` request (`A_pending`) from the `LEGACY_UNREVIEWED` guardian.
-  2. Applied `0064` via `npm run db:migrate`: verified `A_old.requires_verified_parent = false` and `A_pending.requires_verified_parent = true`; verified `getParentCareRequests(legacyParent)` returned only `[A_old]` and `acceptCareRelationship(specPending, A_pending)` returned `{ kind: "authorization_invalidated" }` (`status = CANCELLED`).
-  3. Added post-`0064` verified-only assignment `A_new` via `requestCareRelationship` + `acceptCareRelationship` + shared note + shared document.
-  4. Executed `drizzle/rollbacks/0064_care_relationship_verified_policy.down.sql` + migration ledger entry removal (confirmed `requires_verified_parent` column dropped from `specialist_student_assignment`), then reapplied `npm run db:migrate`.
-  5. Verified `_anei_rollback_0064_care_classification` removed after reapply, exact classifications restored (`A_old -> false`, `A_new -> true`, `A_pending -> (true, CANCELLED)`), and `LEGACY_UNREVIEWED` guardian STILL accessed `A_old` while remaining blocked from `A_new` across `getChildCareTeam`, `getParentCareRequests`, `getSharedNotesForChild`, `getSharedDocumentsForChild`, `authorizeCareDocumentDownload`, and `getCareMessages`.
+### C. Disposable Real-`db:migrate` Empty-Snapshot & Populated Carry-Forward / Rollback / Reapply Drills (`anei_v4_baseline_test`)
+1. **Empty-table rollback-window drill (`npm run db:migrate` + `0064.down.sql`):**
+   - Migrated empty `anei_v4_baseline_test` (`0000`–`0064`), executed `drizzle/rollbacks/0064_care_relationship_verified_policy.down.sql`, removed `0064_care_relationship_verified_policy.sql` from `_anei_schema_migrations`, confirmed `snapshot_rows_before_window_insert = 0`, inserted `drill_empty_assign` (`ACTIVE`) during rollback window, and reapplied via `DATABASE_URL=... npm run db:migrate`.
+   - Verified `drill_empty_assign` had `status = 'ACTIVE'`, `requires_verified_parent = true`, and `_anei_rollback_0064_care_classification` was dropped.
+2. **Populated carry-forward, rollback & reapply + app-query isolation drill:**
+   - Reset `anei_v4_baseline_test` to pre-`0064`, seeded co-linked `LEGACY_UNREVIEWED` (`d2_pleg`) and `VERIFIED_BY_STUDENT` (`d2_pver`) guardians on child `d2_stu`, pre-`0064` `ACTIVE` (`d2_a_old`), and pre-`0064` `PENDING` (`d2_a_pend`).
+   - Applied `0064` via `npm run db:migrate` (`d2_a_old -> f`, `d2_a_pend -> t`); called `acceptCareRelationship('d2_sp2', 'd2_a_pend')` -> `{ kind: 'authorization_invalidated' }` (`status = 'CANCELLED'`); added post-`0064` verified-only `d2_a_new` (`ACTIVE`, `t`).
+   - Executed `0064.down.sql`, deleted `0064` migration ledger row, observed snapshot rows (`d2_a_new (t, f)`, `d2_a_old (f, f)`, `d2_a_pend (t, t)`) and temporary `d2_a_pend.status = 'ENDED'`, inserted rollback-window `d2_a_rb` (`ACTIVE`), and reapplied `npm run db:migrate`.
+   - Confirmed final DB state (`d2_a_old: ACTIVE, f`; `d2_a_pend: CANCELLED, t`; `d2_a_new: ACTIVE, t`; `d2_a_rb: ACTIVE, t`; snapshot dropped) and app isolation: `getChildCareTeam` & `getParentCareRequests` returned `['d2_a_old']` for `d2_pleg` (`LEGACY_UNREVIEWED`), vs `['d2_a_old', 'd2_a_new', 'd2_a_rb']` and `['d2_a_old', 'd2_a_pend', 'd2_a_new', 'd2_a_rb']` for `d2_pver` (`VERIFIED_BY_STUDENT`).
 
-### D. Scoped Real-HTTP Playwright E2E Suite (`anei_v4_baseline_test` + ephemeral MinIO + `start-local.ts` on `http://localhost:3100`)
+### D. Scoped Real-HTTP Playwright E2E Suite (`anei_v4_baseline_test` + ephemeral MinIO + `start-local.ts` on `http://localhost:3000`)
 - Command:
-  `npx playwright test tests/e2e/family-link-verification.spec.ts --config=/tmp/pw-isolated.config.mjs --project=chromium`
-- Result: **3 passed, 0 failed, 0 skipped** (`15.0s`)
+  `npx playwright test tests/e2e/family-link-verification.spec.ts --project=chromium --reporter=list`
+- Result: **3 passed, 0 failed, 0 skipped** (`12.4s`)
 
 ---
 
