@@ -1,6 +1,5 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/server/db";
-import { env } from "@/server/env";
 import {
   careAccessLog,
   careDocument,
@@ -359,20 +358,29 @@ export async function registerCareDocument(
   return { kind: "ok", id: doc!.id };
 }
 
+export type AuthorizedCareDocumentResult =
+  | {
+      kind: "ok";
+      document: {
+        id: string;
+        studentId: string;
+        fileName: string;
+        objectKey: string;
+        mimeType: string;
+      };
+    }
+  | { kind: "not_found" }
+  | { kind: "forbidden" };
+
 /**
- * Generates an entitlement-checked, short-lived presigned download URL for a care document.
- * Enforces Zero IDOR: only active assigned specialists, active linked parents (on SHARED),
- * or the uploading specialist (with active SPECIALIST persona) can download.
- * Writes an audit access log entry.
+ * Verifies document access on each fresh request:
+ * only active uploading/assigned specialists or active linked parents (on SHARED docs)
+ * are authorized. Logs care access for authorized checks.
  */
-export async function getPresignedCareDocumentDownload(
+export async function authorizeCareDocumentDownload(
   userId: string,
   documentId: string,
-): Promise<
-  | { kind: "ok"; downloadUrl: string; fileName: string }
-  | { kind: "not_found" }
-  | { kind: "forbidden" }
-> {
+): Promise<AuthorizedCareDocumentResult> {
   const [doc] = await db
     .select()
     .from(careDocument)
@@ -398,20 +406,41 @@ export async function getPresignedCareDocumentDownload(
     return { kind: "forbidden" };
   }
 
-  let downloadUrl: string;
-  if (env.STORAGE_PROVIDER === "s3-compatible") {
-    const { signedDownloadUrl } = await import("@/server/storage");
-    downloadUrl = await signedDownloadUrl(doc.objectKey, doc.fileName);
-  } else {
-    downloadUrl = `https://storage.local.anei/download?key=${encodeURIComponent(doc.objectKey)}&filename=${encodeURIComponent(doc.fileName)}`;
-  }
-
-  // Write audit access log
   await logCareAccess(userId, doc.studentId, "DOCUMENT", doc.id);
 
   return {
     kind: "ok",
-    downloadUrl,
-    fileName: doc.fileName,
+    document: {
+      id: doc.id,
+      studentId: doc.studentId,
+      fileName: doc.fileName,
+      objectKey: doc.objectKey,
+      mimeType: doc.mimeType,
+    },
+  };
+}
+
+/**
+ * Issues the authenticated ANEI delivery action URL rather than handing out a
+ * long-lived external presigned URL, ensuring every subsequent fetch re-verifies
+ * active family/care authorization and immediately denies revoked links.
+ */
+export async function getPresignedCareDocumentDownload(
+  userId: string,
+  documentId: string,
+): Promise<
+  | { kind: "ok"; downloadUrl: string; fileName: string }
+  | { kind: "not_found" }
+  | { kind: "forbidden" }
+> {
+  const authResult = await authorizeCareDocumentDownload(userId, documentId);
+  if (authResult.kind !== "ok") {
+    return authResult;
+  }
+
+  return {
+    kind: "ok",
+    downloadUrl: `/api/care/documents/${authResult.document.id}/download?raw=1`,
+    fileName: authResult.document.fileName,
   };
 }

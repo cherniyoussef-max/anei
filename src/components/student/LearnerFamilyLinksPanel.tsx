@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   Users,
   Clock,
@@ -58,8 +58,6 @@ export function LearnerFamilyLinksPanel({
 }) {
   const ar = locale === "ar";
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const tokenFromUrl = searchParams.get("familyToken")?.trim() || undefined;
 
   const [dismissedInviteIds, setDismissedInviteIds] = useState<string[]>([]);
   const [revokedLinkIds, setRevokedLinkIds] = useState<string[]>([]);
@@ -106,10 +104,7 @@ export function LearnerFamilyLinksPanel({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            decision,
-            ...(tokenFromUrl ? { token: tokenFromUrl } : {}),
-          }),
+          body: JSON.stringify({ decision }),
         },
       );
 
@@ -208,6 +203,7 @@ export function LearnerFamilyLinksPanel({
 
   return (
     <section
+      id="family-access"
       aria-labelledby="learner-family-access-title"
       className="rounded-xl border border-[#DFE5EE] bg-white p-6 space-y-5"
     >
@@ -281,12 +277,6 @@ export function LearnerFamilyLinksPanel({
                         <span className="rounded-full border border-[#DFE5EE] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#2D3A4F]">
                           {getRelationshipLabel(inv.relationshipType, ar)}
                         </span>
-                        {tokenFromUrl ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-[#14765A]">
-                            <ShieldCheck size={12} aria-hidden="true" />
-                            <span>{ar ? "رابط الدعوة مفتوح" : "Lien vérifié"}</span>
-                          </span>
-                        ) : null}
                       </div>
                       <p className="text-sm font-semibold text-[#0B172A]">
                         {inv.parentName}

@@ -1433,17 +1433,15 @@ export const parentLinkInvitation = pgTable(
   {
     id: text("id").primaryKey().$defaultFn(id),
     parentStudentLinkId: text("parent_student_link_id")
-      .notNull()
       .references(() => parentStudentLink.id, { onDelete: "cascade" }),
     parentUserId: text("parent_user_id")
       .notNull()
       .references(() => user.id, { onDelete: "restrict" }),
     studentUserId: text("student_user_id")
-      .notNull()
       .references(() => user.id, { onDelete: "restrict" }),
     intendedApproverUserId: text("intended_approver_user_id")
-      .notNull()
       .references(() => user.id, { onDelete: "restrict" }),
+    targetEmailHash: text("target_email_hash"),
     relationshipType: text("relationship_type").notNull(),
     maskedTarget: text("masked_target").notNull(),
     tokenHash: text("token_hash").notNull(),
@@ -1459,10 +1457,23 @@ export const parentLinkInvitation = pgTable(
     uniqueIndex("parent_link_invitation_pending_unique")
       .on(table.parentStudentLinkId)
       .where(sql`${table.status} = 'PENDING'`),
+    uniqueIndex("parent_link_invitation_parent_target_pending_unique")
+      .on(table.parentUserId, table.targetEmailHash)
+      .where(sql`${table.status} = 'PENDING' and ${table.targetEmailHash} is not null`),
     index("parent_link_invitation_parent_idx").on(table.parentUserId, table.status, table.createdAt),
     index("parent_link_invitation_approver_idx").on(table.intendedApproverUserId, table.status, table.expiresAt),
-    check("parent_link_invitation_self_check", sql`${table.parentUserId} != ${table.studentUserId}`),
-    check("parent_link_invitation_approver_check", sql`${table.parentUserId} != ${table.intendedApproverUserId}`),
+    check(
+      "parent_link_invitation_self_check",
+      sql`${table.studentUserId} is null or ${table.parentUserId} != ${table.studentUserId}`,
+    ),
+    check(
+      "parent_link_invitation_approver_check",
+      sql`${table.intendedApproverUserId} is null or ${table.parentUserId} != ${table.intendedApproverUserId}`,
+    ),
+    check(
+      "parent_link_invitation_target_consistency_check",
+      sql`(${table.parentStudentLinkId} is null and ${table.studentUserId} is null and ${table.intendedApproverUserId} is null) or (${table.parentStudentLinkId} is not null and ${table.studentUserId} is not null and ${table.intendedApproverUserId} is not null)`,
+    ),
     check(
       "parent_link_invitation_relationship_type_check",
       sql`${table.relationshipType} in ('MOTHER','FATHER','GUARDIAN','OTHER')`,

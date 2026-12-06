@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   auditLogs,
@@ -16,12 +16,42 @@ import { dispatchCareNotification } from "@/server/services/care-notifications";
 import {
   digestsEqual,
   generateInvitationToken,
+  hashParentLinkTargetEmail,
   hashParentLinkToken,
 } from "@/server/security/invitation-crypto";
 import type { ParentLinkStatus, ParentRelationshipType } from "@/modules/relationships/domain/permissions";
 import type { Locale } from "@/types";
 
 export const PARENT_LINK_INVITATION_TTL_HOURS = 72;
+
+type DbExecutor = Pick<typeof db, "execute">;
+
+/** Serializes request creation/cancellation on a (parent, normalizedTargetEmailHash) key. */
+export async function acquireFamilyRequestLock(
+  executor: DbExecutor,
+  parentUserId: string,
+  targetEmailHash: string,
+) {
+  const lockKey = `${parentUserId}:${targetEmailHash}`;
+  await executor.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext('family-req'), hashtext(${lockKey}))`,
+  );
+}
+
+/**
+ * Serializes approval, cancellation, revocation, and parent care message writes
+ * on a specific (parentUserId, studentUserId) pair inside the owning transaction.
+ */
+export async function acquireFamilyPairLock(
+  executor: DbExecutor,
+  parentUserId: string,
+  studentUserId: string,
+) {
+  const lockKey = `${parentUserId}:${studentUserId}`;
+  await executor.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext('family-pair'), hashtext(${lockKey}))`,
+  );
+}
 
 type MutationResult =
   | { kind: "ok"; id: string }
@@ -171,15 +201,20 @@ export async function requestExistingStudentLink(input: {
     return { kind: "self_link" };
   }
 
+  const targetEmailHash = hashParentLinkTargetEmail(normalizedTarget);
+  const maskedTarget = maskEmailTarget(normalizedTarget);
+
   let notifyPayload:
     | {
         recipientUserId: string;
         locale: Locale;
-        rawToken: string;
       }
     | undefined;
 
   const outcome = await db.transaction(async (tx): Promise<RequestExistingStudentLinkResult> => {
+    await acquireFamilyRequestLock(tx, input.parentUserId, targetEmailHash);
+    const now = new Date();
+
     const [target] = await tx
       .select({
         id: user.id,
@@ -191,7 +226,73 @@ export async function requestExistingStudentLink(input: {
       .where(eq(user.email, normalizedTarget))
       .limit(1);
 
-    if (!target) {
+    if (!target || ["ADMIN", "SUPER_ADMIN"].includes(String(target.role))) {
+      const [existingOpaquePending] = await tx
+        .select()
+        .from(parentLinkInvitation)
+        .where(
+          and(
+            eq(parentLinkInvitation.parentUserId, input.parentUserId),
+            eq(parentLinkInvitation.targetEmailHash, targetEmailHash),
+            eq(parentLinkInvitation.status, "PENDING"),
+            isNull(parentLinkInvitation.parentStudentLinkId),
+          ),
+        )
+        .limit(1);
+
+      if (existingOpaquePending && existingOpaquePending.expiresAt > now) {
+        if (existingOpaquePending.relationshipType === input.relationshipType) {
+          return { kind: "accepted_opaque", dispatched: false, replayed: true };
+        }
+        await tx
+          .update(parentLinkInvitation)
+          .set({
+            status: "CANCELLED",
+            respondedAt: now,
+            respondedByUserId: input.parentUserId,
+            updatedAt: now,
+          })
+          .where(eq(parentLinkInvitation.id, existingOpaquePending.id));
+      } else if (existingOpaquePending && existingOpaquePending.expiresAt <= now) {
+        await tx
+          .update(parentLinkInvitation)
+          .set({ status: "EXPIRED", updatedAt: now })
+          .where(eq(parentLinkInvitation.id, existingOpaquePending.id));
+      }
+
+      const rawToken = generateInvitationToken();
+      const tokenHash = hashParentLinkToken(rawToken);
+      const expiresAt = new Date(now.getTime() + PARENT_LINK_INVITATION_TTL_HOURS * 60 * 60 * 1000);
+
+      await tx.insert(parentLinkInvitation).values({
+        parentStudentLinkId: null,
+        parentUserId: input.parentUserId,
+        studentUserId: null,
+        intendedApproverUserId: null,
+        targetEmailHash,
+        relationshipType: input.relationshipType,
+        maskedTarget,
+        tokenHash,
+        status: "PENDING",
+        expiresAt,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      if (target && ["ADMIN", "SUPER_ADMIN"].includes(String(target.role))) {
+        await tx.insert(auditLogs).values({
+          actorUserId: input.parentUserId,
+          action: "relationship.parentLink.request_ineligible_target",
+          entityType: "parent_student_link",
+          entityId: target.id,
+          metadata: {
+            parentUserId: input.parentUserId,
+            studentUserId: target.id,
+            reason: "privileged_target_excluded",
+          },
+        });
+      }
+
       return { kind: "accepted_opaque", dispatched: false };
     }
 
@@ -199,22 +300,8 @@ export async function requestExistingStudentLink(input: {
       return { kind: "self_link" };
     }
 
-    if (["ADMIN", "SUPER_ADMIN"].includes(String(target.role))) {
-      await tx.insert(auditLogs).values({
-        actorUserId: input.parentUserId,
-        action: "relationship.parentLink.request_ineligible_target",
-        entityType: "parent_student_link",
-        entityId: target.id,
-        metadata: {
-          parentUserId: input.parentUserId,
-          studentUserId: target.id,
-          reason: "privileged_target_excluded",
-        },
-      });
-      return { kind: "accepted_opaque", dispatched: false };
-    }
+    await acquireFamilyPairLock(tx, input.parentUserId, target.id);
 
-    const now = new Date();
     const [existingLink] = await tx
       .select()
       .from(parentStudentLink)
@@ -314,6 +401,7 @@ export async function requestExistingStudentLink(input: {
         parentUserId: input.parentUserId,
         studentUserId: target.id,
         intendedApproverUserId: target.id,
+        targetEmailHash,
         relationshipType: input.relationshipType,
         maskedTarget: maskEmailTarget(target.email),
         tokenHash,
@@ -343,7 +431,6 @@ export async function requestExistingStudentLink(input: {
     notifyPayload = {
       recipientUserId: target.id,
       locale: target.locale === "ar" ? "ar" : "fr",
-      rawToken,
     };
 
     return { kind: "accepted_opaque", dispatched: true };
@@ -360,7 +447,7 @@ export async function requestExistingStudentLink(input: {
         bodyAr: "يرغب حساب ولي في الارتباط بحسابك على ANEI. افتح ملفك الشخصي لمراجعة الطلب والموافقة عليه أو رفضه.",
         ctaTextFr: "Examiner la demande",
         ctaTextAr: "مراجعة الطلب",
-        href: `/dashboard/profil?familyToken=${encodeURIComponent(notifyPayload.rawToken)}`,
+        href: "/dashboard/profil#family-access",
       });
     } catch {
       // Non-blocking notification failure never breaks pending DB persistence
@@ -382,8 +469,8 @@ export type RespondParentLinkInvitationResult =
 
 /**
  * Completes or declines a pending parent-link invitation.
- * Enforces exact approver + child binding, expiration, atomic one-time
- * consumption (replay protection), and constant-time token verification when provided.
+ * Serializes with concurrent revocation/cancellation on (parentUserId, studentUserId)
+ * and re-reads state inside the lock so a REVOKED link can never be re-activated.
  */
 export async function respondToParentLinkInvitation(input: {
   actorUserId: string;
@@ -395,13 +482,35 @@ export async function respondToParentLinkInvitation(input: {
   let notifyDecision: "APPROVE" | "DECLINE" | null = null;
 
   const result = await db.transaction(async (tx): Promise<RespondParentLinkInvitationResult> => {
+    const [initialInv] = await tx
+      .select()
+      .from(parentLinkInvitation)
+      .where(eq(parentLinkInvitation.id, input.invitationId))
+      .limit(1);
+
+    if (!initialInv) return { kind: "not_found" };
+
+    if (
+      !initialInv.parentStudentLinkId ||
+      !initialInv.studentUserId ||
+      initialInv.intendedApproverUserId !== input.actorUserId ||
+      initialInv.studentUserId !== input.actorUserId
+    ) {
+      return { kind: "forbidden" };
+    }
+
+    await acquireFamilyPairLock(tx, initialInv.parentUserId, initialInv.studentUserId);
+
+    // Re-read authoritative state under the pair lock
     const [inv] = await tx
       .select()
       .from(parentLinkInvitation)
       .where(eq(parentLinkInvitation.id, input.invitationId))
       .limit(1);
 
-    if (!inv) return { kind: "not_found" };
+    if (!inv || !inv.parentStudentLinkId || !inv.studentUserId || !inv.intendedApproverUserId) {
+      return { kind: "not_found" };
+    }
 
     if (inv.intendedApproverUserId !== input.actorUserId || inv.studentUserId !== input.actorUserId) {
       return { kind: "forbidden" };
@@ -414,11 +523,30 @@ export async function respondToParentLinkInvitation(input: {
       }
     }
 
+    const [link] = await tx
+      .select()
+      .from(parentStudentLink)
+      .where(eq(parentStudentLink.id, inv.parentStudentLinkId))
+      .limit(1);
+
+    const now = new Date();
+    if (!link || link.status === "REVOKED") {
+      if (inv.status === "PENDING") {
+        await tx
+          .update(parentLinkInvitation)
+          .set({ status: "CANCELLED", respondedAt: now, respondedByUserId: input.actorUserId, updatedAt: now })
+          .where(eq(parentLinkInvitation.id, inv.id));
+      }
+      if (inv.status === "ACCEPTED" || inv.status === "DECLINED") {
+        return { kind: "already_resolved", status: inv.status };
+      }
+      return { kind: "revoked" };
+    }
+
     if (inv.status !== "PENDING") {
       return { kind: "already_resolved", status: inv.status };
     }
 
-    const now = new Date();
     if (inv.expiresAt <= now) {
       await tx
         .update(parentLinkInvitation)
@@ -444,23 +572,19 @@ export async function respondToParentLinkInvitation(input: {
       return { kind: "expired" };
     }
 
-    const [link] = await tx
-      .select()
-      .from(parentStudentLink)
-      .where(eq(parentStudentLink.id, inv.parentStudentLinkId))
-      .limit(1);
-
-    if (!link || link.status === "REVOKED") {
-      await tx
-        .update(parentLinkInvitation)
-        .set({ status: "CANCELLED", respondedAt: now, respondedByUserId: input.actorUserId, updatedAt: now })
-        .where(eq(parentLinkInvitation.id, inv.id));
-      return { kind: "revoked" };
-    }
-
     if (input.decision === "APPROVE") {
-      const parentStillActive = await hasActivePersona(inv.parentUserId, "PARENT");
-      if (!parentStillActive) {
+      const [parentPersona] = await tx
+        .select({ id: personaMembership.id })
+        .from(personaMembership)
+        .where(
+          and(
+            eq(personaMembership.userId, inv.parentUserId),
+            eq(personaMembership.persona, "PARENT"),
+            eq(personaMembership.status, "ACTIVE"),
+          ),
+        )
+        .limit(1);
+      if (!parentPersona) {
         return { kind: "invalid_persona" };
       }
     }
@@ -488,7 +612,7 @@ export async function respondToParentLinkInvitation(input: {
     }
 
     if (input.decision === "APPROVE") {
-      await tx
+      const [activated] = await tx
         .update(parentStudentLink)
         .set({
           status: "ACTIVE",
@@ -497,7 +621,17 @@ export async function respondToParentLinkInvitation(input: {
           verifiedByUserId: input.actorUserId,
           updatedAt: now,
         })
-        .where(eq(parentStudentLink.id, inv.parentStudentLinkId));
+        .where(
+          and(
+            eq(parentStudentLink.id, inv.parentStudentLinkId),
+            eq(parentStudentLink.status, "PENDING"),
+          ),
+        )
+        .returning({ id: parentStudentLink.id });
+
+      if (!activated) {
+        return { kind: "revoked" };
+      }
 
       await ensureStudentPersonaMembership(tx, inv.studentUserId);
 
@@ -580,6 +714,21 @@ export async function cancelParentLinkInvitation(input: {
   isAdmin?: boolean;
 }): Promise<CancelParentLinkInvitationResult> {
   return db.transaction(async (tx) => {
+    const [initialInv] = await tx
+      .select()
+      .from(parentLinkInvitation)
+      .where(eq(parentLinkInvitation.id, input.invitationId))
+      .limit(1);
+
+    if (!initialInv) return { kind: "not_found" };
+
+    if (initialInv.targetEmailHash) {
+      await acquireFamilyRequestLock(tx, initialInv.parentUserId, initialInv.targetEmailHash);
+    }
+    if (initialInv.studentUserId) {
+      await acquireFamilyPairLock(tx, initialInv.parentUserId, initialInv.studentUserId);
+    }
+
     const [inv] = await tx
       .select()
       .from(parentLinkInvitation)
@@ -605,16 +754,18 @@ export async function cancelParentLinkInvitation(input: {
       })
       .where(eq(parentLinkInvitation.id, inv.id));
 
-    await tx
-      .update(parentStudentLink)
-      .set({ verificationStatus: "CANCELLED", updatedAt: now })
-      .where(and(eq(parentStudentLink.id, inv.parentStudentLinkId), eq(parentStudentLink.status, "PENDING")));
+    if (inv.parentStudentLinkId) {
+      await tx
+        .update(parentStudentLink)
+        .set({ verificationStatus: "CANCELLED", updatedAt: now })
+        .where(and(eq(parentStudentLink.id, inv.parentStudentLinkId), eq(parentStudentLink.status, "PENDING")));
+    }
 
     await tx.insert(auditLogs).values({
       actorUserId: input.actorUserId,
       action: "relationship.parentLink.invitation_cancelled",
       entityType: "parent_student_link",
-      entityId: inv.parentStudentLinkId,
+      entityId: inv.parentStudentLinkId ?? inv.id,
       metadata: {
         parentUserId: inv.parentUserId,
         studentUserId: inv.studentUserId,
@@ -635,8 +786,8 @@ export type RevokeParentStudentLinkResult =
 
 /**
  * Revokes a parent-student link cleanly on request from the linked parent,
- * the linked student themself, or an authorized admin. Preserves historical
- * care/audit rows while terminating ongoing parent access immediately.
+ * the linked student themself, or an authorized admin. Serializes on
+ * (parentUserId, studentUserId) with concurrent approvals and message writes.
  */
 export async function revokeParentStudentLink(input: {
   actorUserId: string;
@@ -644,6 +795,16 @@ export async function revokeParentStudentLink(input: {
   isAdmin?: boolean;
 }): Promise<RevokeParentStudentLinkResult> {
   return db.transaction(async (tx) => {
+    const [initial] = await tx
+      .select()
+      .from(parentStudentLink)
+      .where(eq(parentStudentLink.id, input.linkId))
+      .limit(1);
+
+    if (!initial) return { kind: "not_found" };
+
+    await acquireFamilyPairLock(tx, initial.parentUserId, initial.studentUserId);
+
     const [existing] = await tx
       .select()
       .from(parentStudentLink)

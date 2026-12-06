@@ -5,12 +5,11 @@ import {
   careConversation,
   careConversationParticipant,
   careMessage,
+  parentStudentLink,
+  personaMembership,
 } from "@/server/db/schema";
 import { dispatchCareNotification } from "@/server/services/care-notifications";
-import {
-  canParentAccessStudent,
-  resolveCareConversationAccess,
-} from "@/server/queries/relationships";
+import { acquireFamilyPairLock } from "@/server/services/relationships";
 
 export type SendCareMessageInput = {
   callerUserId: string;
@@ -35,9 +34,9 @@ export function sanitizePlainText(input: string): string {
 
 /**
  * Sends a secure plain text message within an active care conversation.
- * Enforces centralized active relationship authorization (revoked parents are
- * blocked even if previously participating), blocks READ_ONLY writes, and
- * dispatches generic notifications only to authorized recipients.
+ * Enforces caller membership, active persona, and active parent link INSIDE
+ * the write transaction (serialized with concurrent parent-link revocation via
+ * pg_advisory_xact_lock) so no message can ever persist after revocation commits.
  */
 export async function sendCareMessage(
   input: SendCareMessageInput,
@@ -47,31 +46,102 @@ export async function sendCareMessage(
     return { kind: "invalid_content" };
   }
 
-  // 1. Check conversation existence
-  const [conversation] = await db
-    .select()
-    .from(careConversation)
-    .where(eq(careConversation.id, input.conversationId))
-    .limit(1);
+  let notifyQueue: Array<{ recipientUserId: string; href: string }> = [];
 
-  if (!conversation) {
-    return { kind: "not_found" };
-  }
+  const txResult = await db.transaction(async (tx): Promise<SendCareMessageResult> => {
+    const [conversation] = await tx
+      .select()
+      .from(careConversation)
+      .where(eq(careConversation.id, input.conversationId))
+      .limit(1);
 
-  // 2. Centralized relationship + persona check BEFORE disclosing conversation status
-  const access = await resolveCareConversationAccess(input.callerUserId, input.conversationId);
-  if (!access.allowed) {
-    return { kind: "forbidden" };
-  }
+    if (!conversation) {
+      return { kind: "not_found" };
+    }
 
-  if (conversation.status === "READ_ONLY") {
-    return { kind: "conversation_read_only" };
-  }
+    const [participant] = await tx
+      .select({
+        role: careConversationParticipant.role,
+      })
+      .from(careConversationParticipant)
+      .where(
+        and(
+          eq(careConversationParticipant.conversationId, input.conversationId),
+          eq(careConversationParticipant.userId, input.callerUserId),
+        ),
+      )
+      .limit(1);
 
-  const now = new Date();
+    if (!participant) {
+      return { kind: "forbidden" };
+    }
 
-  return db.transaction(async (tx) => {
-    // 3. Insert message
+    if (participant.role === "PARENT") {
+      // Serialize with concurrent revokeParentStudentLink / respondToParentLinkInvitation
+      await acquireFamilyPairLock(tx, input.callerUserId, conversation.studentUserId);
+
+      const [parentPersona] = await tx
+        .select({ id: personaMembership.id })
+        .from(personaMembership)
+        .where(
+          and(
+            eq(personaMembership.userId, input.callerUserId),
+            eq(personaMembership.persona, "PARENT"),
+            eq(personaMembership.status, "ACTIVE"),
+          ),
+        )
+        .limit(1);
+
+      const [activeLink] = await tx
+        .select({ id: parentStudentLink.id })
+        .from(parentStudentLink)
+        .where(
+          and(
+            eq(parentStudentLink.parentUserId, input.callerUserId),
+            eq(parentStudentLink.studentUserId, conversation.studentUserId),
+            eq(parentStudentLink.status, "ACTIVE"),
+          ),
+        )
+        .limit(1);
+
+      if (!parentPersona || !activeLink) {
+        return { kind: "forbidden" };
+      }
+    } else if (participant.role === "SPECIALIST") {
+      const [specPersona] = await tx
+        .select({ id: personaMembership.id })
+        .from(personaMembership)
+        .where(
+          and(
+            eq(personaMembership.userId, input.callerUserId),
+            eq(personaMembership.persona, "SPECIALIST"),
+            eq(personaMembership.status, "ACTIVE"),
+          ),
+        )
+        .limit(1);
+
+      if (!specPersona || conversation.specialistUserId !== input.callerUserId) {
+        return { kind: "forbidden" };
+      }
+    } else {
+      return { kind: "forbidden" };
+    }
+
+    // Re-read conversation status cleanly inside tx before writing
+    const [freshConv] = await tx
+      .select({ status: careConversation.status, studentUserId: careConversation.studentUserId })
+      .from(careConversation)
+      .where(eq(careConversation.id, input.conversationId))
+      .limit(1);
+
+    if (!freshConv) {
+      return { kind: "not_found" };
+    }
+    if (freshConv.status === "READ_ONLY") {
+      return { kind: "conversation_read_only" };
+    }
+
+    const now = new Date();
     const [created] = await tx
       .insert(careMessage)
       .values({
@@ -85,7 +155,6 @@ export async function sendCareMessage(
       })
       .returning();
 
-    // 4. Update conversation last_message_at
     await tx
       .update(careConversation)
       .set({
@@ -94,7 +163,6 @@ export async function sendCareMessage(
       })
       .where(eq(careConversation.id, input.conversationId));
 
-    // 5. Update sender's last_read_at
     await tx
       .update(careConversationParticipant)
       .set({ lastReadAt: now })
@@ -105,7 +173,7 @@ export async function sendCareMessage(
         ),
       );
 
-    // 6. Find recipient participants and dispatch generic notifications only to active links
+    // Filter eligible notification recipients inside the same transaction
     const otherParticipants = await tx
       .select({
         userId: careConversationParticipant.userId,
@@ -120,32 +188,47 @@ export async function sendCareMessage(
         ),
       );
 
+    const stagedNotifications: Array<{ recipientUserId: string; href: string }> = [];
     for (const recipient of otherParticipants) {
       if (recipient.mutedAt) continue;
-      if (
-        recipient.role === "PARENT" &&
-        !(await canParentAccessStudent(recipient.userId, conversation.studentUserId))
-      ) {
-        continue;
+      if (recipient.role === "PARENT") {
+        const [activeParentPersona] = await tx
+          .select({ id: personaMembership.id })
+          .from(personaMembership)
+          .where(
+            and(
+              eq(personaMembership.userId, recipient.userId),
+              eq(personaMembership.persona, "PARENT"),
+              eq(personaMembership.status, "ACTIVE"),
+            ),
+          )
+          .limit(1);
+        const [activeRecipientLink] = await tx
+          .select({ id: parentStudentLink.id })
+          .from(parentStudentLink)
+          .where(
+            and(
+              eq(parentStudentLink.parentUserId, recipient.userId),
+              eq(parentStudentLink.studentUserId, freshConv.studentUserId),
+              eq(parentStudentLink.status, "ACTIVE"),
+            ),
+          )
+          .limit(1);
+        if (!activeParentPersona || !activeRecipientLink) {
+          continue;
+        }
       }
 
-      const destHref =
-        recipient.role === "SPECIALIST"
-          ? `/specialist/messages/${input.conversationId}`
-          : `/parent/messages/${input.conversationId}`;
-
-      await dispatchCareNotification({
+      stagedNotifications.push({
         recipientUserId: recipient.userId,
-        type: "CARE_MESSAGE_RECEIVED",
-        titleFr: "Nouveau message de suivi",
-        titleAr: "رسالة متابعة جديدة",
-        bodyFr: "Vous avez reçu un nouveau message dans votre espace de suivi.",
-        bodyAr: "لقد تلقيتم رسالة جديدة في مساحة المتابعة والرعاية.",
-        href: destHref,
+        href:
+          recipient.role === "SPECIALIST"
+            ? `/specialist/messages/${input.conversationId}`
+            : `/parent/messages/${input.conversationId}`,
       });
     }
+    notifyQueue = stagedNotifications;
 
-    // 7. Audit log (never log content or child name)
     await tx.insert(auditLogs).values({
       actorUserId: input.callerUserId,
       action: "care.message.send",
@@ -158,6 +241,26 @@ export async function sendCareMessage(
 
     return { kind: "ok", messageId: created.id };
   });
+
+  if (txResult.kind === "ok" && notifyQueue.length > 0) {
+    for (const item of notifyQueue) {
+      try {
+        await dispatchCareNotification({
+          recipientUserId: item.recipientUserId,
+          type: "CARE_MESSAGE_RECEIVED",
+          titleFr: "Nouveau message de suivi",
+          titleAr: "رسالة متابعة جديدة",
+          bodyFr: "Vous avez reçu un nouveau message dans votre espace de suivi.",
+          bodyAr: "لقد تلقيتم رسالة جديدة في مساحة المتابعة والرعاية.",
+          href: item.href,
+        });
+      } catch {
+        // Non-blocking notification failure never breaks persisted message
+      }
+    }
+  }
+
+  return txResult;
 }
 
 /**

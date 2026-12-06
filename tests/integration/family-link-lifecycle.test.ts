@@ -214,11 +214,16 @@ test("existing student link requires student approval, suppresses disclosure unt
       assert.equal(await canParentAccessStudent(parent.userId, student.userId), false);
       assert.equal((await getLinkedStudentsForParent(parent.userId)).length, 0);
 
-      // Parent sees non-disclosing PENDING_VERIFICATION state (no student name leaked!)
+      // Parent sees non-disclosing PENDING_VERIFICATION states identically for BOTH matched & unmatched requests (zero account enumeration)
       const pendingStates = await getParentNonActiveLinkStates(parent.userId);
-      assert.equal(pendingStates.length, 1);
-      assert.equal(pendingStates[0].state, "PENDING_VERIFICATION");
-      assert.equal(pendingStates[0].maskedTarget, maskEmailTarget(student.email));
+      assert.equal(pendingStates.length, 2);
+      const matchedState = pendingStates.find((s) => s.maskedTarget === maskEmailTarget(student.email));
+      const unmatchedState = pendingStates.find((s) => s.maskedTarget === maskEmailTarget("nobody-anywhere-999@example.test"));
+      assert.ok(matchedState && unmatchedState);
+      assert.equal(matchedState.state, "PENDING_VERIFICATION");
+      assert.equal(unmatchedState.state, "PENDING_VERIFICATION");
+      assert.deepEqual(Object.keys(matchedState).sort(), Object.keys(unmatchedState).sort());
+      assert.ok(matchedState.invitationId && unmatchedState.invitationId);
 
       // Replay while PENDING deduplicates rather than spawning duplicate invitations
       const replayReq = await requestExistingStudentLink({
@@ -231,29 +236,27 @@ test("existing student link requires student approval, suppresses disclosure unt
       assert.equal(replayReq.replayed, true);
 
       const { rows: invRows } = await client.query(
-        `select id, intended_approver_user_id from parent_link_invitation where parent_user_id = $1 and status = 'PENDING'`,
-        [parent.userId],
+        `select id, intended_approver_user_id from parent_link_invitation where parent_user_id = $1 and student_user_id = $2 and status = 'PENDING'`,
+        [parent.userId, student.userId],
       );
       assert.equal(invRows.length, 1);
       const invitationId = invRows[0].id as string;
       assert.equal(invRows[0].intended_approver_user_id, student.userId);
 
-      // Extract token ONLY from intended student's non-disclosing alert URL to test wrong-token rejection
+      // Notification href must NEVER contain a raw token or ?familyToken=
       const { rows: notifs } = await client.query(
         `select href from notifications where user_id = $1 order by created_at desc limit 1`,
         [student.userId],
       );
       assert.equal(notifs.length, 1);
-      const hrefUrl = new URL(String(notifs[0].href), "https://anei.local");
-      const rawToken = hrefUrl.searchParams.get("familyToken");
-      assert.ok(rawToken && rawToken.length > 10);
+      assert.equal(String(notifs[0].href), "/dashboard/profil#family-access");
+      assert.equal(String(notifs[0].href).includes("familyToken"), false);
 
       // 4. Another user cannot approve
       const bystanderAttempt = await respondToParentLinkInvitation({
         actorUserId: bystander.userId,
         invitationId,
         decision: "APPROVE",
-        rawToken,
       });
       assert.equal(bystanderAttempt.kind, "forbidden");
 
@@ -262,11 +265,10 @@ test("existing student link requires student approval, suppresses disclosure unt
         actorUserId: parent.userId,
         invitationId,
         decision: "APPROVE",
-        rawToken,
       });
       assert.equal(parentAttempt.kind, "forbidden");
 
-      // Bad token fails cleanly for real student
+      // Bad token still fails cleanly if an explicit token is supplied
       const badTokenAttempt = await respondToParentLinkInvitation({
         actorUserId: student.userId,
         invitationId,
@@ -275,12 +277,11 @@ test("existing student link requires student approval, suppresses disclosure unt
       });
       assert.equal(badTokenAttempt.kind, "invalid_token");
 
-      // 5. Real student approves with valid token -> activates link + grants STUDENT persona
+      // 5. Real recipient approves in-app without needing any raw URL token -> activates link + grants STUDENT persona
       const approved = await respondToParentLinkInvitation({
         actorUserId: student.userId,
         invitationId,
         decision: "APPROVE",
-        rawToken,
       });
       assert.equal(approved.kind, "ok");
 
@@ -297,7 +298,6 @@ test("existing student link requires student approval, suppresses disclosure unt
         actorUserId: student.userId,
         invitationId,
         decision: "APPROVE",
-        rawToken,
       });
       assert.equal(replayApprove.kind, "already_resolved");
     } finally {
@@ -542,6 +542,209 @@ test("revocation blocks parent reads/writes/downloads/care-requests immediately,
         (await getPresignedCareDocumentDownload(parentB.userId, docRes.id)).kind,
         "forbidden",
       );
+    } finally {
+      await cleanupAll(client, trackedUsers);
+    }
+  });
+});
+
+test("parallel duplicate family-link requests are idempotent for both matched and unmatched targets", async () => {
+  await withClient(async (client) => {
+    const parent = await seedUser(client, "Parent Concurrent", "parent-conc-req");
+    await seedPersona(client, parent.userId, "PARENT");
+    const student = await seedUser(client, "Student Concurrent", "student-conc-req");
+    await seedPersona(client, student.userId, "STUDENT");
+    const trackedUsers: string[] = [parent.userId, student.userId];
+
+    try {
+      const unmatchedEmail = `parallel-unknown-${crypto.randomUUID()}@example.test`;
+
+      const [matchedResults, unmatchedResults] = await Promise.all([
+        Promise.all(
+          Array.from({ length: 6 }, () =>
+            requestExistingStudentLink({
+              parentUserId: parent.userId,
+              parentEmail: parent.email,
+              existingStudentEmail: student.email,
+              relationshipType: "FATHER",
+            }),
+          ),
+        ),
+        Promise.all(
+          Array.from({ length: 6 }, () =>
+            requestExistingStudentLink({
+              parentUserId: parent.userId,
+              parentEmail: parent.email,
+              existingStudentEmail: unmatchedEmail,
+              relationshipType: "MOTHER",
+            }),
+          ),
+        ),
+      ]);
+
+      for (const r of matchedResults) assert.equal(r.kind, "accepted_opaque");
+      for (const r of unmatchedResults) assert.equal(r.kind, "accepted_opaque");
+
+      assert.equal(
+        matchedResults.filter((r) => r.kind === "accepted_opaque" && !r.replayed).length,
+        1,
+      );
+      assert.equal(
+        matchedResults.filter((r) => r.kind === "accepted_opaque" && Boolean(r.replayed)).length,
+        5,
+      );
+      assert.equal(
+        unmatchedResults.filter((r) => r.kind === "accepted_opaque" && !r.replayed).length,
+        1,
+      );
+      assert.equal(
+        unmatchedResults.filter((r) => r.kind === "accepted_opaque" && Boolean(r.replayed)).length,
+        5,
+      );
+
+      const { rows: invCountRows } = await client.query<{ cnt: string }>(
+        `select count(*)::text as cnt from parent_link_invitation where parent_user_id = $1 and status = 'PENDING'`,
+        [parent.userId],
+      );
+      assert.equal(invCountRows[0]?.cnt, "2");
+
+      const parentStates = await getParentNonActiveLinkStates(parent.userId);
+      assert.equal(parentStates.length, 2);
+      assert.deepEqual(
+        Object.keys(parentStates[0]!).sort(),
+        Object.keys(parentStates[1]!).sort(),
+      );
+    } finally {
+      await cleanupAll(client, trackedUsers);
+    }
+  });
+});
+
+test("overlapping approval and revocation always serialize cleanly without leaving an active link", async () => {
+  await withClient(async (client) => {
+    const trackedUsers: string[] = [];
+
+    try {
+      for (let trial = 0; trial < 5; trial++) {
+        const parent = await seedUser(client, `Parent Race ${trial}`, `parent-ar-${trial}`);
+        const student = await seedUser(client, `Student Race ${trial}`, `student-ar-${trial}`);
+        await seedPersona(client, parent.userId, "PARENT");
+        await seedPersona(client, student.userId, "STUDENT");
+        trackedUsers.push(parent.userId, student.userId);
+
+        await requestExistingStudentLink({
+          parentUserId: parent.userId,
+          parentEmail: parent.email,
+          existingStudentEmail: student.email,
+          relationshipType: "FATHER",
+        });
+
+        const overview = await getStudentFamilyAccessOverview(student.userId);
+        assert.equal(overview.pendingInvitations.length, 1);
+        const { invitationId, linkId } = overview.pendingInvitations[0]!;
+
+        const [approveRes, revokeRes] = await Promise.all([
+          respondToParentLinkInvitation({
+            actorUserId: student.userId,
+            invitationId,
+            decision: "APPROVE",
+          }),
+          revokeParentStudentLink({
+            actorUserId: student.userId,
+            linkId,
+            isAdmin: false,
+          }),
+        ]);
+
+        assert.equal(revokeRes.kind, "ok");
+        assert.ok(approveRes.kind === "ok" || approveRes.kind === "revoked");
+
+        const { rows: linkRows } = await client.query<{ status: string; verification_status: string }>(
+          `select status, verification_status from parent_student_link where id = $1`,
+          [linkId],
+        );
+        assert.equal(linkRows[0]?.status, "REVOKED");
+        assert.equal(linkRows[0]?.verification_status, "REVOKED");
+        assert.equal(await canParentAccessStudent(parent.userId, student.userId), false);
+      }
+    } finally {
+      await cleanupAll(client, trackedUsers);
+    }
+  });
+});
+
+test("overlapping revocation and care message write enforce permission inside write transaction", async () => {
+  await withClient(async (client) => {
+    const trackedUsers: string[] = [];
+
+    try {
+      for (let trial = 0; trial < 5; trial++) {
+        const parent = await seedUser(client, `Parent MsgRace ${trial}`, `parent-mr-${trial}`);
+        const student = await seedUser(client, `Student MsgRace ${trial}`, `student-mr-${trial}`);
+        const specialist = await seedUser(client, `Spec MsgRace ${trial}`, `spec-mr-${trial}`);
+        await seedPersona(client, parent.userId, "PARENT");
+        await seedPersona(client, student.userId, "STUDENT");
+        await seedPersona(client, specialist.userId, "SPECIALIST");
+        trackedUsers.push(parent.userId, student.userId, specialist.userId);
+
+        const linkId = crypto.randomUUID();
+        await client.query(
+          `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
+           values ($1, $2, $3, 'MOTHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $2, now(), now())`,
+          [linkId, parent.userId, student.userId],
+        );
+
+        const assignmentId = crypto.randomUUID();
+        await client.query(
+          `insert into specialist_student_assignment (id, specialist_user_id, student_user_id, requested_by_user_id, status, consent_accepted_at, consent_version, start_date, created_by, created_at, updated_at)
+           values ($1, $2, $3, $4, 'ACTIVE', now(), 'v1', now(), $4, now(), now())`,
+          [assignmentId, specialist.userId, student.userId, parent.userId],
+        );
+
+        const convId = crypto.randomUUID();
+        await client.query(
+          `insert into care_conversation (id, specialist_user_id, student_user_id, care_relationship_id, status, created_at, updated_at)
+           values ($1, $2, $3, $4, 'OPEN', now(), now())`,
+          [convId, specialist.userId, student.userId, assignmentId],
+        );
+        await client.query(
+          `insert into care_conversation_participant (id, conversation_id, user_id, role, created_at)
+           values ($1, $2, $3, 'SPECIALIST', now()), ($4, $2, $5, 'PARENT', now())`,
+          [crypto.randomUUID(), convId, specialist.userId, crypto.randomUUID(), parent.userId],
+        );
+
+        const [revokeRes, msgRes] = await Promise.all([
+          revokeParentStudentLink({
+            actorUserId: student.userId,
+            linkId,
+            isAdmin: false,
+          }),
+          sendCareMessage({
+            callerUserId: parent.userId,
+            conversationId: convId,
+            content: `Concurrent message trial ${trial}`,
+          }),
+        ]);
+
+        assert.equal(revokeRes.kind, "ok");
+        assert.ok(msgRes.kind === "ok" || msgRes.kind === "forbidden");
+
+        if (msgRes.kind === "ok") {
+          const { rows: timestamps } = await client.query<{ ok: boolean }>(
+            `select (select created_at from care_message where id = $1) <= (select revoked_at from parent_student_link where id = $2) as ok`,
+            [msgRes.messageId, linkId],
+          );
+          assert.equal(timestamps[0]?.ok, true, "persisted message timestamp must never post-date link revocation");
+        }
+
+        // Subsequent message strictly rejected
+        const afterRevoke = await sendCareMessage({
+          callerUserId: parent.userId,
+          conversationId: convId,
+          content: "After revocation must fail",
+        });
+        assert.equal(afterRevoke.kind, "forbidden");
+      }
     } finally {
       await cleanupAll(client, trackedUsers);
     }

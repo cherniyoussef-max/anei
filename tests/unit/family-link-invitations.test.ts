@@ -124,3 +124,32 @@ test("care relationships queries no longer bypass revoked parent links via reque
     "getParentCareRequests must never fallback to requestedByUserId when a parent link was revoked",
   );
 });
+
+test("care document download authorizes on every fresh fetch and never returns an external S3 presigned URL directly", async () => {
+  const routeSrc = await readFile("src/app/api/care/documents/[id]/download/route.ts", "utf8");
+  const serviceSrc = await readFile("src/server/services/care-notes-documents.ts", "utf8");
+
+  assert.equal(routeSrc.includes("getFreshSession()"), true);
+  assert.equal(routeSrc.includes("authorizeCareDocumentDownload("), true);
+  assert.equal(routeSrc.includes("getPrivateObjectBytes("), true);
+  assert.equal(routeSrc.includes("private, no-store"), true);
+
+  assert.equal(serviceSrc.includes("authorizeCareDocumentDownload("), true);
+  assert.equal(serviceSrc.includes("/api/care/documents/${authResult.document.id}/download?raw=1"), true);
+  assert.equal(serviceSrc.includes("signedDownloadUrl("), false);
+});
+
+test("persisted notifications never store raw tokens and sendCareMessage serializes inside db.transaction", async () => {
+  const relService = await readFile("src/server/services/relationships.ts", "utf8");
+  const careMsgService = await readFile("src/server/services/care-messaging.ts", "utf8");
+  const relQueries = await readFile("src/server/queries/relationships.ts", "utf8");
+
+  assert.equal(relService.includes("familyToken="), false, "persisted notification links must never embed raw tokens");
+  assert.equal(relService.includes("/dashboard/profil#family-access"), true);
+  assert.equal(relService.includes("acquireFamilyPairLock"), true);
+  assert.equal(relService.includes("acquireFamilyRequestLock"), true);
+
+  assert.equal(careMsgService.includes("acquireFamilyPairLock(tx"), true);
+  assert.equal(relQueries.includes("requestId:"), true);
+  assert.equal(relQueries.includes("unmatchedInvites"), true);
+});

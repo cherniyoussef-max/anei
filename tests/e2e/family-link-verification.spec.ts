@@ -2,11 +2,42 @@ import "dotenv/config";
 import crypto from "node:crypto";
 import path from "node:path";
 import { mkdirSync } from "node:fs";
+import {
+  CreateBucketCommand,
+  DeleteObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { hashPassword } from "better-auth/crypto";
 import { Client } from "pg";
 
 const VIEWPORT_WIDTHS = [375, 768, 1024, 1280, 1440] as const;
+
+function createIsolatedS3Client() {
+  const endpoint = process.env.STORAGE_ENDPOINT || "http://127.0.0.1:9000";
+  const region = process.env.STORAGE_REGION || "us-east-1";
+  const bucket = process.env.STORAGE_BUCKET;
+  const accessKeyId = process.env.STORAGE_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.STORAGE_SECRET_ACCESS_KEY;
+  if (
+    process.env.STORAGE_PROVIDER !== "s3-compatible" ||
+    !bucket ||
+    !accessKeyId ||
+    !secretAccessKey
+  ) {
+    throw new Error(
+      "Isolated object storage env (STORAGE_PROVIDER=s3-compatible, STORAGE_BUCKET, STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY) is required for Phase 01 E2E",
+    );
+  }
+  const client = new S3Client({
+    region,
+    endpoint,
+    forcePathStyle: process.env.STORAGE_FORCE_PATH_STYLE !== "false",
+    credentials: { accessKeyId, secretAccessKey },
+  });
+  return { client, bucket };
+}
 
 function getDbConnectionString(): string {
   const conn = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
@@ -195,7 +226,7 @@ test("Phase 01 E2E: real-HTTP family approval, anti-enumeration, immediate revoc
     createdUserIds.push(parentId, guardian2Id, studentId, bystanderId, specialistId);
 
     // Seed verified second guardian link + active specialist care relationship + conversation + shared note/doc
-    const { convId, docId } = await withDb(async (client) => {
+    const seededCare = await withDb(async (client) => {
       const guardian2LinkId = crypto.randomUUID();
       await client.query(
         `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
@@ -237,14 +268,33 @@ test("Phase 01 E2E: real-HTTP family approval, anti-enumeration, immediate revoc
       );
 
       const documentId = crypto.randomUUID();
-      await client.query(
-        `insert into care_document (id, assignment_id, student_id, uploaded_by_user_id, file_name, object_key, mime_type, size_bytes, title, document_type, visibility, created_at)
-         values ($1, $2, $3, $4, 'bilan-e2e.pdf', $5, 'application/pdf', 1024, 'Bilan E2E', 'ASSESSMENT', 'SHARED', now())`,
-        [documentId, assignmentId, studentId, specialistId, `care/${studentId}/bilan-${suffix}.pdf`],
+      const docObjectKey = `care/${studentId}/bilan-${suffix}.pdf`;
+      const pdfBytes = Buffer.from(`%PDF-1.4\n% ANEI Phase 01 Verified Object Bytes ${suffix}\n`, "utf8");
+      const { client: s3, bucket } = createIsolatedS3Client();
+      try {
+        await s3.send(new CreateBucketCommand({ Bucket: bucket }));
+      } catch {
+        // Bucket already exists in isolated local storage
+      }
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: docObjectKey,
+          Body: pdfBytes,
+          ContentType: "application/pdf",
+        }),
       );
 
-      return { convId: conversationId, docId: documentId };
+      await client.query(
+        `insert into care_document (id, assignment_id, student_id, uploaded_by_user_id, file_name, object_key, mime_type, size_bytes, title, document_type, visibility, created_at)
+         values ($1, $2, $3, $4, 'bilan-e2e.pdf', $5, 'application/pdf', $6, 'Bilan E2E', 'ASSESSMENT', 'SHARED', now())`,
+        [documentId, assignmentId, studentId, specialistId, docObjectKey, pdfBytes.length],
+      );
+
+      return { convId: conversationId, docId: documentId, docObjectKey, expectedDocBytes: pdfBytes };
     });
+
+    const { convId, docId, docObjectKey, expectedDocBytes } = seededCare;
 
     // 1. Parent UI: check FR responsive widths, create new managed child, and request existing student
     const parentPage = await parentCtx.newPage();
@@ -294,7 +344,15 @@ test("Phase 01 E2E: real-HTTP family approval, anti-enumeration, immediate revoc
     await expect(parentPage.getByText("في انتظار الموافقة")).toBeVisible();
     await maybeCapture(parentPage, "parent_pending_ar_1440.png");
 
-    // Real HTTP checks while PENDING: zero child data & zero access
+    // Also submit an unmatched unknown email and verify identical parent-visible state before consent
+    const unmatchedEmail = `unknown-e2e-${suffix}@example.test`;
+    const unmatchedResp = await parentCtx.request.post(`${origin}/api/parent/children`, {
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      data: { mode: "existing", existingStudentEmail: unmatchedEmail, relationshipType: "FATHER" },
+    });
+    expect(unmatchedResp.status()).toBe(202);
+
+    // Real HTTP checks while PENDING: zero child data & equivalent matched vs unmatched states
     const pendingListRes = await parentCtx.request.get(`${origin}/api/parent/children`);
     expect(pendingListRes.status()).toBe(200);
     const pendingListJson = (await pendingListRes.json()) as {
@@ -304,10 +362,27 @@ test("Phase 01 E2E: real-HTTP family approval, anti-enumeration, immediate revoc
     expect(pendingListJson.activeLinks.some((a) => a.student.id === studentId)).toBe(false);
     expect(pendingListJson.nonActiveLinks.some((n) => "studentName" in n || "studentEmail" in n)).toBe(false);
 
+    const matchedPending = pendingListJson.nonActiveLinks.find((n) => n.maskedTarget === `st***@example.test`);
+    const unmatchedPending = pendingListJson.nonActiveLinks.find((n) => n.maskedTarget === `un***@example.test`);
+    expect(matchedPending && unmatchedPending).toBeTruthy();
+    expect(matchedPending!.state).toBe("PENDING_VERIFICATION");
+    expect(unmatchedPending!.state).toBe("PENDING_VERIFICATION");
+    expect(Object.keys(matchedPending!).sort()).toEqual(Object.keys(unmatchedPending!).sort());
+    expect(typeof matchedPending!.invitationId).toBe("string");
+    expect(typeof unmatchedPending!.invitationId).toBe("string");
+
+    // Cancel unmatched request via real HTTP cleanly (proves unmatched cancel path works identically)
+    const cancelUnmatchedRes = await parentCtx.request.post(
+      `${origin}/api/parent/children/invitations/${String(unmatchedPending!.invitationId)}/cancel`,
+      { headers: { Origin: origin } },
+    );
+    expect(cancelUnmatchedRes.status()).toBe(200);
+
     expect((await parentCtx.request.get(`${origin}/api/care/children/${studentId}/care-team`)).status()).toBe(404);
     expect((await parentCtx.request.get(`${origin}/api/care/children/${studentId}/notes`)).status()).toBe(404);
     expect((await parentCtx.request.get(`${origin}/api/care/children/${studentId}/documents`)).status()).toBe(404);
     expect((await parentCtx.request.get(`${origin}/api/care/documents/${docId}/download`)).status()).toBe(403);
+    expect((await parentCtx.request.get(`${origin}/api/care/documents/${docId}/download?raw=1`)).status()).toBe(403);
 
     // Self-link & deduplicated retry checks via HTTP
     const selfRes = await parentCtx.request.post(`${origin}/api/parent/children`, {
@@ -323,8 +398,8 @@ test("Phase 01 E2E: real-HTTP family approval, anti-enumeration, immediate revoc
     expect(retryPendingRes.status()).toBe(202);
     expect(((await retryPendingRes.json()) as { replayed?: boolean }).replayed).toBe(true);
 
-    // Check DB: student has NO STUDENT persona before approval
-    const { prePersonas, invitationId } = await withDb(async (client) => {
+    // Check DB: student has NO STUDENT persona before approval & persisted notification holds NO raw token
+    const { prePersonas, invitationId, notifHref } = await withDb(async (client) => {
       const pRows = await client.query(
         `select persona from persona_membership where user_id = $1`,
         [studentId],
@@ -333,10 +408,17 @@ test("Phase 01 E2E: real-HTTP family approval, anti-enumeration, immediate revoc
         `select id from parent_link_invitation where parent_user_id = $1 and student_user_id = $2 and status = 'PENDING'`,
         [parentId, studentId],
       );
+      const nRows = await client.query<{ href: string }>(
+        `select href from notifications where user_id = $1 order by created_at desc limit 1`,
+        [studentId],
+      );
       expect(iRows.rowCount).toBe(1);
-      return { prePersonas: pRows.rowCount, invitationId: iRows.rows[0].id };
+      expect(nRows.rowCount).toBe(1);
+      return { prePersonas: pRows.rowCount, invitationId: iRows.rows[0].id, notifHref: nRows.rows[0].href };
     });
     expect(prePersonas).toBe(0);
+    expect(notifHref).toBe("/dashboard/profil#family-access");
+    expect(notifHref.includes("familyToken")).toBe(false);
 
     // 2. Bystander cannot approve another student's invitation
     const bystanderApprove = await bystanderCtx.request.post(
@@ -402,10 +484,20 @@ test("Phase 01 E2E: real-HTTP family approval, anti-enumeration, immediate revoc
     });
     expect(postPersonaCount).toBe(1);
 
-    // 4. Parent now has full active access & opens /fr/parent/messages/[convId]
+    // 4. Parent now has full active access, fetches previously issued downloadUrl & verifies actual bytes from MinIO
     expect((await parentCtx.request.get(`${origin}/api/care/children/${studentId}/care-team`)).status()).toBe(200);
     expect((await parentCtx.request.get(`${origin}/api/care/children/${studentId}/notes`)).status()).toBe(200);
-    expect((await parentCtx.request.get(`${origin}/api/care/documents/${docId}/download`)).status()).toBe(200);
+    const parentDlMetaRes = await parentCtx.request.get(`${origin}/api/care/documents/${docId}/download`);
+    expect(parentDlMetaRes.status()).toBe(200);
+    expect(parentDlMetaRes.headers()["cache-control"]).toContain("no-store");
+    const parentDlMeta = (await parentDlMetaRes.json()) as { downloadUrl: string };
+    const previouslyIssuedDownloadUrl = parentDlMeta.downloadUrl;
+    expect(previouslyIssuedDownloadUrl).toBe(`/api/care/documents/${docId}/download?raw=1`);
+
+    const parentBytesRes = await parentCtx.request.get(`${origin}${previouslyIssuedDownloadUrl}`);
+    expect(parentBytesRes.status()).toBe(200);
+    expect(parentBytesRes.headers()["cache-control"]).toContain("no-store");
+    expect(Buffer.from(await parentBytesRes.body()).equals(expectedDocBytes)).toBe(true);
 
     const openParentMsgPage = await parentCtx.newPage();
     await openParentMsgPage.setViewportSize({ width: 1280, height: 850 });
@@ -443,7 +535,7 @@ test("Phase 01 E2E: real-HTTP family approval, anti-enumeration, immediate revoc
     const revokeResp = await revokeRespPromise;
     expect(revokeResp.status()).toBe(200);
 
-    // 6. Immediate cut-off on ALREADY-OPEN parent page + API reads/writes/downloads
+    // 6. Immediate cut-off on ALREADY-OPEN parent page + API reads/writes/downloads (including previously issued downloadUrl)
     const staleSend = await openParentMsgPage.evaluate(async (cid) => {
       const r = await fetch(`/api/care/conversations/${cid}/messages`, {
         method: "POST",
@@ -468,6 +560,11 @@ test("Phase 01 E2E: real-HTTP family approval, anti-enumeration, immediate revoc
     expect((await parentCtx.request.get(`${origin}/api/care/children/${studentId}/documents`)).status()).toBe(404);
     expect((await parentCtx.request.get(`${origin}/api/care/documents/${docId}/download`)).status()).toBe(403);
 
+    // Previously issued download action URL is ALSO immediately denied (no stale presigned S3 URL bypass)
+    const staleIssuedDownloadRes = await parentCtx.request.get(`${origin}${previouslyIssuedDownloadUrl}`);
+    expect(staleIssuedDownloadRes.status()).toBe(403);
+    expect(staleIssuedDownloadRes.headers()["cache-control"]).toContain("no-store");
+
     // Retrying REVOKED link cannot restore access
     const retryRevoked = await parentCtx.request.post(`${origin}/api/parent/children`, {
       headers: { Origin: origin, "Content-Type": "application/json" },
@@ -485,13 +582,27 @@ test("Phase 01 E2E: real-HTTP family approval, anti-enumeration, immediate revoc
     await expect(parentPage.getByText("Accès retiré")).toBeVisible();
     await expect(parentPage.getByText("Sami Apprenant")).toHaveCount(0);
 
-    // 7. Second guardian & specialist retain continuous access & clinical history
+    // 7. Second guardian & specialist retain continuous access, actual MinIO bytes, & clinical history
     const g2NotesRes = await guardian2Ctx.request.get(`${origin}/api/care/children/${studentId}/notes`);
     expect(g2NotesRes.status()).toBe(200);
+    const g2DlMetaRes = await guardian2Ctx.request.get(`${origin}/api/care/documents/${docId}/download`);
+    expect(g2DlMetaRes.status()).toBe(200);
+    const g2DlMeta = (await g2DlMetaRes.json()) as { downloadUrl: string };
+    const g2BytesRes = await guardian2Ctx.request.get(`${origin}${g2DlMeta.downloadUrl}`);
+    expect(g2BytesRes.status()).toBe(200);
+    expect(Buffer.from(await g2BytesRes.body()).equals(expectedDocBytes)).toBe(true);
+
     const g2MsgsRes = await guardian2Ctx.request.get(`${origin}/api/care/conversations/${convId}/messages`);
     expect(g2MsgsRes.status()).toBe(200);
     const specMsgsRes = await specialistCtx.request.get(`${origin}/api/care/conversations/${convId}/messages`);
     expect(specMsgsRes.status()).toBe(200);
+
+    try {
+      const { client: s3, bucket } = createIsolatedS3Client();
+      await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: docObjectKey }));
+    } catch {
+      // Ignore cleanup errors on tear down
+    }
   } finally {
     await parentCtx.close().catch(() => undefined);
     await guardian2Ctx.close().catch(() => undefined);

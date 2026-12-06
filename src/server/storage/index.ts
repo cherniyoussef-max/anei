@@ -70,6 +70,38 @@ export async function signedMediaUrl(objectKey: string) {
     { expiresIn: env.STORAGE_MEDIA_URL_TTL_SECONDS },
   );
 }
+
+/**
+ * Fetches actual private object bytes from configured S3-compatible storage
+ * inside a server-side authorized route handler so authorization checks cannot
+ * be bypassed by previously issued URLs after access revocation.
+ */
+export async function getPrivateObjectBytes(
+  objectKey: string,
+): Promise<{ bytes: Uint8Array; contentType?: string } | null> {
+  assertPrivateObjectKey(objectKey);
+  try {
+    const res = await client().send(
+      new GetObjectCommand({
+        Bucket: env.STORAGE_BUCKET!,
+        Key: objectKey,
+      }),
+    );
+    if (!res.Body) return null;
+    const bytes = await res.Body.transformToByteArray();
+    return {
+      bytes,
+      contentType: res.ContentType,
+    };
+  } catch (err: unknown) {
+    const status = (err as { $metadata?: { httpStatusCode?: number }; name?: string })?.$metadata?.httpStatusCode;
+    const name = (err as { name?: string })?.name;
+    if (status === 404 || name === "NoSuchKey" || name === "NotFound") {
+      return null;
+    }
+    throw err;
+  }
+}
 function maxUploadSizeForContentType(contentType: string): number {
   if (contentType === "video/mp4") return 500 * 1024 * 1024; // 500 MB
   if (contentType === "application/pdf") return 100 * 1024 * 1024; // 100 MB for educational manuals & slide decks

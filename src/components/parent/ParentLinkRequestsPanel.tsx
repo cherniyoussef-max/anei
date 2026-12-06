@@ -187,7 +187,7 @@ export function ParentLinkRequestsPanel({
           const isCancelling = busyId === item.invitationId;
           return (
             <li
-              key={item.linkId}
+              key={item.requestId}
               className="rounded-xl border border-[#DFE5EE] bg-[#F6F8FB]/60 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
             >
               <div className="space-y-1.5 min-w-0">
