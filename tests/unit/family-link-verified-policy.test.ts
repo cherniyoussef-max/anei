@@ -107,6 +107,8 @@ test("Phase 03 migration 0065 and queries preserve legacy AVS/appointments while
   const migration65 = await readFile("drizzle/0065_family_child_data_verified_policy.sql", "utf8");
   assert.equal(migration65.includes('"avs_student_assignment"'), true);
   assert.equal(migration65.includes('"appointment"'), true);
+  assert.equal(migration65.includes('"legacy_student_user_id"'), true);
+  assert.equal(migration65.includes('"appointment_legacy_student_check"'), true);
   assert.equal(migration65.includes('_anei_rollback_0065_avs_classification'), true);
   assert.equal(migration65.includes('_anei_rollback_0065_appt_classification'), true);
   assert.equal(migration65.includes("WHERE NOT EXISTS"), true);
@@ -117,14 +119,23 @@ test("Phase 03 migration 0065 and queries preserve legacy AVS/appointments while
   );
   assert.equal(rollback65.includes("_anei_rollback_0065_avs_classification"), true);
   assert.equal(rollback65.includes("_anei_rollback_0065_appt_classification"), true);
+  assert.equal(rollback65.includes("legacy_student_user_id"), true);
 
   const appointmentsQuery = await readFile("src/server/queries/appointments.ts", "utf8");
   assert.equal(appointmentsQuery.includes("eq(appointment.requiresVerifiedParent, false)"), true);
+  assert.equal(appointmentsQuery.includes("eq(appointment.legacyStudentUserId, studentUserId)"), true);
   assert.equal(appointmentsQuery.includes("getNextAppointmentForParentStudent"), true);
 
   const careTeamQuery = await readFile("src/server/queries/care-notes-documents.ts", "utf8");
   assert.equal(careTeamQuery.includes("eq(avsStudentAssignment.requiresVerifiedParent, false)"), true);
   assert.equal(careTeamQuery.includes("eq(appointment.requiresVerifiedParent, false)"), true);
+  assert.equal(careTeamQuery.includes("eq(appointment.legacyStudentUserId, studentId)"), true);
+
+  const crmSvc = await readFile("src/server/services/crm.ts", "utf8");
+  assert.equal(crmSvc.includes("legacyStudentUserId: null"), true);
+
+  const inviteSvc = await readFile("src/server/services/account-invitations.ts", "utf8");
+  assert.equal(inviteSvc.includes("legacyStudentUserId: null"), true);
 
   const parentPage = await readFile("src/app/[locale]/(site)/parent/page.tsx", "utf8");
   assert.equal(parentPage.includes("includeVerifiedOnly: isVerifiedParentLinkVerificationStatus"), true);

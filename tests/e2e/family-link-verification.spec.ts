@@ -1233,7 +1233,7 @@ test("Phase 02 E2E policy: LEGACY_UNREVIEWED keeps existing care reads/docs/mess
   }
 });
 
-test("Phase 03 E2E: preserves pre-cutover AVS & appointments for LEGACY_UNREVIEWED while blocking new AVS & new student appointments on /parent, /parent/enfants, and care-team API", async ({
+test("Phase 03 E2E: preserves child-bound pre-cutover AVS & appointments (with meetingUrl) for LEGACY_UNREVIEWED while blocking unlinked, reassigned, and new appointments across /parent, /parent/enfants, and care-team API", async ({
   browser,
   baseURL,
 }) => {
@@ -1245,12 +1245,16 @@ test("Phase 03 E2E: preserves pre-cutover AVS & appointments for LEGACY_UNREVIEW
   const legacyParentCtx = await browser.newContext();
   const verifiedParentCtx = await browser.newContext();
   const childCtx = await browser.newContext();
+  const otherChildCtx = await browser.newContext();
   const oldAvsCtx = await browser.newContext();
   const newAvsCtx = await browser.newContext();
   const oldApptAssigneeCtx = await browser.newContext();
   const newApptAssigneeCtx = await browser.newContext();
+  const unlinkedAssigneeCtx = await browser.newContext();
+  const reassignedAssigneeCtx = await browser.newContext();
 
   const createdUserIds: string[] = [];
+  const createdOrgIds: string[] = [];
   let orgId = "";
 
   try {
@@ -1269,6 +1273,12 @@ test("Phase 03 E2E: preserves pre-cutover AVS & appointments for LEGACY_UNREVIEW
     const childId = await signUpAndSeedUser(childCtx, origin, {
       name: `Lina Eleve ${suffix}`,
       email: `p3-child-${suffix}@example.test`,
+      password,
+      persona: "STUDENT",
+    });
+    const otherChildId = await signUpAndSeedUser(otherChildCtx, origin, {
+      name: `Sami Autre ${suffix}`,
+      email: `p3-other-${suffix}@example.test`,
       password,
       persona: "STUDENT",
     });
@@ -1296,34 +1306,81 @@ test("Phase 03 E2E: preserves pre-cutover AVS & appointments for LEGACY_UNREVIEW
       password,
       persona: "SPECIALIST",
     });
+    const unlinkedSpecId = await signUpAndSeedUser(unlinkedAssigneeCtx, origin, {
+      name: `Dr UnlinkedSpec ${suffix}`,
+      email: `p3-uspec-${suffix}@example.test`,
+      password,
+      persona: "SPECIALIST",
+    });
+    const reassignedSpecId = await signUpAndSeedUser(reassignedAssigneeCtx, origin, {
+      name: `Dr ReassignedSpec ${suffix}`,
+      email: `p3-rspec-${suffix}@example.test`,
+      password,
+      persona: "SPECIALIST",
+    });
 
     createdUserIds.push(
       legacyParentId,
       verifiedParentId,
       childId,
+      otherChildId,
       oldAvsId,
       newAvsId,
       oldSpecId,
       newSpecId,
+      unlinkedSpecId,
+      reassignedSpecId,
     );
 
     orgId = crypto.randomUUID();
+    const orgUnlinkedId = crypto.randomUUID();
+    const orgReassignedId = crypto.randomUUID();
+    createdOrgIds.push(orgId, orgUnlinkedId, orgReassignedId);
     const contactId = crypto.randomUUID();
+    const unlinkedContactId = crypto.randomUUID();
+    const reassignedContactId = crypto.randomUUID();
     const oldAvsAssignId = crypto.randomUUID();
     const newAvsAssignId = crypto.randomUUID();
+    const oldSpecAssignId = crypto.randomUUID();
+    const unlinkedSpecAssignId = crypto.randomUUID();
+    const reassignedSpecAssignId = crypto.randomUUID();
+    const newSpecAssignId = crypto.randomUUID();
     const oldApptId = crypto.randomUUID();
+    const unlinkedApptId = crypto.randomUUID();
+    const reassignedApptId = crypto.randomUUID();
     const newApptId = crypto.randomUUID();
+
+    const oldMeetingUrl = `https://meet.jit.si/p3-est-${suffix}`;
+    const unlinkedMeetingUrl = `https://meet.jit.si/p3-unlinked-${suffix}`;
+    const reassignedMeetingUrl = `https://meet.jit.si/p3-reassigned-${suffix}`;
+    const newMeetingUrl = `https://meet.jit.si/p3-new-${suffix}`;
 
     await withDb(async (client) => {
       await client.query(
         `insert into organization (id, name, slug, status, created_at, updated_at)
-         values ($1, $2, $3, 'ACTIVE', now(), now())`,
-        [orgId, `Org Phase 3 ${suffix}`, `p3-e2e-org-${suffix}`],
+         values
+           ($1, $2, $3, 'ACTIVE', now(), now()),
+           ($4, $5, $6, 'ACTIVE', now(), now()),
+           ($7, $8, $9, 'ACTIVE', now(), now())`,
+        [
+          orgId,
+          `Org Phase 3 ${suffix}`,
+          `p3-e2e-org-${suffix}`,
+          orgUnlinkedId,
+          `Org Phase 3 Unlinked ${suffix}`,
+          `p3-e2e-uorg-${suffix}`,
+          orgReassignedId,
+          `Org Phase 3 Reassigned ${suffix}`,
+          `p3-e2e-rorg-${suffix}`,
+        ],
       );
       await client.query(
         `insert into crm_contact (id, organization_id, linked_user_id, first_name, last_name, status, created_by_user_id, created_at, updated_at)
-         values ($1, $2, $3, 'Lina', 'Eleve', 'ACTIVE', $4, now(), now())`,
-        [contactId, orgId, childId, oldSpecId],
+         values
+           ($1, $2, $3, 'Lina', 'Eleve', 'ACTIVE', $4, now(), now()),
+           ($5, $6, null, 'Contact', 'Unlinked', 'ACTIVE', $4, now(), now()),
+           ($7, $8, $9, 'Contact', 'Reassigned', 'ACTIVE', $4, now(), now())`,
+        [contactId, orgId, childId, oldSpecId, unlinkedContactId, orgUnlinkedId, reassignedContactId, orgReassignedId, otherChildId],
       );
       await client.query(
         `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
@@ -1342,63 +1399,161 @@ test("Phase 03 E2E: preserves pre-cutover AVS & appointments for LEGACY_UNREVIEW
         [oldAvsAssignId, oldAvsId, childId, legacyParentId, newAvsAssignId, newAvsId],
       );
 
-      // Established appointment (+2d) with Dr OldSpec and sooner NEW appointment (+1d) with Dr NewSpec
+      // Specialist assignments on childId so care-team API exposes each specialist's nextAppointment + meetingUrl
+      await client.query(
+        `insert into specialist_student_assignment
+           (id, specialist_user_id, student_user_id, requested_by_user_id, status, requires_verified_parent, consent_accepted_at, consent_version, start_date, created_by, created_at, updated_at)
+         values
+           ($1, $2, $3, $4, 'ACTIVE', false, now(), 'v1.0', now(), $4, now(), now()),
+           ($5, $6, $3, $4, 'ACTIVE', false, now(), 'v1.0', now(), $4, now(), now()),
+           ($7, $8, $3, $4, 'ACTIVE', false, now(), 'v1.0', now(), $4, now(), now()),
+           ($9, $10, $3, $11, 'ACTIVE', true, now(), 'v1.0', now(), $11, now(), now())`,
+        [
+          oldSpecAssignId,
+          oldSpecId,
+          childId,
+          legacyParentId,
+          unlinkedSpecAssignId,
+          unlinkedSpecId,
+          reassignedSpecAssignId,
+          reassignedSpecId,
+          newSpecAssignId,
+          newSpecId,
+          verifiedParentId,
+        ],
+      );
+
+      const plus4dStart = new Date(Date.now() + 96 * 60 * 60 * 1000);
+      const plus4dEnd = new Date(plus4dStart.getTime() + 45 * 60 * 1000);
+      const plus3dStart = new Date(Date.now() + 72 * 60 * 60 * 1000);
+      const plus3dEnd = new Date(plus3dStart.getTime() + 45 * 60 * 1000);
       const plus2dStart = new Date(Date.now() + 48 * 60 * 60 * 1000);
       const plus2dEnd = new Date(plus2dStart.getTime() + 45 * 60 * 1000);
       const plus1dStart = new Date(Date.now() + 24 * 60 * 60 * 1000);
       const plus1dEnd = new Date(plus1dStart.getTime() + 45 * 60 * 1000);
 
       await client.query(
-        `insert into appointment (id, organization_id, contact_id, assigned_to_user_id, created_by_user_id, type, start_at, end_at, status, requires_verified_parent, created_at, updated_at)
+        `insert into appointment (id, organization_id, contact_id, assigned_to_user_id, created_by_user_id, type, start_at, end_at, status, meeting_url, requires_verified_parent, legacy_student_user_id, created_at, updated_at)
          values
-           ($1, $2, $3, $4, $4, 'FOLLOW_UP', $5, $6, 'SCHEDULED', false, now(), now()),
-           ($7, $2, $3, $8, $8, 'ASSESSMENT', $9, $10, 'CONFIRMED', true, now(), now())`,
+           ($1, $2, $3, $4, $4, 'FOLLOW_UP', $5, $6, 'SCHEDULED', $7, false, $8, now(), now()),
+           ($9, $10, $11, $12, $4, 'FOLLOW_UP', $13, $14, 'SCHEDULED', $15, true, null, now(), now()),
+           ($16, $17, $18, $19, $4, 'FOLLOW_UP', $20, $21, 'SCHEDULED', $22, false, $23, now(), now()),
+           ($24, $2, $3, $25, $25, 'ASSESSMENT', $26, $27, 'CONFIRMED', $28, true, null, now(), now())`,
         [
           oldApptId,
           orgId,
           contactId,
           oldSpecId,
+          plus4dStart,
+          plus4dEnd,
+          oldMeetingUrl,
+          childId,
+          unlinkedApptId,
+          orgUnlinkedId,
+          unlinkedContactId,
+          unlinkedSpecId,
+          plus3dStart,
+          plus3dEnd,
+          unlinkedMeetingUrl,
+          reassignedApptId,
+          orgReassignedId,
+          reassignedContactId,
+          reassignedSpecId,
           plus2dStart,
           plus2dEnd,
+          reassignedMeetingUrl,
+          otherChildId,
           newApptId,
           newSpecId,
           plus1dStart,
           plus1dEnd,
+          newMeetingUrl,
         ],
       );
+
+      // Post-cutover CRM linking/reassignment to childId must NEVER unlock legacy access to unlinkedApptId or reassignedApptId
+      await client.query(`update crm_contact set linked_user_id = $1 where id = ANY($2::text[])`, [
+        childId,
+        [unlinkedContactId, reassignedContactId],
+      ]);
     });
 
-    // 1. Care-team API isolation: LEGACY_UNREVIEWED sees only pre-cutover AVS, verified sees both
+    // 1. Care-team API isolation: LEGACY_UNREVIEWED sees only pre-cutover members + ONLY own-child established appointment & meetingUrl
     const legacyTeamRes = await legacyParentCtx.request.get(`${origin}/api/care/children/${childId}/care-team`);
     expect(legacyTeamRes.status()).toBe(200);
     const legacyTeamJson = (await legacyTeamRes.json()) as {
-      careTeam: Array<{ assignmentId: string; specialist: { userId: string } }>;
+      careTeam: Array<{
+        assignmentId: string;
+        specialist: { userId: string };
+        nextAppointment: { id: string; meetingUrl: string | null } | null;
+      }>;
     };
-    expect(legacyTeamJson.careTeam.map((m) => m.assignmentId)).toEqual([oldAvsAssignId]);
+    expect(legacyTeamJson.careTeam.map((m) => m.assignmentId).sort()).toEqual(
+      [oldAvsAssignId, oldSpecAssignId, reassignedSpecAssignId, unlinkedSpecAssignId].sort(),
+    );
+    expect(
+      legacyTeamJson.careTeam.find((m) => m.assignmentId === oldSpecAssignId)?.nextAppointment,
+    ).toMatchObject({ id: oldApptId, meetingUrl: oldMeetingUrl });
+    expect(
+      legacyTeamJson.careTeam.find((m) => m.assignmentId === unlinkedSpecAssignId)?.nextAppointment,
+    ).toBeNull();
+    expect(
+      legacyTeamJson.careTeam.find((m) => m.assignmentId === reassignedSpecAssignId)?.nextAppointment,
+    ).toBeNull();
 
     const verifiedTeamRes = await verifiedParentCtx.request.get(`${origin}/api/care/children/${childId}/care-team`);
     expect(verifiedTeamRes.status()).toBe(200);
     const verifiedTeamJson = (await verifiedTeamRes.json()) as {
-      careTeam: Array<{ assignmentId: string; specialist: { userId: string } }>;
+      careTeam: Array<{
+        assignmentId: string;
+        specialist: { userId: string };
+        nextAppointment: { id: string; meetingUrl: string | null } | null;
+      }>;
     };
     expect(verifiedTeamJson.careTeam.map((m) => m.assignmentId).sort()).toEqual(
-      [newAvsAssignId, oldAvsAssignId].sort(),
+      [
+        newAvsAssignId,
+        newSpecAssignId,
+        oldAvsAssignId,
+        oldSpecAssignId,
+        reassignedSpecAssignId,
+        unlinkedSpecAssignId,
+      ].sort(),
     );
+    expect(
+      verifiedTeamJson.careTeam.find((m) => m.assignmentId === oldSpecAssignId)?.nextAppointment?.meetingUrl,
+    ).toBe(oldMeetingUrl);
+    expect(
+      verifiedTeamJson.careTeam.find((m) => m.assignmentId === unlinkedSpecAssignId)?.nextAppointment?.meetingUrl,
+    ).toBe(unlinkedMeetingUrl);
+    expect(
+      verifiedTeamJson.careTeam.find((m) => m.assignmentId === reassignedSpecAssignId)?.nextAppointment?.meetingUrl,
+    ).toBe(reassignedMeetingUrl);
+    expect(
+      verifiedTeamJson.careTeam.find((m) => m.assignmentId === newSpecAssignId)?.nextAppointment?.meetingUrl,
+    ).toBe(newMeetingUrl);
 
-    // 2. /fr/parent & /ar/parent UI verification + RTL + overflow check
+    // 2. /fr/parent & /ar/parent UI verification (including meetingUrl visibility) + RTL + overflow check
     const legacyPage = await legacyParentCtx.newPage();
     await legacyPage.goto("/fr/parent", { waitUntil: "load" });
     await expect(legacyPage.getByText(`Lina Eleve ${suffix}`)).toBeVisible();
     await expect(legacyPage.getByText("Lien historique · Vérification requise")).toBeVisible();
-    await expect(legacyPage.getByText(`Dr OldSpec ${suffix}`)).toBeVisible();
+    await expect(legacyPage.getByText(`Dr OldSpec ${suffix}`).first()).toBeVisible();
+    await expect(legacyPage.locator(`a[href="${oldMeetingUrl}"]`)).toBeVisible();
     await expect(legacyPage.getByText(`Dr NewSpec ${suffix}`)).toHaveCount(0);
+    await expect(legacyPage.locator(`a[href="${unlinkedMeetingUrl}"]`)).toHaveCount(0);
+    await expect(legacyPage.locator(`a[href="${reassignedMeetingUrl}"]`)).toHaveCount(0);
+    await expect(legacyPage.locator(`a[href="${newMeetingUrl}"]`)).toHaveCount(0);
     await maybeCapture(legacyPage, "phase03_legacy_parent_fr_desktop.png");
     await assertNoHorizontalOverflow(legacyPage, "/fr/parent");
 
     await legacyPage.goto("/ar/parent", { waitUntil: "load" });
     await expect(legacyPage.getByText("رابط قديم · وصول محدود")).toBeVisible();
-    await expect(legacyPage.getByText(`Dr OldSpec ${suffix}`)).toBeVisible();
+    await expect(legacyPage.getByText(`Dr OldSpec ${suffix}`).first()).toBeVisible();
+    await expect(legacyPage.locator(`a[href="${oldMeetingUrl}"]`)).toBeVisible();
     await expect(legacyPage.getByText(`Dr NewSpec ${suffix}`)).toHaveCount(0);
+    await expect(legacyPage.locator(`a[href="${unlinkedMeetingUrl}"]`)).toHaveCount(0);
+    await expect(legacyPage.locator(`a[href="${reassignedMeetingUrl}"]`)).toHaveCount(0);
     await maybeCapture(legacyPage, "phase03_legacy_parent_ar_desktop.png");
     await assertNoHorizontalOverflow(legacyPage, "/ar/parent");
 
@@ -1407,7 +1562,10 @@ test("Phase 03 E2E: preserves pre-cutover AVS & appointments for LEGACY_UNREVIEW
     await expect(legacyPage.getByText("Lien historique · Accès limité")).toBeVisible();
     await legacyPage.getByRole("button", { name: /Équipe de suivi & AVS/i }).click();
     await expect(legacyPage.getByText(`Ines OldAvs ${suffix}`)).toBeVisible();
+    await expect(legacyPage.locator(`a[href="${oldMeetingUrl}"]`)).toBeVisible();
     await expect(legacyPage.getByText(`Karim NewAvs ${suffix}`)).toHaveCount(0);
+    await expect(legacyPage.locator(`a[href="${unlinkedMeetingUrl}"]`)).toHaveCount(0);
+    await expect(legacyPage.locator(`a[href="${reassignedMeetingUrl}"]`)).toHaveCount(0);
     await maybeCapture(legacyPage, "phase03_legacy_enfants_fr_desktop.png");
 
     await legacyPage.setViewportSize({ width: 375, height: 812 });
@@ -1415,28 +1573,34 @@ test("Phase 03 E2E: preserves pre-cutover AVS & appointments for LEGACY_UNREVIEW
     await expect(legacyPage.getByText("Lien historique · Vérification requise")).toBeVisible();
     await maybeCapture(legacyPage, "phase03_legacy_parent_fr_mobile.png");
 
-    // 4. Verified parent on /fr/parent sees new verified-only appointment and PPS Actif badge
+    // 4. Verified parent on /fr/parent sees new verified-only appointment + meetingUrl and PPS Actif badge
     const verifiedPage = await verifiedParentCtx.newPage();
     await verifiedPage.goto("/fr/parent", { waitUntil: "load" });
     await expect(verifiedPage.getByText("PPS Actif", { exact: true })).toBeVisible();
-    await expect(verifiedPage.getByText(`Dr NewSpec ${suffix}`)).toBeVisible();
+    await expect(verifiedPage.getByText(`Dr NewSpec ${suffix}`).first()).toBeVisible();
+    await expect(verifiedPage.locator(`a[href="${newMeetingUrl}"]`)).toBeVisible();
     await maybeCapture(verifiedPage, "phase03_verified_parent_fr_desktop.png");
   } finally {
     await legacyParentCtx.close().catch(() => undefined);
     await verifiedParentCtx.close().catch(() => undefined);
     await childCtx.close().catch(() => undefined);
+    await otherChildCtx.close().catch(() => undefined);
     await oldAvsCtx.close().catch(() => undefined);
     await newAvsCtx.close().catch(() => undefined);
     await oldApptAssigneeCtx.close().catch(() => undefined);
     await newApptAssigneeCtx.close().catch(() => undefined);
+    await unlinkedAssigneeCtx.close().catch(() => undefined);
+    await reassignedAssigneeCtx.close().catch(() => undefined);
 
     await withDb(async (client) => {
-      if (orgId) {
-        await client.query(`delete from organization where id = $1`, [orgId]).catch(() => undefined);
+      if (createdOrgIds.length > 0) {
+        await client.query(`delete from organization where id = any($1::text[])`, [createdOrgIds]).catch(() => undefined);
       }
       if (createdUserIds.length > 0) {
         await client.query(`delete from audit_logs where actor_user_id = any($1) or entity_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from appointment where assigned_to_user_id = any($1) or created_by_user_id = any($1) or legacy_student_user_id = any($1)`, [createdUserIds]);
         await client.query(`delete from avs_student_assignment where avs_user_id = any($1) or student_user_id = any($1) or created_by = any($1)`, [createdUserIds]);
+        await client.query(`delete from specialist_student_assignment where specialist_user_id = any($1) or student_user_id = any($1) or created_by = any($1)`, [createdUserIds]);
         await client.query(`delete from parent_student_link where parent_user_id = any($1) or student_user_id = any($1)`, [createdUserIds]);
         await client.query(`delete from notifications where user_id = any($1)`, [createdUserIds]);
         await client.query(`delete from auth_session_assurance where user_id = any($1)`, [createdUserIds]);

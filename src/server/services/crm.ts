@@ -1,6 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, ne, or } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
+  appointment,
   auditLogs,
   crmContact,
   crmContactActivity,
@@ -186,7 +187,24 @@ export async function linkCrmContactUser(
     if (!existing) return { kind: "not_found" };
 
     try {
-      await tx.update(crmContact).set({ linkedUserId, updatedAt: new Date() }).where(eq(crmContact.id, contactId));
+      const now = new Date();
+      await tx.update(crmContact).set({ linkedUserId, updatedAt: now }).where(eq(crmContact.id, contactId));
+      await tx
+        .update(appointment)
+        .set({
+          requiresVerifiedParent: true,
+          legacyStudentUserId: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(appointment.contactId, contactId),
+            or(
+              isNull(appointment.legacyStudentUserId),
+              ne(appointment.legacyStudentUserId, linkedUserId),
+            ),
+          ),
+        );
     } catch {
       return { kind: "conflict" };
     }
@@ -205,7 +223,16 @@ export async function unlinkCrmContactUser(actorUserId: string, organizationId: 
       .limit(1);
     if (!existing) return { kind: "not_found" };
 
-    await tx.update(crmContact).set({ linkedUserId: null, updatedAt: new Date() }).where(eq(crmContact.id, contactId));
+    const now = new Date();
+    await tx.update(crmContact).set({ linkedUserId: null, updatedAt: now }).where(eq(crmContact.id, contactId));
+    await tx
+      .update(appointment)
+      .set({
+        requiresVerifiedParent: true,
+        legacyStudentUserId: null,
+        updatedAt: now,
+      })
+      .where(eq(appointment.contactId, contactId));
     await logActivity(tx, contactId, actorUserId, "USER_UNLINKED");
     await tx.insert(auditLogs).values({ actorUserId, action: "crm.contact.unlinkUser", entityType: "crm_contact", entityId: contactId });
     return { kind: "ok", id: contactId };

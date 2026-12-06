@@ -1,10 +1,11 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   accountInvitation,
   accountInvitationEvent,
   accountVerificationChallenge,
   admission,
+  appointment,
   auditLogs,
   crmContact,
   crmContactActivity,
@@ -557,7 +558,24 @@ export async function claimAccountInvitation(claimantUserId: string, rawToken: s
 
     if (!contact.linkedUserId) {
       try {
-        await tx.update(crmContact).set({ linkedUserId: claimantUserId, updatedAt: new Date() }).where(eq(crmContact.id, contact.id));
+        const now = new Date();
+        await tx.update(crmContact).set({ linkedUserId: claimantUserId, updatedAt: now }).where(eq(crmContact.id, contact.id));
+        await tx
+          .update(appointment)
+          .set({
+            requiresVerifiedParent: true,
+            legacyStudentUserId: null,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(appointment.contactId, contact.id),
+              or(
+                isNull(appointment.legacyStudentUserId),
+                ne(appointment.legacyStudentUserId, claimantUserId),
+              ),
+            ),
+          );
       } catch {
         return { kind: "link_conflict" as const };
       }

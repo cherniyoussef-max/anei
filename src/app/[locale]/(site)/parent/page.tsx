@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   CheckCircle2,
   Clock,
+  Video,
 } from "lucide-react";
 import { isLocale, formatMillimes } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
@@ -250,16 +251,30 @@ export default async function ParentPortalPage({
                       {/* Progress / Next session details */}
                       <div className="mt-3.5 border-t border-[#E2E8F0] pt-3 text-xs text-[#64748B] space-y-1.5">
                         {nextSession ? (
-                          <div className="flex items-center gap-1.5 text-[#0F172A] font-medium">
-                            <CalendarDays size={14} className="text-[#0056D2]" />
-                            <span>{ar ? "الموعد القادم:" : "Prochaine séance :"}</span>
-                            <span>
-                              {new Date(nextSession.appointment.startAt).toLocaleString(
-                                ar ? "ar-TN" : "fr-TN",
-                                { dateStyle: "medium", timeStyle: "short" }
-                              )}
-                            </span>
-                            <span>· {ar ? `مع ${nextSession.assigneeName}` : `avec ${nextSession.assigneeName}`}</span>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[#0F172A] font-medium">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <CalendarDays size={14} className="text-[#0056D2]" />
+                              <span>{ar ? "الموعد القادم:" : "Prochaine séance :"}</span>
+                              <span>
+                                {new Date(nextSession.appointment.startAt).toLocaleString(
+                                  ar ? "ar-TN" : "fr-TN",
+                                  { dateStyle: "medium", timeStyle: "short" }
+                                )}
+                              </span>
+                              <span>· {ar ? `مع ${nextSession.assigneeName}` : `avec ${nextSession.assigneeName}`}</span>
+                            </div>
+                            {nextSession.appointment.meetingUrl &&
+                            /^https?:\/\//i.test(nextSession.appointment.meetingUrl) ? (
+                              <a
+                                href={nextSession.appointment.meetingUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0056D2] hover:underline"
+                              >
+                                <Video size={12} />
+                                <span>{ar ? "رابط الجلسة" : "Rejoindre"}</span>
+                              </a>
+                            ) : null}
                           </div>
                         ) : null}
 

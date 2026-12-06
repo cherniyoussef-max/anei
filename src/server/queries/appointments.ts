@@ -41,7 +41,10 @@ export async function getNextAppointmentForStudent(
     inArray(appointment.status, ["SCHEDULED", "CONFIRMED"]),
   ];
   if (!options.includeVerifiedOnly) {
-    conditions.push(eq(appointment.requiresVerifiedParent, false));
+    conditions.push(
+      eq(appointment.requiresVerifiedParent, false),
+      eq(appointment.legacyStudentUserId, studentUserId),
+    );
   }
 
   const [row] = await db

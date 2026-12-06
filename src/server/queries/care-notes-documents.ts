@@ -344,7 +344,10 @@ export async function getChildCareTeam(
       inArray(appointment.status, ["SCHEDULED", "CONFIRMED"]),
     ];
     if (!isVerified) {
-      apptConditions.push(eq(appointment.requiresVerifiedParent, false));
+      apptConditions.push(
+        eq(appointment.requiresVerifiedParent, false),
+        eq(appointment.legacyStudentUserId, studentId),
+      );
     }
 
     const [nextAppt] = await db

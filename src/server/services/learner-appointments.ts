@@ -122,7 +122,7 @@ export async function bookLearnerAppointment(userId: string, ruleId: string, sta
       return { kind: "slot_conflict" as const };
     }
     const meetingUrl = generateMeetingLink(`${rule.id}:${startAt.toISOString()}`);
-    const [row] = await tx.insert(appointment).values({ organizationId: rule.organizationId, contactId: contact.id, assignedToUserId: rule.assignedToUserId, createdByUserId: userId, type: rule.type, startAt, endAt, status: "SCHEDULED", meetingUrl }).returning({ id: appointment.id });
+    const [row] = await tx.insert(appointment).values({ organizationId: rule.organizationId, contactId: contact.id, assignedToUserId: rule.assignedToUserId, createdByUserId: userId, type: rule.type, startAt, endAt, status: "SCHEDULED", requiresVerifiedParent: true, legacyStudentUserId: null, meetingUrl }).returning({ id: appointment.id });
     await tx.insert(appointmentEvent).values({ appointmentId: row.id, actorUserId: userId, eventType: "CREATED", newStatus: "SCHEDULED", newStartAt: startAt, newEndAt: endAt });
     await tx.insert(crmContactActivity).values({ contactId: contact.id, actorUserId: userId, type: "APPOINTMENT_CREATED", metadata: { appointmentId: row.id, source: "learner_workspace" } });
     await tx.insert(auditLogs).values({ actorUserId: userId, action: "learner.appointment.create", entityType: "appointment", entityId: row.id, metadata: { organizationId: rule.organizationId } });

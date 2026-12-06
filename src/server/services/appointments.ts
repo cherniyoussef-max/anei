@@ -149,6 +149,7 @@ export async function createAppointment(
         endAt: data.endAt,
         status: "SCHEDULED",
         requiresVerifiedParent: true,
+        legacyStudentUserId: null,
         note: data.note ?? null,
       })
       .returning();
