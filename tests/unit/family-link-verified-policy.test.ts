@@ -73,6 +73,8 @@ test("schema default and migration 0063 harden verificationStatus without auto-g
   assert.equal(migration64.includes("requires_verified_parent"), true);
   assert.equal(migration64.includes("WHERE \"status\" = 'PENDING'"), true);
   assert.equal(migration64.includes("_anei_rollback_0064_care_classification"), true);
+  assert.equal(migration64.includes("WHERE NOT EXISTS"), true);
+  assert.equal(migration64.includes("v_saved_cutoff"), false);
   assert.equal(migration64.includes("CANCELLED"), true);
 
   const rollback64 = await readFile(

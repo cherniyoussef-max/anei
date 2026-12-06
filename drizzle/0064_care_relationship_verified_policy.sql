@@ -22,11 +22,9 @@ ALTER TABLE "specialist_student_assignment"
     CHECK ("status" IN ('PENDING', 'ACTIVE', 'DECLINED', 'ENDED', 'CANCELLED'));
 
 DO $$
-DECLARE
-  v_saved_cutoff timestamptz;
 BEGIN
   IF to_regclass('_anei_rollback_0064_care_classification') IS NOT NULL THEN
-    -- Restore exact per-assignment classifications saved prior to rollback
+    -- Restore exact per-assignment classifications and CANCELLED markers for rows present in the snapshot.
     UPDATE "specialist_student_assignment" AS a
     SET
       "requires_verified_parent" = c."requires_verified_parent",
@@ -37,19 +35,15 @@ BEGIN
     FROM "_anei_rollback_0064_care_classification" AS c
     WHERE a."id" = c."assignment_id";
 
-    -- Any assignment created after rollback snapshot must also require verified parent links
-    SELECT MAX("saved_at") INTO v_saved_cutoff
-    FROM "_anei_rollback_0064_care_classification";
-
-    IF v_saved_cutoff IS NOT NULL THEN
-      UPDATE "specialist_student_assignment" AS a
-      SET "requires_verified_parent" = true
-      WHERE a."created_at" >= v_saved_cutoff
-        AND NOT EXISTS (
-          SELECT 1 FROM "_anei_rollback_0064_care_classification" AS c
-          WHERE c."assignment_id" = a."id"
-        );
-    END IF;
+    -- Classify every assignment absent from the rollback snapshot as verified-only,
+    -- including when the snapshot contains zero rows.
+    UPDATE "specialist_student_assignment" AS a
+    SET "requires_verified_parent" = true
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM "_anei_rollback_0064_care_classification" AS c
+      WHERE c."assignment_id" = a."id"
+    );
 
     DROP TABLE "_anei_rollback_0064_care_classification";
   END IF;

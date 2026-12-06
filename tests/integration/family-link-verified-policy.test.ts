@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { Client } from "pg";
 
 const url =
@@ -1073,3 +1074,167 @@ test(
     });
   },
 );
+
+test(
+  "Phase 02 migration 0064 regression: empty-table rollback + ACTIVE insert + reapply sets requires_verified_parent = true, while populated rollback preserves established, verified, carried-forward PENDING, and CANCELLED rows",
+  { skip: !url },
+  async () => {
+    const emptySchema = `mig0064_empty_${crypto.randomUUID().replace(/-/g, "")}`;
+    const populatedSchema = `mig0064_pop_${crypto.randomUUID().replace(/-/g, "")}`;
+
+    const migration0064Sql = await readFile(
+      new URL("../../drizzle/0064_care_relationship_verified_policy.sql", import.meta.url),
+      "utf8",
+    );
+    const rollback0064Sql = await readFile(
+      new URL("../../drizzle/rollbacks/0064_care_relationship_verified_policy.down.sql", import.meta.url),
+      "utf8",
+    );
+
+    const migClient = new Client({ connectionString: url });
+    await migClient.connect();
+
+    try {
+      // Scenario 1: Empty table -> rollback 0064 -> insert ACTIVE during rollback window -> reapply 0064
+      await migClient.query(`CREATE SCHEMA "${emptySchema}"`);
+      await migClient.query(`SET search_path TO "${emptySchema}", public`);
+      await migClient.query(
+        `CREATE TABLE "specialist_student_assignment" (LIKE public."specialist_student_assignment" INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`,
+      );
+
+      // Re-run 0064 on empty table first (simulating clean empty state after initial 0064 apply), then roll back
+      await migClient.query(migration0064Sql);
+      await migClient.query(rollback0064Sql);
+
+      const { rows: emptySnapRows } = await migClient.query<{ cnt: string }>(
+        `SELECT count(*)::text AS cnt FROM "_anei_rollback_0064_care_classification"`,
+      );
+      assert.equal(Number(emptySnapRows[0]?.cnt), 0);
+
+      const emptyWindowId = `assign_empty_${crypto.randomUUID()}`;
+      await migClient.query(
+        `INSERT INTO "specialist_student_assignment"
+          ("id", "specialist_user_id", "student_user_id", "requested_by_user_id", "status", "start_date", "created_by", "created_at", "updated_at")
+         VALUES ($1, $2, $3, $4, 'ACTIVE', now(), $4, now(), now())`,
+        [emptyWindowId, `spec_${crypto.randomUUID()}`, `stu_${crypto.randomUUID()}`, `par_${crypto.randomUUID()}`],
+      );
+
+      await migClient.query(migration0064Sql);
+
+      const { rows: afterEmptyReapply } = await migClient.query<{
+        status: string;
+        requires_verified_parent: boolean;
+      }>(
+        `SELECT "status", "requires_verified_parent" FROM "specialist_student_assignment" WHERE "id" = $1`,
+        [emptyWindowId],
+      );
+      assert.equal(afterEmptyReapply.length, 1);
+      assert.equal(afterEmptyReapply[0].status, "ACTIVE");
+      assert.equal(afterEmptyReapply[0].requires_verified_parent, true);
+
+      const { rows: emptySnapCheck } = await migClient.query<{ tbl: string | null }>(
+        `SELECT to_regclass('"_anei_rollback_0064_care_classification"')::text AS tbl`,
+      );
+      assert.equal(emptySnapCheck[0].tbl, null);
+
+      // Scenario 2: Populated table with pre-0064 ACTIVE + carried-forward PENDING, post-0064 verified ACTIVE + CANCELLED, rollback-window ACTIVE
+      await migClient.query(`SET search_path TO public`);
+      await migClient.query(`CREATE SCHEMA "${populatedSchema}"`);
+      await migClient.query(`SET search_path TO "${populatedSchema}", public`);
+      await migClient.query(
+        `CREATE TABLE "specialist_student_assignment" (LIKE public."specialist_student_assignment" INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`,
+      );
+
+      // Step down to clean pre-0064 schema with no rollback snapshot
+      await migClient.query(rollback0064Sql);
+      await migClient.query(`DROP TABLE "_anei_rollback_0064_care_classification"`);
+
+      const preActiveId = `pre_active_${crypto.randomUUID()}`;
+      const prePendingId = `pre_pending_${crypto.randomUUID()}`;
+      const parentId = `par_${crypto.randomUUID()}`;
+      const studentId = `stu_${crypto.randomUUID()}`;
+
+      await migClient.query(
+        `INSERT INTO "specialist_student_assignment"
+          ("id", "specialist_user_id", "student_user_id", "requested_by_user_id", "status", "start_date", "created_by", "created_at", "updated_at")
+         VALUES
+          ($1, $2, $3, $4, 'ACTIVE', now(), $4, now(), now()),
+          ($5, $6, $3, $4, 'PENDING', now(), $4, now(), now())`,
+        [
+          preActiveId,
+          `spec1_${crypto.randomUUID()}`,
+          studentId,
+          parentId,
+          prePendingId,
+          `spec2_${crypto.randomUUID()}`,
+        ],
+      );
+
+      // Apply 0064 cleanly -> pre-0064 ACTIVE becomes false, pre-0064 PENDING stays true
+      await migClient.query(migration0064Sql);
+
+      const postVerifiedId = `post_verified_${crypto.randomUUID()}`;
+      const postCancelledId = `post_cancelled_${crypto.randomUUID()}`;
+      await migClient.query(
+        `INSERT INTO "specialist_student_assignment"
+          ("id", "specialist_user_id", "student_user_id", "requested_by_user_id", "status", "requires_verified_parent", "start_date", "created_by", "created_at", "updated_at")
+         VALUES
+          ($1, $2, $3, $4, 'ACTIVE', true, now(), $4, now(), now()),
+          ($5, $6, $3, $4, 'CANCELLED', true, now(), $4, now(), now())`,
+        [
+          postVerifiedId,
+          `spec3_${crypto.randomUUID()}`,
+          studentId,
+          parentId,
+          postCancelledId,
+          `spec4_${crypto.randomUUID()}`,
+        ],
+      );
+
+      // Rollback 0064 -> insert ACTIVE during rollback window -> reapply 0064
+      await migClient.query(rollback0064Sql);
+
+      const rollbackWindowId = `rb_active_${crypto.randomUUID()}`;
+      await migClient.query(
+        `INSERT INTO "specialist_student_assignment"
+          ("id", "specialist_user_id", "student_user_id", "requested_by_user_id", "status", "start_date", "created_by", "created_at", "updated_at")
+         VALUES ($1, $2, $3, $4, 'ACTIVE', now(), $4, now(), now())`,
+        [rollbackWindowId, `spec5_${crypto.randomUUID()}`, studentId, parentId],
+      );
+
+      await migClient.query(migration0064Sql);
+
+      const { rows: popRows } = await migClient.query<{
+        id: string;
+        status: string;
+        requires_verified_parent: boolean;
+      }>(
+        `SELECT "id", "status", "requires_verified_parent" FROM "specialist_student_assignment" WHERE "id" = ANY($1::text[])`,
+        [[preActiveId, prePendingId, postVerifiedId, postCancelledId, rollbackWindowId]],
+      );
+
+      const byId = new Map(popRows.map((r) => [r.id, r]));
+      assert.equal(byId.get(preActiveId)?.requires_verified_parent, false);
+      assert.equal(byId.get(preActiveId)?.status, "ACTIVE");
+      assert.equal(byId.get(prePendingId)?.requires_verified_parent, true);
+      assert.equal(byId.get(prePendingId)?.status, "PENDING");
+      assert.equal(byId.get(postVerifiedId)?.requires_verified_parent, true);
+      assert.equal(byId.get(postVerifiedId)?.status, "ACTIVE");
+      assert.equal(byId.get(postCancelledId)?.requires_verified_parent, true);
+      assert.equal(byId.get(postCancelledId)?.status, "CANCELLED");
+      assert.equal(byId.get(rollbackWindowId)?.requires_verified_parent, true);
+      assert.equal(byId.get(rollbackWindowId)?.status, "ACTIVE");
+
+      const { rows: popSnapCheck } = await migClient.query<{ tbl: string | null }>(
+        `SELECT to_regclass('"_anei_rollback_0064_care_classification"')::text AS tbl`,
+      );
+      assert.equal(popSnapCheck[0].tbl, null);
+    } finally {
+      await migClient.query(`SET search_path TO public`).catch(() => undefined);
+      await migClient.query(`DROP SCHEMA IF EXISTS "${emptySchema}" CASCADE`).catch(() => undefined);
+      await migClient.query(`DROP SCHEMA IF EXISTS "${populatedSchema}" CASCADE`).catch(() => undefined);
+      await migClient.end().catch(() => undefined);
+    }
+  },
+);
+
