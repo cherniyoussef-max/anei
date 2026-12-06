@@ -330,6 +330,7 @@ export function LoginWizard({
             <>
               <button
                 type="button"
+                data-testid="google-sign-in"
                 onClick={handleGoogle}
                 disabled={googleLoading || loading}
                 className="anei-auth-google w-full"

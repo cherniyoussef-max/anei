@@ -28,11 +28,33 @@ export async function updateLessonProgress(input: { userId: string; lessonId: st
       .limit(1);
 
     const targetDuration = owned.lesson.durationSeconds;
-    const watchedSeconds = Math.max(previous?.watchedSeconds ?? 0,
-      targetDuration > 0 ? Math.min(input.watchedSeconds, targetDuration) : input.watchedSeconds);
+    const previousWatched = previous?.watchedSeconds ?? 0;
+    const requestedWatched = Math.max(
+      previousWatched,
+      targetDuration > 0 ? Math.min(input.watchedSeconds, targetDuration) : input.watchedSeconds,
+    );
     const hasVideo = owned.lesson.mediaProvider !== "youtube" && Boolean(owned.lesson.videoUrl || owned.lesson.mediaRef);
-    const lessonCompleted = Boolean(previous?.completed) || (hasVideo && targetDuration > 0
-      ? watchedSeconds >= Math.ceil(targetDuration * 0.9)
+
+    let watchedSeconds = requestedWatched;
+    if (hasVideo && targetDuration > 0) {
+      const anchorMs = (previous ? previous.updatedAt : owned.enrollment.enrolledAt).getTime();
+      const elapsedSeconds = Math.max(0, (Date.now() - anchorMs) / 1000);
+      const maxTimeBoundAdvance = Math.ceil(elapsedSeconds * 2.0) + 2;
+      const firstRequestCap = !previous && targetDuration >= 30
+        ? Math.max(20, Math.floor(targetDuration * 0.5))
+        : targetDuration;
+      const maxPlausibleWatched = Math.min(
+        targetDuration,
+        previousWatched + maxTimeBoundAdvance,
+        firstRequestCap,
+      );
+      watchedSeconds = Math.max(previousWatched, Math.min(requestedWatched, maxPlausibleWatched));
+    }
+
+    const lessonCompleted = Boolean(previous?.completed) || (hasVideo
+      ? targetDuration > 0
+        ? watchedSeconds >= Math.ceil(targetDuration * 0.9)
+        : Boolean(input.completed) && watchedSeconds > 0
       : Boolean(input.completed));
 
     await tx
@@ -98,7 +120,7 @@ export async function updateLessonProgress(input: { userId: string; lessonId: st
     }
 
     return {
-      response: { percent: progressPercent, lessonCompleted, courseCompleted, certificateCode },
+      response: { percent: progressPercent, lessonCompleted, courseCompleted, certificateCode, watchedSeconds },
       professionalGrade: courseCompleted && course?.qualifies && course.target === "AVS" ? passedAttempt?.percentage : null,
       courseId: owned.lesson.courseId,
     };

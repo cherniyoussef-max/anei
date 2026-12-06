@@ -120,9 +120,11 @@ export function VideoLessonPlayer({
     async (secondsToSave?: number, markCompleted?: boolean) => {
       if (!video.current && typeof secondsToSave === "undefined") return;
       setSaving(true);
+      const rawSeconds = typeof secondsToSave !== "undefined" ? secondsToSave : (video.current?.currentTime ?? 0);
+      const isNaturalEnd = Boolean(markCompleted || video.current?.ended);
       const watchedSeconds = Math.max(
         0,
-        Math.floor(typeof secondsToSave !== "undefined" ? secondsToSave : (video.current?.currentTime ?? 0))
+        isNaturalEnd ? Math.round(rawSeconds) : Math.floor(rawSeconds),
       );
       try {
         const response = await fetch("/api/progress", {

@@ -27,10 +27,12 @@ async function assureCurrentTestSession(page: import("@playwright/test").Page) {
 async function loginAsAdmin(page: import("@playwright/test").Page) {
   await page.goto("/fr/login");
   const form = page.locator(".auth-form");
-  await form.getByLabel("Email").fill("admin@anei.local");
-  await form.getByLabel("Mot de passe").fill("DemoAdmin!!2026");
+  await form.getByLabel("Email", { exact: true }).fill("admin@anei.local");
+  await form.getByLabel("Mot de passe", { exact: true }).fill("DemoAdmin!!2026");
   await form.getByRole("button", { name: "Accéder à mon espace" }).click();
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/fr/verification-channel");
+  await expect(
+    page.locator('[data-login-step="2"]').or(page.locator(".auth-channel-card")).first(),
+  ).toBeVisible({ timeout: 20_000 });
   await assureCurrentTestSession(page);
 }
 

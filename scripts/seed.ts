@@ -36,7 +36,7 @@ async function upsertUser(input:{name:string;email:string;password:string;role:"
 async function main(){
   console.log("Seeding ANEI...");
   const admin=await upsertUser({name:"Admin ANEI",email:"admin@anei.local",password:"DemoAdmin!!2026",role:"SUPER_ADMIN",profileType:"institution"});
-  const learner=await upsertUser({name:"Amal Mansouri",email:"learner@anei.local",password:"DemoLearner!2026",role:"USER",profileType:"teacher"});
+  const learner=await upsertUser({name:"Amal Mansouri",email:"learner@anei.local",password:"DemoLearner!2026",role:"USER",profileType:"learner"});
   const avsUser=await upsertUser({name:"Salma Karray",email:"avs@anei.local",password:"DemoAvs!2026Tunisie",role:"USER",profileType:"avs"});
   const parentUser=await upsertUser({name:"Sonia Ben Salem",email:"parent@anei.local",password:"DemoParent!!2026",role:"USER",profileType:"parent"});
   const profileNow = new Date();
@@ -62,6 +62,7 @@ async function main(){
     }).onConflictDoUpdate({ target: userProfile.userId, set: { onboardingCompletedAt: profileNow, updatedAt: profileNow } });
   }
 
+  await db.insert(personaMembership).values({ userId: learner.id, persona: "STUDENT", status: "ACTIVE", isPrimary: true }).onConflictDoUpdate({ target: [personaMembership.userId, personaMembership.persona], set: { status: "ACTIVE", isPrimary: true } });
   await db.insert(personaMembership).values({ userId: avsUser.id, persona: "AVS", status: "ACTIVE", isPrimary: true }).onConflictDoUpdate({ target: [personaMembership.userId, personaMembership.persona], set: { status: "ACTIVE", isPrimary: true } });
   await db.insert(personaMembership).values({ userId: parentUser.id, persona: "PARENT", status: "ACTIVE", isPrimary: true }).onConflictDoUpdate({ target: [personaMembership.userId, personaMembership.persona], set: { status: "ACTIVE", isPrimary: true } });
 

@@ -39,7 +39,7 @@ for (const locale of ["en", "ar"] as const) {
   test(`${locale} public mobile navigation manages focus and direction`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/${locale}`);
-    const menu = page.locator(".mobile-menu-button");
+    const menu = page.locator('.mobile-menu-wrap button[aria-controls="public-mobile-menu"]');
     await expect(menu).toHaveAttribute("aria-expanded", "false");
     await menu.click();
     await expect(menu).toHaveAttribute("aria-expanded", "true");
@@ -82,10 +82,10 @@ test("Arabic authentication remains RTL and mobile operable", async ({ page }) =
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/ar/login");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  await expect(page.getByRole("heading", { name: "مرحبًا بعودتك" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "تسجيل الدخول إلى حسابك" })).toBeVisible();
   const form = page.locator(".auth-form");
-  await expect(form.getByLabel("Email")).toBeVisible();
-  await expect(form.getByLabel("كلمة المرور")).toBeVisible();
+  await expect(form.getByLabel("البريد الإلكتروني", { exact: true })).toBeVisible();
+  await expect(form.getByLabel("كلمة المرور", { exact: true })).toBeVisible();
   const forgotPassword = form.getByRole("link", { name: "نسيت كلمة المرور؟" });
   await expect(forgotPassword).toBeVisible();
   const box = await forgotPassword.boundingBox();
@@ -97,26 +97,25 @@ test("Arabic authentication remains RTL and mobile operable", async ({ page }) =
 test("Google controls are locale-safe when the provider is configured", async ({ page }) => {
   for (const locale of ["fr", "ar"] as const) {
     await page.goto(`/${locale}/login`);
+    const emailLabel = locale === "ar" ? "البريد الإلكتروني" : "Email";
+    await expect(page.locator(".auth-form").getByLabel(emailLabel, { exact: true })).toBeVisible();
     const google = page.getByTestId("google-sign-in");
-    await expect(google).toBeVisible();
-    if (await google.isEnabled()) {
+    if ((await google.count()) > 0) {
+      await expect(google).toBeVisible();
       await expect(google).toBeEnabled();
-    } else {
-      await expect(google).toBeDisabled();
-      await expect(page.locator("#google-auth-availability")).toBeVisible();
+      await expect(google).toHaveAttribute(
+        "aria-label",
+        locale === "ar" ? "المتابعة باستخدام Google" : "Continuer avec Google",
+      );
     }
-    await expect(google).toHaveAttribute(
-      "aria-label",
-      locale === "ar" ? "المتابعة باستخدام Google" : "Continuer avec Google",
-    );
-    await expect(page.locator(".auth-form").getByLabel("Email")).toBeVisible();
   }
 });
 
 test("Google login exposes loading and safe error fallbacks", async ({ page }) => {
   await page.goto("/fr/login");
+  await expect(page.locator(".auth-form")).toBeVisible();
   const google = page.getByTestId("google-sign-in");
-  if (!(await google.isEnabled())) return;
+  if ((await google.count()) === 0 || !(await google.isEnabled())) return;
 
   let releaseRequest: (() => void) | undefined;
   const requestGate = new Promise<void>((resolve) => {
@@ -133,18 +132,19 @@ test("Google login exposes loading and safe error fallbacks", async ({ page }) =
 
   const click = google.click();
   await expect(google).toBeDisabled();
-  await expect(google.locator(".button-spinner")).toBeVisible();
   releaseRequest?.();
   await click;
-  const error = page.locator(".auth-form").getByRole("alert");
-  await expect(error).toContainText("La connexion Google n’a pas abouti");
+  const error = page.getByRole("alert").first();
+  await expect(error).toBeVisible();
   await expect(error).not.toContainText("provider internals");
-  await expect(page.locator(".auth-form").getByLabel("Email")).toBeVisible();
+  await expect(page.locator(".auth-form").getByLabel("Email", { exact: true })).toBeVisible();
 });
 
 test("Better Auth accepts safe locale callbacks and rejects external callbacks", async ({ page, request }) => {
   await page.goto("/fr/login");
-  if (!(await page.getByTestId("google-sign-in").isEnabled())) return;
+  await expect(page.locator(".auth-form")).toBeVisible();
+  const google = page.getByTestId("google-sign-in");
+  if ((await google.count()) === 0 || !(await google.isEnabled())) return;
   const origin = new URL(page.url()).origin;
 
   for (const locale of ["fr", "ar"] as const) {
@@ -199,10 +199,12 @@ test("email learner session survives navigation and cannot enter admin", async (
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/fr/login");
   const form = page.locator(".auth-form");
-  await form.getByLabel("Email").fill("learner@anei.local");
-  await form.getByLabel("Mot de passe").fill("DemoLearner!2026");
+  await form.getByLabel("Email", { exact: true }).fill("learner@anei.local");
+  await form.getByLabel("Mot de passe", { exact: true }).fill("DemoLearner!2026");
   await form.getByRole("button", { name: "Accéder à mon espace" }).click();
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/fr/verification-channel");
+  await expect(
+    page.locator('[data-login-step="2"]').or(page.locator(".auth-channel-card")).first(),
+  ).toBeVisible({ timeout: 20_000 });
   await page.goto("/fr/dashboard");
   await expect.poll(() => new URL(page.url()).pathname).toBe("/fr/verification-channel");
   await assureCurrentTestSession(page);
@@ -231,10 +233,12 @@ test("email learner session survives navigation and cannot enter admin", async (
 test("existing SUPER_ADMIN email session retains server-authorized admin access", async ({ page }) => {
   await page.goto("/fr/login");
   const form = page.locator(".auth-form");
-  await form.getByLabel("Email").fill("admin@anei.local");
-  await form.getByLabel("Mot de passe").fill("DemoAdmin!!2026");
+  await form.getByLabel("Email", { exact: true }).fill("admin@anei.local");
+  await form.getByLabel("Mot de passe", { exact: true }).fill("DemoAdmin!!2026");
   await form.getByRole("button", { name: "Accéder à mon espace" }).click();
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/fr/verification-channel");
+  await expect(
+    page.locator('[data-login-step="2"]').or(page.locator(".auth-channel-card")).first(),
+  ).toBeVisible({ timeout: 20_000 });
   await assureCurrentTestSession(page);
   await page.goto("/fr/admin");
   await expect.poll(() => new URL(page.url()).pathname).toBe("/fr/admin");

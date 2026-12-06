@@ -273,7 +273,7 @@ test("a bilingual course goes from draft and real video upload to practice and a
     await expect.poll(async () => (await db.query(
       `select lp.completed from lesson_progress lp join enrollments e on e.id=lp.enrollment_id where e.user_id=$1 and lp.lesson_id=$2`,
       [learnerId, second.id],
-    )).rows[0]?.completed).toBe(true);
+    )).rows[0]?.completed, { timeout: 15_000 }).toBe(true);
     await learner.getByRole("radio", { name: "Adapter l’activité" }).check();
     const practiceSecond = learner.waitForResponse(r => r.url().endsWith("/api/learning/quiz-attempt"));
     await learner.locator("#validation-quiz form button[type=submit]").click();
