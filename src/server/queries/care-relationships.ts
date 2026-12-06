@@ -9,7 +9,7 @@ import {
   user,
   userProfile,
 } from "@/server/db/schema";
-import { hasActiveParentLink } from "@/server/queries/relationships";
+import { canParentAccessStudent } from "@/server/queries/relationships";
 
 export type SpecialistSearchParams = {
   specialty?: string;
@@ -295,10 +295,18 @@ export async function getSpecialistCaseload(specialistUserId: string) {
  * Keyed by the parent's own userId (no IDOR).
  */
 export async function getParentCareRequests(parentUserId: string) {
-  // Find all students linked to this parent
+  // Find all students actively linked to this parent
   const linked = await db
     .select({ studentUserId: parentStudentLink.studentUserId })
     .from(parentStudentLink)
+    .innerJoin(
+      personaMembership,
+      and(
+        eq(personaMembership.userId, parentStudentLink.parentUserId),
+        eq(personaMembership.persona, "PARENT"),
+        eq(personaMembership.status, "ACTIVE"),
+      ),
+    )
     .where(
       and(
         eq(parentStudentLink.parentUserId, parentUserId),
@@ -307,15 +315,7 @@ export async function getParentCareRequests(parentUserId: string) {
     );
 
   const studentUserIds = linked.map((l) => l.studentUserId);
-
-  const conditions = [
-    or(
-      eq(specialistStudentAssignment.requestedByUserId, parentUserId),
-      studentUserIds.length > 0
-        ? inArray(specialistStudentAssignment.studentUserId, studentUserIds)
-        : sql`false`,
-    ),
-  ];
+  if (studentUserIds.length === 0) return [];
 
   const rows = await db
     .select({
@@ -344,7 +344,7 @@ export async function getParentCareRequests(parentUserId: string) {
       careConversation,
       eq(careConversation.careRelationshipId, specialistStudentAssignment.id),
     )
-    .where(and(...conditions))
+    .where(inArray(specialistStudentAssignment.studentUserId, studentUserIds))
     .orderBy(desc(specialistStudentAssignment.createdAt));
 
   const specialistIds = Array.from(new Set(rows.map((r) => r.specialistUserId)));
@@ -526,8 +526,8 @@ export async function getCareRelationshipById(
   if (!assignment) return null;
 
   if (!isAdmin && assignment.specialistUserId !== actorUserId) {
-    const isParent = await hasActiveParentLink(actorUserId, assignment.studentUserId);
-    if (!isParent && assignment.requestedByUserId !== actorUserId) {
+    const isParent = await canParentAccessStudent(actorUserId, assignment.studentUserId);
+    if (!isParent) {
       return null;
     }
   }

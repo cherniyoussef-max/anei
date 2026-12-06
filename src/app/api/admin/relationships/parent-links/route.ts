@@ -29,6 +29,7 @@ export async function POST(request: Request) {
   try {
     const result = await createParentStudentLink(session.user.id, parsed.data.parentUserId, parsed.data.studentUserId, parsed.data.relationshipType);
     if (result.kind === "invalid_persona") return NextResponse.json({ error: "INVALID_PERSONA" }, { status: 422 });
+    if (result.kind === "revoked") return NextResponse.json({ error: "LINK_REVOKED" }, { status: 409 });
     if (result.kind !== "ok") return NextResponse.json({ error: "CREATE_FAILED" }, { status: 409 });
     return NextResponse.json({ id: result.id }, { status: 201 });
   } catch {

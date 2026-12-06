@@ -1,10 +1,14 @@
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
-import { getLinkedStudentsForParent } from "@/server/queries/relationships";
+import {
+  getLinkedStudentsForParent,
+  getParentNonActiveLinkStates,
+} from "@/server/queries/relationships";
 import { getParentAllChildrenCareSummary } from "@/server/queries/care-notes-documents";
 import { ParentChildCareTeam } from "@/components/care/ParentChildCareTeam";
 import { AddChildButton } from "@/components/parent/AddChildButton";
+import { ParentLinkRequestsPanel } from "@/components/parent/ParentLinkRequestsPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -17,8 +21,11 @@ export default async function ParentChildrenPage({
   if (!isLocale(locale)) notFound();
   const ar = locale === "ar";
   const session = await requireActivePersona(locale, "PARENT");
-  const _linkedStudents = await getLinkedStudentsForParent(session.user.id);
-  const childrenSummaries = await getParentAllChildrenCareSummary(session.user.id);
+  const [_linkedStudents, nonActiveLinkStates, childrenSummaries] = await Promise.all([
+    getLinkedStudentsForParent(session.user.id),
+    getParentNonActiveLinkStates(session.user.id),
+    getParentAllChildrenCareSummary(session.user.id),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -42,6 +49,8 @@ export default async function ParentChildrenPage({
           label={ar ? "+ إضافة طفل" : "+ Ajouter un enfant"}
         />
       </div>
+
+      <ParentLinkRequestsPanel locale={locale} items={nonActiveLinkStates} />
 
       <ParentChildCareTeam
         locale={locale}

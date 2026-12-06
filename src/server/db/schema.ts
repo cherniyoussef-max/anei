@@ -1394,6 +1394,12 @@ export const parentStudentLink = pgTable(
       .references(() => user.id, { onDelete: "restrict" }),
     relationshipType: text("relationship_type").notNull(),
     status: text("status").notNull().default("PENDING"),
+    linkOrigin: text("link_origin"),
+    verificationStatus: text("verification_status").notNull().default("LEGACY_UNREVIEWED"),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    verifiedByUserId: text("verified_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedByUserId: text("revoked_by_user_id").references(() => user.id, { onDelete: "set null" }),
     createdBy: text("created_by")
       .notNull()
       .references(() => user.id, { onDelete: "restrict" }),
@@ -1404,12 +1410,67 @@ export const parentStudentLink = pgTable(
     uniqueIndex("parent_student_link_unique").on(table.parentUserId, table.studentUserId),
     index("parent_student_link_parent_idx").on(table.parentUserId),
     index("parent_student_link_student_idx").on(table.studentUserId),
+    index("parent_student_link_verification_idx").on(table.verificationStatus, table.status),
     check("parent_student_link_self_check", sql`${table.parentUserId} != ${table.studentUserId}`),
     check(
       "parent_student_link_relationship_type_check",
       sql`${table.relationshipType} in ('MOTHER','FATHER','GUARDIAN','OTHER')`,
     ),
     check("parent_student_link_status_check", sql`${table.status} in ('PENDING','ACTIVE','REVOKED')`),
+    check(
+      "parent_student_link_origin_check",
+      sql`${table.linkOrigin} is null or ${table.linkOrigin} in ('NEW_CHILD','ADMIN','EXISTING_ACCOUNT','LEGACY_BACKFILL')`,
+    ),
+    check(
+      "parent_student_link_verification_status_check",
+      sql`${table.verificationStatus} in ('VERIFIED_NEW_CHILD','VERIFIED_BY_STUDENT','VERIFIED_BY_ADMIN','PENDING_APPROVAL','PENDING_ADMIN_REVIEW','EXPIRED','DECLINED','CANCELLED','LEGACY_UNREVIEWED','REVOKED')`,
+    ),
+  ],
+);
+
+export const parentLinkInvitation = pgTable(
+  "parent_link_invitation",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    parentStudentLinkId: text("parent_student_link_id")
+      .notNull()
+      .references(() => parentStudentLink.id, { onDelete: "cascade" }),
+    parentUserId: text("parent_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    studentUserId: text("student_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    intendedApproverUserId: text("intended_approver_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    relationshipType: text("relationship_type").notNull(),
+    maskedTarget: text("masked_target").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    status: text("status").notNull().default("PENDING"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+    respondedByUserId: text("responded_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    uniqueIndex("parent_link_invitation_token_hash_unique").on(table.tokenHash),
+    uniqueIndex("parent_link_invitation_pending_unique")
+      .on(table.parentStudentLinkId)
+      .where(sql`${table.status} = 'PENDING'`),
+    index("parent_link_invitation_parent_idx").on(table.parentUserId, table.status, table.createdAt),
+    index("parent_link_invitation_approver_idx").on(table.intendedApproverUserId, table.status, table.expiresAt),
+    check("parent_link_invitation_self_check", sql`${table.parentUserId} != ${table.studentUserId}`),
+    check("parent_link_invitation_approver_check", sql`${table.parentUserId} != ${table.intendedApproverUserId}`),
+    check(
+      "parent_link_invitation_relationship_type_check",
+      sql`${table.relationshipType} in ('MOTHER','FATHER','GUARDIAN','OTHER')`,
+    ),
+    check(
+      "parent_link_invitation_status_check",
+      sql`${table.status} in ('PENDING','ACCEPTED','DECLINED','CANCELLED','EXPIRED')`,
+    ),
   ],
 );
 
@@ -3364,6 +3425,7 @@ export type PersonaMembershipRow = typeof personaMembership.$inferSelect;
 export type OrganizationRow = typeof organization.$inferSelect;
 export type OrganizationMembershipRow = typeof organizationMembership.$inferSelect;
 export type ParentStudentLinkRow = typeof parentStudentLink.$inferSelect;
+export type ParentLinkInvitationRow = typeof parentLinkInvitation.$inferSelect;
 export type AvsStudentAssignmentRow = typeof avsStudentAssignment.$inferSelect;
 export type SpecialistStudentAssignmentRow = typeof specialistStudentAssignment.$inferSelect;
 export type TeacherCourseAssignmentRow = typeof teacherCourseAssignment.$inferSelect;

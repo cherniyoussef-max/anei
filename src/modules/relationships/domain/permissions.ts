@@ -23,5 +23,25 @@ export type ParentRelationshipType = (typeof parentRelationshipTypes)[number];
 export const parentLinkStatuses = ["PENDING", "ACTIVE", "REVOKED"] as const;
 export type ParentLinkStatus = (typeof parentLinkStatuses)[number];
 
+export const parentLinkOrigins = ["NEW_CHILD", "ADMIN", "EXISTING_ACCOUNT", "LEGACY_BACKFILL"] as const;
+export type ParentLinkOrigin = (typeof parentLinkOrigins)[number];
+
+export const parentLinkVerificationStatuses = [
+  "VERIFIED_NEW_CHILD",
+  "VERIFIED_BY_STUDENT",
+  "VERIFIED_BY_ADMIN",
+  "PENDING_APPROVAL",
+  "PENDING_ADMIN_REVIEW",
+  "EXPIRED",
+  "DECLINED",
+  "CANCELLED",
+  "LEGACY_UNREVIEWED",
+  "REVOKED",
+] as const;
+export type ParentLinkVerificationStatus = (typeof parentLinkVerificationStatuses)[number];
+
+export const parentLinkInvitationStatuses = ["PENDING", "ACCEPTED", "DECLINED", "CANCELLED", "EXPIRED"] as const;
+export type ParentLinkInvitationStatus = (typeof parentLinkInvitationStatuses)[number];
+
 export const assignmentStatuses = ["ACTIVE", "ENDED"] as const;
 export type AssignmentStatus = (typeof assignmentStatuses)[number];

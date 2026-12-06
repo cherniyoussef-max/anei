@@ -4,12 +4,11 @@ import {
   auditLogs,
   careConversation,
   careConversationParticipant,
-  parentStudentLink,
   specialistStudentAssignment,
 } from "@/server/db/schema";
 import { dispatchCareNotification } from "@/server/services/care-notifications";
 import { hasActivePersona } from "@/server/queries/personas";
-import { hasActiveParentLink } from "@/server/queries/relationships";
+import { canParentAccessStudent, getActiveLinkedParentIds } from "@/server/queries/relationships";
 
 export type CareRequestInput = {
   parentUserId: string;
@@ -75,7 +74,7 @@ export async function requestCareRelationship(input: CareRequestInput): Promise<
   }
 
   // Parent must have an active link to this student
-  const isLinked = await hasActiveParentLink(input.parentUserId, input.studentUserId);
+  const isLinked = await canParentAccessStudent(input.parentUserId, input.studentUserId);
   if (!isLinked) {
     return { kind: "forbidden_student" };
   }
@@ -219,20 +218,8 @@ export async function acceptCareRelationship(
         })
         .onConflictDoNothing();
 
-      // Find all active linked parents for this child
-      const linkedParents = await tx
-        .select({ parentUserId: parentStudentLink.parentUserId })
-        .from(parentStudentLink)
-        .where(
-          and(
-            eq(parentStudentLink.studentUserId, existing.studentUserId),
-            eq(parentStudentLink.status, "ACTIVE"),
-          ),
-        );
-
-      const parentUserIds = new Set<string>();
-      if (existing.requestedByUserId) parentUserIds.add(existing.requestedByUserId);
-      for (const p of linkedParents) parentUserIds.add(p.parentUserId);
+      // Find all currently ACTIVE linked parents holding ACTIVE PARENT persona
+      const parentUserIds = await getActiveLinkedParentIds(existing.studentUserId);
 
       for (const parentId of parentUserIds) {
         await tx
@@ -254,7 +241,10 @@ export async function acceptCareRelationship(
       entityId: relationshipId,
     });
 
-    if (existing.requestedByUserId) {
+    if (
+      existing.requestedByUserId &&
+      (await canParentAccessStudent(existing.requestedByUserId, existing.studentUserId))
+    ) {
       await dispatchCareNotification({
         recipientUserId: existing.requestedByUserId,
         type: "CARE_REQUEST_ACCEPTED",
@@ -313,7 +303,10 @@ export async function declineCareRelationship(
       metadata: { reason: sanitizedReason },
     });
 
-    if (existing.requestedByUserId) {
+    if (
+      existing.requestedByUserId &&
+      (await canParentAccessStudent(existing.requestedByUserId, existing.studentUserId))
+    ) {
       await dispatchCareNotification({
         recipientUserId: existing.requestedByUserId,
         type: "CARE_REQUEST_DECLINED",
@@ -361,7 +354,7 @@ export async function endCareRelationship(
       isAuthorized = true;
       callerRole = "SPECIALIST";
     } else {
-      const isParent = await hasActiveParentLink(actorUserId, existing.studentUserId);
+      const isParent = await canParentAccessStudent(actorUserId, existing.studentUserId);
       if (isParent) {
         isAuthorized = true;
         callerRole = "PARENT";
@@ -402,7 +395,10 @@ export async function endCareRelationship(
     });
 
     if (callerRole === "SPECIALIST") {
-      if (existing.requestedByUserId) {
+      if (
+        existing.requestedByUserId &&
+        (await canParentAccessStudent(existing.requestedByUserId, existing.studentUserId))
+      ) {
         await dispatchCareNotification({
           recipientUserId: existing.requestedByUserId,
           type: "CARE_RELATIONSHIP_ENDED",

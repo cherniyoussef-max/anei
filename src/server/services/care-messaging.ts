@@ -7,6 +7,10 @@ import {
   careMessage,
 } from "@/server/db/schema";
 import { dispatchCareNotification } from "@/server/services/care-notifications";
+import {
+  canParentAccessStudent,
+  resolveCareConversationAccess,
+} from "@/server/queries/relationships";
 
 export type SendCareMessageInput = {
   callerUserId: string;
@@ -31,8 +35,9 @@ export function sanitizePlainText(input: string): string {
 
 /**
  * Sends a secure plain text message within an active care conversation.
- * Enforces zero IDOR (caller must be a participant), blocks sends if conversation
- * is READ_ONLY (relationship ended), and dispatches generic notifications.
+ * Enforces centralized active relationship authorization (revoked parents are
+ * blocked even if previously participating), blocks READ_ONLY writes, and
+ * dispatches generic notifications only to authorized recipients.
  */
 export async function sendCareMessage(
   input: SendCareMessageInput,
@@ -42,7 +47,7 @@ export async function sendCareMessage(
     return { kind: "invalid_content" };
   }
 
-  // 1. Check conversation existence and status
+  // 1. Check conversation existence
   const [conversation] = await db
     .select()
     .from(careConversation)
@@ -53,24 +58,14 @@ export async function sendCareMessage(
     return { kind: "not_found" };
   }
 
-  if (conversation.status === "READ_ONLY") {
-    return { kind: "conversation_read_only" };
+  // 2. Centralized relationship + persona check BEFORE disclosing conversation status
+  const access = await resolveCareConversationAccess(input.callerUserId, input.conversationId);
+  if (!access.allowed) {
+    return { kind: "forbidden" };
   }
 
-  // 2. Check participant membership (Zero IDOR)
-  const [participant] = await db
-    .select()
-    .from(careConversationParticipant)
-    .where(
-      and(
-        eq(careConversationParticipant.conversationId, input.conversationId),
-        eq(careConversationParticipant.userId, input.callerUserId),
-      ),
-    )
-    .limit(1);
-
-  if (!participant) {
-    return { kind: "forbidden" };
+  if (conversation.status === "READ_ONLY") {
+    return { kind: "conversation_read_only" };
   }
 
   const now = new Date();
@@ -110,7 +105,7 @@ export async function sendCareMessage(
         ),
       );
 
-    // 6. Find recipient participants and dispatch generic notifications
+    // 6. Find recipient participants and dispatch generic notifications only to active links
     const otherParticipants = await tx
       .select({
         userId: careConversationParticipant.userId,
@@ -126,23 +121,28 @@ export async function sendCareMessage(
       );
 
     for (const recipient of otherParticipants) {
-      // Disallow notifications if recipient muted this conversation
-      if (!recipient.mutedAt) {
-        const destHref =
-          recipient.role === "SPECIALIST"
-            ? `/specialist/messages/${input.conversationId}`
-            : `/parent/messages/${input.conversationId}`;
-
-        await dispatchCareNotification({
-          recipientUserId: recipient.userId,
-          type: "CARE_MESSAGE_RECEIVED",
-          titleFr: "Nouveau message de suivi",
-          titleAr: "رسالة متابعة جديدة",
-          bodyFr: "Vous avez reçu un nouveau message dans votre espace de suivi.",
-          bodyAr: "لقد تلقيتم رسالة جديدة في مساحة المتابعة والرعاية.",
-          href: destHref,
-        });
+      if (recipient.mutedAt) continue;
+      if (
+        recipient.role === "PARENT" &&
+        !(await canParentAccessStudent(recipient.userId, conversation.studentUserId))
+      ) {
+        continue;
       }
+
+      const destHref =
+        recipient.role === "SPECIALIST"
+          ? `/specialist/messages/${input.conversationId}`
+          : `/parent/messages/${input.conversationId}`;
+
+      await dispatchCareNotification({
+        recipientUserId: recipient.userId,
+        type: "CARE_MESSAGE_RECEIVED",
+        titleFr: "Nouveau message de suivi",
+        titleAr: "رسالة متابعة جديدة",
+        bodyFr: "Vous avez reçu un nouveau message dans votre espace de suivi.",
+        bodyAr: "لقد تلقيتم رسالة جديدة في مساحة المتابعة والرعاية.",
+        href: destHref,
+      });
     }
 
     // 7. Audit log (never log content or child name)

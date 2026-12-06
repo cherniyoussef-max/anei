@@ -1,17 +1,13 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/server/auth";
+import { getFreshSession } from "@/server/auth/session";
 import { consumeRateLimit } from "@/server/security/rate-limit";
 import { getPresignedCareDocumentDownload } from "@/server/services/care-notes-documents";
 
 export async function GET(
-  request: Request,
+  _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await auth.api.getSession({
-    headers: request.headers,
-    query: { disableCookieCache: true },
-  });
-
+  const session = await getFreshSession();
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }

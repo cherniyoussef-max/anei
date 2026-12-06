@@ -1,12 +1,9 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/server/auth";
+import { getFreshSession } from "@/server/auth/session";
 import { getCareConversationsForUser } from "@/server/queries/care-messaging";
 
-export async function GET(request: Request) {
-  const session = await auth.api.getSession({
-    headers: request.headers,
-    query: { disableCookieCache: true },
-  });
+export async function GET() {
+  const session = await getFreshSession();
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }

@@ -18,6 +18,8 @@ import {
 } from "@/server/db/schema";
 import { logCareAccess } from "@/server/services/care-notes-documents";
 import { calculateChildAge } from "@/server/queries/care-relationships";
+import { canParentAccessStudent } from "@/server/queries/relationships";
+import { hasActivePersona } from "@/server/queries/personas";
 
 export type CareTeamMember = {
   assignmentId: string;
@@ -285,19 +287,7 @@ export async function getChildCareTeam(
   studentId: string,
   parentUserId: string,
 ): Promise<CareTeamMember[] | null> {
-  const [link] = await db
-    .select({ id: parentStudentLink.id })
-    .from(parentStudentLink)
-    .where(
-      and(
-        eq(parentStudentLink.parentUserId, parentUserId),
-        eq(parentStudentLink.studentUserId, studentId),
-        eq(parentStudentLink.status, "ACTIVE"),
-      ),
-    )
-    .limit(1);
-
-  if (!link) return null;
+  if (!(await canParentAccessStudent(parentUserId, studentId))) return null;
 
   const assignments = await db
     .select({
@@ -421,19 +411,7 @@ export async function getSharedNotesForChild(
   studentId: string,
   parentUserId: string,
 ): Promise<SharedNoteItem[] | null> {
-  const [link] = await db
-    .select({ id: parentStudentLink.id })
-    .from(parentStudentLink)
-    .where(
-      and(
-        eq(parentStudentLink.parentUserId, parentUserId),
-        eq(parentStudentLink.studentUserId, studentId),
-        eq(parentStudentLink.status, "ACTIVE"),
-      ),
-    )
-    .limit(1);
-
-  if (!link) return null;
+  if (!(await canParentAccessStudent(parentUserId, studentId))) return null;
 
   const notes = await db
     .select({
@@ -492,19 +470,7 @@ export async function getSharedDocumentsForChild(
   studentId: string,
   parentUserId: string,
 ): Promise<SharedDocumentItem[] | null> {
-  const [link] = await db
-    .select({ id: parentStudentLink.id })
-    .from(parentStudentLink)
-    .where(
-      and(
-        eq(parentStudentLink.parentUserId, parentUserId),
-        eq(parentStudentLink.studentUserId, studentId),
-        eq(parentStudentLink.status, "ACTIVE"),
-      ),
-    )
-    .limit(1);
-
-  if (!link) return null;
+  if (!(await canParentAccessStudent(parentUserId, studentId))) return null;
 
   const docs = await db
     .select({
@@ -546,6 +512,8 @@ export async function getSharedDocumentsForChild(
 export async function getParentAllChildrenCareSummary(
   parentUserId: string,
 ): Promise<ChildCareSummary[]> {
+  if (!(await hasActivePersona(parentUserId, "PARENT"))) return [];
+
   const links = await db
     .select({
       link: parentStudentLink,

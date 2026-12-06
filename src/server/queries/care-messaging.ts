@@ -11,6 +11,10 @@ import {
 } from "@/server/db/schema";
 import { calculateChildAge } from "@/server/queries/care-relationships";
 import { markCareConversationRead } from "@/server/services/care-messaging";
+import {
+  canParentAccessStudent,
+  resolveCareConversationAccess,
+} from "@/server/queries/relationships";
 
 export type CareConversationListItem = {
   id: string;
@@ -44,13 +48,14 @@ export type CareMessageItem = {
 
 /**
  * Lists all care conversations for the authenticated user (specialist or parent).
- * Strictly scoped to conversations where caller is a registered participant.
+ * Strictly scoped to conversations where caller is a registered participant
+ * AND (when role is PARENT) still holds an active parent link for the student.
  */
 export async function getCareConversationsForUser(
   callerUserId: string,
 ): Promise<CareConversationListItem[]> {
   // 1. Fetch conversations where caller is participant
-  const callerParticipations = await db
+  const rawParticipations = await db
     .select({
       conversationId: careConversationParticipant.conversationId,
       callerRole: careConversationParticipant.role,
@@ -74,6 +79,14 @@ export async function getCareConversationsForUser(
     .leftJoin(userProfile, eq(userProfile.userId, user.id))
     .where(eq(careConversationParticipant.userId, callerUserId))
     .orderBy(desc(sql`coalesce(${careConversation.lastMessageAt}, ${careConversation.createdAt})`));
+
+  const callerParticipations: typeof rawParticipations = [];
+  for (const cp of rawParticipations) {
+    if (cp.callerRole === "PARENT") {
+      if (!(await canParentAccessStudent(callerUserId, cp.studentUserId))) continue;
+    }
+    callerParticipations.push(cp);
+  }
 
   if (callerParticipations.length === 0) return [];
 
@@ -204,22 +217,9 @@ export async function getCareMessages(
   conversationId: string,
   limit = 50,
 ) {
-  // 1. Verify caller is participant
-  const [callerParticipant] = await db
-    .select({
-      id: careConversationParticipant.id,
-      role: careConversationParticipant.role,
-    })
-    .from(careConversationParticipant)
-    .where(
-      and(
-        eq(careConversationParticipant.conversationId, conversationId),
-        eq(careConversationParticipant.userId, callerUserId),
-      ),
-    )
-    .limit(1);
-
-  if (!callerParticipant) {
+  // 1. Verify caller authorization (active participant + active parent link if PARENT)
+  const access = await resolveCareConversationAccess(callerUserId, conversationId);
+  if (!access.allowed) {
     return null;
   }
 

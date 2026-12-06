@@ -4,11 +4,16 @@ import { env } from "@/server/env";
 import {
   careAccessLog,
   careDocument,
-  parentStudentLink,
   specialistSessionNote,
   specialistStudentAssignment,
 } from "@/server/db/schema";
 import { dispatchCareNotification } from "@/server/services/care-notifications";
+import { hasActivePersona } from "@/server/queries/personas";
+import {
+  canParentAccessStudent,
+  getActiveLinkedParentIds,
+  hasActiveSpecialistAssignment,
+} from "@/server/queries/relationships";
 
 /**
  * Sanitizes plain text content by removing all HTML tags and control characters.
@@ -107,19 +112,11 @@ export async function createSessionNote(
   // If SHARED, notify linked active parents via generic notification
   if (input.visibility === "SHARED" && note) {
     try {
-      const activeParents = await db
-        .select({ parentUserId: parentStudentLink.parentUserId })
-        .from(parentStudentLink)
-        .where(
-          and(
-            eq(parentStudentLink.studentUserId, assignment.studentUserId),
-            eq(parentStudentLink.status, "ACTIVE"),
-          ),
-        );
+      const activeParentIds = await getActiveLinkedParentIds(assignment.studentUserId);
 
-      for (const p of activeParents) {
+      for (const parentId of activeParentIds) {
         await dispatchCareNotification({
-          recipientUserId: p.parentUserId,
+          recipientUserId: parentId,
           type: "CARE_NOTE_SHARED",
           titleFr: "Nouvelle observation de séance disponible",
           titleAr: "ملاحظات جلسة متابعة جديدة",
@@ -246,22 +243,14 @@ export async function createNoteAddendum(
     })
     .returning({ id: specialistSessionNote.id });
 
-  // If parent note was SHARED, notify parent
+  // If parent note was SHARED, notify active linked parents
   if (parentNote.visibility === "SHARED") {
     try {
-      const activeParents = await db
-        .select({ parentUserId: parentStudentLink.parentUserId })
-        .from(parentStudentLink)
-        .where(
-          and(
-            eq(parentStudentLink.studentUserId, parentNote.studentId),
-            eq(parentStudentLink.status, "ACTIVE"),
-          ),
-        );
+      const activeParentIds = await getActiveLinkedParentIds(parentNote.studentId);
 
-      for (const p of activeParents) {
+      for (const parentId of activeParentIds) {
         await dispatchCareNotification({
-          recipientUserId: p.parentUserId,
+          recipientUserId: parentId,
           type: "CARE_NOTE_ADDENDUM",
           titleFr: "Complément d'observation partagé",
           titleAr: "إضافة ملحق لملاحظات الجلسة",
@@ -349,19 +338,11 @@ export async function registerCareDocument(
 
   if (input.visibility === "SHARED") {
     try {
-      const activeParents = await db
-        .select({ parentUserId: parentStudentLink.parentUserId })
-        .from(parentStudentLink)
-        .where(
-          and(
-            eq(parentStudentLink.studentUserId, assignment.studentUserId),
-            eq(parentStudentLink.status, "ACTIVE"),
-          ),
-        );
+      const activeParentIds = await getActiveLinkedParentIds(assignment.studentUserId);
 
-      for (const p of activeParents) {
+      for (const parentId of activeParentIds) {
         await dispatchCareNotification({
-          recipientUserId: p.parentUserId,
+          recipientUserId: parentId,
           type: "CARE_DOCUMENT_SHARED",
           titleFr: "Nouveau document partagé",
           titleAr: "تقرير أو وثيقة تأهيلية جديدة",
@@ -380,7 +361,8 @@ export async function registerCareDocument(
 
 /**
  * Generates an entitlement-checked, short-lived presigned download URL for a care document.
- * Enforces Zero IDOR: only authorized specialists or linked parents can download.
+ * Enforces Zero IDOR: only active assigned specialists, active linked parents (on SHARED),
+ * or the uploading specialist (with active SPECIALIST persona) can download.
  * Writes an audit access log entry.
  */
 export async function getPresignedCareDocumentDownload(
@@ -399,45 +381,17 @@ export async function getPresignedCareDocumentDownload(
 
   if (!doc) return { kind: "not_found" };
 
-  // Authorization check
   let authorized = false;
 
-  if (doc.uploadedByUserId === userId) {
+  if (doc.uploadedByUserId === userId && (await hasActivePersona(userId, "SPECIALIST"))) {
     authorized = true;
-  } else {
-    // Check if caller is active specialist for this child
-    const [spec] = await db
-      .select({ id: specialistStudentAssignment.id })
-      .from(specialistStudentAssignment)
-      .where(
-        and(
-          eq(specialistStudentAssignment.specialistUserId, userId),
-          eq(specialistStudentAssignment.studentUserId, doc.studentId),
-          eq(specialistStudentAssignment.status, "ACTIVE"),
-        ),
-      )
-      .limit(1);
-
-    if (spec) {
-      authorized = true;
-    } else {
-      // Check if caller is active parent for this child and document is SHARED
-      const [parent] = await db
-        .select({ id: parentStudentLink.id })
-        .from(parentStudentLink)
-        .where(
-          and(
-            eq(parentStudentLink.parentUserId, userId),
-            eq(parentStudentLink.studentUserId, doc.studentId),
-            eq(parentStudentLink.status, "ACTIVE"),
-          ),
-        )
-        .limit(1);
-
-      if (parent && doc.visibility === "SHARED") {
-        authorized = true;
-      }
-    }
+  } else if (
+    (await hasActivePersona(userId, "SPECIALIST")) &&
+    (await hasActiveSpecialistAssignment(userId, doc.studentId))
+  ) {
+    authorized = true;
+  } else if (doc.visibility === "SHARED" && (await canParentAccessStudent(userId, doc.studentId))) {
+    authorized = true;
   }
 
   if (!authorized) {

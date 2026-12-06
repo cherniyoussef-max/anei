@@ -19,6 +19,7 @@ import { requireActivePersona } from "@/server/auth/session";
 import {
   getLinkedStudentsForParent,
   getLinkedStudentsProgressForParent,
+  getParentNonActiveLinkStates,
 } from "@/server/queries/relationships";
 import { getNextAppointmentForStudent } from "@/server/queries/appointments";
 import {
@@ -33,6 +34,7 @@ import { PersonaMetricCard, PersonaPanel } from "@/modules/personas/components/P
 import { BookingNotifications } from "@/components/practitioner/BookingNotifications";
 import { AddChildButton } from "@/components/parent/AddChildButton";
 import { UnlinkChildButton } from "@/components/parent/UnlinkChildButton";
+import { ParentLinkRequestsPanel } from "@/components/parent/ParentLinkRequestsPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +51,7 @@ export default async function ParentPortalPage({
   // Parallel data fetching for parent dashboard
   const [
     linkedStudents,
+    nonActiveLinkStates,
     progressRows,
     enrolledCourses,
     purchasedResources,
@@ -56,6 +59,7 @@ export default async function ParentPortalPage({
     featuredResourcesData,
   ] = await Promise.all([
     getLinkedStudentsForParent(session.user.id),
+    getParentNonActiveLinkStates(session.user.id),
     getLinkedStudentsProgressForParent(session.user.id),
     getLearnerCoursesPage(session.user.id),
     getLearnerResourcesPage(session.user.id),
@@ -265,6 +269,8 @@ export default async function ParentPortalPage({
               </ul>
             )}
           </PersonaPanel>
+
+          <ParentLinkRequestsPanel locale={locale} items={nonActiveLinkStates} />
 
           {/* Section 2: Formations Recommandées pour les Parents */}
           <PersonaPanel

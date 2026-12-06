@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/server/auth";
+import { getFreshSession } from "@/server/auth/session";
+import { isImpersonationActive } from "@/server/auth/impersonation";
 import { getCareMessages } from "@/server/queries/care-messaging";
 import { sendCareMessage } from "@/server/services/care-messaging";
 import { isTrustedMutation } from "@/server/security/origin";
@@ -14,13 +15,10 @@ const sendCareMessageSchema = z
   .strict();
 
 export async function GET(
-  request: Request,
+  _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await auth.api.getSession({
-    headers: request.headers,
-    query: { disableCookieCache: true },
-  });
+  const session = await getFreshSession();
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
@@ -47,12 +45,13 @@ export async function POST(
     return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
   }
 
-  const session = await auth.api.getSession({
-    headers: request.headers,
-    query: { disableCookieCache: true },
-  });
+  const session = await getFreshSession();
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  }
+
+  if (await isImpersonationActive(request.headers)) {
+    return NextResponse.json({ error: "IMPERSONATION_READ_ONLY" }, { status: 403 });
   }
 
   const rate = await consumeRateLimit(`care-msg:${session.user.id}`, 30, 60);

@@ -28,6 +28,11 @@ export function hashInvitationToken(rawToken: string): string {
   return crypto.createHmac("sha256", env.BETTER_AUTH_SECRET).update(`invitation:v1:${rawToken}`).digest("hex");
 }
 
+/** HMAC-SHA256 digest of a parent-student family-link invitation token. */
+export function hashParentLinkToken(rawToken: string): string {
+  return crypto.createHmac("sha256", env.BETTER_AUTH_SECRET).update(`parent-link:v1:${rawToken}`).digest("hex");
+}
+
 /**
  * Cryptographically secure six-digit OTP (never Math.random()). Zero-padded
  * so the digit count is constant regardless of value.
