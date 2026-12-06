@@ -54,22 +54,205 @@ function resolveErrorName(error: unknown): string {
   return error instanceof Error ? error.name : "UnknownError";
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isDistributionRowArray(value: unknown): value is DistributionRow[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isRecord(item) &&
+        isString(item.label) &&
+        isFiniteNumber(item.value) &&
+        (item.id === undefined || isString(item.id)),
+    )
+  );
+}
+
+function isAdminOverviewPayload(period: AdminPeriod) {
+  const numericFields = [
+    "totalUsers",
+    "newUsers",
+    "activeLearners",
+    "publishedCourses",
+    "enrollments",
+    "completionRate",
+    "certificatesIssued",
+    "upcomingWebinars",
+    "pendingContacts",
+    "revenueMillimes",
+    "successfulPayments",
+    "failedPayments",
+    "activeEscrowMillimes",
+    "platformCommissionsMillimes",
+    "inPersonConsultationsCount",
+    "candidatesUnderReviewCount",
+    "passedInterviewsCount",
+    "approvedPractitionersCount",
+    "courseSalesCount",
+    "webinarRegistrationsCount",
+    "webinarToCourseConversionsCount",
+    "webinarConversionRate",
+  ] as const;
+
+  return (value: unknown): value is Awaited<ReturnType<typeof computeAdminOverview>> =>
+    isRecord(value) &&
+    value.period === period &&
+    numericFields.every((field) => isFiniteNumber(value[field]));
+}
+
+function isAdminGrowthPayload(
+  value: unknown,
+): value is Array<{ date: Date | string; users: number; enrollments: number }> {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (point) =>
+        isRecord(point) &&
+        (point.date instanceof Date || (typeof point.date === "string" && point.date.length > 0)) &&
+        !Number.isNaN(new Date(point.date).getTime()) &&
+        isFiniteNumber(point.users) &&
+        isFiniteNumber(point.enrollments),
+    )
+  );
+}
+
+function isAdminDistributionsPayload(value: unknown): value is {
+  roles: DistributionRow[];
+  providers: DistributionRow[];
+  topCourses: DistributionRow[];
+  governorates?: DistributionRow[];
+  disciplines?: DistributionRow[];
+} {
+  return (
+    isRecord(value) &&
+    isDistributionRowArray(value.roles) &&
+    isDistributionRowArray(value.providers) &&
+    isDistributionRowArray(value.topCourses) &&
+    (value.governorates === undefined || isDistributionRowArray(value.governorates)) &&
+    (value.disciplines === undefined || isDistributionRowArray(value.disciplines))
+  );
+}
+
+function isOnboardingAnalyticsPayload(value: unknown): value is OnboardingAnalyticsData {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.categories) &&
+    value.categories.every(
+      (c) => isRecord(c) && isString(c.label) && isFiniteNumber(c.count) && isFiniteNumber(c.percentage),
+    ) &&
+    Array.isArray(value.subSpecialties) &&
+    value.subSpecialties.every((s) => isRecord(s) && isString(s.label) && isFiniteNumber(s.count)) &&
+    Array.isArray(value.territorialBalancing) &&
+    value.territorialBalancing.every(
+      (t) =>
+        isRecord(t) &&
+        isString(t.governorate) &&
+        isFiniteNumber(t.learnersCount) &&
+        isFiniteNumber(t.practitionersCount) &&
+        isString(t.ratio),
+    ) &&
+    Array.isArray(value.pathologiesCoverage) &&
+    value.pathologiesCoverage.every(
+      (p) =>
+        isRecord(p) &&
+        isString(p.name) &&
+        isFiniteNumber(p.learnersDemand) &&
+        isFiniteNumber(p.practitionersSupply),
+    ) &&
+    Array.isArray(value.acquisitionSources) &&
+    value.acquisitionSources.every(
+      (a) =>
+        isRecord(a) &&
+        isString(a.source) &&
+        isString(a.label) &&
+        isFiniteNumber(a.count) &&
+        isFiniteNumber(a.percentage),
+    )
+  );
+}
+
+function isMarketingDistributionArray(value: unknown): value is MarketingDistributionItem[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isRecord(item) && isString(item.label) && isFiniteNumber(item.count) && isFiniteNumber(item.percentage),
+    )
+  );
+}
+
+function isCourseEngagementArray(value: unknown): value is CourseEngagementStat[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (c) =>
+        isRecord(c) &&
+        isString(c.id) &&
+        isString(c.title) &&
+        isFiniteNumber(c.enrollments) &&
+        isFiniteNumber(c.completed) &&
+        isFiniteNumber(c.completionRate) &&
+        isFiniteNumber(c.avgProgress) &&
+        isFiniteNumber(c.dropOffs),
+    )
+  );
+}
+
+function isMarketingAnalyticsPayload(value: unknown): value is MarketingAnalyticsPayload {
+  return (
+    isRecord(value) &&
+    isRecord(value.stats) &&
+    isFiniteNumber(value.stats.totalRegistered) &&
+    isFiniteNumber(value.stats.activeLast30d) &&
+    isFiniteNumber(value.stats.dormantUsers) &&
+    isFiniteNumber(value.stats.phoneProvidedCount) &&
+    isFiniteNumber(value.stats.phoneVerifiedCount) &&
+    isFiniteNumber(value.stats.emailVerifiedCount) &&
+    isFiniteNumber(value.stats.onboardingCompletedCount) &&
+    isFiniteNumber(value.stats.retentionRatePercent) &&
+    isMarketingDistributionArray(value.governorates) &&
+    isMarketingDistributionArray(value.personas) &&
+    isMarketingDistributionArray(value.educationLevels) &&
+    isCourseEngagementArray(value.topCourses) &&
+    isCourseEngagementArray(value.strugglingCourses) &&
+    Array.isArray(value.topResources) &&
+    Array.isArray(value.topWebinars) &&
+    Array.isArray(value.referrals) &&
+    isMarketingDistributionArray(value.providers)
+  );
+}
+
 /**
  * Cache-aside helper for the dashboard overview queries, matching the
  * pattern in admin-users.ts. Multi-tier L1 (memory) + L2 (Redis) caching:
  * sub-millisecond in-process hits with Redis fallback across instances.
  * 60s TTL keeps the dashboard close to real-time while avoiding repeated
  * multi-subquery DB aggregations.
- * Cache is non-authoritative: a connection failure, get/set failure, or a
- * corrupted cache value must all degrade to a direct DB read, not fail
- * the request. Database query errors propagate without populating cache.
+ * Cache is non-authoritative: a connection failure, get/set failure,
+ * corrupted JSON, or schema-invalid/stale cache value must all degrade to
+ * a direct DB read, not fail or serve invalid metrics.
  */
-async function withDashboardCache<T>(cacheKey: string, compute: () => Promise<T>): Promise<T> {
+async function withDashboardCache<T>(
+  cacheKey: string,
+  validate: (value: unknown) => value is T,
+  compute: () => Promise<T>,
+): Promise<T> {
   const now = Date.now();
   if (redisResolver === getRedis && dbExecute === defaultDbExecute) {
     const mem = memoryCache.get(cacheKey);
-    if (mem && mem.expiresAt > now) {
-      return mem.data as T;
+    if (mem && mem.expiresAt > now && validate(mem.data)) {
+      return mem.data;
     }
   }
 
@@ -81,10 +264,13 @@ async function withDashboardCache<T>(cacheKey: string, compute: () => Promise<T>
     const cached = await redis.get(cacheKey).catch(() => null);
     if (cached) {
       try {
-        const parsed = JSON.parse(cached) as T;
-        if (memoryCache.size > 200) pruneMemoryCache();
-        memoryCache.set(cacheKey, { data: parsed, expiresAt: now + MEMORY_CACHE_TTL_MS });
-        return parsed;
+        const parsed: unknown = JSON.parse(cached);
+        if (validate(parsed)) {
+          if (memoryCache.size > 200) pruneMemoryCache();
+          memoryCache.set(cacheKey, { data: parsed, expiresAt: now + MEMORY_CACHE_TTL_MS });
+          return parsed;
+        }
+        logger.error("admin.dashboard_cache_invalid", { cacheKey });
       } catch (error) {
         // JSON.parse's SyntaxError message can embed a snippet of the malformed
         // input, so only the error name is logged — never String(error) or the
@@ -114,7 +300,7 @@ type OverviewRow = {
 };
 
 export async function getAdminOverview(period: AdminPeriod) {
-  return withDashboardCache(`admin:overview:${period}`, () => computeAdminOverview(period));
+  return withDashboardCache(`admin:overview:v2:${period}`, isAdminOverviewPayload(period), () => computeAdminOverview(period));
 }
 
 async function computeAdminOverview(period: AdminPeriod) {
@@ -209,7 +395,7 @@ async function computeAdminOverview(period: AdminPeriod) {
 
 type GrowthRow = { bucket: Date; users: number; enrollments: number };
 export async function getAdminGrowth(period: AdminPeriod) {
-  const rows = await withDashboardCache(`admin:growth:${period}`, () => computeAdminGrowth(period));
+  const rows = await withDashboardCache(`admin:growth:v2:${period}`, isAdminGrowthPayload, () => computeAdminGrowth(period));
   return rows.map((row) => ({ ...row, date: new Date(row.date) }));
 }
 
@@ -241,7 +427,7 @@ async function computeAdminGrowth(period: AdminPeriod) {
 
 type DistributionRow = { label: string; value: number; id?: string };
 export async function getAdminDistributions() {
-  return withDashboardCache("admin:distributions", computeAdminDistributions);
+  return withDashboardCache("admin:distributions:v2", isAdminDistributionsPayload, computeAdminDistributions);
 }
 
 async function computeAdminDistributions() {
@@ -259,9 +445,9 @@ async function computeAdminDistributions() {
         group by c.id, c.title_fr order by value desc, c.title_fr limit 6
       `),
       dbExecute<DistributionRow>(sql`
-        select coalesce(governorate_fr, 'Tunis') label, count(*)::int value
+        select coalesce(nullif(initcap(trim(governorate_fr)), ''), 'Non renseigné') label, count(*)::int value
         from avs_profiles where visible = true
-        group by 1 order by value desc limit 8
+        group by 1 order by value desc, label limit 8
       `),
       dbExecute<DistributionRow>(sql`
         select case when directory_type = 'AVS' then 'AVS / Accompagnant' else coalesce(category, 'Spécialiste') end label,
@@ -305,7 +491,7 @@ export type OnboardingAnalyticsData = {
 };
 
 export async function getAdminOnboardingAnalytics(): Promise<OnboardingAnalyticsData> {
-  return withDashboardCache("admin:onboarding:analytics", computeAdminOnboardingAnalytics);
+  return withDashboardCache("admin:onboarding:v2:analytics", isOnboardingAnalyticsPayload, computeAdminOnboardingAnalytics);
 }
 
 async function computeAdminOnboardingAnalytics(): Promise<OnboardingAnalyticsData> {
@@ -330,7 +516,7 @@ async function computeAdminOnboardingAnalytics(): Promise<OnboardingAnalyticsDat
       `),
       dbExecute<{ governorate: string; learners_count: number; practitioners_count: number }>(sql`
         with learner_gov as (
-          select coalesce(o.governorate, p.governorate, 'Tunis') as gov, count(*)::int as cnt
+          select coalesce(nullif(initcap(trim(o.governorate)), ''), nullif(initcap(trim(p.governorate)), ''), 'Non renseigné') as gov, count(*)::int as cnt
           from "user" u
           left join user_onboarding_analytics o on o.user_id = u.id
           left join user_profile p on p.user_id = u.id
@@ -338,7 +524,7 @@ async function computeAdminOnboardingAnalytics(): Promise<OnboardingAnalyticsDat
           group by 1
         ),
         practitioner_gov as (
-          select coalesce(governorate_fr, 'Tunis') as gov, count(*)::int as cnt
+          select coalesce(nullif(initcap(trim(governorate_fr)), ''), 'Non renseigné') as gov, count(*)::int as cnt
           from avs_profiles
           where visible = true
           group by 1
@@ -349,12 +535,12 @@ async function computeAdminOnboardingAnalytics(): Promise<OnboardingAnalyticsDat
           coalesce(p.cnt, 0)::int as practitioners_count
         from learner_gov l
         full outer join practitioner_gov p on l.gov = p.gov
-        order by learners_count desc, practitioners_count desc
+        order by learners_count desc, practitioners_count desc, governorate asc
         limit 8
       `),
       dbExecute<{ source: string; count: number }>(sql`
         select
-          coalesce(acquisition_source, 'DIRECT') as source,
+          coalesce(nullif(upper(trim(acquisition_source)), ''), 'UNSPECIFIED') as source,
           count(*)::int as count
         from user_onboarding_analytics
         group by 1
@@ -396,6 +582,7 @@ async function computeAdminOnboardingAnalytics(): Promise<OnboardingAnalyticsDat
       WEBINAR: "Webinaires ANEI",
       WORD_OF_MOUTH: "Bouche-à-oreille",
       DIRECT: "Accès Direct",
+      UNSPECIFIED: "Non renseigné",
     };
 
     const acquisitionSources = sourcesRes.rows.map((r) => ({
@@ -529,7 +716,7 @@ export type MarketingAnalyticsPayload = {
 };
 
 export async function getAdminMarketingAnalytics(): Promise<MarketingAnalyticsPayload> {
-  return withDashboardCache("admin:marketing:analytics", computeAdminMarketingAnalytics);
+  return withDashboardCache("admin:marketing:v2:analytics", isMarketingAnalyticsPayload, computeAdminMarketingAnalytics);
 }
 
 async function computeAdminMarketingAnalytics(): Promise<MarketingAnalyticsPayload> {

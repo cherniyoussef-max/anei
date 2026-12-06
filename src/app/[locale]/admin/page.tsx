@@ -482,7 +482,9 @@ export default async function AdminOverview({
                     className="flex items-center justify-between text-[12px] py-1 border-b border-slate-200/60 last:border-0"
                   >
                     <div>
-                      <strong className="text-slate-800 block leading-tight">{row.governorate}</strong>
+                      <strong className="text-slate-800 block leading-tight">
+                        {row.governorate === "Non renseigné" && ar ? "غير محدد" : row.governorate}
+                      </strong>
                       <span className="text-[10.5px] text-slate-400">
                         {row.learnersCount} {ar ? "متعلم" : "apprenants"} • {row.practitionersCount} {ar ? "ممارس" : "praticiens"}
                       </span>

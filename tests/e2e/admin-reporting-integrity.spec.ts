@@ -49,12 +49,35 @@ test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted D
   const password = "AdminPhase05!!2026";
   const passwordHash = await hashPassword(password);
 
+  const tunisLearnerId = crypto.randomUUID();
+  const missingGovLearnerId = crypto.randomUUID();
+  const onboardingTunisId = crypto.randomUUID();
+  const onboardingMissingId = crypto.randomUUID();
+
   await client.query(
     `insert into "user" (id, name, email, email_verified, role, profile_type, locale, created_at, updated_at)
      values
-       ($1, 'Admin Phase 05', $3, true, 'ADMIN', 'learner', 'fr', now(), now()),
-       ($2, 'Learner Phase 05', $4, true, 'USER', 'learner', 'fr', now(), now())`,
-    [adminId, learnerId, adminEmail, `learner-p05-${suffix}@example.test`],
+       ($1, 'Admin Phase 05', $5, true, 'ADMIN', 'learner', 'fr', now(), now()),
+       ($2, 'Learner Phase 05', $6, true, 'USER', 'learner', 'fr', now(), now()),
+       ($3, 'Tunis Learner', $7, true, 'USER', 'learner', 'fr', now(), now()),
+       ($4, 'Unspecified Learner', $8, true, 'USER', 'learner', 'fr', now(), now())`,
+    [
+      adminId,
+      learnerId,
+      tunisLearnerId,
+      missingGovLearnerId,
+      adminEmail,
+      `learner-p05-${suffix}@example.test`,
+      `tunis-p05-${suffix}@example.test`,
+      `unspec-p05-${suffix}@example.test`,
+    ],
+  );
+  await client.query(
+    `insert into user_onboarding_analytics (id, user_id, category, city, governorate, acquisition_source, created_at, updated_at)
+     values
+       ($1, $2, 'LEARNER', 'Tunis', 'Tunis', 'DIRECT', now(), now()),
+       ($3, $4, 'LEARNER', '', '', null, now(), now())`,
+    [onboardingTunisId, tunisLearnerId, onboardingMissingId, missingGovLearnerId],
   );
   await client.query(
     `insert into account (id, account_id, provider_id, user_id, password, created_at, updated_at)
@@ -98,6 +121,8 @@ test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted D
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.locator('[role="status"]')).toContainText("PostgreSQL");
     await expect(page.locator(".admin-kpi-grid")).toBeVisible();
+    await expect(page.locator("body")).toContainText("Tunis");
+    await expect(page.locator("body")).toContainText("Non renseigné");
     await assertNoHorizontalOverflow(page);
     if (ARTIFACT_DIR) {
       await page.screenshot({ path: path.join(ARTIFACT_DIR, "admin_overview_fr_1440.png"), fullPage: false });
@@ -107,6 +132,8 @@ test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted D
     await page.goto("/ar/admin", { waitUntil: "networkidle" });
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.locator("body")).toContainText("Tunis");
+    await expect(page.locator("body")).toContainText("غير محدد");
     await assertNoHorizontalOverflow(page);
     if (ARTIFACT_DIR) {
       await page.screenshot({ path: path.join(ARTIFACT_DIR, "admin_overview_ar_1440.png"), fullPage: false });
@@ -144,11 +171,12 @@ test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted D
   } finally {
     await client.query(`delete from auth_session_assurance where user_id = $1`, [adminId]);
     await client.query(`delete from session where user_id = $1`, [adminId]);
+    await client.query(`delete from user_onboarding_analytics where id = any($1)`, [[onboardingTunisId, onboardingMissingId]]);
     await client.query(`delete from certificates where id = $1`, [certId]);
     await client.query(`delete from enrollments where id = $1`, [enrollmentId]);
     await client.query(`delete from courses where id = $1`, [courseId]);
     await client.query(`delete from account where user_id = $1`, [adminId]);
-    await client.query(`delete from "user" where id = any($1)`, [[adminId, learnerId]]);
+    await client.query(`delete from "user" where id = any($1)`, [[adminId, learnerId, tunisLearnerId, missingGovLearnerId]]);
     await client.end();
   }
 });

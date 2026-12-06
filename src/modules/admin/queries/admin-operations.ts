@@ -40,12 +40,58 @@ export function setAdminOperationsDbExecutorForTests(executor: OperationsDbExecu
   memoryCache.clear();
 }
 
-async function withOperationsCache<T>(cacheKey: string, compute: () => Promise<T>): Promise<T> {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isLearningOperationsMetrics(value: unknown): value is LearningOperationsMetrics {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.total) &&
+    isFiniteNumber(value.secondary) &&
+    isFiniteNumber(value.tertiary) &&
+    isFiniteNumber(value.certificates)
+  );
+}
+
+function isMetricRow(value: unknown): value is MetricRow {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.total) &&
+    isFiniteNumber(value.secondary) &&
+    isFiniteNumber(value.tertiary) &&
+    isFiniteNumber(value.amount)
+  );
+}
+
+function isContentCounts(
+  value: unknown,
+): value is { courses: number; webinars: number; resources: number; news: number; contacts: number; certificates: number } {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.courses) &&
+    isFiniteNumber(value.webinars) &&
+    isFiniteNumber(value.resources) &&
+    isFiniteNumber(value.news) &&
+    isFiniteNumber(value.contacts) &&
+    isFiniteNumber(value.certificates)
+  );
+}
+
+async function withOperationsCache<T>(
+  cacheKey: string,
+  validate: (value: unknown) => value is T,
+  compute: () => Promise<T>,
+): Promise<T> {
   const now = Date.now();
   if (operationsRedisResolver === getRedis && operationsDbExecute === defaultOperationsDbExecute) {
     const mem = memoryCache.get(cacheKey);
-    if (mem && mem.expiresAt > now) {
-      return mem.data as T;
+    if (mem && mem.expiresAt > now && validate(mem.data)) {
+      return mem.data;
     }
   }
 
@@ -60,10 +106,13 @@ async function withOperationsCache<T>(cacheKey: string, compute: () => Promise<T
     const cached = await redis.get(cacheKey).catch(() => null);
     if (cached) {
       try {
-        const parsed = JSON.parse(cached) as T;
-        if (memoryCache.size > 100) pruneMemoryCache();
-        memoryCache.set(cacheKey, { data: parsed, expiresAt: now + OPERATIONS_CACHE_TTL_MS });
-        return parsed;
+        const parsed: unknown = JSON.parse(cached);
+        if (validate(parsed)) {
+          if (memoryCache.size > 100) pruneMemoryCache();
+          memoryCache.set(cacheKey, { data: parsed, expiresAt: now + OPERATIONS_CACHE_TTL_MS });
+          return parsed;
+        }
+        logger.error("admin.operations_cache_invalid", { cacheKey });
       } catch (error) {
         logger.error("admin.operations_cache_corrupt", {
           cacheKey,
@@ -92,8 +141,12 @@ export type LearningOperationsMetrics = {
   certificates: number;
 };
 
+export type LearningOperationsSnapshot =
+  | { status: "ok"; data: LearningOperationsMetrics }
+  | { status: "degraded"; errorName: string };
+
 export async function getLearningOperations(): Promise<LearningOperationsMetrics> {
-  return withOperationsCache("admin:ops:learning", async () => {
+  return withOperationsCache("admin:ops:v2:learning", isLearningOperationsMetrics, async () => {
     const result = await operationsDbExecute<LearningOperationsMetrics>(sql`select
       count(*)::int as total,
       count(*) filter(where status='completed')::int as secondary,
@@ -104,8 +157,23 @@ export async function getLearningOperations(): Promise<LearningOperationsMetrics
   });
 }
 
+export async function loadLearningOperationsSnapshot(): Promise<LearningOperationsSnapshot> {
+  try {
+    const data = await getLearningOperations();
+    return { status: "ok", data };
+  } catch (error) {
+    logger.error("admin.learning_operations_failed", {
+      error: error instanceof Error ? error.name : "unknown",
+    });
+    return {
+      status: "degraded",
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    };
+  }
+}
+
 export async function getCourseOperations() {
-  return withOperationsCache("admin:ops:courses", async () => {
+  return withOperationsCache("admin:ops:v2:courses", isMetricRow, async () => {
     const result = await operationsDbExecute<MetricRow>(sql`select
       count(*)::int total, count(*) filter(where published)::int secondary,
       (select count(*)::int from enrollments)::int tertiary,
@@ -115,7 +183,7 @@ export async function getCourseOperations() {
 }
 
 export async function getCommerceOperations() {
-  return withOperationsCache("admin:ops:commerce", async () => {
+  return withOperationsCache("admin:ops:v2:commerce", isMetricRow, async () => {
     const result = await operationsDbExecute<MetricRow>(sql`select
       count(*)::int total, count(*) filter(where status='paid')::int secondary,
       count(*) filter(where status='pending')::int tertiary,
@@ -125,7 +193,7 @@ export async function getCommerceOperations() {
 }
 
 export async function getContentCounts() {
-  return withOperationsCache("admin:ops:content", async () => {
+  return withOperationsCache("admin:ops:v2:content", isContentCounts, async () => {
     const result = await operationsDbExecute<{ courses:number; webinars:number; resources:number; news:number; contacts:number; certificates:number }>(sql`select
       (select count(*)::int from courses) courses,(select count(*)::int from webinars) webinars,
       (select count(*)::int from resources) resources,(select count(*)::int from news_posts) news,

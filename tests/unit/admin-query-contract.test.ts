@@ -94,5 +94,16 @@ test("admin analytics and operations contain no runtime DDL, no 0::int placehold
   );
   assert.equal(adminPageSource.includes("loadAdminDashboardSnapshot"), true);
   assert.equal(operationsSource.includes('error instanceof Error ? error.name : "unknown"'), true);
+
+  const learningPageSource = await readFile("src/app/[locale]/admin/learning/page.tsx", "utf8");
+  assert.equal(analyticsSource.includes("admin:overview:v2:"), true);
+  assert.equal(analyticsSource.includes("admin:onboarding:v2:analytics"), true);
+  assert.equal(operationsSource.includes("admin:ops:v2:learning"), true);
+  assert.equal(operationsSource.includes("admin.operations_cache_invalid"), true);
+  assert.equal(analyticsSource.includes("admin.dashboard_cache_invalid"), true);
+  assert.equal(analyticsSource.includes("coalesce(governorate_fr, 'Tunis')"), false);
+  assert.equal(analyticsSource.includes("coalesce(acquisition_source, 'DIRECT')"), false);
+  assert.equal(learningPageSource.includes("loadLearningOperationsSnapshot"), true);
 });
+
 
