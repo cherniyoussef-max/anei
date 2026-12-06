@@ -71,7 +71,15 @@ test("schema default and migration 0063 harden verificationStatus without auto-g
   assert.equal(migration.includes("parent_student_link_verified_timestamp_check"), true);
   const migration64 = await readFile("drizzle/0064_care_relationship_verified_policy.sql", "utf8");
   assert.equal(migration64.includes("requires_verified_parent"), true);
+  assert.equal(migration64.includes("WHERE \"status\" = 'PENDING'"), true);
+  assert.equal(migration64.includes("_anei_rollback_0064_care_classification"), true);
   assert.equal(migration64.includes("CANCELLED"), true);
+
+  const rollback64 = await readFile(
+    "drizzle/rollbacks/0064_care_relationship_verified_policy.down.sql",
+    "utf8",
+  );
+  assert.equal(rollback64.includes("_anei_rollback_0064_care_classification"), true);
 });
 
 test("new child-data access entrypoints require verified family links and active PARENT persona", async () => {
@@ -79,6 +87,7 @@ test("new child-data access entrypoints require verified family links and active
   assert.equal(careRequestSvc.includes("verifiedParentLinkVerificationStatuses"), true);
   assert.equal(careRequestSvc.includes('"verification_required"'), true);
   assert.equal(careRequestSvc.includes('"authorization_invalidated"'), true);
+  assert.equal(careRequestSvc.includes("eq(specialistStudentAssignment.status, \"PENDING\")"), true);
 
   const careRequestRoute = await readFile("src/app/api/care/relationships/request/route.ts", "utf8");
   assert.equal(careRequestRoute.includes("VERIFIED_FAMILY_LINK_REQUIRED"), true);

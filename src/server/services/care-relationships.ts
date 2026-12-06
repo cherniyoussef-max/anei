@@ -315,7 +315,7 @@ export async function acceptCareRelationship(
     }
 
     if (!guardianAuthorityValid) {
-      await tx
+      const [cancelled] = await tx
         .update(specialistStudentAssignment)
         .set({
           status: "CANCELLED",
@@ -328,7 +328,19 @@ export async function acceptCareRelationship(
             eq(specialistStudentAssignment.id, relationshipId),
             eq(specialistStudentAssignment.status, "PENDING"),
           ),
-        );
+        )
+        .returning({ id: specialistStudentAssignment.id });
+
+      if (!cancelled) {
+        const [latest] = await tx
+          .select({ status: specialistStudentAssignment.status })
+          .from(specialistStudentAssignment)
+          .where(eq(specialistStudentAssignment.id, relationshipId))
+          .limit(1);
+        if (!latest) return { kind: "not_found" };
+        if (latest.status === "CANCELLED") return { kind: "authorization_invalidated" };
+        return { kind: "invalid_status", currentStatus: latest.status };
+      }
 
       await tx.insert(auditLogs).values({
         actorUserId: specialistUserId,
@@ -345,7 +357,7 @@ export async function acceptCareRelationship(
       return { kind: "authorization_invalidated" };
     }
 
-    await tx
+    const [activated] = await tx
       .update(specialistStudentAssignment)
       .set({
         status: "ACTIVE",
@@ -357,7 +369,19 @@ export async function acceptCareRelationship(
           eq(specialistStudentAssignment.id, relationshipId),
           eq(specialistStudentAssignment.status, "PENDING"),
         ),
-      );
+      )
+      .returning({ id: specialistStudentAssignment.id });
+
+    if (!activated) {
+      const [latest] = await tx
+        .select({ status: specialistStudentAssignment.status })
+        .from(specialistStudentAssignment)
+        .where(eq(specialistStudentAssignment.id, relationshipId))
+        .limit(1);
+      if (!latest) return { kind: "not_found" };
+      if (latest.status === "CANCELLED") return { kind: "authorization_invalidated" };
+      return { kind: "invalid_status", currentStatus: latest.status };
+    }
 
     let [conversation] = await tx
       .select()
@@ -466,7 +490,8 @@ export async function acceptCareRelationship(
 
 /**
  * Specialist declines a pending care request.
- * Sets status to DECLINED with optional declineReason and notifies parent if authorized.
+ * Competes atomically with acceptCareRelationship and family revocation on the
+ * PENDING transition so only the winning transition records an audit event or notification.
  */
 export async function declineCareRelationship(
   specialistUserId: string,
@@ -482,6 +507,24 @@ export async function declineCareRelationship(
   } = { target: null };
 
   const txResult = await db.transaction(async (tx): Promise<DeclineCareRequestResult> => {
+    const [initial] = await tx
+      .select({
+        id: specialistStudentAssignment.id,
+        specialistUserId: specialistStudentAssignment.specialistUserId,
+        studentUserId: specialistStudentAssignment.studentUserId,
+        requestedByUserId: specialistStudentAssignment.requestedByUserId,
+      })
+      .from(specialistStudentAssignment)
+      .where(eq(specialistStudentAssignment.id, relationshipId))
+      .limit(1);
+
+    if (!initial) return { kind: "not_found" };
+    if (initial.specialistUserId !== specialistUserId) return { kind: "forbidden" };
+
+    if (initial.requestedByUserId) {
+      await acquireFamilyPairLock(tx, initial.requestedByUserId, initial.studentUserId);
+    }
+
     const [existing] = await tx
       .select()
       .from(specialistStudentAssignment)
@@ -497,7 +540,7 @@ export async function declineCareRelationship(
     const now = new Date();
     const sanitizedReason = declineReason ? declineReason.trim().slice(0, 500) : null;
 
-    await tx
+    const [declined] = await tx
       .update(specialistStudentAssignment)
       .set({
         status: "DECLINED",
@@ -505,7 +548,23 @@ export async function declineCareRelationship(
         endDate: now,
         updatedAt: now,
       })
-      .where(eq(specialistStudentAssignment.id, relationshipId));
+      .where(
+        and(
+          eq(specialistStudentAssignment.id, relationshipId),
+          eq(specialistStudentAssignment.status, "PENDING"),
+        ),
+      )
+      .returning({ id: specialistStudentAssignment.id });
+
+    if (!declined) {
+      const [latest] = await tx
+        .select({ status: specialistStudentAssignment.status })
+        .from(specialistStudentAssignment)
+        .where(eq(specialistStudentAssignment.id, relationshipId))
+        .limit(1);
+      if (!latest) return { kind: "not_found" };
+      return { kind: "invalid_status", currentStatus: latest.status };
+    }
 
     await tx.insert(auditLogs).values({
       actorUserId: specialistUserId,

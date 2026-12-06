@@ -893,3 +893,183 @@ test(
     });
   },
 );
+
+async function waitForFamilyPairLockWaiters(
+  observerClient: Client,
+  parentUserId: string,
+  studentUserId: string,
+  expectedWaiters: number,
+) {
+  const lockKey = `${parentUserId}:${studentUserId}`;
+  for (let i = 0; i < 80; i++) {
+    const { rows } = await observerClient.query<{ waiters: number }>(
+      `select count(*)::int as waiters
+       from pg_locks
+       where locktype = 'advisory'
+         and objsubid = 2
+         and classid = hashtext('family-pair')::bit(32)::int::oid
+         and objid = hashtext($1)::bit(32)::int::oid
+         and granted = false`,
+      [lockKey],
+    );
+    if ((rows[0]?.waiters ?? 0) >= expectedWaiters) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+  throw new Error(
+    `Timed out waiting for ${expectedWaiters} advisory lock waiter(s) on ${lockKey}`,
+  );
+}
+
+test(
+  "Phase 02 atomic accept vs decline competition: deterministic overlap test for BOTH accept-wins and decline-wins outcomes",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      const {
+        requestCareRelationship,
+        acceptCareRelationship,
+        declineCareRelationship,
+      } = await import("../../src/server/services/care-relationships");
+
+      const parent = await seedUserWithPersona(client, "PARENT");
+      const student = await seedUserWithPersona(client, "STUDENT");
+      const spec1 = await seedUserWithPersona(client, "SPECIALIST");
+      const spec2 = await seedUserWithPersona(client, "SPECIALIST");
+
+      const holderClient = new Client({ connectionString: url });
+      await holderClient.connect();
+
+      try {
+        await client.query(
+          `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
+           values ($1, $2, $3, 'MOTHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $3, now(), now())`,
+          [crypto.randomUUID(), parent.userId, student.userId],
+        );
+
+        const lockKey = `${parent.userId}:${student.userId}`;
+
+        // Outcome 1: Accept queued first, Decline overlaps -> Accept wins, Decline loses cleanly
+        const req1 = await requestCareRelationship({
+          parentUserId: parent.userId,
+          specialistUserId: spec1.userId,
+          studentUserId: student.userId,
+          consentAccepted: true,
+        });
+        assert.equal(req1.kind, "ok");
+
+        await client.query(`delete from notifications where user_id = $1`, [parent.userId]);
+        await holderClient.query("BEGIN");
+        await holderClient.query(
+          `select pg_advisory_xact_lock(hashtext('family-pair'), hashtext($1))`,
+          [lockKey],
+        );
+
+        const acceptFirst = acceptCareRelationship(spec1.userId, req1.id);
+        await waitForFamilyPairLockWaiters(client, parent.userId, student.userId, 1);
+
+        const declineSecond = declineCareRelationship(spec1.userId, req1.id, "Trop tard");
+        await waitForFamilyPairLockWaiters(client, parent.userId, student.userId, 2);
+
+        await holderClient.query("COMMIT");
+
+        const [acceptRes1, declineRes1] = await Promise.all([acceptFirst, declineSecond]);
+        assert.equal(acceptRes1.kind, "ok");
+        assert.deepEqual(declineRes1, { kind: "invalid_status", currentStatus: "ACTIVE" });
+
+        const { rows: req1Row } = await client.query<{ status: string }>(
+          `select status from specialist_student_assignment where id = $1`,
+          [req1.id],
+        );
+        assert.equal(req1Row[0]?.status, "ACTIVE");
+
+        const { rows: conv1Rows } = await client.query<{ id: string }>(
+          `select id from care_conversation where care_relationship_id = $1`,
+          [req1.id],
+        );
+        assert.equal(conv1Rows.length, 1);
+
+        const { rows: audit1Rows } = await client.query<{ action: string }>(
+          `select action from audit_logs where entity_id = $1 and action in ('care.relationship.accept', 'care.relationship.decline')`,
+          [req1.id],
+        );
+        assert.deepEqual(
+          audit1Rows.map((r) => r.action),
+          ["care.relationship.accept"],
+        );
+
+        const { rows: notif1Rows } = await client.query<{ type: string }>(
+          `select type from notifications where user_id = $1`,
+          [parent.userId],
+        );
+        assert.deepEqual(
+          notif1Rows.map((n) => n.type),
+          ["CARE_REQUEST_ACCEPTED"],
+        );
+
+        // Outcome 2: Decline queued first, Accept overlaps -> Decline wins, Accept loses cleanly with ZERO conversation/audit/notification
+        const req2 = await requestCareRelationship({
+          parentUserId: parent.userId,
+          specialistUserId: spec2.userId,
+          studentUserId: student.userId,
+          consentAccepted: true,
+        });
+        assert.equal(req2.kind, "ok");
+
+        await client.query(`delete from notifications where user_id = $1`, [parent.userId]);
+        await holderClient.query("BEGIN");
+        await holderClient.query(
+          `select pg_advisory_xact_lock(hashtext('family-pair'), hashtext($1))`,
+          [lockKey],
+        );
+
+        const declineFirst = declineCareRelationship(spec2.userId, req2.id, "Indisponible");
+        await waitForFamilyPairLockWaiters(client, parent.userId, student.userId, 1);
+
+        const acceptSecond = acceptCareRelationship(spec2.userId, req2.id);
+        await waitForFamilyPairLockWaiters(client, parent.userId, student.userId, 2);
+
+        await holderClient.query("COMMIT");
+
+        const [declineRes2, acceptRes2] = await Promise.all([declineFirst, acceptSecond]);
+        assert.equal(declineRes2.kind, "ok");
+        assert.deepEqual(acceptRes2, { kind: "invalid_status", currentStatus: "DECLINED" });
+
+        const { rows: req2Row } = await client.query<{ status: string }>(
+          `select status from specialist_student_assignment where id = $1`,
+          [req2.id],
+        );
+        assert.equal(req2Row[0]?.status, "DECLINED");
+
+        const { rows: conv2Rows } = await client.query<{ id: string }>(
+          `select id from care_conversation where care_relationship_id = $1`,
+          [req2.id],
+        );
+        assert.equal(conv2Rows.length, 0);
+
+        const { rows: audit2Rows } = await client.query<{ action: string }>(
+          `select action from audit_logs where entity_id = $1 and action in ('care.relationship.accept', 'care.relationship.decline')`,
+          [req2.id],
+        );
+        assert.deepEqual(
+          audit2Rows.map((r) => r.action),
+          ["care.relationship.decline"],
+        );
+
+        const { rows: notif2Rows } = await client.query<{ type: string }>(
+          `select type from notifications where user_id = $1`,
+          [parent.userId],
+        );
+        assert.deepEqual(
+          notif2Rows.map((n) => n.type),
+          ["CARE_REQUEST_DECLINED"],
+        );
+      } finally {
+        await holderClient.query("ROLLBACK").catch(() => undefined);
+        await holderClient.end().catch(() => undefined);
+        await cleanupUsers(client, [parent.userId, student.userId, spec1.userId, spec2.userId]);
+      }
+    });
+  },
+);
