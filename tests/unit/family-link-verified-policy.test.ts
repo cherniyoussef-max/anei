@@ -69,17 +69,25 @@ test("schema default and migration 0063 harden verificationStatus without auto-g
   assert.equal(migration.includes("SET DEFAULT 'PENDING_APPROVAL'"), true);
   assert.equal(migration.includes("parent_student_link_active_verification_check"), true);
   assert.equal(migration.includes("parent_student_link_verified_timestamp_check"), true);
+  const migration64 = await readFile("drizzle/0064_care_relationship_verified_policy.sql", "utf8");
+  assert.equal(migration64.includes("requires_verified_parent"), true);
+  assert.equal(migration64.includes("CANCELLED"), true);
 });
 
-test("new child-data access entrypoints require verified family links", async () => {
+test("new child-data access entrypoints require verified family links and active PARENT persona", async () => {
   const careRequestSvc = await readFile("src/server/services/care-relationships.ts", "utf8");
-  assert.equal(careRequestSvc.includes("canParentAccessStudentWithVerifiedLink"), true);
+  assert.equal(careRequestSvc.includes("verifiedParentLinkVerificationStatuses"), true);
   assert.equal(careRequestSvc.includes('"verification_required"'), true);
+  assert.equal(careRequestSvc.includes('"authorization_invalidated"'), true);
 
   const careRequestRoute = await readFile("src/app/api/care/relationships/request/route.ts", "utf8");
   assert.equal(careRequestRoute.includes("VERIFIED_FAMILY_LINK_REQUIRED"), true);
 
+  const careAcceptRoute = await readFile("src/app/api/care/relationships/[id]/accept/route.ts", "utf8");
+  assert.equal(careAcceptRoute.includes("REQUEST_AUTHORIZATION_REVOKED"), true);
+
   const aiReadTools = await readFile("src/server/tools/definitions/read-expansion.ts", "utf8");
-  assert.equal(aiReadTools.includes("hasVerifiedParentLink("), true);
+  assert.equal(aiReadTools.includes("canParentAccessStudentWithVerifiedLink("), true);
+  assert.equal(aiReadTools.includes("hasVerifiedParentLink("), false);
   assert.equal(aiReadTools.includes("hasActiveParentLink("), false);
 });

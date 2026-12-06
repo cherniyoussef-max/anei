@@ -1085,6 +1085,39 @@ export async function revokeParentStudentLink(input: {
         ),
       );
 
+    const cancelledCareRequests = await tx
+      .update(specialistStudentAssignment)
+      .set({
+        status: "CANCELLED",
+        endDate: now,
+        endedByUserId: input.actorUserId,
+        endReason: "FAMILY_AUTHORIZATION_REVOKED",
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(specialistStudentAssignment.requestedByUserId, existing.parentUserId),
+          eq(specialistStudentAssignment.studentUserId, existing.studentUserId),
+          eq(specialistStudentAssignment.status, "PENDING"),
+        ),
+      )
+      .returning({ id: specialistStudentAssignment.id });
+
+    for (const cancelledReq of cancelledCareRequests) {
+      await tx.insert(auditLogs).values({
+        actorUserId: input.actorUserId,
+        action: "care.relationship.cancelled",
+        entityType: "specialist_student_assignment",
+        entityId: cancelledReq.id,
+        metadata: {
+          reason: "FAMILY_AUTHORIZATION_REVOKED",
+          revokedParentLinkId: input.linkId,
+          parentUserId: existing.parentUserId,
+          studentUserId: existing.studentUserId,
+        },
+      });
+    }
+
     await tx.insert(auditLogs).values({
       actorUserId: input.actorUserId,
       action: "relationship.parentLink.revoked",
@@ -1256,6 +1289,42 @@ export async function setParentStudentLinkStatus(
             eq(parentLinkInvitation.status, "PENDING"),
           ),
         );
+    }
+
+    if (status !== "ACTIVE") {
+      const cancelledCareRequests = await tx
+        .update(specialistStudentAssignment)
+        .set({
+          status: "CANCELLED",
+          endDate: now,
+          endedByUserId: actorUserId,
+          endReason: "FAMILY_AUTHORIZATION_REVOKED",
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(specialistStudentAssignment.requestedByUserId, existing.parentUserId),
+            eq(specialistStudentAssignment.studentUserId, existing.studentUserId),
+            eq(specialistStudentAssignment.status, "PENDING"),
+          ),
+        )
+        .returning({ id: specialistStudentAssignment.id });
+
+      for (const cancelledReq of cancelledCareRequests) {
+        await tx.insert(auditLogs).values({
+          actorUserId,
+          action: "care.relationship.cancelled",
+          entityType: "specialist_student_assignment",
+          entityId: cancelledReq.id,
+          metadata: {
+            reason: "FAMILY_AUTHORIZATION_REVOKED",
+            parentLinkId: linkId,
+            parentUserId: existing.parentUserId,
+            studentUserId: existing.studentUserId,
+            newLinkStatus: status,
+          },
+        });
+      }
     }
 
     await tx.insert(auditLogs).values({

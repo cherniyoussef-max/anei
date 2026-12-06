@@ -51,6 +51,12 @@ export async function POST(
   if (result.kind === "forbidden") {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
+  if (result.kind === "authorization_invalidated") {
+    return NextResponse.json(
+      { error: "REQUEST_AUTHORIZATION_REVOKED", currentStatus: "CANCELLED" },
+      { status: 409 },
+    );
+  }
   if (result.kind === "invalid_status") {
     return NextResponse.json(
       { error: "INVALID_STATUS", currentStatus: result.currentStatus },

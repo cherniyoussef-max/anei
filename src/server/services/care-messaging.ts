@@ -7,8 +7,12 @@ import {
   careMessage,
   parentStudentLink,
   personaMembership,
+  specialistStudentAssignment,
 } from "@/server/db/schema";
-import { accessibleParentLinkVerificationStatuses } from "@/modules/relationships/domain/permissions";
+import {
+  accessibleParentLinkVerificationStatuses,
+  verifiedParentLinkVerificationStatuses,
+} from "@/modules/relationships/domain/permissions";
 import { dispatchCareNotification } from "@/server/services/care-notifications";
 import { acquireFamilyPairLock } from "@/server/services/relationships";
 
@@ -37,7 +41,8 @@ export function sanitizePlainText(input: string): string {
  * Sends a secure plain text message within an active care conversation.
  * Enforces caller membership, active persona, and active parent link INSIDE
  * the write transaction (serialized with concurrent parent-link revocation via
- * pg_advisory_xact_lock) so no message can ever persist after revocation commits.
+ * pg_advisory_xact_lock) so no message can ever persist after revocation commits,
+ * and enforces verified family links on new care relationships.
  */
 export async function sendCareMessage(
   input: SendCareMessageInput,
@@ -51,14 +56,28 @@ export async function sendCareMessage(
 
   const txResult = await db.transaction(async (tx): Promise<SendCareMessageResult> => {
     const [conversation] = await tx
-      .select()
+      .select({
+        id: careConversation.id,
+        status: careConversation.status,
+        studentUserId: careConversation.studentUserId,
+        specialistUserId: careConversation.specialistUserId,
+        requiresVerifiedParent: specialistStudentAssignment.requiresVerifiedParent,
+      })
       .from(careConversation)
+      .innerJoin(
+        specialistStudentAssignment,
+        eq(specialistStudentAssignment.id, careConversation.careRelationshipId),
+      )
       .where(eq(careConversation.id, input.conversationId))
       .limit(1);
 
     if (!conversation) {
       return { kind: "not_found" };
     }
+
+    const allowedVerificationStatuses = conversation.requiresVerifiedParent
+      ? [...verifiedParentLinkVerificationStatuses]
+      : [...accessibleParentLinkVerificationStatuses];
 
     const [participant] = await tx
       .select({
@@ -101,7 +120,7 @@ export async function sendCareMessage(
             eq(parentStudentLink.parentUserId, input.callerUserId),
             eq(parentStudentLink.studentUserId, conversation.studentUserId),
             eq(parentStudentLink.status, "ACTIVE"),
-            inArray(parentStudentLink.verificationStatus, [...accessibleParentLinkVerificationStatuses]),
+            inArray(parentStudentLink.verificationStatus, allowedVerificationStatuses),
           ),
         )
         .limit(1);
@@ -213,7 +232,7 @@ export async function sendCareMessage(
               eq(parentStudentLink.parentUserId, recipient.userId),
               eq(parentStudentLink.studentUserId, freshConv.studentUserId),
               eq(parentStudentLink.status, "ACTIVE"),
-              inArray(parentStudentLink.verificationStatus, [...accessibleParentLinkVerificationStatuses]),
+              inArray(parentStudentLink.verificationStatus, allowedVerificationStatuses),
             ),
           )
           .limit(1);

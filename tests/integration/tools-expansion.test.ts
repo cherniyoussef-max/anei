@@ -220,6 +220,7 @@ test("10C.5: get_student_progress relationship isolation", async () => {
     const courseB = await seedCourse(client);
 
     await seedPersona(client, student, "STUDENT");
+    await seedPersona(client, parent, "PARENT");
     await client.query(
       `insert into enrollments (id, user_id, course_id, status, progress_percent, source, enrolled_at) values ($1,$2,$3,'active',40,'ORGANIZATION',now())`,
       [uuid(), student, courseA],

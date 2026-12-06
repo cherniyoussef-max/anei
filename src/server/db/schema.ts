@@ -1556,6 +1556,7 @@ export const specialistStudentAssignment = pgTable(
     declineReason: text("decline_reason"),
     consentAcceptedAt: timestamp("consent_accepted_at", { withTimezone: true }),
     consentVersion: text("consent_version"),
+    requiresVerifiedParent: boolean("requires_verified_parent").notNull().default(true),
     endedByUserId: text("ended_by_user_id").references(() => user.id, { onDelete: "set null" }),
     endReason: text("end_reason"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
@@ -1569,7 +1570,7 @@ export const specialistStudentAssignment = pgTable(
     index("specialist_student_assignment_student_idx").on(table.studentUserId),
     index("specialist_student_assignment_requested_by_idx").on(table.requestedByUserId),
     check("specialist_student_assignment_self_check", sql`${table.specialistUserId} != ${table.studentUserId}`),
-    check("specialist_student_assignment_status_check", sql`${table.status} in ('PENDING','ACTIVE','DECLINED','ENDED')`),
+    check("specialist_student_assignment_status_check", sql`${table.status} in ('PENDING','ACTIVE','DECLINED','ENDED','CANCELLED')`),
   ],
 );
 

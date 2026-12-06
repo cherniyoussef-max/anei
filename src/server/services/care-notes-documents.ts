@@ -9,9 +9,10 @@ import {
 import { dispatchCareNotification } from "@/server/services/care-notifications";
 import { hasActivePersona } from "@/server/queries/personas";
 import {
-  canParentAccessStudent,
   getActiveLinkedParentIds,
+  getVerifiedLinkedParentIds,
   hasActiveSpecialistAssignment,
+  isParentAuthorizedForCareAssignment,
 } from "@/server/queries/relationships";
 
 /**
@@ -69,6 +70,7 @@ export async function createSessionNote(
       id: specialistStudentAssignment.id,
       studentUserId: specialistStudentAssignment.studentUserId,
       status: specialistStudentAssignment.status,
+      requiresVerifiedParent: specialistStudentAssignment.requiresVerifiedParent,
     })
     .from(specialistStudentAssignment)
     .where(
@@ -108,12 +110,14 @@ export async function createSessionNote(
     })
     .returning({ id: specialistSessionNote.id });
 
-  // If SHARED, notify linked active parents via generic notification
+  // If SHARED, notify eligible active parents via generic notification
   if (input.visibility === "SHARED" && note) {
     try {
-      const activeParentIds = await getActiveLinkedParentIds(assignment.studentUserId);
+      const eligibleParentIds = assignment.requiresVerifiedParent
+        ? await getVerifiedLinkedParentIds(assignment.studentUserId)
+        : await getActiveLinkedParentIds(assignment.studentUserId);
 
-      for (const parentId of activeParentIds) {
+      for (const parentId of eligibleParentIds) {
         await dispatchCareNotification({
           recipientUserId: parentId,
           type: "CARE_NOTE_SHARED",
@@ -209,9 +213,16 @@ export async function createNoteAddendum(
     content: string;
   },
 ): Promise<{ kind: "ok"; id: string } | { kind: "forbidden" } | { kind: "not_found" } | { kind: "invalid_input"; message: string }> {
-  const [parentNote] = await db
-    .select()
+  const [parentNoteRow] = await db
+    .select({
+      note: specialistSessionNote,
+      requiresVerifiedParent: specialistStudentAssignment.requiresVerifiedParent,
+    })
     .from(specialistSessionNote)
+    .innerJoin(
+      specialistStudentAssignment,
+      eq(specialistSessionNote.assignmentId, specialistStudentAssignment.id),
+    )
     .where(
       and(
         eq(specialistSessionNote.id, input.parentNoteId),
@@ -220,7 +231,8 @@ export async function createNoteAddendum(
     )
     .limit(1);
 
-  if (!parentNote) return { kind: "not_found" };
+  if (!parentNoteRow) return { kind: "not_found" };
+  const parentNote = parentNoteRow.note;
 
   const cleanContent = sanitizePlainText(input.content);
   if (!cleanContent || cleanContent.length > 10000) {
@@ -242,12 +254,14 @@ export async function createNoteAddendum(
     })
     .returning({ id: specialistSessionNote.id });
 
-  // If parent note was SHARED, notify active linked parents
+  // If parent note was SHARED, notify eligible active linked parents
   if (parentNote.visibility === "SHARED") {
     try {
-      const activeParentIds = await getActiveLinkedParentIds(parentNote.studentId);
+      const eligibleParentIds = parentNoteRow.requiresVerifiedParent
+        ? await getVerifiedLinkedParentIds(parentNote.studentId)
+        : await getActiveLinkedParentIds(parentNote.studentId);
 
-      for (const parentId of activeParentIds) {
+      for (const parentId of eligibleParentIds) {
         await dispatchCareNotification({
           recipientUserId: parentId,
           type: "CARE_NOTE_ADDENDUM",
@@ -287,6 +301,7 @@ export async function registerCareDocument(
       id: specialistStudentAssignment.id,
       studentUserId: specialistStudentAssignment.studentUserId,
       status: specialistStudentAssignment.status,
+      requiresVerifiedParent: specialistStudentAssignment.requiresVerifiedParent,
     })
     .from(specialistStudentAssignment)
     .where(
@@ -337,9 +352,11 @@ export async function registerCareDocument(
 
   if (input.visibility === "SHARED") {
     try {
-      const activeParentIds = await getActiveLinkedParentIds(assignment.studentUserId);
+      const eligibleParentIds = assignment.requiresVerifiedParent
+        ? await getVerifiedLinkedParentIds(assignment.studentUserId)
+        : await getActiveLinkedParentIds(assignment.studentUserId);
 
-      for (const parentId of activeParentIds) {
+      for (const parentId of eligibleParentIds) {
         await dispatchCareNotification({
           recipientUserId: parentId,
           type: "CARE_DOCUMENT_SHARED",
@@ -374,20 +391,29 @@ export type AuthorizedCareDocumentResult =
 
 /**
  * Verifies document access on each fresh request:
- * only active uploading/assigned specialists or active linked parents (on SHARED docs)
- * are authorized. Logs care access for authorized checks.
+ * only active uploading/assigned specialists or authorized linked parents (on SHARED docs,
+ * enforcing verified family links on new care relationships) are authorized.
+ * Logs care access for authorized checks.
  */
 export async function authorizeCareDocumentDownload(
   userId: string,
   documentId: string,
 ): Promise<AuthorizedCareDocumentResult> {
-  const [doc] = await db
-    .select()
+  const [docRow] = await db
+    .select({
+      doc: careDocument,
+      requiresVerifiedParent: specialistStudentAssignment.requiresVerifiedParent,
+    })
     .from(careDocument)
+    .innerJoin(
+      specialistStudentAssignment,
+      eq(careDocument.assignmentId, specialistStudentAssignment.id),
+    )
     .where(eq(careDocument.id, documentId))
     .limit(1);
 
-  if (!doc) return { kind: "not_found" };
+  if (!docRow) return { kind: "not_found" };
+  const doc = docRow.doc;
 
   let authorized = false;
 
@@ -398,7 +424,14 @@ export async function authorizeCareDocumentDownload(
     (await hasActiveSpecialistAssignment(userId, doc.studentId))
   ) {
     authorized = true;
-  } else if (doc.visibility === "SHARED" && (await canParentAccessStudent(userId, doc.studentId))) {
+  } else if (
+    doc.visibility === "SHARED" &&
+    (await isParentAuthorizedForCareAssignment(
+      userId,
+      doc.studentId,
+      docRow.requiresVerifiedParent,
+    ))
+  ) {
     authorized = true;
   }
 

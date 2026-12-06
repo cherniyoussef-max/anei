@@ -117,7 +117,7 @@ test("care routes use getFreshSession and block parent reads/downloads without a
 
 test("care relationships queries no longer bypass revoked parent links via requestedByUserId", async () => {
   const queries = await readFile("src/server/queries/care-relationships.ts", "utf8");
-  assert.equal(queries.includes("canParentAccessStudent("), true);
+  assert.equal(queries.includes("isParentAuthorizedForCareAssignment("), true);
   assert.equal(
     queries.includes("eq(careRelationship.requestedByUserId, parentUserId)"),
     false,

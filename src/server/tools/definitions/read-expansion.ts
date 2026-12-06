@@ -10,7 +10,11 @@ import {
   organizationMembership,
   user,
 } from "@/server/db/schema";
-import { hasActiveAvsAssignment, hasActiveSpecialistAssignment, hasVerifiedParentLink } from "@/server/queries/relationships";
+import {
+  canParentAccessStudentWithVerifiedLink,
+  hasActiveAvsAssignment,
+  hasActiveSpecialistAssignment,
+} from "@/server/queries/relationships";
 import { isTeacherAssignedToCourse } from "@/server/queries/teacher-assignments";
 
 // -----------------------------------------------------------------------------
@@ -102,7 +106,7 @@ async function resolveStudentAccess(
   targetUserId: string
 ): Promise<"self" | "parent" | "avs" | "specialist" | "teacher" | "none"> {
   if (actorUserId === targetUserId) return "self";
-  if (await hasVerifiedParentLink(actorUserId, targetUserId)) return "parent";
+  if (await canParentAccessStudentWithVerifiedLink(actorUserId, targetUserId)) return "parent";
   if (await hasActiveAvsAssignment(actorUserId, targetUserId)) return "avs";
   if (await hasActiveSpecialistAssignment(actorUserId, targetUserId)) return "specialist";
   return "none";

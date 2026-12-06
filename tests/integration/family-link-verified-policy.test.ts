@@ -224,8 +224,8 @@ test(
 
         const assignmentId = crypto.randomUUID();
         await client.query(
-          `insert into specialist_student_assignment (id, specialist_user_id, student_user_id, requested_by_user_id, status, consent_accepted_at, consent_version, start_date, created_by, created_at, updated_at)
-           values ($1, $2, $3, $4, 'ACTIVE', now(), 'v1.0', now(), $4, now(), now())`,
+          `insert into specialist_student_assignment (id, specialist_user_id, student_user_id, requested_by_user_id, status, requires_verified_parent, consent_accepted_at, consent_version, start_date, created_by, created_at, updated_at)
+           values ($1, $2, $3, $4, 'ACTIVE', false, now(), 'v1.0', now(), $4, now(), now())`,
           [assignmentId, existingSpecialist.userId, student.userId, legacyParent.userId],
         );
         const convId = crypto.randomUUID();
@@ -406,6 +406,489 @@ test(
         assert.ok(rows[0]?.verified_at instanceof Date);
       } finally {
         await cleanupUsers(client, [admin.userId, parent.userId, student.userId]);
+      }
+    });
+  },
+);
+
+test(
+  "Phase 02 same-child isolation: verified guardian's new care relationship excludes co-linked LEGACY_UNREVIEWED guardian across conversation, request history, notes, docs, and notifications while preserving legacy access",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      const {
+        getCareRelationshipById,
+        getParentCareRequests,
+      } = await import("../../src/server/queries/care-relationships");
+      const {
+        getChildCareTeam,
+        getSharedNotesForChild,
+        getSharedDocumentsForChild,
+        getParentAllChildrenCareSummary,
+      } = await import("../../src/server/queries/care-notes-documents");
+      const {
+        createSessionNote,
+        createNoteAddendum,
+        registerCareDocument,
+        authorizeCareDocumentDownload,
+      } = await import("../../src/server/services/care-notes-documents");
+      const {
+        requestCareRelationship,
+        acceptCareRelationship,
+      } = await import("../../src/server/services/care-relationships");
+      const { sendCareMessage } = await import("../../src/server/services/care-messaging");
+      const { getCareConversationsForUser, getCareMessages } = await import(
+        "../../src/server/queries/care-messaging"
+      );
+      const { resolveCareConversationAccess } = await import("../../src/server/queries/relationships");
+
+      const legacyGuardian = await seedUserWithPersona(client, "PARENT");
+      const verifiedGuardian = await seedUserWithPersona(client, "PARENT");
+      const child = await seedUserWithPersona(client, "STUDENT");
+      const oldSpecialist = await seedUserWithPersona(client, "SPECIALIST");
+      const newSpecialist = await seedUserWithPersona(client, "SPECIALIST");
+
+      try {
+        // Co-linked guardians on the SAME child
+        await client.query(
+          `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
+           values ($1, $2, $3, 'MOTHER', 'ACTIVE', 'LEGACY_BACKFILL', 'LEGACY_UNREVIEWED', null, $2, now(), now()),
+                  ($4, $5, $3, 'FATHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $3, now(), now())`,
+          [
+            crypto.randomUUID(),
+            legacyGuardian.userId,
+            child.userId,
+            crypto.randomUUID(),
+            verifiedGuardian.userId,
+          ],
+        );
+
+        // Established pre-policy care relationship (requires_verified_parent = false)
+        const oldAssignmentId = crypto.randomUUID();
+        await client.query(
+          `insert into specialist_student_assignment (id, specialist_user_id, student_user_id, requested_by_user_id, status, requires_verified_parent, consent_accepted_at, consent_version, start_date, created_by, created_at, updated_at)
+           values ($1, $2, $3, $4, 'ACTIVE', false, now(), 'v1.0', now(), $4, now(), now())`,
+          [oldAssignmentId, oldSpecialist.userId, child.userId, legacyGuardian.userId],
+        );
+        const oldConvId = crypto.randomUUID();
+        await client.query(
+          `insert into care_conversation (id, specialist_user_id, student_user_id, care_relationship_id, status, created_at, updated_at)
+           values ($1, $2, $3, $4, 'OPEN', now(), now())`,
+          [oldConvId, oldSpecialist.userId, child.userId, oldAssignmentId],
+        );
+        await client.query(
+          `insert into care_conversation_participant (id, conversation_id, user_id, role, created_at)
+           values ($1, $2, $3, 'PARENT', now()), ($4, $2, $5, 'SPECIALIST', now())`,
+          [crypto.randomUUID(), oldConvId, legacyGuardian.userId, crypto.randomUUID(), oldSpecialist.userId],
+        );
+        await client.query(
+          `insert into specialist_session_note (id, assignment_id, specialist_user_id, student_id, title, content, visibility, session_date, is_addendum, created_at, updated_at)
+           values ($1, $2, $3, $4, 'Note établie', 'Observation établie.', 'SHARED', now(), false, now(), now())`,
+          [crypto.randomUUID(), oldAssignmentId, oldSpecialist.userId, child.userId],
+        );
+        const oldDocId = crypto.randomUUID();
+        await client.query(
+          `insert into care_document (id, assignment_id, student_id, uploaded_by_user_id, file_name, object_key, mime_type, size_bytes, title, document_type, visibility, created_at)
+           values ($1, $2, $3, $4, 'established.pdf', $5, 'application/pdf', 120, 'Bilan établi', 'ASSESSMENT', 'SHARED', now())`,
+          [oldDocId, oldAssignmentId, child.userId, oldSpecialist.userId, `care/${child.userId}/old.pdf`],
+        );
+
+        // Verified guardian creates a NEW care relationship
+        const reqRes = await requestCareRelationship({
+          parentUserId: verifiedGuardian.userId,
+          specialistUserId: newSpecialist.userId,
+          studentUserId: child.userId,
+          consentAccepted: true,
+          requestMessage: "Suivi vérifié exclusif",
+        });
+        assert.equal(reqRes.kind, "ok");
+        const newAssignmentId = reqRes.id;
+
+        // Before acceptance: legacy guardian must NOT see the pending request in history
+        const legacyReqsPending = await getParentCareRequests(legacyGuardian.userId);
+        assert.deepEqual(legacyReqsPending.map((r) => r.id), [oldAssignmentId]);
+        assert.equal(await getCareRelationshipById(legacyGuardian.userId, newAssignmentId), null);
+
+        const verifiedReqsPending = await getParentCareRequests(verifiedGuardian.userId);
+        assert.equal(verifiedReqsPending.some((r) => r.id === newAssignmentId), true);
+
+        // Specialist accepts -> only verifiedGuardian enters care_conversation_participant
+        const acceptRes = await acceptCareRelationship(newSpecialist.userId, newAssignmentId);
+        assert.equal(acceptRes.kind, "ok");
+        const newConvId = acceptRes.conversationId;
+
+        const { rows: newParticipants } = await client.query<{ user_id: string }>(
+          `select user_id from care_conversation_participant where conversation_id = $1`,
+          [newConvId],
+        );
+        assert.equal(newParticipants.some((p) => p.user_id === verifiedGuardian.userId), true);
+        assert.equal(newParticipants.some((p) => p.user_id === newSpecialist.userId), true);
+        assert.equal(newParticipants.some((p) => p.user_id === legacyGuardian.userId), false);
+
+        // New conversation messages, SHARED note, addendum, and SHARED document on new assignment
+        const msgOnNew = await sendCareMessage({
+          callerUserId: newSpecialist.userId,
+          conversationId: newConvId,
+          content: "Message privé à l'espace vérifié.",
+        });
+        assert.equal(msgOnNew.kind, "ok");
+
+        const noteOnNew = await createSessionNote(newSpecialist.userId, {
+          assignmentId: newAssignmentId,
+          title: "Note Nouvelle Relation",
+          content: "Contenu confidentiel vérifié.",
+          visibility: "SHARED",
+          sessionDate: new Date(),
+        });
+        assert.equal(noteOnNew.kind, "ok");
+
+        const addendumOnNew = await createNoteAddendum(newSpecialist.userId, {
+          parentNoteId: noteOnNew.id,
+          content: "Addendum confidentiel vérifié.",
+        });
+        assert.equal(addendumOnNew.kind, "ok");
+
+        const docOnNew = await registerCareDocument(newSpecialist.userId, {
+          assignmentId: newAssignmentId,
+          fileName: "nouveau-bilan.pdf",
+          objectKey: `care/${child.userId}/new.pdf`,
+          mimeType: "application/pdf",
+          sizeBytes: 256,
+          title: "Nouveau Bilan",
+          documentType: "ASSESSMENT",
+          visibility: "SHARED",
+        });
+        assert.equal(docOnNew.kind, "ok");
+        const newDocId = docOnNew.id;
+
+        // Legacy guardian EXCLUDED from EVERY surface attached to newAssignmentId
+        assert.deepEqual(
+          (await getParentCareRequests(legacyGuardian.userId)).map((r) => r.id),
+          [oldAssignmentId],
+        );
+        assert.deepEqual(
+          (await getChildCareTeam(child.userId, legacyGuardian.userId))?.map((m) => m.assignmentId),
+          [oldAssignmentId],
+        );
+        assert.equal(
+          (await getParentAllChildrenCareSummary(legacyGuardian.userId))[0]?.careTeam.length,
+          1,
+        );
+        assert.deepEqual(
+          (await getCareConversationsForUser(legacyGuardian.userId)).map((c) => c.id),
+          [oldConvId],
+        );
+        assert.equal(
+          (await resolveCareConversationAccess(legacyGuardian.userId, newConvId)).allowed,
+          false,
+        );
+        assert.equal(await getCareMessages(legacyGuardian.userId, newConvId), null);
+        assert.equal(
+          (
+            await sendCareMessage({
+              callerUserId: legacyGuardian.userId,
+              conversationId: newConvId,
+              content: "Tentative non autorisée",
+            })
+          ).kind,
+          "forbidden",
+        );
+        assert.deepEqual(
+          (await getSharedNotesForChild(child.userId, legacyGuardian.userId))?.map((n) => n.title),
+          ["Note établie"],
+        );
+        assert.deepEqual(
+          (await getSharedDocumentsForChild(child.userId, legacyGuardian.userId))?.map((d) => d.id),
+          [oldDocId],
+        );
+        assert.equal(
+          (await authorizeCareDocumentDownload(legacyGuardian.userId, newDocId)).kind,
+          "forbidden",
+        );
+
+        // Zero notifications delivered to legacyGuardian from newAssignmentId actions
+        const { rows: legacyNotifs } = await client.query<{ type: string }>(
+          `select type from notifications where user_id = $1`,
+          [legacyGuardian.userId],
+        );
+        assert.equal(legacyNotifs.length, 0);
+
+        // Legacy guardian RETAINS established access on oldConvId/oldDocId/oldAssignmentId
+        assert.equal(
+          (await resolveCareConversationAccess(legacyGuardian.userId, oldConvId)).allowed,
+          true,
+        );
+        assert.ok(await getCareMessages(legacyGuardian.userId, oldConvId));
+        assert.equal(
+          (
+            await sendCareMessage({
+              callerUserId: legacyGuardian.userId,
+              conversationId: oldConvId,
+              content: "Participation historique préservée",
+            })
+          ).kind,
+          "ok",
+        );
+        assert.equal((await authorizeCareDocumentDownload(legacyGuardian.userId, oldDocId)).kind, "ok");
+
+        // Verified guardian receives notifications & accesses both
+        const { rows: verifiedNotifs } = await client.query<{ type: string }>(
+          `select type from notifications where user_id = $1`,
+          [verifiedGuardian.userId],
+        );
+        assert.ok(verifiedNotifs.length >= 4);
+        assert.equal((await authorizeCareDocumentDownload(verifiedGuardian.userId, newDocId)).kind, "ok");
+        assert.equal(
+          (await getSharedNotesForChild(child.userId, verifiedGuardian.userId))?.length,
+          3,
+        );
+        assert.equal(
+          (await getSharedDocumentsForChild(child.userId, verifiedGuardian.userId))?.length,
+          2,
+        );
+      } finally {
+        await cleanupUsers(client, [
+          legacyGuardian.userId,
+          verifiedGuardian.userId,
+          child.userId,
+          oldSpecialist.userId,
+          newSpecialist.userId,
+        ]);
+      }
+    });
+  },
+);
+
+test(
+  "Phase 02 acceptance revalidation & revocation coordination: revocation before or during specialist acceptance prevents active assignment or conversation creation",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      const { requestCareRelationship, acceptCareRelationship } = await import(
+        "../../src/server/services/care-relationships"
+      );
+      const { revokeParentStudentLink } = await import("../../src/server/services/relationships");
+      const { sendCareMessage } = await import("../../src/server/services/care-messaging");
+
+      const parent = await seedUserWithPersona(client, "PARENT");
+      const child = await seedUserWithPersona(client, "STUDENT");
+      const spec1 = await seedUserWithPersona(client, "SPECIALIST");
+      const spec2 = await seedUserWithPersona(client, "SPECIALIST");
+      const spec3 = await seedUserWithPersona(client, "SPECIALIST");
+
+      try {
+        // 1. Revocation BEFORE specialist acceptance -> pending request transitions to CANCELLED
+        const link1Id = crypto.randomUUID();
+        await client.query(
+          `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
+           values ($1, $2, $3, 'MOTHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $3, now(), now())`,
+          [link1Id, parent.userId, child.userId],
+        );
+
+        const req1 = await requestCareRelationship({
+          parentUserId: parent.userId,
+          specialistUserId: spec1.userId,
+          studentUserId: child.userId,
+          consentAccepted: true,
+        });
+        assert.equal(req1.kind, "ok");
+
+        const revRes = await revokeParentStudentLink({ actorUserId: child.userId, linkId: link1Id });
+        assert.equal(revRes.kind, "ok");
+
+        const { rows: afterRevokeRows } = await client.query<{ status: string; end_reason: string | null }>(
+          `select status, end_reason from specialist_student_assignment where id = $1`,
+          [req1.id],
+        );
+        assert.equal(afterRevokeRows[0]?.status, "CANCELLED");
+        assert.equal(afterRevokeRows[0]?.end_reason, "FAMILY_AUTHORIZATION_REVOKED");
+
+        const acceptRevoked = await acceptCareRelationship(spec1.userId, req1.id);
+        assert.equal(acceptRevoked.kind, "authorization_invalidated");
+
+        const { rows: convAfterRevoke } = await client.query(
+          `select id from care_conversation where care_relationship_id = $1`,
+          [req1.id],
+        );
+        assert.equal(convAfterRevoke.length, 0);
+
+        // 2. Inactive PARENT persona BEFORE specialist acceptance -> acceptance cancels PENDING request
+        const link2Id = crypto.randomUUID();
+        await client.query(
+          `update parent_student_link set id = $1, status = 'ACTIVE', verification_status = 'VERIFIED_BY_STUDENT', verified_at = now(), revoked_at = null, revoked_by_user_id = null where id = $2`,
+          [link2Id, link1Id],
+        );
+        const req2 = await requestCareRelationship({
+          parentUserId: parent.userId,
+          specialistUserId: spec2.userId,
+          studentUserId: child.userId,
+          consentAccepted: true,
+        });
+        assert.equal(req2.kind, "ok");
+
+        await client.query(
+          `update persona_membership set status = 'SUSPENDED' where user_id = $1 and persona = 'PARENT'`,
+          [parent.userId],
+        );
+        const acceptInvalidPersona = await acceptCareRelationship(spec2.userId, req2.id);
+        assert.equal(acceptInvalidPersona.kind, "authorization_invalidated");
+
+        const { rows: afterInvalidRows } = await client.query<{ status: string; end_reason: string | null }>(
+          `select status, end_reason from specialist_student_assignment where id = $1`,
+          [req2.id],
+        );
+        assert.equal(afterInvalidRows[0]?.status, "CANCELLED");
+        assert.equal(afterInvalidRows[0]?.end_reason, "GUARDIAN_AUTHORIZATION_INVALID");
+
+        const { rows: convAfterInvalid } = await client.query(
+          `select id from care_conversation where care_relationship_id = $1`,
+          [req2.id],
+        );
+        assert.equal(convAfterInvalid.length, 0);
+
+        // 3. Concurrent race DURING acceptance: overlapping revokeParentStudentLink + acceptCareRelationship
+        await client.query(
+          `update persona_membership set status = 'ACTIVE' where user_id = $1 and persona = 'PARENT'`,
+          [parent.userId],
+        );
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const raceLinkId = crypto.randomUUID();
+          await client.query(
+            `update parent_student_link set id = $1, status = 'ACTIVE', verification_status = 'VERIFIED_BY_STUDENT', verified_at = now(), revoked_at = null, revoked_by_user_id = null where parent_user_id = $2 and student_user_id = $3`,
+            [raceLinkId, parent.userId, child.userId],
+          );
+          const raceReq = await requestCareRelationship({
+            parentUserId: parent.userId,
+            specialistUserId: spec3.userId,
+            studentUserId: child.userId,
+            consentAccepted: true,
+          });
+          assert.equal(raceReq.kind, "ok");
+
+          const [revokeOutcome, acceptOutcome] = await Promise.all([
+            revokeParentStudentLink({ actorUserId: child.userId, linkId: raceLinkId }),
+            acceptCareRelationship(spec3.userId, raceReq.id),
+          ]);
+          assert.equal(revokeOutcome.kind, "ok");
+
+          const { rows: raceAssign } = await client.query<{ status: string }>(
+            `select status from specialist_student_assignment where id = $1`,
+            [raceReq.id],
+          );
+          const { rows: raceConvs } = await client.query<{ id: string }>(
+            `select id from care_conversation where care_relationship_id = $1`,
+            [raceReq.id],
+          );
+
+          if (acceptOutcome.kind === "authorization_invalidated") {
+            assert.equal(raceAssign[0]?.status, "CANCELLED");
+            assert.equal(raceConvs.length, 0);
+          } else {
+            assert.equal(acceptOutcome.kind, "ok");
+            assert.equal(raceAssign[0]?.status, "ACTIVE");
+            assert.equal(raceConvs.length, 1);
+            // Revocation already committed on the link, so the parent cannot write to that conversation
+            const postRaceSend = await sendCareMessage({
+              callerUserId: parent.userId,
+              conversationId: acceptOutcome.conversationId,
+              content: "Blocked after concurrent revocation",
+            });
+            assert.equal(postRaceSend.kind, "forbidden");
+
+            await client.query(
+              `delete from care_conversation_participant where conversation_id = $1`,
+              [acceptOutcome.conversationId],
+            );
+            await client.query(
+              `delete from care_conversation where id = $1`,
+              [acceptOutcome.conversationId],
+            );
+          }
+          await client.query(
+            `delete from specialist_student_assignment where id = $1`,
+            [raceReq.id],
+          );
+        }
+      } finally {
+        await cleanupUsers(client, [parent.userId, child.userId, spec1.userId, spec2.userId, spec3.userId]);
+      }
+    });
+  },
+);
+
+test(
+  "Phase 02 AI student progress check: verified family link with inactive PARENT persona is denied",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      const { canParentAccessStudentWithVerifiedLink } = await import(
+        "../../src/server/queries/relationships"
+      );
+      const { getToolRegistry } = await import("../../src/server/tools/registry");
+
+      const parent = await seedUserWithPersona(client, "PARENT");
+      const student = await seedUserWithPersona(client, "STUDENT");
+      const orgId = crypto.randomUUID();
+      const courseId = crypto.randomUUID();
+
+      try {
+        await client.query(
+          `insert into organization (id, name, slug, status, created_at, updated_at)
+           values ($1, 'AI Persona Org', $2, 'ACTIVE', now(), now())`,
+          [orgId, `ai-persona-org-${orgId}`],
+        );
+        await client.query(
+          `insert into courses (id, slug, title_fr, title_ar, summary_fr, summary_ar, description_fr, description_ar,
+             category, level, mode, trainer_name, duration_minutes, price_millimes, objectives, published, created_at, updated_at)
+           values ($1, $2, 'Cours AI', 'درس الذكاء', 'sum fr', 'sum ar', 'Desc FR', 'Desc AR',
+             'inclusion', 'beginner', 'online', 'Trainer', 30, 0, '{"fr":[],"ar":[]}', true, now(), now())`,
+          [courseId, `ai-persona-course-${courseId}`],
+        );
+        await client.query(
+          `insert into enrollments (id, user_id, course_id, status, progress_percent, source, enrolled_at)
+           values ($1, $2, $3, 'active', 50, 'ORGANIZATION', now())`,
+          [crypto.randomUUID(), student.userId, courseId],
+        );
+        await client.query(
+          `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
+           values ($1, $2, $3, 'FATHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $3, now(), now())`,
+          [crypto.randomUUID(), parent.userId, student.userId],
+        );
+
+        // Active PARENT persona + verified link -> allowed
+        assert.equal(await canParentAccessStudentWithVerifiedLink(parent.userId, student.userId), true);
+
+        // Suspend PARENT persona while keeping parent_student_link ACTIVE + VERIFIED_BY_STUDENT
+        await client.query(
+          `update persona_membership set status = 'SUSPENDED' where user_id = $1 and persona = 'PARENT'`,
+          [parent.userId],
+        );
+        assert.equal(await canParentAccessStudentWithVerifiedLink(parent.userId, student.userId), false);
+
+        const tools = await getToolRegistry().getAllowedTools({
+          userId: parent.userId,
+          locale: "fr",
+          requestId: crypto.randomUUID(),
+          organizationId: orgId,
+        });
+        const progressTool = tools.find((t) => t.name === "get_student_progress");
+        assert.ok(progressTool);
+        await assert.rejects(
+          progressTool.execute(
+            { userId: student.userId },
+            {
+              userId: parent.userId,
+              locale: "fr",
+              requestId: crypto.randomUUID(),
+              organizationId: orgId,
+            },
+          ),
+          /Authorization failed: No self\/relationship\/teacher entitlement/i,
+        );
+      } finally {
+        await cleanupUsers(client, [parent.userId, student.userId]);
+        await client.query(`delete from courses where id = $1`, [courseId]);
+        await client.query(`delete from organization where id = $1`, [orgId]);
       }
     });
   },

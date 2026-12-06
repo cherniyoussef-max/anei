@@ -18,7 +18,11 @@ import {
 } from "@/server/db/schema";
 import { logCareAccess } from "@/server/services/care-notes-documents";
 import { calculateChildAge } from "@/server/queries/care-relationships";
-import { activeAccessibleParentLinkCondition, canParentAccessStudent } from "@/server/queries/relationships";
+import {
+  activeAccessibleParentLinkCondition,
+  canParentAccessStudent,
+  canParentAccessStudentWithVerifiedLink,
+} from "@/server/queries/relationships";
 import { hasActivePersona } from "@/server/queries/personas";
 
 export type CareTeamMember = {
@@ -287,7 +291,18 @@ export async function getChildCareTeam(
   studentId: string,
   parentUserId: string,
 ): Promise<CareTeamMember[] | null> {
-  if (!(await canParentAccessStudent(parentUserId, studentId))) return null;
+  const isVerified = await canParentAccessStudentWithVerifiedLink(parentUserId, studentId);
+  if (!isVerified && !(await canParentAccessStudent(parentUserId, studentId))) {
+    return null;
+  }
+
+  const assignmentConditions = [
+    eq(specialistStudentAssignment.studentUserId, studentId),
+    eq(specialistStudentAssignment.status, "ACTIVE"),
+  ];
+  if (!isVerified) {
+    assignmentConditions.push(eq(specialistStudentAssignment.requiresVerifiedParent, false));
+  }
 
   const assignments = await db
     .select({
@@ -308,12 +323,7 @@ export async function getChildCareTeam(
       specialistProfile,
       eq(specialistProfile.personaMembershipId, personaMembership.id),
     )
-    .where(
-      and(
-        eq(specialistStudentAssignment.studentUserId, studentId),
-        eq(specialistStudentAssignment.status, "ACTIVE"),
-      ),
-    );
+    .where(and(...assignmentConditions));
 
   const team: CareTeamMember[] = [];
 
@@ -404,14 +414,25 @@ export async function getChildCareTeam(
 }
 
 /**
- * Retrieves all SHARED session notes for a child, visible to their active parents.
+ * Retrieves all SHARED session notes for a child visible under the caller's verification tier.
  * Automatically records one access log entry.
  */
 export async function getSharedNotesForChild(
   studentId: string,
   parentUserId: string,
 ): Promise<SharedNoteItem[] | null> {
-  if (!(await canParentAccessStudent(parentUserId, studentId))) return null;
+  const isVerified = await canParentAccessStudentWithVerifiedLink(parentUserId, studentId);
+  if (!isVerified && !(await canParentAccessStudent(parentUserId, studentId))) {
+    return null;
+  }
+
+  const noteConditions = [
+    eq(specialistSessionNote.studentId, studentId),
+    eq(specialistSessionNote.visibility, "SHARED"),
+  ];
+  if (!isVerified) {
+    noteConditions.push(eq(specialistStudentAssignment.requiresVerifiedParent, false));
+  }
 
   const notes = await db
     .select({
@@ -424,6 +445,10 @@ export async function getSharedNotesForChild(
       },
     })
     .from(specialistSessionNote)
+    .innerJoin(
+      specialistStudentAssignment,
+      eq(specialistSessionNote.assignmentId, specialistStudentAssignment.id),
+    )
     .innerJoin(user, eq(specialistSessionNote.specialistUserId, user.id))
     .leftJoin(
       personaMembership,
@@ -436,12 +461,7 @@ export async function getSharedNotesForChild(
       specialistProfile,
       eq(specialistProfile.personaMembershipId, personaMembership.id),
     )
-    .where(
-      and(
-        eq(specialistSessionNote.studentId, studentId),
-        eq(specialistSessionNote.visibility, "SHARED"),
-      ),
-    )
+    .where(and(...noteConditions))
     .orderBy(desc(specialistSessionNote.sessionDate), desc(specialistSessionNote.createdAt));
 
   // Log access
@@ -463,14 +483,25 @@ export async function getSharedNotesForChild(
 }
 
 /**
- * Retrieves all SHARED documents/reports for a child, visible to their active parents.
+ * Retrieves all SHARED documents/reports for a child visible under the caller's verification tier.
  * Automatically records one access log entry.
  */
 export async function getSharedDocumentsForChild(
   studentId: string,
   parentUserId: string,
 ): Promise<SharedDocumentItem[] | null> {
-  if (!(await canParentAccessStudent(parentUserId, studentId))) return null;
+  const isVerified = await canParentAccessStudentWithVerifiedLink(parentUserId, studentId);
+  if (!isVerified && !(await canParentAccessStudent(parentUserId, studentId))) {
+    return null;
+  }
+
+  const docConditions = [
+    eq(careDocument.studentId, studentId),
+    eq(careDocument.visibility, "SHARED"),
+  ];
+  if (!isVerified) {
+    docConditions.push(eq(specialistStudentAssignment.requiresVerifiedParent, false));
+  }
 
   const docs = await db
     .select({
@@ -480,13 +511,12 @@ export async function getSharedDocumentsForChild(
       },
     })
     .from(careDocument)
-    .innerJoin(user, eq(careDocument.uploadedByUserId, user.id))
-    .where(
-      and(
-        eq(careDocument.studentId, studentId),
-        eq(careDocument.visibility, "SHARED"),
-      ),
+    .innerJoin(
+      specialistStudentAssignment,
+      eq(careDocument.assignmentId, specialistStudentAssignment.id),
     )
+    .innerJoin(user, eq(careDocument.uploadedByUserId, user.id))
+    .where(and(...docConditions))
     .orderBy(desc(careDocument.createdAt));
 
   // Log access

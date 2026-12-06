@@ -9,7 +9,11 @@ import {
   user,
   userProfile,
 } from "@/server/db/schema";
-import { activeAccessibleParentLinkCondition, canParentAccessStudent } from "@/server/queries/relationships";
+import { isVerifiedParentLinkVerificationStatus } from "@/modules/relationships/domain/permissions";
+import {
+  activeAccessibleParentLinkCondition,
+  isParentAuthorizedForCareAssignment,
+} from "@/server/queries/relationships";
 
 export type SpecialistSearchParams = {
   specialty?: string;
@@ -179,7 +183,7 @@ export async function searchActiveSpecialists(
  */
 export async function getSpecialistCareRequests(
   specialistUserId: string,
-  status?: "PENDING" | "ACTIVE" | "DECLINED" | "ENDED",
+  status?: "PENDING" | "ACTIVE" | "DECLINED" | "ENDED" | "CANCELLED",
 ) {
   const conditions = [eq(specialistStudentAssignment.specialistUserId, specialistUserId)];
   if (status) {
@@ -292,12 +296,16 @@ export async function getSpecialistCaseload(specialistUserId: string) {
 
 /**
  * Parent views care requests and relationships for their linked children.
- * Keyed by the parent's own userId (no IDOR).
+ * Keyed by the parent's own userId (no IDOR) and filtered by each child's
+ * verification tier: verified guardians see all requests; LEGACY_UNREVIEWED-only
+ * guardians see only established non-verified-required relationships.
  */
 export async function getParentCareRequests(parentUserId: string) {
-  // Find all students actively linked to this parent
   const linked = await db
-    .select({ studentUserId: parentStudentLink.studentUserId })
+    .select({
+      studentUserId: parentStudentLink.studentUserId,
+      verificationStatus: parentStudentLink.verificationStatus,
+    })
     .from(parentStudentLink)
     .innerJoin(
       personaMembership,
@@ -314,8 +322,36 @@ export async function getParentCareRequests(parentUserId: string) {
       ),
     );
 
-  const studentUserIds = linked.map((l) => l.studentUserId);
-  if (studentUserIds.length === 0) return [];
+  if (linked.length === 0) return [];
+
+  const verifiedStudentIds = Array.from(
+    new Set(
+      linked
+        .filter((l) => isVerifiedParentLinkVerificationStatus(l.verificationStatus))
+        .map((l) => l.studentUserId),
+    ),
+  );
+  const legacyOnlyStudentIds = Array.from(
+    new Set(
+      linked
+        .filter((l) => !verifiedStudentIds.includes(l.studentUserId))
+        .map((l) => l.studentUserId),
+    ),
+  );
+
+  const scopeConditions = [];
+  if (verifiedStudentIds.length > 0) {
+    scopeConditions.push(inArray(specialistStudentAssignment.studentUserId, verifiedStudentIds));
+  }
+  if (legacyOnlyStudentIds.length > 0) {
+    scopeConditions.push(
+      and(
+        inArray(specialistStudentAssignment.studentUserId, legacyOnlyStudentIds),
+        eq(specialistStudentAssignment.requiresVerifiedParent, false),
+      )!,
+    );
+  }
+  if (scopeConditions.length === 0) return [];
 
   const rows = await db
     .select({
@@ -344,7 +380,7 @@ export async function getParentCareRequests(parentUserId: string) {
       careConversation,
       eq(careConversation.careRelationshipId, specialistStudentAssignment.id),
     )
-    .where(inArray(specialistStudentAssignment.studentUserId, studentUserIds))
+    .where(scopeConditions.length === 1 ? scopeConditions[0] : or(...scopeConditions))
     .orderBy(desc(specialistStudentAssignment.createdAt));
 
   const specialistIds = Array.from(new Set(rows.map((r) => r.specialistUserId)));
@@ -526,7 +562,11 @@ export async function getCareRelationshipById(
   if (!assignment) return null;
 
   if (!isAdmin && assignment.specialistUserId !== actorUserId) {
-    const isParent = await canParentAccessStudent(actorUserId, assignment.studentUserId);
+    const isParent = await isParentAuthorizedForCareAssignment(
+      actorUserId,
+      assignment.studentUserId,
+      assignment.requiresVerifiedParent,
+    );
     if (!isParent) {
       return null;
     }

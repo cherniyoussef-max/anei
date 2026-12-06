@@ -130,6 +130,46 @@ export async function getActiveLinkedParentIds(studentUserId: string): Promise<s
   return Array.from(new Set(rows.map((r) => r.parentUserId)));
 }
 
+/**
+ * Returns user IDs of parents holding BOTH a VERIFIED ACTIVE parent_student_link
+ * and an ACTIVE PARENT persona for the given student.
+ */
+export async function getVerifiedLinkedParentIds(studentUserId: string): Promise<string[]> {
+  const rows = await db
+    .select({ parentUserId: parentStudentLink.parentUserId })
+    .from(parentStudentLink)
+    .innerJoin(
+      personaMembership,
+      and(
+        eq(personaMembership.userId, parentStudentLink.parentUserId),
+        eq(personaMembership.persona, "PARENT"),
+        eq(personaMembership.status, "ACTIVE"),
+      ),
+    )
+    .where(
+      and(
+        eq(parentStudentLink.studentUserId, studentUserId),
+        verifiedActiveParentLinkCondition(),
+      ),
+    );
+  return Array.from(new Set(rows.map((r) => r.parentUserId)));
+}
+
+/**
+ * Shared parent-authorization gate parameterized by whether a care relationship
+ * requires an explicitly verified family link (true for new care relationships;
+ * false for pre-existing established care relationships preserving LEGACY_UNREVIEWED).
+ */
+export async function isParentAuthorizedForCareAssignment(
+  parentUserId: string,
+  studentUserId: string,
+  requiresVerifiedParent: boolean,
+): Promise<boolean> {
+  return requiresVerifiedParent
+    ? canParentAccessStudentWithVerifiedLink(parentUserId, studentUserId)
+    : canParentAccessStudent(parentUserId, studentUserId);
+}
+
 export async function hasActiveAvsAssignment(avsUserId: string, studentUserId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: avsStudentAssignment.id })
@@ -164,7 +204,9 @@ export async function hasActiveSpecialistAssignment(specialistUserId: string, st
  * Centralized care-conversation access rule used by both reads and writes:
  * - Caller must be a registered participant of the conversation.
  * - If caller participates as PARENT, they must STILL hold an ACTIVE PARENT
- *   persona and ACTIVE parent_student_link to conversation.studentUserId.
+ *   persona and ACTIVE parent_student_link satisfying the assignment's verification policy
+ *   (verified link required for new relationships; LEGACY_UNREVIEWED preserved only for
+ *   established non-verified-required relationships).
  * - If caller participates as SPECIALIST, they must STILL match
  *   conversation.specialistUserId and hold an ACTIVE SPECIALIST persona
  *   (ended assignments keep historical READ_ONLY read access unless revoked).
@@ -179,6 +221,7 @@ export async function resolveCareConversationAccess(
       conversationStatus: string;
       studentUserId: string;
       specialistUserId: string;
+      requiresVerifiedParent: boolean;
     }
   | { allowed: false }
 > {
@@ -188,9 +231,14 @@ export async function resolveCareConversationAccess(
       conversationStatus: careConversation.status,
       studentUserId: careConversation.studentUserId,
       specialistUserId: careConversation.specialistUserId,
+      requiresVerifiedParent: specialistStudentAssignment.requiresVerifiedParent,
     })
     .from(careConversationParticipant)
     .innerJoin(careConversation, eq(careConversation.id, careConversationParticipant.conversationId))
+    .innerJoin(
+      specialistStudentAssignment,
+      eq(specialistStudentAssignment.id, careConversation.careRelationshipId),
+    )
     .where(
       and(
         eq(careConversationParticipant.conversationId, conversationId),
@@ -202,7 +250,11 @@ export async function resolveCareConversationAccess(
   if (!row) return { allowed: false };
 
   if (row.participantRole === "PARENT") {
-    const ok = await canParentAccessStudent(callerUserId, row.studentUserId);
+    const ok = await isParentAuthorizedForCareAssignment(
+      callerUserId,
+      row.studentUserId,
+      row.requiresVerifiedParent,
+    );
     if (!ok) return { allowed: false };
     return {
       allowed: true,
@@ -210,6 +262,7 @@ export async function resolveCareConversationAccess(
       conversationStatus: row.conversationStatus,
       studentUserId: row.studentUserId,
       specialistUserId: row.specialistUserId,
+      requiresVerifiedParent: row.requiresVerifiedParent,
     };
   }
 
@@ -222,6 +275,7 @@ export async function resolveCareConversationAccess(
       conversationStatus: row.conversationStatus,
       studentUserId: row.studentUserId,
       specialistUserId: row.specialistUserId,
+      requiresVerifiedParent: row.requiresVerifiedParent,
     };
   }
 

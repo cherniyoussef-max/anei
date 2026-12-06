@@ -983,24 +983,28 @@ test("Phase 02 E2E policy: LEGACY_UNREVIEWED keeps existing care reads/docs/mess
     );
 
     const seeded = await withDb(async (client) => {
+      const sameChildVerifiedLinkId = crypto.randomUUID();
+      const verifiedOtherLinkId = crypto.randomUUID();
       await client.query(
         `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
          values ($1, $2, $3, 'MOTHER', 'ACTIVE', 'LEGACY_BACKFILL', 'LEGACY_UNREVIEWED', null, $2, now(), now()),
-                ($4, $5, $6, 'FATHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $6, now(), now())`,
+                ($4, $5, $3, 'FATHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $3, now(), now()),
+                ($6, $5, $7, 'FATHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $7, now(), now())`,
         [
           crypto.randomUUID(),
           legacyParentId,
           legacyChildId,
-          crypto.randomUUID(),
+          sameChildVerifiedLinkId,
           verifiedParentId,
+          verifiedOtherLinkId,
           verifiedChildId,
         ],
       );
 
       const assignmentId = crypto.randomUUID();
       await client.query(
-        `insert into specialist_student_assignment (id, specialist_user_id, student_user_id, requested_by_user_id, status, consent_accepted_at, consent_version, start_date, created_by, created_at, updated_at)
-         values ($1, $2, $3, $4, 'ACTIVE', now(), 'v1.0', now(), $4, now(), now())`,
+        `insert into specialist_student_assignment (id, specialist_user_id, student_user_id, requested_by_user_id, status, requires_verified_parent, consent_accepted_at, consent_version, start_date, created_by, created_at, updated_at)
+         values ($1, $2, $3, $4, 'ACTIVE', false, now(), 'v1.0', now(), $4, now(), now())`,
         [assignmentId, oldSpecId, legacyChildId, legacyParentId],
       );
 
@@ -1045,7 +1049,7 @@ test("Phase 02 E2E policy: LEGACY_UNREVIEWED keeps existing care reads/docs/mess
         [docId, assignmentId, legacyChildId, oldSpecId, key, pdfBytes.length],
       );
 
-      return { convId, docId, key, pdfBytes };
+      return { convId, docId, key, pdfBytes, verifiedOtherLinkId };
     });
 
     docObjectKey = seeded.key;
@@ -1086,17 +1090,113 @@ test("Phase 02 E2E policy: LEGACY_UNREVIEWED keeps existing care reads/docs/mess
       "VERIFIED_FAMILY_LINK_REQUIRED",
     );
 
-    // 3. Verified parent link succeeds with 201 on new specialist request
+    // 3. Verified co-guardian on the SAME child requests + specialist accepts -> LEGACY_UNREVIEWED is excluded across conversation, notes, docs
+    const sameChildCareReq = await verifiedParentCtx.request.post(`${origin}/api/care/relationships/request`, {
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      data: {
+        specialistUserId: newSpecId,
+        studentUserId: legacyChildId,
+        consentAccepted: true,
+        requestMessage: "Nouvelle demande sur enfant co-lié",
+      },
+    });
+    expect(sameChildCareReq.status()).toBe(201);
+    const { id: newRelId } = (await sameChildCareReq.json()) as { id: string };
+
+    const acceptSameChildRes = await newSpecCtx.request.post(
+      `${origin}/api/care/relationships/${newRelId}/accept`,
+      { headers: { Origin: origin } },
+    );
+    expect(acceptSameChildRes.status()).toBe(200);
+    const { conversationId: newConvId } = (await acceptSameChildRes.json()) as { conversationId: string };
+
+    // Add a shared note via real HTTP + shared document on the verified-only relationship
+    const newNoteRes = await newSpecCtx.request.post(`${origin}/api/care/notes`, {
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      data: {
+        assignmentId: newRelId,
+        title: "Note Exclusif Vérifié",
+        content: "Observation réservée au tuteur vérifié.",
+        visibility: "SHARED",
+        sessionDate: new Date().toISOString(),
+      },
+    });
+    expect(newNoteRes.status()).toBe(201);
+
+    const newDocId = await withDb(async (client) => {
+      const id = crypto.randomUUID();
+      await client.query(
+        `insert into care_document (id, assignment_id, student_id, uploaded_by_user_id, file_name, object_key, mime_type, size_bytes, title, document_type, visibility, created_at)
+         values ($1, $2, $3, $4, 'verified-e2e.pdf', $5, 'application/pdf', 120, 'Bilan Vérifié E2E', 'ASSESSMENT', 'SHARED', now())`,
+        [id, newRelId, legacyChildId, newSpecId, seeded.key],
+      );
+      return id;
+    });
+
+    // Legacy co-guardian MUST NOT see the new conversation, messages, shared note, or shared doc download
+    expect(
+      (await legacyParentCtx.request.get(`${origin}/api/care/conversations/${newConvId}/messages`)).status(),
+    ).toBe(404);
+    expect(
+      (
+        await legacyParentCtx.request.post(`${origin}/api/care/conversations/${newConvId}/messages`, {
+          headers: { Origin: origin, "Content-Type": "application/json" },
+          data: { content: "Intrus sur nouvelle conversation" },
+        })
+      ).status(),
+    ).toBe(403);
+    expect(
+      (await legacyParentCtx.request.get(`${origin}/api/care/documents/${newDocId}/download?raw=1`)).status(),
+    ).toBe(403);
+
+    const legacyNotesAfter = (await (
+      await legacyParentCtx.request.get(`${origin}/api/care/children/${legacyChildId}/notes`)
+    ).json()) as { notes: Array<{ title: string }> };
+    expect(legacyNotesAfter.notes.map((n) => n.title)).toEqual(["Note Historique"]);
+
+    const verifiedNotesAfter = (await (
+      await verifiedParentCtx.request.get(`${origin}/api/care/children/${legacyChildId}/notes`)
+    ).json()) as { notes: Array<{ title: string }> };
+    expect(verifiedNotesAfter.notes.map((n) => n.title)).toContain("Note Exclusif Vérifié");
+
+    // 4. Verified parent requests care on verifiedChildId -> student revokes link -> specialist accept fails 409 REQUEST_AUTHORIZATION_REVOKED
     const allowedCareReq = await verifiedParentCtx.request.post(`${origin}/api/care/relationships/request`, {
       headers: { Origin: origin, "Content-Type": "application/json" },
       data: {
         specialistUserId: newSpecId,
         studentUserId: verifiedChildId,
         consentAccepted: true,
-        requestMessage: "Nouvelle demande avec lien vérifié",
+        requestMessage: "Demande révoquée avant acceptation",
       },
     });
     expect(allowedCareReq.status()).toBe(201);
+    const { id: revokedReqId } = (await allowedCareReq.json()) as { id: string };
+
+    const revokeRes = await verifiedChildCtx.request.delete(
+      `${origin}/api/account/parent-links/${seeded.verifiedOtherLinkId}`,
+      { headers: { Origin: origin } },
+    );
+    expect(revokeRes.status()).toBe(200);
+
+    const acceptRevokedRes = await newSpecCtx.request.post(
+      `${origin}/api/care/relationships/${revokedReqId}/accept`,
+      { headers: { Origin: origin } },
+    );
+    expect(acceptRevokedRes.status()).toBe(409);
+    const acceptRevokedJson = (await acceptRevokedRes.json()) as {
+      error: string;
+      currentStatus: string;
+    };
+    expect(acceptRevokedJson.error).toBe("REQUEST_AUTHORIZATION_REVOKED");
+    expect(acceptRevokedJson.currentStatus).toBe("CANCELLED");
+
+    await withDb(async (client) => {
+      const { rows: convs } = await client.query(
+        `select id from care_conversation where care_relationship_id = $1`,
+        [revokedReqId],
+      );
+      expect(convs.length).toBe(0);
+    });
   } finally {
     if (docObjectKey) {
       const { client: s3, bucket } = createIsolatedS3Client();

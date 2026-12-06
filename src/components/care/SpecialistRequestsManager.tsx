@@ -51,7 +51,7 @@ export function SpecialistRequestsManager({
   const pendingRequests = initialRequests.filter((r) => r.status === "PENDING");
   const activeCaseload = initialRequests.filter((r) => r.status === "ACTIVE");
   const historyRequests = initialRequests.filter(
-    (r) => r.status === "DECLINED" || r.status === "ENDED",
+    (r) => r.status === "DECLINED" || r.status === "ENDED" || r.status === "CANCELLED",
   );
 
   async function handleAccept(id: string) {
@@ -62,13 +62,17 @@ export function SpecialistRequestsManager({
       const res = await fetch(`/api/care/relationships/${id}/accept`, {
         method: "POST",
       });
-      await res.json().catch(() => null);
+      const payload = (await res.json().catch(() => null)) as { error?: string } | null;
 
       if (!res.ok) {
+        const isRevoked = payload?.error === "REQUEST_AUTHORIZATION_REVOKED";
         setMessage({
           type: "error",
-          text:
-            ar
+          text: isRevoked
+            ? ar
+              ? "تم إلغاء هذا الطلب لأن التفويض العائلي لم يعد سارياً."
+              : "Cette demande a été annulée car l'autorisation familiale n'est plus valide."
+            : ar
               ? "تعذر قبول الطلب. ربما تم تعديله مسبقاً."
               : "Impossible d'accepter la demande. Elle a peut-être déjà été traitée.",
         });
@@ -435,6 +439,10 @@ export function SpecialistRequestsManager({
                     {req.status === "DECLINED" ? (
                       <span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">
                         {ar ? "اعتذار" : "Décliné"}
+                      </span>
+                    ) : req.status === "CANCELLED" ? (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+                        {ar ? "ملغى" : "Annulé"}
                       </span>
                     ) : (
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">

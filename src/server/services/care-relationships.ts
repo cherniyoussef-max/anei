@@ -4,15 +4,19 @@ import {
   auditLogs,
   careConversation,
   careConversationParticipant,
+  parentStudentLink,
+  personaMembership,
   specialistStudentAssignment,
 } from "@/server/db/schema";
-import { dispatchCareNotification } from "@/server/services/care-notifications";
-import { hasActivePersona } from "@/server/queries/personas";
 import {
-  canParentAccessStudent,
-  canParentAccessStudentWithVerifiedLink,
-  getActiveLinkedParentIds,
+  accessibleParentLinkVerificationStatuses,
+  verifiedParentLinkVerificationStatuses,
+} from "@/modules/relationships/domain/permissions";
+import { dispatchCareNotification } from "@/server/services/care-notifications";
+import {
+  isParentAuthorizedForCareAssignment,
 } from "@/server/queries/relationships";
+import { acquireFamilyPairLock } from "@/server/services/relationships";
 
 export type CareRequestInput = {
   parentUserId: string;
@@ -37,6 +41,7 @@ export type AcceptCareRequestResult =
   | { kind: "ok"; id: string; conversationId: string }
   | { kind: "not_found" }
   | { kind: "forbidden" }
+  | { kind: "authorization_invalidated" }
   | { kind: "invalid_status"; currentStatus: string };
 
 export type DeclineCareRequestResult =
@@ -54,7 +59,8 @@ export type EndCareRelationshipResult =
 /**
  * Parent creates a care request to an active specialist for a verified linked child.
  * Existing LEGACY_UNREVIEWED links keep their established access, whereas opening
- * a new specialist care relationship requires an explicitly verified family link.
+ * a new specialist care relationship requires an explicitly verified family link
+ * and an active PARENT persona, serialized under the family pair advisory lock.
  */
 export async function requestCareRelationship(input: CareRequestInput): Promise<CareRequestResult> {
   if (!input.consentAccepted) {
@@ -69,51 +75,86 @@ export async function requestCareRelationship(input: CareRequestInput): Promise<
     return { kind: "self_assignment" };
   }
 
-  const [isParent, isStudent] = await Promise.all([
-    hasActivePersona(input.parentUserId, "PARENT"),
-    hasActivePersona(input.studentUserId, "STUDENT"),
-  ]);
-
-  if (!isParent || !isStudent) {
-    return { kind: "invalid_persona" };
-  }
-
-  const isVerifiedLinked = await canParentAccessStudentWithVerifiedLink(
-    input.parentUserId,
-    input.studentUserId,
-  );
-  if (!isVerifiedLinked) {
-    const hasLegacyLink = await canParentAccessStudent(input.parentUserId, input.studentUserId);
-    return { kind: hasLegacyLink ? "verification_required" : "forbidden_student" };
-  }
-
-  // Specialist must have an ACTIVE persona
-  const isSpecialistActive = await hasActivePersona(input.specialistUserId, "SPECIALIST");
-  if (!isSpecialistActive) {
-    return { kind: "specialist_not_active" };
-  }
-
-  // Check if a PENDING or ACTIVE assignment already exists
-  const existing = await db
-    .select({ id: specialistStudentAssignment.id, status: specialistStudentAssignment.status })
-    .from(specialistStudentAssignment)
-    .where(
-      and(
-        eq(specialistStudentAssignment.specialistUserId, input.specialistUserId),
-        eq(specialistStudentAssignment.studentUserId, input.studentUserId),
-        inArray(specialistStudentAssignment.status, ["PENDING", "ACTIVE"]),
-      ),
-    )
-    .limit(1);
-
-  if (existing.length > 0) {
-    return { kind: "already_exists" };
-  }
-
   const sanitizedMessage = input.requestMessage ? input.requestMessage.trim().slice(0, 1000) : null;
   const now = new Date();
 
-  return db.transaction(async (tx) => {
+  const txResult = await db.transaction(async (tx): Promise<CareRequestResult> => {
+    await acquireFamilyPairLock(tx, input.parentUserId, input.studentUserId);
+
+    const personas = await tx
+      .select({ userId: personaMembership.userId, persona: personaMembership.persona })
+      .from(personaMembership)
+      .where(
+        and(
+          eq(personaMembership.status, "ACTIVE"),
+          inArray(personaMembership.userId, [
+            input.parentUserId,
+            input.studentUserId,
+            input.specialistUserId,
+          ]),
+        ),
+      );
+
+    const isParent = personas.some(
+      (p) => p.userId === input.parentUserId && p.persona === "PARENT",
+    );
+    const isStudent = personas.some(
+      (p) => p.userId === input.studentUserId && p.persona === "STUDENT",
+    );
+    if (!isParent || !isStudent) {
+      return { kind: "invalid_persona" };
+    }
+
+    const [linkRow] = await tx
+      .select({ verificationStatus: parentStudentLink.verificationStatus })
+      .from(parentStudentLink)
+      .where(
+        and(
+          eq(parentStudentLink.parentUserId, input.parentUserId),
+          eq(parentStudentLink.studentUserId, input.studentUserId),
+          eq(parentStudentLink.status, "ACTIVE"),
+        ),
+      )
+      .limit(1);
+
+    const isVerifiedLinked =
+      Boolean(linkRow) &&
+      (verifiedParentLinkVerificationStatuses as readonly string[]).includes(
+        linkRow!.verificationStatus,
+      );
+
+    if (!isVerifiedLinked) {
+      const hasLegacyLink =
+        Boolean(linkRow) &&
+        (accessibleParentLinkVerificationStatuses as readonly string[]).includes(
+          linkRow!.verificationStatus,
+        );
+      return { kind: hasLegacyLink ? "verification_required" : "forbidden_student" };
+    }
+
+    const isSpecialistActive = personas.some(
+      (p) => p.userId === input.specialistUserId && p.persona === "SPECIALIST",
+    );
+    if (!isSpecialistActive) {
+      return { kind: "specialist_not_active" };
+    }
+
+    const existing = await tx
+      .select({ id: specialistStudentAssignment.id, status: specialistStudentAssignment.status })
+      .from(specialistStudentAssignment)
+      .where(
+        and(
+          eq(specialistStudentAssignment.specialistUserId, input.specialistUserId),
+          eq(specialistStudentAssignment.studentUserId, input.studentUserId),
+          inArray(specialistStudentAssignment.status, ["PENDING", "ACTIVE"]),
+        ),
+      )
+      .limit(1);
+
+    if (existing.length > 0) {
+      return { kind: "already_exists" };
+    }
+
     const [created] = await tx
       .insert(specialistStudentAssignment)
       .values({
@@ -125,6 +166,7 @@ export async function requestCareRelationship(input: CareRequestInput): Promise<
         requestMessage: sanitizedMessage,
         consentAcceptedAt: now,
         consentVersion: input.consentVersion || "v1.0",
+        requiresVerifiedParent: true,
         startDate: now,
         createdAt: now,
         updatedAt: now,
@@ -143,7 +185,11 @@ export async function requestCareRelationship(input: CareRequestInput): Promise<
       },
     });
 
-    // Notify specialist via care dispatcher (never include message content or child clinical data)
+    return { kind: "ok", id: created.id };
+  });
+
+  if (txResult.kind === "ok") {
+    // Notify specialist only after commit (never include message content or child clinical data)
     await dispatchCareNotification({
       recipientUserId: input.specialistUserId,
       type: "CARE_REQUEST_RECEIVED",
@@ -152,22 +198,53 @@ export async function requestCareRelationship(input: CareRequestInput): Promise<
       bodyFr: "Vous avez reçu une nouvelle demande d'accompagnement sur ANEI.",
       bodyAr: "لقد تلقيتم طلب متابعة ورعاية جديد على منصة ANEI.",
       href: "/specialist/demandes",
-    });
+    }).catch(() => undefined);
+  }
 
-    return { kind: "ok", id: created.id };
-  });
+  return txResult;
 }
 
 /**
  * Specialist accepts a pending care request.
- * Transitions assignment to ACTIVE, creates careConversation, adds participants,
- * and notifies parent.
+ * Acquires the requesting guardian's family-pair lock and revalidates inside the
+ * write transaction that both guardian authority (active PARENT + required link
+ * status) and student persona remain valid. Invalidated pending requests are
+ * transitioned to CANCELLED cleanly with zero active assignment or conversation.
+ * For verified-required relationships, only verified active guardians join the
+ * new conversation (LEGACY_UNREVIEWED guardians are excluded).
  */
 export async function acceptCareRelationship(
   specialistUserId: string,
   relationshipId: string,
 ): Promise<AcceptCareRequestResult> {
-  return db.transaction(async (tx) => {
+  const notifyState: {
+    target: {
+      requestedByUserId: string;
+      studentUserId: string;
+      requiresVerifiedParent: boolean;
+    } | null;
+  } = { target: null };
+
+  const txResult = await db.transaction(async (tx): Promise<AcceptCareRequestResult> => {
+    const [initial] = await tx
+      .select({
+        id: specialistStudentAssignment.id,
+        specialistUserId: specialistStudentAssignment.specialistUserId,
+        studentUserId: specialistStudentAssignment.studentUserId,
+        requestedByUserId: specialistStudentAssignment.requestedByUserId,
+        status: specialistStudentAssignment.status,
+      })
+      .from(specialistStudentAssignment)
+      .where(eq(specialistStudentAssignment.id, relationshipId))
+      .limit(1);
+
+    if (!initial) return { kind: "not_found" };
+    if (initial.specialistUserId !== specialistUserId) return { kind: "forbidden" };
+
+    if (initial.requestedByUserId) {
+      await acquireFamilyPairLock(tx, initial.requestedByUserId, initial.studentUserId);
+    }
+
     const [existing] = await tx
       .select()
       .from(specialistStudentAssignment)
@@ -176,14 +253,97 @@ export async function acceptCareRelationship(
 
     if (!existing) return { kind: "not_found" };
     if (existing.specialistUserId !== specialistUserId) return { kind: "forbidden" };
+    if (existing.status === "CANCELLED") {
+      return { kind: "authorization_invalidated" };
+    }
     if (existing.status !== "PENDING") {
       return { kind: "invalid_status", currentStatus: existing.status };
     }
 
-    const isSpecialistActive = await hasActivePersona(specialistUserId, "SPECIALIST");
-    if (!isSpecialistActive) return { kind: "forbidden" };
+    const [specPersona] = await tx
+      .select({ id: personaMembership.id })
+      .from(personaMembership)
+      .where(
+        and(
+          eq(personaMembership.userId, specialistUserId),
+          eq(personaMembership.persona, "SPECIALIST"),
+          eq(personaMembership.status, "ACTIVE"),
+        ),
+      )
+      .limit(1);
+    if (!specPersona) return { kind: "forbidden" };
 
     const now = new Date();
+    const allowedVerificationStatuses = existing.requiresVerifiedParent
+      ? [...verifiedParentLinkVerificationStatuses]
+      : [...accessibleParentLinkVerificationStatuses];
+
+    let guardianAuthorityValid = false;
+    if (existing.requestedByUserId) {
+      const partyPersonas = await tx
+        .select({ userId: personaMembership.userId, persona: personaMembership.persona })
+        .from(personaMembership)
+        .where(
+          and(
+            eq(personaMembership.status, "ACTIVE"),
+            inArray(personaMembership.userId, [existing.requestedByUserId, existing.studentUserId]),
+          ),
+        );
+
+      const guardianActive = partyPersonas.some(
+        (p) => p.userId === existing.requestedByUserId && p.persona === "PARENT",
+      );
+      const studentActive = partyPersonas.some(
+        (p) => p.userId === existing.studentUserId && p.persona === "STUDENT",
+      );
+
+      if (guardianActive && studentActive) {
+        const [validLink] = await tx
+          .select({ id: parentStudentLink.id })
+          .from(parentStudentLink)
+          .where(
+            and(
+              eq(parentStudentLink.parentUserId, existing.requestedByUserId),
+              eq(parentStudentLink.studentUserId, existing.studentUserId),
+              eq(parentStudentLink.status, "ACTIVE"),
+              inArray(parentStudentLink.verificationStatus, allowedVerificationStatuses),
+            ),
+          )
+          .limit(1);
+        guardianAuthorityValid = Boolean(validLink);
+      }
+    }
+
+    if (!guardianAuthorityValid) {
+      await tx
+        .update(specialistStudentAssignment)
+        .set({
+          status: "CANCELLED",
+          endDate: now,
+          endReason: "GUARDIAN_AUTHORIZATION_INVALID",
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(specialistStudentAssignment.id, relationshipId),
+            eq(specialistStudentAssignment.status, "PENDING"),
+          ),
+        );
+
+      await tx.insert(auditLogs).values({
+        actorUserId: specialistUserId,
+        action: "care.relationship.cancelled",
+        entityType: "specialist_student_assignment",
+        entityId: relationshipId,
+        metadata: {
+          reason: "GUARDIAN_AUTHORIZATION_INVALID",
+          requestedByUserId: existing.requestedByUserId,
+          studentUserId: existing.studentUserId,
+        },
+      });
+
+      return { kind: "authorization_invalidated" };
+    }
 
     await tx
       .update(specialistStudentAssignment)
@@ -192,9 +352,13 @@ export async function acceptCareRelationship(
         startDate: now,
         updatedAt: now,
       })
-      .where(eq(specialistStudentAssignment.id, relationshipId));
+      .where(
+        and(
+          eq(specialistStudentAssignment.id, relationshipId),
+          eq(specialistStudentAssignment.status, "PENDING"),
+        ),
+      );
 
-    // Find or create conversation
     let [conversation] = await tx
       .select()
       .from(careConversation)
@@ -215,7 +379,6 @@ export async function acceptCareRelationship(
         .returning();
       conversation = newConv;
 
-      // Add specialist participant
       await tx
         .insert(careConversationParticipant)
         .values({
@@ -226,10 +389,27 @@ export async function acceptCareRelationship(
         })
         .onConflictDoNothing();
 
-      // Find all currently ACTIVE linked parents holding ACTIVE PARENT persona
-      const parentUserIds = await getActiveLinkedParentIds(existing.studentUserId);
+      // Add only parents meeting the relationship's verification policy inside tx
+      const eligibleParents = await tx
+        .select({ parentUserId: parentStudentLink.parentUserId })
+        .from(parentStudentLink)
+        .innerJoin(
+          personaMembership,
+          and(
+            eq(personaMembership.userId, parentStudentLink.parentUserId),
+            eq(personaMembership.persona, "PARENT"),
+            eq(personaMembership.status, "ACTIVE"),
+          ),
+        )
+        .where(
+          and(
+            eq(parentStudentLink.studentUserId, existing.studentUserId),
+            eq(parentStudentLink.status, "ACTIVE"),
+            inArray(parentStudentLink.verificationStatus, allowedVerificationStatuses),
+          ),
+        );
 
-      for (const parentId of parentUserIds) {
+      for (const parentId of Array.from(new Set(eligibleParents.map((p) => p.parentUserId)))) {
         await tx
           .insert(careConversationParticipant)
           .values({
@@ -249,35 +429,59 @@ export async function acceptCareRelationship(
       entityId: relationshipId,
     });
 
-    if (
-      existing.requestedByUserId &&
-      (await canParentAccessStudent(existing.requestedByUserId, existing.studentUserId))
-    ) {
-      await dispatchCareNotification({
-        recipientUserId: existing.requestedByUserId,
-        type: "CARE_REQUEST_ACCEPTED",
-        titleFr: "Demande de suivi acceptée",
-        titleAr: "تم قبول طلب المتابعة",
-        bodyFr: "Votre demande de suivi a été acceptée par le spécialiste sur ANEI.",
-        bodyAr: "تم قبول طلبكم للمتابعة والتأهيل من قِبل المختص على منصة ANEI.",
-        href: "/parent/specialistes",
-      });
+    if (existing.requestedByUserId) {
+      notifyState.target = {
+        requestedByUserId: existing.requestedByUserId,
+        studentUserId: existing.studentUserId,
+        requiresVerifiedParent: existing.requiresVerifiedParent,
+      };
     }
 
     return { kind: "ok", id: relationshipId, conversationId: conversation.id };
   });
+
+  const acceptNotifyTarget = notifyState.target;
+  if (
+    txResult.kind === "ok" &&
+    acceptNotifyTarget &&
+    (await isParentAuthorizedForCareAssignment(
+      acceptNotifyTarget.requestedByUserId,
+      acceptNotifyTarget.studentUserId,
+      acceptNotifyTarget.requiresVerifiedParent,
+    ))
+  ) {
+    await dispatchCareNotification({
+      recipientUserId: acceptNotifyTarget.requestedByUserId,
+      type: "CARE_REQUEST_ACCEPTED",
+      titleFr: "Demande de suivi acceptée",
+      titleAr: "تم قبول طلب المتابعة",
+      bodyFr: "Votre demande de suivi a été acceptée par le spécialiste sur ANEI.",
+      bodyAr: "تم قبول طلبكم للمتابعة والتأهيل من قِبل المختص على منصة ANEI.",
+      href: "/parent/specialistes",
+    }).catch(() => undefined);
+  }
+
+  return txResult;
 }
 
 /**
  * Specialist declines a pending care request.
- * Sets status to DECLINED with optional declineReason and notifies parent.
+ * Sets status to DECLINED with optional declineReason and notifies parent if authorized.
  */
 export async function declineCareRelationship(
   specialistUserId: string,
   relationshipId: string,
   declineReason?: string | null,
 ): Promise<DeclineCareRequestResult> {
-  return db.transaction(async (tx) => {
+  const declineNotifyState: {
+    target: {
+      requestedByUserId: string;
+      studentUserId: string;
+      requiresVerifiedParent: boolean;
+    } | null;
+  } = { target: null };
+
+  const txResult = await db.transaction(async (tx): Promise<DeclineCareRequestResult> => {
     const [existing] = await tx
       .select()
       .from(specialistStudentAssignment)
@@ -311,27 +515,43 @@ export async function declineCareRelationship(
       metadata: { reason: sanitizedReason },
     });
 
-    if (
-      existing.requestedByUserId &&
-      (await canParentAccessStudent(existing.requestedByUserId, existing.studentUserId))
-    ) {
-      await dispatchCareNotification({
-        recipientUserId: existing.requestedByUserId,
-        type: "CARE_REQUEST_DECLINED",
-        titleFr: "Demande de suivi non retenue",
-        titleAr: "اعتذار عن قبول طلب المتابعة",
-        bodyFr: "Le spécialiste n'a pas pu donner suite à votre demande de prise en charge.",
-        bodyAr: "اعتذر المختص عن قبول طلب المتابعة في الوقت الحالي.",
-        href: "/parent/specialistes",
-      });
+    if (existing.requestedByUserId) {
+      declineNotifyState.target = {
+        requestedByUserId: existing.requestedByUserId,
+        studentUserId: existing.studentUserId,
+        requiresVerifiedParent: existing.requiresVerifiedParent,
+      };
     }
 
     return { kind: "ok", id: relationshipId };
   });
+
+  const declineNotifyTarget = declineNotifyState.target;
+  if (
+    txResult.kind === "ok" &&
+    declineNotifyTarget &&
+    (await isParentAuthorizedForCareAssignment(
+      declineNotifyTarget.requestedByUserId,
+      declineNotifyTarget.studentUserId,
+      declineNotifyTarget.requiresVerifiedParent,
+    ))
+  ) {
+    await dispatchCareNotification({
+      recipientUserId: declineNotifyTarget.requestedByUserId,
+      type: "CARE_REQUEST_DECLINED",
+      titleFr: "Demande de suivi non retenue",
+      titleAr: "اعتذار عن قبول طلب المتابعة",
+      bodyFr: "Le spécialiste n'a pas pu donner suite à votre demande de prise en charge.",
+      bodyAr: "اعتذر المختص عن قبول طلب المتابعة في الوقت الحالي.",
+      href: "/parent/specialistes",
+    }).catch(() => undefined);
+  }
+
+  return txResult;
 }
 
 /**
- * Specialist, linked parent, or admin ends an active care relationship.
+ * Specialist, authorized linked parent, or admin ends an active care relationship.
  * Transitions assignment to ENDED, sets conversation to READ_ONLY, and audits.
  */
 export async function endCareRelationship(
@@ -362,7 +582,11 @@ export async function endCareRelationship(
       isAuthorized = true;
       callerRole = "SPECIALIST";
     } else {
-      const isParent = await canParentAccessStudent(actorUserId, existing.studentUserId);
+      const isParent = await isParentAuthorizedForCareAssignment(
+        actorUserId,
+        existing.studentUserId,
+        existing.requiresVerifiedParent,
+      );
       if (isParent) {
         isAuthorized = true;
         callerRole = "PARENT";
@@ -405,7 +629,11 @@ export async function endCareRelationship(
     if (callerRole === "SPECIALIST") {
       if (
         existing.requestedByUserId &&
-        (await canParentAccessStudent(existing.requestedByUserId, existing.studentUserId))
+        (await isParentAuthorizedForCareAssignment(
+          existing.requestedByUserId,
+          existing.studentUserId,
+          existing.requiresVerifiedParent,
+        ))
       ) {
         await dispatchCareNotification({
           recipientUserId: existing.requestedByUserId,
@@ -437,7 +665,14 @@ export async function endCareRelationship(
         bodyAr: "تم إنهاء مسار المتابعة من قِبل إدارة الأكاديمية.",
         href: "/specialist/patients",
       });
-      if (existing.requestedByUserId) {
+      if (
+        existing.requestedByUserId &&
+        (await isParentAuthorizedForCareAssignment(
+          existing.requestedByUserId,
+          existing.studentUserId,
+          existing.requiresVerifiedParent,
+        ))
+      ) {
         await dispatchCareNotification({
           recipientUserId: existing.requestedByUserId,
           type: "CARE_RELATIONSHIP_ENDED",

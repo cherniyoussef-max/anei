@@ -6,13 +6,14 @@ import {
   careMessage,
   personaMembership,
   specialistProfile,
+  specialistStudentAssignment,
   user,
   userProfile,
 } from "@/server/db/schema";
 import { calculateChildAge } from "@/server/queries/care-relationships";
 import { markCareConversationRead } from "@/server/services/care-messaging";
 import {
-  canParentAccessStudent,
+  isParentAuthorizedForCareAssignment,
   resolveCareConversationAccess,
 } from "@/server/queries/relationships";
 
@@ -49,7 +50,9 @@ export type CareMessageItem = {
 /**
  * Lists all care conversations for the authenticated user (specialist or parent).
  * Strictly scoped to conversations where caller is a registered participant
- * AND (when role is PARENT) still holds an active parent link for the student.
+ * AND (when role is PARENT) still holds authorization matching the relationship's
+ * verification policy (verified link for new relationships; LEGACY_UNREVIEWED
+ * preserved only for established relationships).
  */
 export async function getCareConversationsForUser(
   callerUserId: string,
@@ -65,6 +68,7 @@ export async function getCareConversationsForUser(
       createdAt: careConversation.createdAt,
       studentUserId: careConversation.studentUserId,
       specialistUserId: careConversation.specialistUserId,
+      requiresVerifiedParent: specialistStudentAssignment.requiresVerifiedParent,
       studentName: user.name,
       studentFirstName: userProfile.firstName,
       studentBirthDate: userProfile.birthDate,
@@ -75,6 +79,10 @@ export async function getCareConversationsForUser(
       careConversation,
       eq(careConversation.id, careConversationParticipant.conversationId),
     )
+    .innerJoin(
+      specialistStudentAssignment,
+      eq(specialistStudentAssignment.id, careConversation.careRelationshipId),
+    )
     .innerJoin(user, eq(user.id, careConversation.studentUserId))
     .leftJoin(userProfile, eq(userProfile.userId, user.id))
     .where(eq(careConversationParticipant.userId, callerUserId))
@@ -83,7 +91,15 @@ export async function getCareConversationsForUser(
   const callerParticipations: typeof rawParticipations = [];
   for (const cp of rawParticipations) {
     if (cp.callerRole === "PARENT") {
-      if (!(await canParentAccessStudent(callerUserId, cp.studentUserId))) continue;
+      if (
+        !(await isParentAuthorizedForCareAssignment(
+          callerUserId,
+          cp.studentUserId,
+          cp.requiresVerifiedParent,
+        ))
+      ) {
+        continue;
+      }
     }
     callerParticipations.push(cp);
   }

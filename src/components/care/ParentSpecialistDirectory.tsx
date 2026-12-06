@@ -423,6 +423,10 @@ export function ParentSpecialistDirectory({
                       <XCircle size={13} />
                       {ar ? "مرفوض" : "Décliné"}
                     </span>
+                  ) : req.status === "CANCELLED" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-600">
+                      {ar ? "ملغى" : "Annulé"}
+                    </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-600">
                       {ar ? "منتهي" : "Terminé"}
