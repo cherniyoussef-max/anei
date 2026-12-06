@@ -224,10 +224,17 @@ export function ParentChildCareTeam({
             <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-[#0056D2]">
               {currentChild.relationshipType}
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 border border-emerald-200">
-              <CheckCircle2 size={12} />
-              {ar ? "خطة تربوية معتمدة (PPS)" : "PPS Actif & Validé"}
-            </span>
+            {currentChild.verificationStatus === "LEGACY_UNREVIEWED" ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+                <Clock size={12} />
+                {ar ? "رابط قديم · وصول تاريخي محدود" : "Lien historique · Accès limité"}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 border border-emerald-200">
+                <CheckCircle2 size={12} />
+                {ar ? "خطة تربوية معتمدة (PPS)" : "PPS Actif & Validé"}
+              </span>
+            )}
           </div>
           <p className="mt-1 text-xs text-[#64748B]">
             {ar

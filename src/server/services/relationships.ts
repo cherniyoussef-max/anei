@@ -1358,7 +1358,13 @@ export async function createAvsAssignment(actorUserId: string, avsUserId: string
   return db.transaction(async (tx) => {
     const [assignment] = await tx
       .insert(avsStudentAssignment)
-      .values({ avsUserId, studentUserId, status: "ACTIVE", createdBy: actorUserId })
+      .values({
+        avsUserId,
+        studentUserId,
+        status: "ACTIVE",
+        requiresVerifiedParent: true,
+        createdBy: actorUserId,
+      })
       .returning();
     await tx.insert(auditLogs).values({
       actorUserId,
@@ -1401,7 +1407,13 @@ export async function createSpecialistAssignment(actorUserId: string, specialist
   return db.transaction(async (tx) => {
     const [assignment] = await tx
       .insert(specialistStudentAssignment)
-      .values({ specialistUserId, studentUserId, status: "ACTIVE", createdBy: actorUserId })
+      .values({
+        specialistUserId,
+        studentUserId,
+        status: "ACTIVE",
+        requiresVerifiedParent: true,
+        createdBy: actorUserId,
+      })
       .returning();
     await tx.insert(auditLogs).values({
       actorUserId,

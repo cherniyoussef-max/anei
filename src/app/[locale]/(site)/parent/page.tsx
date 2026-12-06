@@ -21,6 +21,7 @@ import {
   getLinkedStudentsProgressForParent,
   getParentNonActiveLinkStates,
 } from "@/server/queries/relationships";
+import { isVerifiedParentLinkVerificationStatus } from "@/modules/relationships/domain/permissions";
 import { getNextAppointmentForStudent } from "@/server/queries/appointments";
 import {
   getLearnerCoursesPage,
@@ -86,9 +87,13 @@ export default async function ParentPortalPage({
     });
   }
 
-  // Next appointments for each linked child
+  // Next appointments for each linked child (new appointments require a verified family link)
   const nextSessions = await Promise.all(
-    linkedStudents.map(({ student }) => getNextAppointmentForStudent(student.id))
+    linkedStudents.map(({ link, student }) =>
+      getNextAppointmentForStudent(student.id, {
+        includeVerifiedOnly: isVerifiedParentLinkVerificationStatus(link.verificationStatus),
+      }),
+    ),
   );
   const nextSessionByStudent = new Map(
     linkedStudents.map(({ student }, index) => [student.id, nextSessions[index]])
@@ -189,6 +194,7 @@ export default async function ParentPortalPage({
                 {linkedStudents.map(({ link, student }) => {
                   const progress = progressByStudent.get(student.id);
                   const nextSession = nextSessionByStudent.get(student.id);
+                  const isVerifiedLink = isVerifiedParentLinkVerificationStatus(link.verificationStatus);
                   return (
                     <li
                       key={link.id}
@@ -200,17 +206,24 @@ export default async function ParentPortalPage({
                             <User size={20} />
                           </div>
                           <div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <h4 className="font-semibold text-sm text-[#0F172A]">
                                 {student.name}
                               </h4>
                               <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-[#0056D2]">
                                 {link.relationshipType}
                               </span>
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
-                                <CheckCircle2 size={10} />
-                                {ar ? "PPS نشط" : "PPS Actif"}
-                              </span>
+                              {isVerifiedLink ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                                  <CheckCircle2 size={10} />
+                                  {ar ? "PPS نشط" : "PPS Actif"}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                                  <Clock size={10} />
+                                  {ar ? "رابط قديم · وصول محدود" : "Lien historique · Vérification requise"}
+                                </span>
+                              )}
                             </div>
                             <p className="mt-0.5 text-xs text-[#64748B]">
                               {student.email}

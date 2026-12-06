@@ -21,7 +21,7 @@ async function withClient(run: (client: Client) => Promise<void>) {
 
 async function seedUserWithPersona(
   client: Client,
-  persona: "PARENT" | "STUDENT" | "SPECIALIST" | "ADMIN",
+  persona: "PARENT" | "STUDENT" | "SPECIALIST" | "AVS" | "ADMIN",
 ) {
   const userId = crypto.randomUUID();
   const email = `pol-${persona.toLowerCase()}-${userId}@example.test`;
@@ -59,6 +59,19 @@ async function cleanupUsers(client: Client, userIds: string[]) {
   );
   await client.query(
     `delete from care_document where uploaded_by_user_id = any($1) or student_id = any($1)`,
+    [userIds],
+  );
+  await client.query(
+    `delete from appointment where assigned_to_user_id = any($1) or created_by_user_id = any($1)`,
+    [userIds],
+  );
+  await client.query(
+    `delete from crm_contact where linked_user_id = any($1) or created_by_user_id = any($1)`,
+    [userIds],
+  );
+  await client.query(`delete from organization_membership where user_id = any($1)`, [userIds]);
+  await client.query(
+    `delete from avs_student_assignment where avs_user_id = any($1) or student_user_id = any($1) or created_by = any($1)`,
     [userIds],
   );
   await client.query(
@@ -1237,4 +1250,367 @@ test(
     }
   },
 );
+
+test(
+  "Phase 03 AVS assignments and student appointments: LEGACY_UNREVIEWED preserves pre-cutover AVS & appointments while excluding new AVS & appointments across getChildCareTeam, getNextAppointmentForStudent, getNextAppointmentForParentStudent, persona deactivation, and revocation",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      const { createAvsAssignment, createSpecialistAssignment } = await import(
+        "../../src/server/services/relationships"
+      );
+      const { createAppointment } = await import("../../src/server/services/appointments");
+      const { getChildCareTeam, getParentAllChildrenCareSummary } = await import(
+        "../../src/server/queries/care-notes-documents"
+      );
+      const { getNextAppointmentForStudent, getNextAppointmentForParentStudent } = await import(
+        "../../src/server/queries/appointments"
+      );
+
+      const admin = await seedUserWithPersona(client, "ADMIN");
+      const legacyParent = await seedUserWithPersona(client, "PARENT");
+      const verifiedParent = await seedUserWithPersona(client, "PARENT");
+      const student = await seedUserWithPersona(client, "STUDENT");
+      const establishedAvs = await seedUserWithPersona(client, "AVS");
+      const newAvs = await seedUserWithPersona(client, "AVS");
+      const establishedSpecialist = await seedUserWithPersona(client, "SPECIALIST");
+      const newSpecialist = await seedUserWithPersona(client, "SPECIALIST");
+      const orgId = crypto.randomUUID();
+      const contactId = crypto.randomUUID();
+
+      try {
+        await client.query(
+          `insert into organization (id, name, slug, status, created_at, updated_at)
+           values ($1, 'Phase 03 Care Org', $2, 'ACTIVE', now(), now())`,
+          [orgId, `p3-org-${orgId}`],
+        );
+        await client.query(
+          `insert into organization_membership (id, organization_id, user_id, role, status, created_at, updated_at)
+           values ($1, $2, $3, 'MANAGER', 'ACTIVE', now(), now()), ($4, $2, $5, 'STAFF', 'ACTIVE', now(), now())`,
+          [crypto.randomUUID(), orgId, admin.userId, crypto.randomUUID(), establishedSpecialist.userId],
+        );
+        await client.query(
+          `insert into crm_contact (id, organization_id, linked_user_id, first_name, last_name, status, created_by_user_id, created_at, updated_at)
+           values ($1, $2, $3, 'Child', 'Phase3', 'ACTIVE', $4, now(), now())`,
+          [contactId, orgId, student.userId, admin.userId],
+        );
+
+        const legacyLinkId = crypto.randomUUID();
+        const verifiedLinkId = crypto.randomUUID();
+        await client.query(
+          `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
+           values
+             ($1, $2, $3, 'MOTHER', 'ACTIVE', 'LEGACY_BACKFILL', 'LEGACY_UNREVIEWED', null, $2, now(), now()),
+             ($4, $5, $3, 'FATHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $3, now(), now())`,
+          [legacyLinkId, legacyParent.userId, student.userId, verifiedLinkId, verifiedParent.userId],
+        );
+
+        // Pre-cutover established AVS, established specialist, and established appointment (+2 days)
+        const establishedAvsAssignId = crypto.randomUUID();
+        await client.query(
+          `insert into avs_student_assignment (id, avs_user_id, student_user_id, status, requires_verified_parent, start_date, created_by, created_at, updated_at)
+           values ($1, $2, $3, 'ACTIVE', false, now(), $4, now(), now())`,
+          [establishedAvsAssignId, establishedAvs.userId, student.userId, admin.userId],
+        );
+
+        const establishedSpecAssignId = crypto.randomUUID();
+        await client.query(
+          `insert into specialist_student_assignment (id, specialist_user_id, student_user_id, requested_by_user_id, status, requires_verified_parent, consent_accepted_at, consent_version, start_date, created_by, created_at, updated_at)
+           values ($1, $2, $3, $4, 'ACTIVE', false, now(), 'v1.0', now(), $4, now(), now())`,
+          [establishedSpecAssignId, establishedSpecialist.userId, student.userId, legacyParent.userId],
+        );
+
+        const twoDaysLater = new Date(Date.now() + 48 * 60 * 60 * 1000);
+        const twoDaysEnd = new Date(twoDaysLater.getTime() + 45 * 60 * 1000);
+        const establishedApptId = crypto.randomUUID();
+        await client.query(
+          `insert into appointment (id, organization_id, contact_id, assigned_to_user_id, created_by_user_id, type, start_at, end_at, status, requires_verified_parent, created_at, updated_at)
+           values ($1, $2, $3, $4, $5, 'FOLLOW_UP', $6, $7, 'SCHEDULED', false, now(), now())`,
+          [
+            establishedApptId,
+            orgId,
+            contactId,
+            establishedSpecialist.userId,
+            admin.userId,
+            twoDaysLater,
+            twoDaysEnd,
+          ],
+        );
+
+        // New post-cutover AVS assignment, new specialist assignment, and sooner new appointment (+1 day)
+        const newAvsRes = await createAvsAssignment(admin.userId, newAvs.userId, student.userId);
+        assert.equal(newAvsRes.kind, "ok");
+        const newAvsAssignId = newAvsRes.id;
+
+        const newSpecRes = await createSpecialistAssignment(admin.userId, newSpecialist.userId, student.userId);
+        assert.equal(newSpecRes.kind, "ok");
+        const newSpecAssignId = newSpecRes.id;
+
+        const oneDayLater = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        const oneDayEnd = new Date(oneDayLater.getTime() + 45 * 60 * 1000);
+        const newApptRes = await createAppointment(admin.userId, "MANAGER", orgId, {
+          contactId,
+          assignedToUserId: establishedSpecialist.userId,
+          type: "ASSESSMENT",
+          startAt: oneDayLater,
+          endAt: oneDayEnd,
+        });
+        assert.equal(newApptRes.kind, "ok");
+        const newApptId = newApptRes.id;
+
+        // 1. Care team isolation: LEGACY_UNREVIEWED sees ONLY established specialist + established AVS + established appointment (+2d)
+        const legacyTeam = await getChildCareTeam(student.userId, legacyParent.userId);
+        assert.ok(legacyTeam);
+        assert.deepEqual(
+          legacyTeam.map((m) => m.assignmentId).sort(),
+          [establishedAvsAssignId, establishedSpecAssignId].sort(),
+        );
+        const legacySpecMember = legacyTeam.find((m) => m.assignmentId === establishedSpecAssignId);
+        assert.equal(legacySpecMember?.nextAppointment?.id, establishedApptId);
+
+        // 2. VERIFIED_BY_STUDENT sees ALL established + new members & soonest new appointment (+1d)
+        const verifiedTeam = await getChildCareTeam(student.userId, verifiedParent.userId);
+        assert.ok(verifiedTeam);
+        assert.deepEqual(
+          verifiedTeam.map((m) => m.assignmentId).sort(),
+          [establishedAvsAssignId, newAvsAssignId, establishedSpecAssignId, newSpecAssignId].sort(),
+        );
+        const verifiedSpecMember = verifiedTeam.find((m) => m.assignmentId === establishedSpecAssignId);
+        assert.equal(verifiedSpecMember?.nextAppointment?.id, newApptId);
+
+        // 3. Student appointment helpers fail closed without verified privilege and distinguish legacy vs verified
+        const failClosedAppt = await getNextAppointmentForStudent(student.userId);
+        assert.equal(failClosedAppt?.appointment.id, establishedApptId);
+
+        const legacyNextAppt = await getNextAppointmentForParentStudent(legacyParent.userId, student.userId);
+        assert.equal(legacyNextAppt?.appointment.id, establishedApptId);
+
+        const verifiedNextAppt = await getNextAppointmentForParentStudent(verifiedParent.userId, student.userId);
+        assert.equal(verifiedNextAppt?.appointment.id, newApptId);
+
+        // 4. Child dossier summary carries accurate verificationStatus & filtered careTeam
+        const legacySummary = await getParentAllChildrenCareSummary(legacyParent.userId);
+        assert.equal(legacySummary.length, 1);
+        assert.equal(legacySummary[0].verificationStatus, "LEGACY_UNREVIEWED");
+        assert.deepEqual(
+          legacySummary[0].careTeam.map((m) => m.assignmentId).sort(),
+          [establishedAvsAssignId, establishedSpecAssignId].sort(),
+        );
+
+        // 5. Suspending verified parent's PARENT persona revokes appointment & care access cleanly
+        await client.query(
+          `update persona_membership set status = 'SUSPENDED' where user_id = $1 and persona = 'PARENT'`,
+          [verifiedParent.userId],
+        );
+        assert.equal(await getNextAppointmentForParentStudent(verifiedParent.userId, student.userId), null);
+        assert.equal(await getChildCareTeam(student.userId, verifiedParent.userId), null);
+
+        // 6. Revoking legacy parent link immediately revokes established appointment & care access
+        await client.query(
+          `update parent_student_link set status = 'REVOKED', verification_status = 'REVOKED', revoked_at = now() where id = $1`,
+          [legacyLinkId],
+        );
+        assert.equal(await getNextAppointmentForParentStudent(legacyParent.userId, student.userId), null);
+        assert.equal(await getChildCareTeam(student.userId, legacyParent.userId), null);
+      } finally {
+        await client
+          .query(`delete from organization where id = $1`, [orgId])
+          .catch(() => undefined);
+        await cleanupUsers(client, [
+          admin.userId,
+          legacyParent.userId,
+          verifiedParent.userId,
+          student.userId,
+          establishedAvs.userId,
+          newAvs.userId,
+          establishedSpecialist.userId,
+          newSpecialist.userId,
+        ]);
+      }
+    });
+  },
+);
+
+test(
+  "Phase 03 migration 0065 regression: empty-table rollback + inserts + reapply sets requires_verified_parent = true, while populated rollback preserves pre-0065 false and post-0065 true classifications",
+  { skip: !url },
+  async () => {
+    const emptySchema = `mig0065_empty_${crypto.randomUUID().replace(/-/g, "")}`;
+    const populatedSchema = `mig0065_pop_${crypto.randomUUID().replace(/-/g, "")}`;
+
+    const migration0065Sql = await readFile(
+      new URL("../../drizzle/0065_family_child_data_verified_policy.sql", import.meta.url),
+      "utf8",
+    );
+    const rollback0065Sql = await readFile(
+      new URL("../../drizzle/rollbacks/0065_family_child_data_verified_policy.down.sql", import.meta.url),
+      "utf8",
+    );
+
+    const migClient = new Client({ connectionString: url });
+    await migClient.connect();
+
+    try {
+      // Scenario 1: Empty tables -> rollback 0065 (0 snapshot rows) -> insert ACTIVE AVS & SCHEDULED appt -> reapply 0065
+      await migClient.query(`CREATE SCHEMA "${emptySchema}"`);
+      await migClient.query(`SET search_path TO "${emptySchema}", public`);
+      await migClient.query(
+        `CREATE TABLE "avs_student_assignment" (LIKE public."avs_student_assignment" INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`,
+      );
+      await migClient.query(
+        `CREATE TABLE "appointment" (LIKE public."appointment" INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`,
+      );
+
+      await migClient.query(migration0065Sql);
+      await migClient.query(rollback0065Sql);
+
+      const { rows: emptyAvsSnap } = await migClient.query<{ cnt: string }>(
+        `SELECT count(*)::text AS cnt FROM "_anei_rollback_0065_avs_classification"`,
+      );
+      const { rows: emptyApptSnap } = await migClient.query<{ cnt: string }>(
+        `SELECT count(*)::text AS cnt FROM "_anei_rollback_0065_appt_classification"`,
+      );
+      assert.equal(Number(emptyAvsSnap[0]?.cnt), 0);
+      assert.equal(Number(emptyApptSnap[0]?.cnt), 0);
+
+      const emptyAvsId = `avs_empty_${crypto.randomUUID()}`;
+      const emptyApptId = `appt_empty_${crypto.randomUUID()}`;
+      const orgId = `org_${crypto.randomUUID()}`;
+      const startAt = new Date(Date.now() + 86400000);
+      const endAt = new Date(startAt.getTime() + 1800000);
+
+      await migClient.query(
+        `INSERT INTO "avs_student_assignment"
+          ("id", "avs_user_id", "student_user_id", "status", "start_date", "created_by", "created_at", "updated_at")
+         VALUES ($1, $2, $3, 'ACTIVE', now(), $4, now(), now())`,
+        [emptyAvsId, `avs_${crypto.randomUUID()}`, `stu_${crypto.randomUUID()}`, `adm_${crypto.randomUUID()}`],
+      );
+      await migClient.query(
+        `INSERT INTO "appointment"
+          ("id", "organization_id", "contact_id", "assigned_to_user_id", "created_by_user_id", "type", "start_at", "end_at", "status", "created_at", "updated_at")
+         VALUES ($1, $2, $3, $4, $5, 'ASSESSMENT', $6, $7, 'SCHEDULED', now(), now())`,
+        [emptyApptId, orgId, `cnt_${crypto.randomUUID()}`, `sp_${crypto.randomUUID()}`, `adm_${crypto.randomUUID()}`, startAt, endAt],
+      );
+
+      await migClient.query(migration0065Sql);
+
+      const { rows: avsAfterEmpty } = await migClient.query<{ requires_verified_parent: boolean }>(
+        `SELECT "requires_verified_parent" FROM "avs_student_assignment" WHERE "id" = $1`,
+        [emptyAvsId],
+      );
+      const { rows: apptAfterEmpty } = await migClient.query<{ requires_verified_parent: boolean }>(
+        `SELECT "requires_verified_parent" FROM "appointment" WHERE "id" = $1`,
+        [emptyApptId],
+      );
+      assert.equal(avsAfterEmpty[0]?.requires_verified_parent, true);
+      assert.equal(apptAfterEmpty[0]?.requires_verified_parent, true);
+
+      const { rows: snapDropCheck1 } = await migClient.query<{ avs: string | null; appt: string | null }>(
+        `SELECT to_regclass('"_anei_rollback_0065_avs_classification"')::text AS avs, to_regclass('"_anei_rollback_0065_appt_classification"')::text AS appt`,
+      );
+      assert.equal(snapDropCheck1[0].avs, null);
+      assert.equal(snapDropCheck1[0].appt, null);
+
+      // Scenario 2: Populated pre-0065 (backfilled false) + post-0065 (true) + rollback-window inserts (reapply -> true)
+      await migClient.query(`SET search_path TO public`);
+      await migClient.query(`CREATE SCHEMA "${populatedSchema}"`);
+      await migClient.query(`SET search_path TO "${populatedSchema}", public`);
+      await migClient.query(
+        `CREATE TABLE "avs_student_assignment" (LIKE public."avs_student_assignment" INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`,
+      );
+      await migClient.query(
+        `CREATE TABLE "appointment" (LIKE public."appointment" INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`,
+      );
+
+      await migClient.query(rollback0065Sql);
+      await migClient.query(`DROP TABLE "_anei_rollback_0065_avs_classification", "_anei_rollback_0065_appt_classification"`);
+
+      const preAvsId = `pre_avs_${crypto.randomUUID()}`;
+      const postAvsId = `post_avs_${crypto.randomUUID()}`;
+      const rbAvsId = `rb_avs_${crypto.randomUUID()}`;
+      const preApptId = `pre_appt_${crypto.randomUUID()}`;
+      const postApptId = `post_appt_${crypto.randomUUID()}`;
+      const rbApptId = `rb_appt_${crypto.randomUUID()}`;
+      const stuId = `stu_${crypto.randomUUID()}`;
+      const admId = `adm_${crypto.randomUUID()}`;
+
+      await migClient.query(
+        `INSERT INTO "avs_student_assignment"
+          ("id", "avs_user_id", "student_user_id", "status", "start_date", "created_by", "created_at", "updated_at")
+         VALUES ($1, $2, $3, 'ACTIVE', now(), $4, now(), now())`,
+        [preAvsId, `avs1_${crypto.randomUUID()}`, stuId, admId],
+      );
+      await migClient.query(
+        `INSERT INTO "appointment"
+          ("id", "organization_id", "contact_id", "assigned_to_user_id", "created_by_user_id", "type", "start_at", "end_at", "status", "created_at", "updated_at")
+         VALUES ($1, $2, $3, $4, $5, 'FOLLOW_UP', $6, $7, 'SCHEDULED', now(), now())`,
+        [preApptId, orgId, `cnt_${crypto.randomUUID()}`, `sp1_${crypto.randomUUID()}`, admId, startAt, endAt],
+      );
+
+      // Apply 0065 cleanly -> pre-existing become false
+      await migClient.query(migration0065Sql);
+
+      await migClient.query(
+        `INSERT INTO "avs_student_assignment"
+          ("id", "avs_user_id", "student_user_id", "status", "requires_verified_parent", "start_date", "created_by", "created_at", "updated_at")
+         VALUES ($1, $2, $3, 'ACTIVE', true, now(), $4, now(), now())`,
+        [postAvsId, `avs2_${crypto.randomUUID()}`, stuId, admId],
+      );
+      await migClient.query(
+        `INSERT INTO "appointment"
+          ("id", "organization_id", "contact_id", "assigned_to_user_id", "created_by_user_id", "type", "start_at", "end_at", "status", "requires_verified_parent", "created_at", "updated_at")
+         VALUES ($1, $2, $3, $4, $5, 'ASSESSMENT', $6, $7, 'CONFIRMED', true, now(), now())`,
+        [postApptId, orgId, `cnt_${crypto.randomUUID()}`, `sp2_${crypto.randomUUID()}`, admId, startAt, endAt],
+      );
+
+      // Roll back -> insert during rollback window -> reapply
+      await migClient.query(rollback0065Sql);
+
+      await migClient.query(
+        `INSERT INTO "avs_student_assignment"
+          ("id", "avs_user_id", "student_user_id", "status", "start_date", "created_by", "created_at", "updated_at")
+         VALUES ($1, $2, $3, 'ACTIVE', now(), $4, now(), now())`,
+        [rbAvsId, `avs3_${crypto.randomUUID()}`, stuId, admId],
+      );
+      await migClient.query(
+        `INSERT INTO "appointment"
+          ("id", "organization_id", "contact_id", "assigned_to_user_id", "created_by_user_id", "type", "start_at", "end_at", "status", "created_at", "updated_at")
+         VALUES ($1, $2, $3, $4, $5, 'INFO_MEETING', $6, $7, 'SCHEDULED', now(), now())`,
+        [rbApptId, orgId, `cnt_${crypto.randomUUID()}`, `sp3_${crypto.randomUUID()}`, admId, startAt, endAt],
+      );
+
+      await migClient.query(migration0065Sql);
+
+      const { rows: avsPop } = await migClient.query<{ id: string; requires_verified_parent: boolean }>(
+        `SELECT "id", "requires_verified_parent" FROM "avs_student_assignment" WHERE "id" = ANY($1::text[])`,
+        [[preAvsId, postAvsId, rbAvsId]],
+      );
+      const avsMap = new Map(avsPop.map((r) => [r.id, r.requires_verified_parent]));
+      assert.equal(avsMap.get(preAvsId), false);
+      assert.equal(avsMap.get(postAvsId), true);
+      assert.equal(avsMap.get(rbAvsId), true);
+
+      const { rows: apptPop } = await migClient.query<{ id: string; requires_verified_parent: boolean }>(
+        `SELECT "id", "requires_verified_parent" FROM "appointment" WHERE "id" = ANY($1::text[])`,
+        [[preApptId, postApptId, rbApptId]],
+      );
+      const apptMap = new Map(apptPop.map((r) => [r.id, r.requires_verified_parent]));
+      assert.equal(apptMap.get(preApptId), false);
+      assert.equal(apptMap.get(postApptId), true);
+      assert.equal(apptMap.get(rbApptId), true);
+
+      const { rows: snapDropCheck2 } = await migClient.query<{ avs: string | null; appt: string | null }>(
+        `SELECT to_regclass('"_anei_rollback_0065_avs_classification"')::text AS avs, to_regclass('"_anei_rollback_0065_appt_classification"')::text AS appt`,
+      );
+      assert.equal(snapDropCheck2[0].avs, null);
+      assert.equal(snapDropCheck2[0].appt, null);
+    } finally {
+      await migClient.query(`SET search_path TO public`).catch(() => undefined);
+      await migClient.query(`DROP SCHEMA IF EXISTS "${emptySchema}" CASCADE`).catch(() => undefined);
+      await migClient.query(`DROP SCHEMA IF EXISTS "${populatedSchema}" CASCADE`).catch(() => undefined);
+      await migClient.end().catch(() => undefined);
+    }
+  },
+);
+
 

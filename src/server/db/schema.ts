@@ -1513,6 +1513,7 @@ export const avsStudentAssignment = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "restrict" }),
     status: text("status").notNull().default("ACTIVE"),
+    requiresVerifiedParent: boolean("requires_verified_parent").notNull().default(true),
     startDate: timestamp("start_date", { withTimezone: true }).notNull().$defaultFn(now),
     endDate: timestamp("end_date", { withTimezone: true }),
     createdBy: text("created_by")
@@ -2120,6 +2121,7 @@ export const appointment = pgTable(
     startAt: timestamp("start_at", { withTimezone: true }).notNull(),
     endAt: timestamp("end_at", { withTimezone: true }).notNull(),
     status: text("status").notNull().default("SCHEDULED"),
+    requiresVerifiedParent: boolean("requires_verified_parent").notNull().default(true),
     note: text("note"),
     meetingUrl: text("meeting_url"),
     completedAt: timestamp("completed_at", { withTimezone: true }),

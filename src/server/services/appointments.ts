@@ -148,6 +148,7 @@ export async function createAppointment(
         startAt: data.startAt,
         endAt: data.endAt,
         status: "SCHEDULED",
+        requiresVerifiedParent: true,
         note: data.note ?? null,
       })
       .returning();

@@ -102,3 +102,31 @@ test("new child-data access entrypoints require verified family links and active
   assert.equal(aiReadTools.includes("hasVerifiedParentLink("), false);
   assert.equal(aiReadTools.includes("hasActiveParentLink("), false);
 });
+
+test("Phase 03 migration 0065 and queries preserve legacy AVS/appointments while gating new child data", async () => {
+  const migration65 = await readFile("drizzle/0065_family_child_data_verified_policy.sql", "utf8");
+  assert.equal(migration65.includes('"avs_student_assignment"'), true);
+  assert.equal(migration65.includes('"appointment"'), true);
+  assert.equal(migration65.includes('_anei_rollback_0065_avs_classification'), true);
+  assert.equal(migration65.includes('_anei_rollback_0065_appt_classification'), true);
+  assert.equal(migration65.includes("WHERE NOT EXISTS"), true);
+
+  const rollback65 = await readFile(
+    "drizzle/rollbacks/0065_family_child_data_verified_policy.down.sql",
+    "utf8",
+  );
+  assert.equal(rollback65.includes("_anei_rollback_0065_avs_classification"), true);
+  assert.equal(rollback65.includes("_anei_rollback_0065_appt_classification"), true);
+
+  const appointmentsQuery = await readFile("src/server/queries/appointments.ts", "utf8");
+  assert.equal(appointmentsQuery.includes("eq(appointment.requiresVerifiedParent, false)"), true);
+  assert.equal(appointmentsQuery.includes("getNextAppointmentForParentStudent"), true);
+
+  const careTeamQuery = await readFile("src/server/queries/care-notes-documents.ts", "utf8");
+  assert.equal(careTeamQuery.includes("eq(avsStudentAssignment.requiresVerifiedParent, false)"), true);
+  assert.equal(careTeamQuery.includes("eq(appointment.requiresVerifiedParent, false)"), true);
+
+  const parentPage = await readFile("src/app/[locale]/(site)/parent/page.tsx", "utf8");
+  assert.equal(parentPage.includes("includeVerifiedOnly: isVerifiedParentLinkVerificationStatus"), true);
+});
+

@@ -278,6 +278,7 @@ export type ChildCareSummary = {
     educationLevel?: string | null;
   };
   relationshipType: string;
+  verificationStatus?: string;
   careTeam: CareTeamMember[];
   sharedNotes: SharedNoteItem[];
   sharedDocuments: SharedDocumentItem[];
@@ -335,7 +336,17 @@ export async function getChildCareTeam(
       .where(eq(careConversation.careRelationshipId, row.assignment.id))
       .limit(1);
 
-    // Find next upcoming appointment with this specialist
+    // Find next upcoming appointment with this specialist (new appointments require verified link)
+    const apptConditions = [
+      eq(crmContact.linkedUserId, studentId),
+      eq(appointment.assignedToUserId, row.specialistUser.id),
+      gte(appointment.startAt, new Date()),
+      inArray(appointment.status, ["SCHEDULED", "CONFIRMED"]),
+    ];
+    if (!isVerified) {
+      apptConditions.push(eq(appointment.requiresVerifiedParent, false));
+    }
+
     const [nextAppt] = await db
       .select({
         id: appointment.id,
@@ -345,14 +356,7 @@ export async function getChildCareTeam(
       })
       .from(appointment)
       .innerJoin(crmContact, eq(appointment.contactId, crmContact.id))
-      .where(
-        and(
-          eq(crmContact.linkedUserId, studentId),
-          eq(appointment.assignedToUserId, row.specialistUser.id),
-          gte(appointment.startAt, new Date()),
-          inArray(appointment.status, ["SCHEDULED", "CONFIRMED"]),
-        ),
-      )
+      .where(and(...apptConditions))
       .orderBy(asc(appointment.startAt))
       .limit(1);
 
@@ -375,6 +379,16 @@ export async function getChildCareTeam(
   }
 
   // Also query assigned AVS (Accompagnants Scolaires)
+  // Pre-0065 AVS assignments remain visible to LEGACY_UNREVIEWED guardians; new AVS
+  // assignments (requiresVerifiedParent = true) require a verified family link.
+  const avsConditions = [
+    eq(avsStudentAssignment.studentUserId, studentId),
+    eq(avsStudentAssignment.status, "ACTIVE"),
+  ];
+  if (!isVerified) {
+    avsConditions.push(eq(avsStudentAssignment.requiresVerifiedParent, false));
+  }
+
   const avsAssignments = await db
     .select({
       assignment: avsStudentAssignment,
@@ -384,12 +398,7 @@ export async function getChildCareTeam(
     .from(avsStudentAssignment)
     .innerJoin(user, eq(avsStudentAssignment.avsUserId, user.id))
     .leftJoin(avsProfiles, eq(avsProfiles.userId, user.id))
-    .where(
-      and(
-        eq(avsStudentAssignment.studentUserId, studentId),
-        eq(avsStudentAssignment.status, "ACTIVE"),
-      ),
-    );
+    .where(and(...avsConditions));
 
   for (const row of avsAssignments) {
     team.push({
@@ -579,6 +588,7 @@ export async function getParentAllChildrenCareSummary(
         educationLevel: profile?.educationLevel ?? null,
       },
       relationshipType: link.relationshipType,
+      verificationStatus: link.verificationStatus,
       careTeam: team || [],
       sharedNotes: notes || [],
       sharedDocuments: documents || [],

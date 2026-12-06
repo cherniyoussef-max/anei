@@ -27,26 +27,50 @@ export async function getUpcomingAppointmentsForAssignee(assignedToUserId: strin
 
 /**
  * Next upcoming appointment for a single student, scoped through the
- * student's own CRM contact record (crmContact.linkedUserId), never a
- * client-supplied contact id. Callers MUST verify the caller is authorized
- * to view this student first (e.g. hasActiveParentLink) — this function
- * performs no relationship check itself, matching getLinkedStudentsProgressForParent's
- * contract in src/server/queries/relationships.ts.
+ * student's own CRM contact record (`crmContact.linkedUserId`), never a
+ * client-supplied contact id. Fails closed to established (`requiresVerifiedParent = false`)
+ * appointments unless `includeVerifiedOnly` is explicitly true for a verified guardian.
  */
-export async function getNextAppointmentForStudent(studentUserId: string) {
+export async function getNextAppointmentForStudent(
+  studentUserId: string,
+  options: { includeVerifiedOnly?: boolean } = {},
+) {
+  const conditions = [
+    eq(crmContact.linkedUserId, studentUserId),
+    gte(appointment.startAt, new Date()),
+    inArray(appointment.status, ["SCHEDULED", "CONFIRMED"]),
+  ];
+  if (!options.includeVerifiedOnly) {
+    conditions.push(eq(appointment.requiresVerifiedParent, false));
+  }
+
   const [row] = await db
     .select({ appointment, assigneeName: user.name })
     .from(appointment)
     .innerJoin(crmContact, eq(appointment.contactId, crmContact.id))
     .innerJoin(user, eq(appointment.assignedToUserId, user.id))
-    .where(
-      and(
-        eq(crmContact.linkedUserId, studentUserId),
-        gte(appointment.startAt, new Date()),
-        inArray(appointment.status, ["SCHEDULED", "CONFIRMED"]),
-      ),
-    )
+    .where(and(...conditions))
     .orderBy(asc(appointment.startAt))
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * Relationship-authorized upcoming appointment lookup for a parent viewing a linked child:
+ * - Requires ACTIVE PARENT persona + active accessible link.
+ * - Established (`requiresVerifiedParent = false`) appointments remain visible for LEGACY_UNREVIEWED links.
+ * - Newly created (`requiresVerifiedParent = true`) appointments require a verified family link.
+ */
+export async function getNextAppointmentForParentStudent(
+  parentUserId: string,
+  studentUserId: string,
+) {
+  const { canParentAccessStudent, canParentAccessStudentWithVerifiedLink } = await import(
+    "@/server/queries/relationships"
+  );
+  const isVerified = await canParentAccessStudentWithVerifiedLink(parentUserId, studentUserId);
+  if (!isVerified && !(await canParentAccessStudent(parentUserId, studentUserId))) {
+    return null;
+  }
+  return getNextAppointmentForStudent(studentUserId, { includeVerifiedOnly: isVerified });
 }

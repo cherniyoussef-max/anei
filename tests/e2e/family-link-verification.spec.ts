@@ -86,7 +86,7 @@ async function signUpAndSeedUser(
     name: string;
     email: string;
     password: string;
-    persona?: "PARENT" | "STUDENT" | "SPECIALIST";
+    persona?: "PARENT" | "STUDENT" | "SPECIALIST" | "AVS";
   },
 ): Promise<string> {
   const userId = crypto.randomUUID();
@@ -1232,3 +1232,221 @@ test("Phase 02 E2E policy: LEGACY_UNREVIEWED keeps existing care reads/docs/mess
     }
   }
 });
+
+test("Phase 03 E2E: preserves pre-cutover AVS & appointments for LEGACY_UNREVIEWED while blocking new AVS & new student appointments on /parent, /parent/enfants, and care-team API", async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const origin = baseURL ?? "http://localhost:3100";
+  const suffix = crypto.randomUUID().slice(0, 8);
+  const password = `TestPass!${suffix}#9`;
+
+  const legacyParentCtx = await browser.newContext();
+  const verifiedParentCtx = await browser.newContext();
+  const childCtx = await browser.newContext();
+  const oldAvsCtx = await browser.newContext();
+  const newAvsCtx = await browser.newContext();
+  const oldApptAssigneeCtx = await browser.newContext();
+  const newApptAssigneeCtx = await browser.newContext();
+
+  const createdUserIds: string[] = [];
+  let orgId = "";
+
+  try {
+    const legacyParentId = await signUpAndSeedUser(legacyParentCtx, origin, {
+      name: `Yassine Legacy ${suffix}`,
+      email: `p3-leg-${suffix}@example.test`,
+      password,
+      persona: "PARENT",
+    });
+    const verifiedParentId = await signUpAndSeedUser(verifiedParentCtx, origin, {
+      name: `Sonia Verifiee ${suffix}`,
+      email: `p3-ver-${suffix}@example.test`,
+      password,
+      persona: "PARENT",
+    });
+    const childId = await signUpAndSeedUser(childCtx, origin, {
+      name: `Lina Eleve ${suffix}`,
+      email: `p3-child-${suffix}@example.test`,
+      password,
+      persona: "STUDENT",
+    });
+    const oldAvsId = await signUpAndSeedUser(oldAvsCtx, origin, {
+      name: `Ines OldAvs ${suffix}`,
+      email: `p3-oavs-${suffix}@example.test`,
+      password,
+      persona: "AVS",
+    });
+    const newAvsId = await signUpAndSeedUser(newAvsCtx, origin, {
+      name: `Karim NewAvs ${suffix}`,
+      email: `p3-navs-${suffix}@example.test`,
+      password,
+      persona: "AVS",
+    });
+    const oldSpecId = await signUpAndSeedUser(oldApptAssigneeCtx, origin, {
+      name: `Dr OldSpec ${suffix}`,
+      email: `p3-ospec-${suffix}@example.test`,
+      password,
+      persona: "SPECIALIST",
+    });
+    const newSpecId = await signUpAndSeedUser(newApptAssigneeCtx, origin, {
+      name: `Dr NewSpec ${suffix}`,
+      email: `p3-nspec-${suffix}@example.test`,
+      password,
+      persona: "SPECIALIST",
+    });
+
+    createdUserIds.push(
+      legacyParentId,
+      verifiedParentId,
+      childId,
+      oldAvsId,
+      newAvsId,
+      oldSpecId,
+      newSpecId,
+    );
+
+    orgId = crypto.randomUUID();
+    const contactId = crypto.randomUUID();
+    const oldAvsAssignId = crypto.randomUUID();
+    const newAvsAssignId = crypto.randomUUID();
+    const oldApptId = crypto.randomUUID();
+    const newApptId = crypto.randomUUID();
+
+    await withDb(async (client) => {
+      await client.query(
+        `insert into organization (id, name, slug, status, created_at, updated_at)
+         values ($1, $2, $3, 'ACTIVE', now(), now())`,
+        [orgId, `Org Phase 3 ${suffix}`, `p3-e2e-org-${suffix}`],
+      );
+      await client.query(
+        `insert into crm_contact (id, organization_id, linked_user_id, first_name, last_name, status, created_by_user_id, created_at, updated_at)
+         values ($1, $2, $3, 'Lina', 'Eleve', 'ACTIVE', $4, now(), now())`,
+        [contactId, orgId, childId, oldSpecId],
+      );
+      await client.query(
+        `insert into parent_student_link (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
+         values
+           ($1, $2, $3, 'MOTHER', 'ACTIVE', 'LEGACY_BACKFILL', 'LEGACY_UNREVIEWED', null, $2, now(), now()),
+           ($4, $5, $3, 'FATHER', 'ACTIVE', 'EXISTING_ACCOUNT', 'VERIFIED_BY_STUDENT', now(), $3, now(), now())`,
+        [crypto.randomUUID(), legacyParentId, childId, crypto.randomUUID(), verifiedParentId],
+      );
+
+      // Pre-cutover AVS (false) and post-cutover AVS (true)
+      await client.query(
+        `insert into avs_student_assignment (id, avs_user_id, student_user_id, status, requires_verified_parent, start_date, created_by, created_at, updated_at)
+         values
+           ($1, $2, $3, 'ACTIVE', false, now(), $4, now(), now()),
+           ($5, $6, $3, 'ACTIVE', true, now(), $4, now(), now())`,
+        [oldAvsAssignId, oldAvsId, childId, legacyParentId, newAvsAssignId, newAvsId],
+      );
+
+      // Established appointment (+2d) with Dr OldSpec and sooner NEW appointment (+1d) with Dr NewSpec
+      const plus2dStart = new Date(Date.now() + 48 * 60 * 60 * 1000);
+      const plus2dEnd = new Date(plus2dStart.getTime() + 45 * 60 * 1000);
+      const plus1dStart = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const plus1dEnd = new Date(plus1dStart.getTime() + 45 * 60 * 1000);
+
+      await client.query(
+        `insert into appointment (id, organization_id, contact_id, assigned_to_user_id, created_by_user_id, type, start_at, end_at, status, requires_verified_parent, created_at, updated_at)
+         values
+           ($1, $2, $3, $4, $4, 'FOLLOW_UP', $5, $6, 'SCHEDULED', false, now(), now()),
+           ($7, $2, $3, $8, $8, 'ASSESSMENT', $9, $10, 'CONFIRMED', true, now(), now())`,
+        [
+          oldApptId,
+          orgId,
+          contactId,
+          oldSpecId,
+          plus2dStart,
+          plus2dEnd,
+          newApptId,
+          newSpecId,
+          plus1dStart,
+          plus1dEnd,
+        ],
+      );
+    });
+
+    // 1. Care-team API isolation: LEGACY_UNREVIEWED sees only pre-cutover AVS, verified sees both
+    const legacyTeamRes = await legacyParentCtx.request.get(`${origin}/api/care/children/${childId}/care-team`);
+    expect(legacyTeamRes.status()).toBe(200);
+    const legacyTeamJson = (await legacyTeamRes.json()) as {
+      careTeam: Array<{ assignmentId: string; specialist: { userId: string } }>;
+    };
+    expect(legacyTeamJson.careTeam.map((m) => m.assignmentId)).toEqual([oldAvsAssignId]);
+
+    const verifiedTeamRes = await verifiedParentCtx.request.get(`${origin}/api/care/children/${childId}/care-team`);
+    expect(verifiedTeamRes.status()).toBe(200);
+    const verifiedTeamJson = (await verifiedTeamRes.json()) as {
+      careTeam: Array<{ assignmentId: string; specialist: { userId: string } }>;
+    };
+    expect(verifiedTeamJson.careTeam.map((m) => m.assignmentId).sort()).toEqual(
+      [newAvsAssignId, oldAvsAssignId].sort(),
+    );
+
+    // 2. /fr/parent & /ar/parent UI verification + RTL + overflow check
+    const legacyPage = await legacyParentCtx.newPage();
+    await legacyPage.goto("/fr/parent", { waitUntil: "load" });
+    await expect(legacyPage.getByText(`Lina Eleve ${suffix}`)).toBeVisible();
+    await expect(legacyPage.getByText("Lien historique · Vérification requise")).toBeVisible();
+    await expect(legacyPage.getByText(`Dr OldSpec ${suffix}`)).toBeVisible();
+    await expect(legacyPage.getByText(`Dr NewSpec ${suffix}`)).toHaveCount(0);
+    await maybeCapture(legacyPage, "phase03_legacy_parent_fr_desktop.png");
+    await assertNoHorizontalOverflow(legacyPage, "/fr/parent");
+
+    await legacyPage.goto("/ar/parent", { waitUntil: "load" });
+    await expect(legacyPage.getByText("رابط قديم · وصول محدود")).toBeVisible();
+    await expect(legacyPage.getByText(`Dr OldSpec ${suffix}`)).toBeVisible();
+    await expect(legacyPage.getByText(`Dr NewSpec ${suffix}`)).toHaveCount(0);
+    await maybeCapture(legacyPage, "phase03_legacy_parent_ar_desktop.png");
+    await assertNoHorizontalOverflow(legacyPage, "/ar/parent");
+
+    // 3. /fr/parent/enfants UI isolation
+    await legacyPage.goto("/fr/parent/enfants", { waitUntil: "load" });
+    await expect(legacyPage.getByText("Lien historique · Accès limité")).toBeVisible();
+    await legacyPage.getByRole("button", { name: /Équipe de suivi & AVS/i }).click();
+    await expect(legacyPage.getByText(`Ines OldAvs ${suffix}`)).toBeVisible();
+    await expect(legacyPage.getByText(`Karim NewAvs ${suffix}`)).toHaveCount(0);
+    await maybeCapture(legacyPage, "phase03_legacy_enfants_fr_desktop.png");
+
+    await legacyPage.setViewportSize({ width: 375, height: 812 });
+    await legacyPage.goto("/fr/parent", { waitUntil: "load" });
+    await expect(legacyPage.getByText("Lien historique · Vérification requise")).toBeVisible();
+    await maybeCapture(legacyPage, "phase03_legacy_parent_fr_mobile.png");
+
+    // 4. Verified parent on /fr/parent sees new verified-only appointment and PPS Actif badge
+    const verifiedPage = await verifiedParentCtx.newPage();
+    await verifiedPage.goto("/fr/parent", { waitUntil: "load" });
+    await expect(verifiedPage.getByText("PPS Actif", { exact: true })).toBeVisible();
+    await expect(verifiedPage.getByText(`Dr NewSpec ${suffix}`)).toBeVisible();
+    await maybeCapture(verifiedPage, "phase03_verified_parent_fr_desktop.png");
+  } finally {
+    await legacyParentCtx.close().catch(() => undefined);
+    await verifiedParentCtx.close().catch(() => undefined);
+    await childCtx.close().catch(() => undefined);
+    await oldAvsCtx.close().catch(() => undefined);
+    await newAvsCtx.close().catch(() => undefined);
+    await oldApptAssigneeCtx.close().catch(() => undefined);
+    await newApptAssigneeCtx.close().catch(() => undefined);
+
+    await withDb(async (client) => {
+      if (orgId) {
+        await client.query(`delete from organization where id = $1`, [orgId]).catch(() => undefined);
+      }
+      if (createdUserIds.length > 0) {
+        await client.query(`delete from audit_logs where actor_user_id = any($1) or entity_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from avs_student_assignment where avs_user_id = any($1) or student_user_id = any($1) or created_by = any($1)`, [createdUserIds]);
+        await client.query(`delete from parent_student_link where parent_user_id = any($1) or student_user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from notifications where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from auth_session_assurance where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from session where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from account where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from persona_membership where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from user_profile where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from "user" where id = any($1::text[])`, [createdUserIds]);
+      }
+    }).catch(() => undefined);
+  }
+});
+
