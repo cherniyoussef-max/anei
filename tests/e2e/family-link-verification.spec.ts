@@ -633,3 +633,258 @@ test("Phase 01 E2E: real-HTTP family approval, anti-enumeration, immediate revoc
     }
   }
 });
+
+test("Phase 01 API E2E: request -> recipient signup -> retry -> approval and pre-consent history parity", async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(90_000);
+  const origin = baseURL ?? "http://localhost:3100";
+  const suffix = crypto.randomUUID().slice(0, 8);
+  const password = `TestPass!${suffix}#8`;
+
+  const parentCtx = await browser.newContext();
+  const matchedStudentCtx = await browser.newContext();
+  const lateRecipientCtx = await browser.newContext();
+  const bystanderCtx = await browser.newContext();
+  const createdUserIds: string[] = [];
+
+  try {
+    const parentEmail = `parent-api-${suffix}@example.test`;
+    const matchedEmail = `matched-api-${suffix}@example.test`;
+    const unmatchedEmail = `unmatched-api-${suffix}@example.test`;
+    const lateSignupEmail = `late-api-${suffix}@example.test`;
+    const bystanderEmail = `bystander-api-${suffix}@example.test`;
+
+    const parentId = await signUpAndSeedUser(parentCtx, origin, {
+      name: "Parent HTTP Test",
+      email: parentEmail,
+      password,
+      persona: "PARENT",
+    });
+    const matchedId = await signUpAndSeedUser(matchedStudentCtx, origin, {
+      name: "Secret Matched Child",
+      email: matchedEmail,
+      password,
+      persona: "STUDENT",
+    });
+    const bystanderId = await signUpAndSeedUser(bystanderCtx, origin, {
+      name: "Bystander HTTP Test",
+      email: bystanderEmail,
+      password,
+      persona: "STUDENT",
+    });
+    createdUserIds.push(parentId, matchedId, bystanderId);
+
+    // Part A: Request -> Recipient Signup -> Retry -> Approval via normal HTTP endpoints
+    const initLateRes = await parentCtx.request.post(`${origin}/api/parent/children`, {
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      data: { mode: "existing", existingStudentEmail: lateSignupEmail, relationshipType: "FATHER" },
+    });
+    expect(initLateRes.status()).toBe(202);
+
+    // Verify GET /api/parent/children shows 1 PENDING_VERIFICATION and zero child exposure
+    const preSignupGet = await parentCtx.request.get(`${origin}/api/parent/children`);
+    expect(preSignupGet.status()).toBe(200);
+    const preSignupJson = (await preSignupGet.json()) as {
+      activeLinks: Array<{ student: { id: string } }>;
+      nonActiveLinks: Array<{
+        requestId: string;
+        invitationId: string | null;
+        state: string;
+        relationshipType: string;
+        maskedTarget: string;
+      }>;
+    };
+    expect(preSignupJson.activeLinks.length).toBe(0);
+    expect(preSignupJson.nonActiveLinks.filter((i) => i.maskedTarget === "la***@example.test")).toHaveLength(1);
+    expect(preSignupJson.nonActiveLinks[0]!.state).toBe("PENDING_VERIFICATION");
+    expect(preSignupJson.nonActiveLinks[0]!.invitationId).toBeTruthy();
+
+    // Recipient creates eligible account now
+    const lateRecipientId = await signUpAndSeedUser(lateRecipientCtx, origin, {
+      name: "Late Signup Child",
+      email: lateSignupEmail,
+      password,
+    });
+    createdUserIds.push(lateRecipientId);
+
+    // Retry via normal API after recipient signup -> returns 202 PENDING_VERIFICATION (not replayed, never active)
+    const retryLateRes = await parentCtx.request.post(`${origin}/api/parent/children`, {
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      data: { mode: "existing", existingStudentEmail: lateSignupEmail, relationshipType: "FATHER" },
+    });
+    expect(retryLateRes.status()).toBe(202);
+    const retryLateJson = (await retryLateRes.json()) as {
+      ok: boolean;
+      status: string;
+      replayed: boolean;
+    };
+    expect(retryLateJson.status).toBe("PENDING_VERIFICATION");
+    expect(retryLateJson.replayed).toBe(false);
+
+    // Parent GET /api/parent/children still has ZERO active links and ONE current pending request
+    const postRetryGet = await parentCtx.request.get(`${origin}/api/parent/children`);
+    expect(postRetryGet.status()).toBe(200);
+    const postRetryJson = (await postRetryGet.json()) as typeof preSignupJson;
+    expect(postRetryJson.activeLinks.some((a) => a.student.id === lateRecipientId)).toBe(false);
+    const lateItems = postRetryJson.nonActiveLinks.filter((i) => i.maskedTarget === "la***@example.test");
+    expect(lateItems).toHaveLength(1);
+    expect(lateItems[0]!.state).toBe("PENDING_VERIFICATION");
+    const reconciledInvId = lateItems[0]!.invitationId!;
+    expect(typeof reconciledInvId).toBe("string");
+
+    // Bystander cannot approve (403); intended recipient approves (200)
+    const bystanderResp = await bystanderCtx.request.post(
+      `${origin}/api/account/parent-links/invitations/${reconciledInvId}/respond`,
+      { headers: { Origin: origin, "Content-Type": "application/json" }, data: { decision: "APPROVE" } },
+    );
+    expect(bystanderResp.status()).toBe(403);
+
+    const recipientResp = await lateRecipientCtx.request.post(
+      `${origin}/api/account/parent-links/invitations/${reconciledInvId}/respond`,
+      { headers: { Origin: origin, "Content-Type": "application/json" }, data: { decision: "APPROVE" } },
+    );
+    expect(recipientResp.status()).toBe(200);
+
+    // Parent GET /api/parent/children now shows active link and clears non-active entry
+    const postApproveGet = await parentCtx.request.get(`${origin}/api/parent/children`);
+    expect(postApproveGet.status()).toBe(200);
+    const postApproveJson = (await postApproveGet.json()) as typeof preSignupJson;
+    expect(postApproveJson.activeLinks.some((a) => a.student.id === lateRecipientId)).toBe(true);
+    expect(postApproveJson.nonActiveLinks.filter((i) => i.maskedTarget === "la***@example.test")).toHaveLength(0);
+
+    // Part B: Matched vs unmatched pre-consent history parity across relationship change, cancel, expiry, retry
+    for (const targetEmail of [matchedEmail, unmatchedEmail]) {
+      expect(
+        (
+          await parentCtx.request.post(`${origin}/api/parent/children`, {
+            headers: { Origin: origin, "Content-Type": "application/json" },
+            data: { mode: "existing", existingStudentEmail: targetEmail, relationshipType: "FATHER" },
+          })
+        ).status(),
+      ).toBe(202);
+      // Relationship-type change (FATHER -> MOTHER)
+      expect(
+        (
+          await parentCtx.request.post(`${origin}/api/parent/children`, {
+            headers: { Origin: origin, "Content-Type": "application/json" },
+            data: { mode: "existing", existingStudentEmail: targetEmail, relationshipType: "MOTHER" },
+          })
+        ).status(),
+      ).toBe(202);
+    }
+
+    const afterChangeGet = await parentCtx.request.get(`${origin}/api/parent/children`);
+    const afterChangeJson = (await afterChangeGet.json()) as {
+      activeLinks: Array<{ student: { id: string } }>;
+      nonActiveLinks: Array<{
+        invitationId: string | null;
+        state: string;
+        relationshipType: string;
+        maskedTarget: string;
+      }>;
+    };
+    // Child still hidden
+    expect(afterChangeJson.activeLinks.some((a) => a.student.id === matchedId)).toBe(false);
+    expect(JSON.stringify(afterChangeJson.nonActiveLinks).includes("Secret Matched Child")).toBe(false);
+
+    const matchedSeq1 = afterChangeJson.nonActiveLinks
+      .filter((n) => n.maskedTarget === "ma***@example.test")
+      .map((n) => `${n.state}:${n.relationshipType}:${n.invitationId !== null}`);
+    const unmatchedSeq1 = afterChangeJson.nonActiveLinks
+      .filter((n) => n.maskedTarget === "un***@example.test")
+      .map((n) => `${n.state}:${n.relationshipType}:${n.invitationId !== null}`);
+    expect(matchedSeq1).toEqual([
+      "PENDING_VERIFICATION:MOTHER:true",
+      "CANCELLED:FATHER:false",
+    ]);
+    expect(unmatchedSeq1).toEqual(matchedSeq1);
+
+    // Cancel both active requests via HTTP
+    const matchedActiveId = afterChangeJson.nonActiveLinks.find(
+      (n) => n.maskedTarget === "ma***@example.test" && n.invitationId,
+    )!.invitationId!;
+    const unmatchedActiveId = afterChangeJson.nonActiveLinks.find(
+      (n) => n.maskedTarget === "un***@example.test" && n.invitationId,
+    )!.invitationId!;
+
+    expect(
+      (
+        await parentCtx.request.post(
+          `${origin}/api/parent/children/invitations/${matchedActiveId}/cancel`,
+          { headers: { Origin: origin } },
+        )
+      ).status(),
+    ).toBe(200);
+    expect(
+      (
+        await parentCtx.request.post(
+          `${origin}/api/parent/children/invitations/${unmatchedActiveId}/cancel`,
+          { headers: { Origin: origin } },
+        )
+      ).status(),
+    ).toBe(200);
+
+    // Retry after cancellation (GUARDIAN), then simulate expiry and retry (FATHER)
+    for (const targetEmail of [matchedEmail, unmatchedEmail]) {
+      expect(
+        (
+          await parentCtx.request.post(`${origin}/api/parent/children`, {
+            headers: { Origin: origin, "Content-Type": "application/json" },
+            data: { mode: "existing", existingStudentEmail: targetEmail, relationshipType: "GUARDIAN" },
+          })
+        ).status(),
+      ).toBe(202);
+    }
+
+    await withDb(async (client) => {
+      await client.query(
+        `update parent_link_invitation set expires_at = now() - interval '1 hour'
+         where parent_user_id = $1 and status = 'PENDING'`,
+        [parentId],
+      );
+    });
+
+    const expiredGet = await parentCtx.request.get(`${origin}/api/parent/children`);
+    const expiredJson = (await expiredGet.json()) as typeof afterChangeJson;
+    expect(
+      expiredJson.nonActiveLinks
+        .filter((n) => n.maskedTarget === "ma***@example.test")
+        .map((n) => `${n.state}:${n.relationshipType}:${n.invitationId !== null}`),
+    ).toEqual([
+      "EXPIRED:GUARDIAN:false",
+      "CANCELLED:MOTHER:false",
+      "CANCELLED:FATHER:false",
+    ]);
+    expect(
+      expiredJson.nonActiveLinks
+        .filter((n) => n.maskedTarget === "un***@example.test")
+        .map((n) => `${n.state}:${n.relationshipType}:${n.invitationId !== null}`),
+    ).toEqual([
+      "EXPIRED:GUARDIAN:false",
+      "CANCELLED:MOTHER:false",
+      "CANCELLED:FATHER:false",
+    ]);
+  } finally {
+    await parentCtx.close().catch(() => undefined);
+    await matchedStudentCtx.close().catch(() => undefined);
+    await lateRecipientCtx.close().catch(() => undefined);
+    await bystanderCtx.close().catch(() => undefined);
+
+    if (createdUserIds.length > 0) {
+      await withDb(async (client) => {
+        await client.query(`delete from audit_logs where actor_user_id = any($1) or entity_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from parent_link_invitation where parent_user_id = any($1) or student_user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from parent_student_link where parent_user_id = any($1) or student_user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from notifications where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from auth_session_assurance where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from session where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from account where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from persona_membership where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from user_profile where user_id = any($1)`, [createdUserIds]);
+        await client.query(`delete from "user" where id = any($1::text[])`, [createdUserIds]);
+      }).catch(() => undefined);
+    }
+  }
+});

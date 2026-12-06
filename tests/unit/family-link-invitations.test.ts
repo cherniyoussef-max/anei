@@ -151,5 +151,6 @@ test("persisted notifications never store raw tokens and sendCareMessage seriali
 
   assert.equal(careMsgService.includes("acquireFamilyPairLock(tx"), true);
   assert.equal(relQueries.includes("requestId:"), true);
-  assert.equal(relQueries.includes("unmatchedInvites"), true);
+  assert.equal(relQueries.includes("mapInvitationToNonActiveItem"), true);
+  assert.equal(relService.includes("reconciledFromOpaque: true"), true);
 });

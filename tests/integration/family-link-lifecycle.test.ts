@@ -750,3 +750,413 @@ test("overlapping revocation and care message write enforce permission inside wr
     }
   });
 });
+
+test("request -> recipient signup -> retry -> approval reconciles pending request under lock without early activation", async () => {
+  await withClient(async (client) => {
+    const trackedUsers: string[] = [];
+
+    try {
+      const parent = await seedUser(client, "Parent Reconcile", "parent-rec");
+      const bystander = await seedUser(client, "Bystander Reconcile", "bystander-rec");
+      await seedPersona(client, parent.userId, "PARENT");
+      await seedPersona(client, bystander.userId, "STUDENT");
+      trackedUsers.push(parent.userId, bystander.userId);
+
+      // Subcase A: Same relationshipType across unmatched request -> signup -> retry -> approval
+      const lateEmail = `late-signup-${crypto.randomUUID().slice(0, 8)}@example.test`;
+      const initialReq = await requestExistingStudentLink({
+        parentUserId: parent.userId,
+        parentEmail: parent.email,
+        existingStudentEmail: lateEmail,
+        relationshipType: "FATHER",
+      });
+      assert.equal(initialReq.kind, "accepted_opaque");
+      assert.equal(initialReq.dispatched, false);
+
+      const { rows: preSignupInvRows } = await client.query<{
+        id: string;
+        parent_student_link_id: string | null;
+      }>(
+        `select id, parent_student_link_id from parent_link_invitation where parent_user_id = $1 and status = 'PENDING'`,
+        [parent.userId],
+      );
+      assert.equal(preSignupInvRows.length, 1);
+      assert.equal(preSignupInvRows[0]?.parent_student_link_id, null);
+
+      const preStates = await getParentNonActiveLinkStates(parent.userId);
+      assert.equal(preStates.length, 1);
+      assert.equal(preStates[0]?.state, "PENDING_VERIFICATION");
+      assert.equal(preStates[0]?.relationshipType, "FATHER");
+      assert.ok(preStates[0]?.invitationId);
+      assert.equal((await getLinkedStudentsForParent(parent.userId)).length, 0);
+
+      // Recipient now registers an eligible non-admin account (still no STUDENT persona)
+      const lateRecipientId = crypto.randomUUID();
+      await client.query(
+        `insert into "user" (id, name, email, email_verified, role, profile_type, created_at, updated_at)
+         values ($1, 'Late Signup Recipient', $2, true, 'USER', 'learner', now(), now())`,
+        [lateRecipientId, lateEmail],
+      );
+      trackedUsers.push(lateRecipientId);
+
+      // Even after signup, bystander cannot approve opaque row and no active link exists
+      const earlyBystander = await respondToParentLinkInvitation({
+        actorUserId: bystander.userId,
+        invitationId: preSignupInvRows[0]!.id,
+        decision: "APPROVE",
+      });
+      assert.equal(earlyBystander.kind, "forbidden");
+      assert.equal(await hasActiveParentLink(parent.userId, lateRecipientId), false);
+
+      // Parent retries same target -> reconciles current pending row onto registered recipient WITHOUT activating
+      const retryReq = await requestExistingStudentLink({
+        parentUserId: parent.userId,
+        parentEmail: parent.email,
+        existingStudentEmail: lateEmail,
+        relationshipType: "FATHER",
+      });
+      assert.equal(retryReq.kind, "accepted_opaque");
+      assert.equal(retryReq.dispatched, true);
+      assert.ok(!retryReq.replayed);
+
+      // Link exists only in PENDING, zero active access, zero STUDENT persona prior to consent
+      assert.equal(await hasActiveParentLink(parent.userId, lateRecipientId), false);
+      assert.equal((await getLinkedStudentsForParent(parent.userId)).length, 0);
+      const { rows: earlyPersonas } = await client.query(
+        `select persona from persona_membership where user_id = $1`,
+        [lateRecipientId],
+      );
+      assert.equal(earlyPersonas.length, 0);
+
+      // Single current PENDING invitation bound cleanly to lateRecipient
+      const { rows: postRetryInvs } = await client.query<{
+        id: string;
+        parent_student_link_id: string | null;
+        intended_approver_user_id: string | null;
+      }>(
+        `select id, parent_student_link_id, intended_approver_user_id from parent_link_invitation
+         where parent_user_id = $1 and status = 'PENDING'`,
+        [parent.userId],
+      );
+      assert.equal(postRetryInvs.length, 1);
+      const reconciledInvId = postRetryInvs[0]!.id;
+      assert.ok(postRetryInvs[0]!.parent_student_link_id);
+      assert.equal(postRetryInvs[0]!.intended_approver_user_id, lateRecipientId);
+
+      const postRetryStates = await getParentNonActiveLinkStates(parent.userId);
+      assert.equal(postRetryStates.length, 1);
+      assert.equal(postRetryStates[0]?.state, "PENDING_VERIFICATION");
+      assert.equal(postRetryStates[0]?.invitationId, reconciledInvId);
+
+      // Notification created for intended recipient without any raw token
+      const { rows: notifs } = await client.query<{ href: string }>(
+        `select href from notifications where user_id = $1 order by created_at desc limit 1`,
+        [lateRecipientId],
+      );
+      assert.equal(notifs.length, 1);
+      assert.equal(notifs[0]?.href, "/dashboard/profil#family-access");
+
+      // Immediate second retry deduplicates cleanly as idempotent replay
+      const dupRetry = await requestExistingStudentLink({
+        parentUserId: parent.userId,
+        parentEmail: parent.email,
+        existingStudentEmail: lateEmail,
+        relationshipType: "FATHER",
+      });
+      assert.equal(dupRetry.kind, "accepted_opaque");
+      assert.equal(dupRetry.replayed, true);
+
+      // Bystander and Parent remain blocked; only intended recipient can approve
+      assert.equal(
+        (
+          await respondToParentLinkInvitation({
+            actorUserId: bystander.userId,
+            invitationId: reconciledInvId,
+            decision: "APPROVE",
+          })
+        ).kind,
+        "forbidden",
+      );
+      assert.equal(
+        (
+          await respondToParentLinkInvitation({
+            actorUserId: parent.userId,
+            invitationId: reconciledInvId,
+            decision: "APPROVE",
+          })
+        ).kind,
+        "forbidden",
+      );
+
+      const approved = await respondToParentLinkInvitation({
+        actorUserId: lateRecipientId,
+        invitationId: reconciledInvId,
+        decision: "APPROVE",
+      });
+      assert.equal(approved.kind, "ok");
+      assert.equal(await hasActiveParentLink(parent.userId, lateRecipientId), true);
+      assert.equal((await getLinkedStudentsForParent(parent.userId)).length, 1);
+      assert.equal((await getParentNonActiveLinkStates(parent.userId)).length, 0);
+
+      // Subcase B: Relationship-type change on post-signup retry also keeps 1 current PENDING request
+      const late2Email = `late-rel-${crypto.randomUUID().slice(0, 8)}@example.test`;
+      await requestExistingStudentLink({
+        parentUserId: parent.userId,
+        parentEmail: parent.email,
+        existingStudentEmail: late2Email,
+        relationshipType: "FATHER",
+      });
+      const late2Id = crypto.randomUUID();
+      await client.query(
+        `insert into "user" (id, name, email, email_verified, role, profile_type, created_at, updated_at)
+         values ($1, 'Late Rel Recipient', $2, true, 'USER', 'learner', now(), now())`,
+        [late2Id, late2Email],
+      );
+      trackedUsers.push(late2Id);
+
+      const relRetry = await requestExistingStudentLink({
+        parentUserId: parent.userId,
+        parentEmail: parent.email,
+        existingStudentEmail: late2Email,
+        relationshipType: "MOTHER",
+      });
+      assert.equal(relRetry.kind, "accepted_opaque");
+      assert.equal(relRetry.dispatched, true);
+      assert.equal(await hasActiveParentLink(parent.userId, late2Id), false);
+
+      const { rows: late2Pending } = await client.query<{
+        id: string;
+        relationship_type: string;
+        intended_approver_user_id: string | null;
+      }>(
+        `select id, relationship_type, intended_approver_user_id from parent_link_invitation
+         where parent_user_id = $1 and student_user_id = $2 and status = 'PENDING'`,
+        [parent.userId, late2Id],
+      );
+      assert.equal(late2Pending.length, 1);
+      assert.equal(late2Pending[0]?.relationship_type, "MOTHER");
+      assert.equal(late2Pending[0]?.intended_approver_user_id, late2Id);
+
+      const late2StatesBefore = await getParentNonActiveLinkStates(parent.userId);
+      assert.deepEqual(
+        late2StatesBefore.map((s) => ({ state: s.state, rel: s.relationshipType })),
+        [
+          { state: "PENDING_VERIFICATION", rel: "MOTHER" },
+          { state: "CANCELLED", rel: "FATHER" },
+        ],
+      );
+
+      assert.equal(
+        (
+          await respondToParentLinkInvitation({
+            actorUserId: bystander.userId,
+            invitationId: late2Pending[0]!.id,
+            decision: "APPROVE",
+          })
+        ).kind,
+        "forbidden",
+      );
+      const late2Approved = await respondToParentLinkInvitation({
+        actorUserId: late2Id,
+        invitationId: late2Pending[0]!.id,
+        decision: "APPROVE",
+      });
+      assert.equal(late2Approved.kind, "ok");
+      assert.equal((await getParentNonActiveLinkStates(parent.userId)).length, 0);
+    } finally {
+      await cleanupAll(client, trackedUsers);
+    }
+  });
+});
+
+test("matched and unmatched parent-visible request histories match consistently across retry, cancellation, expiry, and relationship-type changes", async () => {
+  await withClient(async (client) => {
+    const trackedUsers: string[] = [];
+
+    function normalizeHistory(
+      items: Awaited<ReturnType<typeof getParentNonActiveLinkStates>>,
+      expectedMask: string,
+    ) {
+      return items.map((item) => {
+        const keys = Object.keys(item).sort();
+        assert.deepEqual(keys, [
+          "expiresAt",
+          "invitationId",
+          "maskedTarget",
+          "relationshipType",
+          "requestId",
+          "state",
+          "updatedAt",
+        ]);
+        assert.equal(item.maskedTarget, expectedMask);
+        return {
+          state: item.state,
+          relationshipType: item.relationshipType,
+          hasInvitationId: item.invitationId !== null,
+          keys,
+        };
+      });
+    }
+
+    try {
+      const parentMatched = await seedUser(client, "Parent Matched Hist", "p-hist-m");
+      const parentUnmatched = await seedUser(client, "Parent Unmatched Hist", "p-hist-u");
+      const matchedTarget = await seedUser(client, "Hidden Child Name", "hidden-child");
+      await seedPersona(client, parentMatched.userId, "PARENT");
+      await seedPersona(client, parentUnmatched.userId, "PARENT");
+      await seedPersona(client, matchedTarget.userId, "STUDENT");
+      trackedUsers.push(parentMatched.userId, parentUnmatched.userId, matchedTarget.userId);
+
+      const unmatchedEmail = `hist-unmatched-${crypto.randomUUID().slice(0, 8)}@example.test`;
+      const matchedMask = maskEmailTarget(matchedTarget.email);
+      const unmatchedMask = maskEmailTarget(unmatchedEmail);
+
+      // 1. Initial request (FATHER)
+      await requestExistingStudentLink({
+        parentUserId: parentMatched.userId,
+        parentEmail: parentMatched.email,
+        existingStudentEmail: matchedTarget.email,
+        relationshipType: "FATHER",
+      });
+      await requestExistingStudentLink({
+        parentUserId: parentUnmatched.userId,
+        parentEmail: parentUnmatched.email,
+        existingStudentEmail: unmatchedEmail,
+        relationshipType: "FATHER",
+      });
+
+      let mHist = await getParentNonActiveLinkStates(parentMatched.userId);
+      let uHist = await getParentNonActiveLinkStates(parentUnmatched.userId);
+      assert.deepEqual(normalizeHistory(mHist, matchedMask), normalizeHistory(uHist, unmatchedMask));
+      assert.equal(mHist.length, 1);
+
+      // 2. Retry same relationship (FATHER) while unexpired -> idempotent replay
+      const mReplay = await requestExistingStudentLink({
+        parentUserId: parentMatched.userId,
+        parentEmail: parentMatched.email,
+        existingStudentEmail: matchedTarget.email,
+        relationshipType: "FATHER",
+      });
+      const uReplay = await requestExistingStudentLink({
+        parentUserId: parentUnmatched.userId,
+        parentEmail: parentUnmatched.email,
+        existingStudentEmail: unmatchedEmail,
+        relationshipType: "FATHER",
+      });
+      assert.equal(mReplay.kind === "accepted_opaque" && Boolean(mReplay.replayed), true);
+      assert.equal(uReplay.kind === "accepted_opaque" && Boolean(uReplay.replayed), true);
+
+      mHist = await getParentNonActiveLinkStates(parentMatched.userId);
+      uHist = await getParentNonActiveLinkStates(parentUnmatched.userId);
+      assert.deepEqual(normalizeHistory(mHist, matchedMask), normalizeHistory(uHist, unmatchedMask));
+      assert.equal(mHist.length, 1);
+
+      // 3. Relationship-type change (FATHER -> MOTHER)
+      await requestExistingStudentLink({
+        parentUserId: parentMatched.userId,
+        parentEmail: parentMatched.email,
+        existingStudentEmail: matchedTarget.email,
+        relationshipType: "MOTHER",
+      });
+      await requestExistingStudentLink({
+        parentUserId: parentUnmatched.userId,
+        parentEmail: parentUnmatched.email,
+        existingStudentEmail: unmatchedEmail,
+        relationshipType: "MOTHER",
+      });
+
+      mHist = await getParentNonActiveLinkStates(parentMatched.userId);
+      uHist = await getParentNonActiveLinkStates(parentUnmatched.userId);
+      assert.deepEqual(normalizeHistory(mHist, matchedMask), normalizeHistory(uHist, unmatchedMask));
+      assert.equal(mHist.length, 2);
+
+      // 4. Cancellation of current pending request
+      assert.equal(
+        (
+          await cancelParentLinkInvitation({
+            actorUserId: parentMatched.userId,
+            invitationId: mHist[0]!.invitationId!,
+          })
+        ).kind,
+        "ok",
+      );
+      assert.equal(
+        (
+          await cancelParentLinkInvitation({
+            actorUserId: parentUnmatched.userId,
+            invitationId: uHist[0]!.invitationId!,
+          })
+        ).kind,
+        "ok",
+      );
+
+      mHist = await getParentNonActiveLinkStates(parentMatched.userId);
+      uHist = await getParentNonActiveLinkStates(parentUnmatched.userId);
+      assert.deepEqual(normalizeHistory(mHist, matchedMask), normalizeHistory(uHist, unmatchedMask));
+      assert.equal(mHist.length, 2);
+
+      // 5. Retry after cancellation (GUARDIAN)
+      await requestExistingStudentLink({
+        parentUserId: parentMatched.userId,
+        parentEmail: parentMatched.email,
+        existingStudentEmail: matchedTarget.email,
+        relationshipType: "GUARDIAN",
+      });
+      await requestExistingStudentLink({
+        parentUserId: parentUnmatched.userId,
+        parentEmail: parentUnmatched.email,
+        existingStudentEmail: unmatchedEmail,
+        relationshipType: "GUARDIAN",
+      });
+
+      mHist = await getParentNonActiveLinkStates(parentMatched.userId);
+      uHist = await getParentNonActiveLinkStates(parentUnmatched.userId);
+      assert.deepEqual(normalizeHistory(mHist, matchedMask), normalizeHistory(uHist, unmatchedMask));
+      assert.equal(mHist.length, 3);
+
+      // 6. Expiry before retry
+      await client.query(
+        `update parent_link_invitation set expires_at = now() - interval '1 hour'
+         where id = any($1::text[])`,
+        [[mHist[0]!.invitationId!, uHist[0]!.invitationId!]],
+      );
+
+      mHist = await getParentNonActiveLinkStates(parentMatched.userId);
+      uHist = await getParentNonActiveLinkStates(parentUnmatched.userId);
+      assert.deepEqual(normalizeHistory(mHist, matchedMask), normalizeHistory(uHist, unmatchedMask));
+      assert.equal(mHist[0]?.state, "EXPIRED");
+      assert.equal(mHist[0]?.invitationId, null);
+
+      // 7. Retry after expiry (FATHER)
+      await requestExistingStudentLink({
+        parentUserId: parentMatched.userId,
+        parentEmail: parentMatched.email,
+        existingStudentEmail: matchedTarget.email,
+        relationshipType: "FATHER",
+      });
+      await requestExistingStudentLink({
+        parentUserId: parentUnmatched.userId,
+        parentEmail: parentUnmatched.email,
+        existingStudentEmail: unmatchedEmail,
+        relationshipType: "FATHER",
+      });
+
+      mHist = await getParentNonActiveLinkStates(parentMatched.userId);
+      uHist = await getParentNonActiveLinkStates(parentUnmatched.userId);
+      assert.deepEqual(normalizeHistory(mHist, matchedMask), normalizeHistory(uHist, unmatchedMask));
+      assert.deepEqual(
+        mHist.map((s) => `${s.state}:${s.relationshipType}:${s.invitationId !== null}`),
+        [
+          "PENDING_VERIFICATION:FATHER:true",
+          "EXPIRED:GUARDIAN:false",
+          "CANCELLED:MOTHER:false",
+          "CANCELLED:FATHER:false",
+        ],
+      );
+      // Child still hidden (zero active links)
+      assert.equal((await getLinkedStudentsForParent(parentMatched.userId)).length, 0);
+    } finally {
+      await cleanupAll(client, trackedUsers);
+    }
+  });
+});

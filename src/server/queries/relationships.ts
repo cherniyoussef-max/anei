@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, ne } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   avsStudentAssignment,
@@ -224,14 +224,54 @@ export type ParentNonActiveLinkItem = {
   updatedAt: Date;
 };
 
+type SortableParentNonActiveLinkItem = ParentNonActiveLinkItem & {
+  createdAtMs: number;
+};
+
+function mapInvitationToNonActiveItem(
+  inv: {
+    id: string;
+    relationshipType: string;
+    maskedTarget: string;
+    status: string;
+    expiresAt: Date;
+    createdAt: Date;
+    updatedAt: Date;
+  },
+  now: Date,
+): SortableParentNonActiveLinkItem {
+  let state: ParentLinkRequestState = "PENDING_VERIFICATION";
+  if (inv.status === "EXPIRED" || (inv.status === "PENDING" && inv.expiresAt <= now)) {
+    state = "EXPIRED";
+  } else if (inv.status === "DECLINED") {
+    state = "DECLINED";
+  } else if (inv.status === "CANCELLED") {
+    state = "CANCELLED";
+  }
+
+  return {
+    requestId: inv.id,
+    invitationId: state === "PENDING_VERIFICATION" ? inv.id : null,
+    state,
+    relationshipType: inv.relationshipType,
+    maskedTarget: inv.maskedTarget,
+    expiresAt: inv.expiresAt,
+    updatedAt: inv.updatedAt,
+    createdAtMs: inv.createdAt.getTime(),
+  };
+}
+
 /**
  * Returns non-active (pending, expired, declined, cancelled, or revoked) link
- * and opaque invitation states for the parent portal WITHOUT disclosing any
+ * and opaque invitation history for the parent portal WITHOUT disclosing any
  * child profile, identity, or whether an unapproved email belongs to an
- * existing ANEI account. Matched and unmatched pending requests yield the
- * exact same public shape.
+ * existing ANEI account. Matched and unmatched pre-consent histories produce
+ * the exact same public structure across retries, cancellations, expiries,
+ * and relationship-type changes.
  */
-export async function getParentNonActiveLinkStates(parentUserId: string): Promise<ParentNonActiveLinkItem[]> {
+export async function getParentNonActiveLinkStates(
+  parentUserId: string,
+): Promise<ParentNonActiveLinkItem[]> {
   const [invitations, allLinks] = await Promise.all([
     db
       .select({
@@ -246,8 +286,8 @@ export async function getParentNonActiveLinkStates(parentUserId: string): Promis
       })
       .from(parentLinkInvitation)
       .where(eq(parentLinkInvitation.parentUserId, parentUserId))
-      .orderBy(desc(parentLinkInvitation.createdAt))
-      .limit(50),
+      .orderBy(desc(parentLinkInvitation.updatedAt), desc(parentLinkInvitation.createdAt))
+      .limit(100),
     db
       .select({
         id: parentStudentLink.id,
@@ -255,6 +295,7 @@ export async function getParentNonActiveLinkStates(parentUserId: string): Promis
         verificationStatus: parentStudentLink.verificationStatus,
         relationshipType: parentStudentLink.relationshipType,
         updatedAt: parentStudentLink.updatedAt,
+        createdAt: parentStudentLink.createdAt,
       })
       .from(parentStudentLink)
       .where(eq(parentStudentLink.parentUserId, parentUserId))
@@ -262,62 +303,52 @@ export async function getParentNonActiveLinkStates(parentUserId: string): Promis
       .limit(50),
   ]);
 
-  const linkById = new Map(allLinks.map((l) => [l.id, l]));
+  const activeLinkIds = new Set(allLinks.filter((l) => l.status === "ACTIVE").map((l) => l.id));
+  const revokedLinkIds = new Set(allLinks.filter((l) => l.status === "REVOKED").map((l) => l.id));
+  const linksWithInvites = new Set<string>();
   const latestInviteByLink = new Map<string, (typeof invitations)[number]>();
-  const unmatchedInvites: (typeof invitations)[number][] = [];
 
   for (const inv of invitations) {
-    if (!inv.parentStudentLinkId) {
-      unmatchedInvites.push(inv);
-      continue;
-    }
+    if (!inv.parentStudentLinkId) continue;
+    linksWithInvites.add(inv.parentStudentLinkId);
     if (!latestInviteByLink.has(inv.parentStudentLinkId)) {
       latestInviteByLink.set(inv.parentStudentLinkId, inv);
     }
   }
 
   const now = new Date();
-  const items: ParentNonActiveLinkItem[] = [];
+  const items: SortableParentNonActiveLinkItem[] = [];
 
-  for (const inv of unmatchedInvites) {
-    let state: ParentLinkRequestState = "PENDING_VERIFICATION";
-    if (inv.status === "EXPIRED" || (inv.status === "PENDING" && inv.expiresAt <= now)) {
-      state = "EXPIRED";
-    } else if (inv.status === "DECLINED") {
-      state = "DECLINED";
-    } else if (inv.status === "CANCELLED") {
-      state = "CANCELLED";
+  for (const inv of invitations) {
+    if (inv.status === "ACCEPTED") continue;
+    if (inv.parentStudentLinkId) {
+      if (activeLinkIds.has(inv.parentStudentLinkId)) continue;
+      if (revokedLinkIds.has(inv.parentStudentLinkId)) continue;
     }
-
-    items.push({
-      requestId: inv.id,
-      invitationId: state === "PENDING_VERIFICATION" ? inv.id : null,
-      state,
-      relationshipType: inv.relationshipType,
-      maskedTarget: inv.maskedTarget,
-      expiresAt: inv.expiresAt,
-      updatedAt: inv.updatedAt,
-    });
+    items.push(mapInvitationToNonActiveItem(inv, now));
   }
 
   for (const link of allLinks) {
     if (link.status === "ACTIVE") continue;
-    const invite = latestInviteByLink.get(link.id);
-    let state: ParentLinkRequestState = "PENDING_VERIFICATION";
-
     if (link.status === "REVOKED") {
-      state = "REVOKED";
-    } else if (invite) {
-      if (invite.status === "EXPIRED" || (invite.status === "PENDING" && invite.expiresAt <= now)) {
-        state = "EXPIRED";
-      } else if (invite.status === "DECLINED") {
-        state = "DECLINED";
-      } else if (invite.status === "CANCELLED") {
-        state = "CANCELLED";
-      } else {
-        state = "PENDING_VERIFICATION";
-      }
-    } else if (link.verificationStatus === "EXPIRED") {
+      const latestInv = latestInviteByLink.get(link.id);
+      items.push({
+        requestId: link.id,
+        invitationId: null,
+        state: "REVOKED",
+        relationshipType: link.relationshipType,
+        maskedTarget: latestInv?.maskedTarget ?? "***",
+        expiresAt: latestInv?.expiresAt ?? null,
+        updatedAt: link.updatedAt,
+        createdAtMs: link.createdAt.getTime(),
+      });
+      continue;
+    }
+
+    if (linksWithInvites.has(link.id)) continue;
+
+    let state: ParentLinkRequestState = "PENDING_VERIFICATION";
+    if (link.verificationStatus === "EXPIRED") {
       state = "EXPIRED";
     } else if (link.verificationStatus === "DECLINED") {
       state = "DECLINED";
@@ -326,32 +357,31 @@ export async function getParentNonActiveLinkStates(parentUserId: string): Promis
     }
 
     items.push({
-      requestId: invite?.id ?? link.id,
-      invitationId: state === "PENDING_VERIFICATION" && invite ? invite.id : null,
+      requestId: link.id,
+      invitationId: null,
       state,
-      relationshipType: invite?.relationshipType ?? link.relationshipType,
-      maskedTarget: invite?.maskedTarget ?? "***",
-      expiresAt: invite?.expiresAt ?? null,
-      updatedAt: invite && state !== "REVOKED" ? invite.updatedAt : link.updatedAt,
+      relationshipType: link.relationshipType,
+      maskedTarget: "***",
+      expiresAt: null,
+      updatedAt: link.updatedAt,
+      createdAtMs: link.createdAt.getTime(),
     });
   }
 
-  // Filter out stale invitations belonging to links already represented by non-active list, keep sorted descending
-  const activeLinkIds = new Set(
-    allLinks.filter((l) => l.status === "ACTIVE").map((l) => l.id),
-  );
   return items
-    .filter((item) => {
-      const ownedByActiveLink = invitations.find(
-        (inv) => inv.id === item.requestId && inv.parentStudentLinkId && activeLinkIds.has(inv.parentStudentLinkId),
-      );
-      if (ownedByActiveLink && !linkById.get(ownedByActiveLink.parentStudentLinkId!)) {
-        return false;
-      }
-      return true;
+    .sort((a, b) => {
+      const updatedDiff = b.updatedAt.getTime() - a.updatedAt.getTime();
+      if (updatedDiff !== 0) return updatedDiff;
+      const pendingDiff =
+        (a.state === "PENDING_VERIFICATION" ? 0 : 1) -
+        (b.state === "PENDING_VERIFICATION" ? 0 : 1);
+      if (pendingDiff !== 0) return pendingDiff;
+      const createdDiff = b.createdAtMs - a.createdAtMs;
+      if (createdDiff !== 0) return createdDiff;
+      return b.requestId.localeCompare(a.requestId);
     })
-    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
-    .slice(0, 25);
+    .slice(0, 25)
+    .map(({ createdAtMs: _createdAtMs, ...publicItem }) => publicItem);
 }
 
 export type StudentPendingInvitationItem = {
