@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -22,7 +22,7 @@ function isLoopback(urlStr: string): boolean {
 }
 
 test(
-  "full E2E runner aborts nonzero when CREATE DATABASE fails with no migrate, seed, browser run, or database drop, and cleans up only its own DB when migrate fails",
+  "full E2E runner requires standalone build, aborts nonzero when CREATE DATABASE fails with no migrate, seed, browser run, or database drop, and cleans up only its own DB when migrate fails",
   { skip: !rawBaseUrl || !isLoopback(rawBaseUrl) },
   async () => {
     const suffix = crypto.randomBytes(4).toString("hex");
@@ -42,14 +42,23 @@ test(
 
     const tempDir = await mkdtemp(path.join(os.tmpdir(), `anei-runner-reg-${suffix}-`));
     const binDir = path.join(tempDir, "bin");
+    const emptyWorkspace = path.join(tempDir, "empty-workspace");
+    const fixtureWorkspace = path.join(tempDir, "fixture-workspace");
     const cmdLog = path.join(tempDir, "commands.log");
     const sqlLog = path.join(tempDir, "sql.log");
     const pgSpyPath = path.join(tempDir, "pg-spy.cjs");
+    const runnerScriptPath = path.resolve(process.cwd(), "scripts/run-full-e2e.sh");
 
     try {
       await chmod(tempDir, 0o700);
-      await rm(binDir, { recursive: true, force: true });
-      await (await import("node:fs/promises")).mkdir(binDir, { recursive: true, mode: 0o700 });
+      await mkdir(binDir, { recursive: true, mode: 0o700 });
+      await mkdir(emptyWorkspace, { recursive: true, mode: 0o700 });
+      await mkdir(path.join(fixtureWorkspace, ".next", "standalone"), { recursive: true, mode: 0o700 });
+      await writeFile(
+        path.join(fixtureWorkspace, ".next", "standalone", "server.js"),
+        "// Test-only standalone placeholder for clean-checkout runner regression\n",
+      );
+      await symlink(path.resolve(process.cwd(), "node_modules"), path.join(fixtureWorkspace, "node_modules"));
 
       await maintClient.query(`CREATE ROLE "${restrictedRole}" WITH LOGIN PASSWORD '${restrictedPass}' NOCREATEDB`);
       await maintClient.query(`CREATE DATABASE "${guardDb}"`);
@@ -88,10 +97,31 @@ exit 99
         await chmod(shimPath, 0o700);
       }
 
-      // 1. Force CREATE DATABASE to fail via NOCREATEDB PostgreSQL role.
+      // 0. Real runner refuses to start when .next/standalone/server.js is missing.
       await writeFile(cmdLog, "");
       await writeFile(sqlLog, "");
-      const createDbFailRun = spawnSync("bash", ["scripts/run-full-e2e.sh"], {
+      const missingBuildRun = spawnSync("bash", [runnerScriptPath], {
+        cwd: emptyWorkspace,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          TEST_DATABASE_URL: maintUrl.toString(),
+          DATABASE_URL: maintUrl.toString(),
+          PATH: `${binDir}:${process.env.PATH ?? ""}`,
+          NODE_OPTIONS: `--require=${pgSpyPath}`,
+          ANEI_RUNNER_SQL_LOG: sqlLog,
+        },
+      });
+      assert.notEqual(missingBuildRun.status, 0);
+      assert.match(missingBuildRun.stderr, /Standalone build not found/);
+      assert.equal((await readFile(sqlLog, "utf8")).trim(), "");
+      assert.equal((await readFile(cmdLog, "utf8")).trim(), "");
+
+      // 1. Force CREATE DATABASE to fail via NOCREATEDB PostgreSQL role in clean fixture workspace.
+      await writeFile(cmdLog, "");
+      await writeFile(sqlLog, "");
+      const createDbFailRun = spawnSync("bash", [runnerScriptPath], {
+        cwd: fixtureWorkspace,
         encoding: "utf8",
         env: {
           ...process.env,
@@ -122,7 +152,8 @@ exit 99
       //    drop ONLY the newly created DB, and keep unrelated sentinel DB untouched.
       await writeFile(cmdLog, "");
       await writeFile(sqlLog, "");
-      const migrateFailRun = spawnSync("bash", ["scripts/run-full-e2e.sh", "--project", "chromium"], {
+      const migrateFailRun = spawnSync("bash", [runnerScriptPath, "--project", "chromium"], {
+        cwd: fixtureWorkspace,
         encoding: "utf8",
         env: {
           ...process.env,
