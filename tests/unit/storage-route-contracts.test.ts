@@ -84,3 +84,14 @@ test("admin presign-upload request body is bounded via readLimitedJson, not an u
   assert.equal(source.includes("readLimitedJson(request)"), true);
   assert.equal(source.includes("await request.json()"), false);
 });
+
+test("R2 video complete endpoint enforces origin, admin permission, rate limit, UUID validation, and server-side objectKey", async () => {
+  const source = await readFile("src/app/api/admin/media/video/[assetId]/complete/route.ts", "utf8");
+  const originIndex = source.indexOf("isTrustedMutation(request)");
+  const sessionIndex = source.indexOf('getAdminSessionFor("courses.update")');
+  const rateIndex = source.indexOf("adminMutationRateLimit(");
+  const completeIndex = source.indexOf("completeR2VideoUpload(");
+  assert.ok(originIndex > -1 && sessionIndex > -1 && rateIndex > -1 && completeIndex > -1);
+  assert.ok(originIndex < sessionIndex && sessionIndex < rateIndex && rateIndex < completeIndex);
+  assert.equal(source.includes("objectKey"), false, "complete endpoint must never accept client-supplied objectKey");
+});

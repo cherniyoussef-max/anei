@@ -28,6 +28,9 @@ interface LessonValidationQuizProps {
   bestAttempt: BestQuizAttempt;
   locale: Locale;
   onPassed?: () => void;
+  nextLessonHref?: string;
+  nextLessonTitle?: string;
+  assessmentHref?: string;
 }
 
 function formatSeconds(secs: number) {
@@ -42,8 +45,12 @@ export function LessonValidationQuiz({
   bestAttempt,
   locale,
   onPassed,
+  nextLessonHref,
+  nextLessonTitle,
+  assessmentHref,
 }: LessonValidationQuizProps) {
   const isAr = locale === "ar";
+  const en = locale === "en";
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string[]>>({});
   const [error, setError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -177,14 +184,29 @@ export function LessonValidationQuiz({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleRetry}
-            className="self-end sm:self-center px-3.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
-          >
-            <RotateCcw size={13} />
-            <span>{isAr ? "إعادة المحاولة" : "Retenter le quiz"}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
+            {result.passed && (nextLessonHref || assessmentHref) && (
+              <Link
+                href={(nextLessonHref || assessmentHref)!}
+                className="min-h-11 px-4 py-2 rounded-lg bg-[#2559D6] hover:bg-[#1745B8] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <span>
+                  {nextLessonHref
+                    ? (isAr ? "الدرس التالي" : en ? "Next lesson" : "Leçon suivante")
+                    : (isAr ? "التقييم النهائي" : en ? "Final assessment" : "Évaluation finale")}
+                </span>
+                <ArrowRight size={14} className="rtl:rotate-180" />
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={handleRetry}
+              className="min-h-11 px-3.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
+            >
+              <RotateCcw size={13} />
+              <span>{isAr ? "إعادة المحاولة" : "Retenter le quiz"}</span>
+            </button>
+          </div>
         </div>
       )}
 

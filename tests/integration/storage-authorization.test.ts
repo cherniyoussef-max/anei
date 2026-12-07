@@ -169,6 +169,18 @@ test("two uploads in the same category never collide on the generated key (rando
   assert.notEqual(a.objectKey, b.objectKey);
 });
 
+test("signedPutUploadUrl issues a server-controlled PUT presigned URL pinned to Content-Type and Content-Length", async () => {
+  const { signedPutUploadUrl } = await import("../../src/server/storage");
+  const put = await signedPutUploadUrl({ category: "course", contentType: "video/mp4", contentLength: 4096 });
+  assert.match(put.objectKey, /^course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}\.mp4$/);
+  assert.equal(put.method, "PUT");
+  assert.equal(put.headers["Content-Type"], "video/mp4");
+  assert.equal(put.expiresInSeconds, 300);
+  const parsed = new URL(put.uploadUrl);
+  assert.equal(parsed.pathname.includes(put.objectKey), true);
+  assert.equal(parsed.searchParams.get("X-Amz-Expires"), "300");
+});
+
 // --- resource download entitlement (getPurchasedResourceForDownload) ---
 
 test("resource download entitlement: an authenticated user with no purchase gets no resource (no signed URL can be produced)", { skip: !url }, async () => {

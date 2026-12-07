@@ -419,15 +419,30 @@ export default async function CourseRoomPage({
                   />
                 </details>
               )}
-              {hasRecall && learningData && <LessonRecall cards={learningData.flashcards} locale={locale} />}
+              {hasRecall && learningData && (
+                <LessonRecall
+                  key={`recall-${activeLesson.id}`}
+                  cards={learningData.flashcards}
+                  locale={locale}
+                  hasPractice={Boolean(hasPractice)}
+                />
+              )}
               {hasPractice && learningData && (
                 <section className="lesson-practice-section" id="validation-quiz" tabIndex={-1} aria-labelledby="course-validation-quiz-title">
                   <header>
                     <h2 id="course-validation-quiz-title">{ar ? "تدرّب بعد الفيديو" : en ? "Practice after the video" : "S’exercer après la vidéo"}</h2>
                     <p>{ar ? "أجب عن الأسئلة وراجع تفسير الإجابات قبل المتابعة. يمكنك إعادة التدريب." : en ? "Answer the questions and read the explanations before moving on. You can try again." : "Répondez aux questions et lisez les explications avant de continuer. Vous pouvez recommencer."}</p>
                   </header>
-                  <LessonValidationQuiz key={activeLesson.id} lessonId={activeLesson.id}
-                    questions={learningData.quizQuestions} bestAttempt={learningData.bestQuizAttempt} locale={locale} />
+                  <LessonValidationQuiz
+                    key={activeLesson.id}
+                    lessonId={activeLesson.id}
+                    questions={learningData.quizQuestions}
+                    bestAttempt={learningData.bestQuizAttempt}
+                    locale={locale}
+                    nextLessonHref={nextLesson ? lessonHref(nextLesson.id) : undefined}
+                    nextLessonTitle={nextLesson ? (ar ? nextLesson.titleAr : nextLesson.titleFr) : undefined}
+                    assessmentHref={assessmentHref}
+                  />
                 </section>
               )}
 

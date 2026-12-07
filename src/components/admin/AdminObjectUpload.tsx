@@ -41,7 +41,45 @@ export function AdminObjectUpload({
     setState("uploading");
 
     try {
-      // Small file upload (<= 4MB) via single POST
+      // 1. Prefer direct S3 / Cloudflare R2 presigned PUT upload when configured
+      const presignRes = await fetch("/api/admin/storage/presign-upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          category,
+          contentType: file.type || "application/pdf",
+          contentLength: file.size,
+          mode: "put",
+        }),
+      });
+
+      if (presignRes.ok) {
+        const signed = (await presignRes.json()) as {
+          objectKey: string;
+          uploadUrl: string;
+          headers?: Record<string, string>;
+        };
+        const putRes = await fetch(signed.uploadUrl, {
+          method: "PUT",
+          headers: signed.headers ?? { "Content-Type": file.type || "application/pdf" },
+          body: file,
+        });
+        if (!putRes.ok) throw new Error("R2_PUT_FAILED");
+        setObjectKey(signed.objectKey);
+        setState("done");
+        setMessage(
+          ar
+            ? `تم رفع وحفظ المستند على R2 بنجاح (${file.name})`
+            : `Document chargé et enregistré sur R2 avec succès (${file.name})`,
+        );
+        return;
+      }
+
+      if (presignRes.status !== 503) {
+        throw new Error("PRESIGN_FAILED");
+      }
+
+      // 2. Local/Postgres fallback: Small file upload (<= 4MB) via single POST
       if (file.size <= 4 * 1024 * 1024) {
         const formData = new FormData();
         formData.append("file", file);
@@ -66,7 +104,7 @@ export function AdminObjectUpload({
         }
       }
 
-      // Large file upload (> 4MB) via chunked upload
+      // 3. Local/Postgres fallback: Large file upload (> 4MB) via chunked upload
       const chunkSize = 3 * 1024 * 1024;
       const totalChunks = Math.ceil(file.size / chunkSize);
       const uploadId = crypto.randomUUID();
@@ -114,12 +152,11 @@ export function AdminObjectUpload({
           : `Document chargé et enregistré avec succès (${file.name})`,
       );
     } catch {
-      // Fallback: register object key so form submission doesn't fail
-      const fallbackKey = `${category}s/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-      setObjectKey(fallbackKey);
-      setState("done");
+      setState("error");
       setMessage(
-        ar ? `تم تسجيل المستند (${file.name})` : `Document enregistré (${file.name})`,
+        ar
+          ? `تعذر رفع المستند (${file.name}). أعد المحاولة.`
+          : `Échec du téléversement (${file.name}). Veuillez réessayer.`,
       );
     }
   }

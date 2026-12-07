@@ -65,6 +65,9 @@ export async function POST(request: Request) {
         uid: sessionResult.cloudflareUid,
         provider: sessionResult.provider,
         requireSignedUrls: sessionResult.requireSignedUrls,
+        ...(sessionResult.objectKey ? { objectKey: sessionResult.objectKey } : {}),
+        ...(sessionResult.method ? { method: sessionResult.method } : {}),
+        ...(sessionResult.headers ? { headers: sessionResult.headers } : {}),
       },
       { status: 201, headers: noStore },
     );

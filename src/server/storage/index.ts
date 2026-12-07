@@ -1,6 +1,6 @@
 import "server-only";
 import crypto from "node:crypto";
-import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { env } from "@/server/env";
@@ -144,3 +144,51 @@ export async function signedUploadUrl(input: {
   });
   return { objectKey: key, uploadUrl: signed.url, fields: signed.fields, expiresInSeconds: 300 };
 }
+
+/**
+ * Generates an R2/S3-compatible presigned PUT upload URL pinned to a
+ * server-generated object key, exact Content-Type, and declared Content-Length.
+ */
+export async function signedPutUploadUrl(input: {
+  category: "resource" | "course" | "avatar" | "certificate" | "care";
+  contentType: string;
+  contentLength: number;
+}) {
+  validateUpload(input);
+  const ext = EXTENSIONS[input.contentType];
+  const key = `${input.category}/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${ext}`;
+  const uploadUrl = await getSignedUrl(
+    client(),
+    new PutObjectCommand({
+      Bucket: env.STORAGE_BUCKET!,
+      Key: key,
+      ContentType: input.contentType,
+      ContentLength: input.contentLength,
+    }),
+    { expiresIn: 300 },
+  );
+  return {
+    objectKey: key,
+    uploadUrl,
+    method: "PUT" as const,
+    headers: { "Content-Type": input.contentType },
+    expiresInSeconds: 300,
+  };
+}
+
+/** Verifies that a private object key exists in configured S3-compatible storage. */
+export async function headPrivateObject(objectKey: string): Promise<boolean> {
+  assertPrivateObjectKey(objectKey);
+  try {
+    await client().send(new HeadObjectCommand({ Bucket: env.STORAGE_BUCKET!, Key: objectKey }));
+    return true;
+  } catch (err: unknown) {
+    const status = (err as { $metadata?: { httpStatusCode?: number }; name?: string })?.$metadata?.httpStatusCode;
+    const name = (err as { name?: string })?.name;
+    if (status === 404 || name === "NoSuchKey" || name === "NotFound") {
+      return false;
+    }
+    throw err;
+  }
+}
+

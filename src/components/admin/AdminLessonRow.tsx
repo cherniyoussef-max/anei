@@ -104,8 +104,15 @@ export function AdminLessonRow({ locale, courseId, lesson, modules = [], coverag
     </div>
     {coverage && <ul className="studio-lesson-metadata" aria-label={ar ? "مواد الدرس" : "Supports de la leçon"}>
       <li>{ar ? "النص" : "Transcription"} <strong dir="ltr">{coverage.languages.map(language => language.toUpperCase()).join(" / ") || (ar ? "غير مضاف" : "À ajouter")}</strong></li>
-      <li>{ar ? "أسئلة التدريب" : "Questions d’exercice"} <strong>{coverage.practiceCount}</strong></li>
-      <li>{ar ? "بطاقات التذكّر" : "Fiches de rappel"} <strong>{coverage.flashcardCount}</strong></li>
+      <li>{ar ? "بطاقات المراجعة" : "Cartes recto / verso"} <strong>{coverage.flashcardCount}</strong></li>
+      <li>{ar ? "أسئلة التدريب" : "Quiz post-vidéo"} <strong>{coverage.practiceCount}</strong></li>
+      {hasVideo && (coverage.flashcardCount === 0 || coverage.practiceCount === 0) && (
+        <li>
+          <Link href={`${base}/learning`} className="font-semibold text-amber-800 underline underline-offset-2">
+            {ar ? "أضف بطاقات / اختباراً بعد الفيديو" : "À compléter : cartes / quiz"}
+          </Link>
+        </li>
+      )}
     </ul>}
     <div className="studio-lesson-actions">
       <button type="button" className="btn btn-ghost btn-sm" disabled={state === "loading" || (coverage ? previousPosition === undefined : lesson.position <= 1)} onClick={() => move(coverage ? previousPosition : lesson.position - 1)} aria-label={ar ? "نقل لأعلى" : "Monter"}><ChevronUp size={16} aria-hidden="true" /></button>

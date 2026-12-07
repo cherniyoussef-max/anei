@@ -223,7 +223,7 @@ test("a bilingual course goes from draft and real video upload to practice and a
     await learner.keyboard.press("Enter");
     await expect(notes).toHaveJSProperty("open", false);
     await expect(learner.getByRole("heading", { name: "S’exercer après la vidéo" })).toBeVisible();
-    await learner.locator("#lesson-recall summary").click();
+    await learner.locator("#lesson-recall [data-recall-flip]").first().click();
     await expect(learner.getByText("Une description sans interprétation.")).toBeVisible();
     await learner.screenshot({ path: testInfo.outputPath("learner-focus-fr-375.png"), fullPage: true });
     await learner.getByRole("link", { name: "Afficher le programme" }).click();

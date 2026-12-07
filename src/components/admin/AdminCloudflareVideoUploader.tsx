@@ -91,6 +91,11 @@ export function AdminCloudflareVideoUploader({
   );
   const [mediaRef, setMediaRef] = useState<string>(initialMediaRef || "");
   const [videoUrl, setVideoUrl] = useState<string>(initialVideoUrl || "");
+  const [previewVideoUrl, setPreviewVideoUrl] = useState<string>(
+    initialVideoUrl && (initialVideoUrl.startsWith("/") || initialVideoUrl.startsWith("http"))
+      ? initialVideoUrl
+      : "",
+  );
   const [durationSeconds, setDurationSeconds] = useState<number>(initialDurationSeconds || 0);
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
 
@@ -112,11 +117,13 @@ export function AdminCloudflareVideoUploader({
   const [youtubeInput, setYoutubeInput] = useState<string>(
     initialMediaProvider === "youtube" ? initialMediaRef || "" : "",
   );
+  const blobUrlRef = useRef<string | null>(null);
 
-  // Clean up polling timer on unmount
+  // Clean up polling timer and blob preview URL on unmount
   useEffect(() => {
     return () => {
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+      if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
     };
   }, []);
 
@@ -260,6 +267,9 @@ export function AdminCloudflareVideoUploader({
         uploadUrl?: string;
         uid?: string;
         provider?: string;
+        objectKey?: string;
+        method?: "POST" | "PUT";
+        headers?: Record<string, string>;
         error?: string;
       };
 
@@ -276,6 +286,87 @@ export function AdminCloudflareVideoUploader({
 
       // 2. Phase 1: Uploading directly to destination
       setState("uploading");
+
+      if (sessionData.provider === "CLOUDFLARE_R2" || sessionData.method === "PUT") {
+        await new Promise<void>((resolve, reject) => {
+          const putXhr = new XMLHttpRequest();
+          putXhr.open("PUT", uploadUrl);
+          for (const [headerName, headerValue] of Object.entries(
+            sessionData.headers ?? { "Content-Type": file.type || "video/mp4" },
+          )) {
+            putXhr.setRequestHeader(headerName, headerValue);
+          }
+          putXhr.upload.onprogress = (event) => {
+            if (event.lengthComputable) {
+              const percent = Math.min(99, Math.round((event.loaded / event.total) * 100));
+              setUploadPercent(percent);
+              setBytesUploaded(event.loaded);
+              setTotalBytes(event.total);
+            }
+          };
+          putXhr.onload = () => {
+            if (putXhr.status >= 200 && putXhr.status < 300) resolve();
+            else reject(new Error(`R2_PUT_STATUS_${putXhr.status}`));
+          };
+          putXhr.onerror = () => reject(new Error("R2_PUT_NETWORK_ERROR"));
+          putXhr.send(file);
+        });
+
+        const completeRes = await fetch(`/api/admin/media/video/${assetId}/complete`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(detectedDuration && detectedDuration > 0 ? { durationSeconds: detectedDuration } : {}),
+          }),
+        });
+
+        if (!completeRes.ok) {
+          throw new Error("R2_COMPLETION_FAILED");
+        }
+
+        const completed = (await completeRes.json()) as {
+          objectKey: string;
+          uid: string;
+          durationSeconds: number;
+          previewUrl?: string | null;
+        };
+
+        setUploadPercent(100);
+        setBytesUploaded(file.size);
+        const finalDur = completed.durationSeconds || detectedDuration || 0;
+        if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+        const localPreview = URL.createObjectURL(file);
+        blobUrlRef.current = localPreview;
+
+        setMediaRef(completed.uid);
+        setVideoUrl(completed.objectKey);
+        setPreviewVideoUrl(completed.previewUrl || localPreview);
+        setDurationSeconds(finalDur);
+
+        try {
+          const formEl = fileInputRef.current?.closest("form");
+          const formDurationInput =
+            formEl?.querySelector<HTMLInputElement>('input[name="durationSeconds"]') ??
+            document.querySelector<HTMLInputElement>('input[name="durationSeconds"]');
+          if (formDurationInput) {
+            formDurationInput.value = String(finalDur);
+            formDurationInput.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        } catch {
+          // ignore selector error
+        }
+
+        setState("ready");
+
+        if (onUploaded) {
+          onUploaded({
+            provider: "internal",
+            mediaRef: completed.uid,
+            durationSeconds: finalDur,
+          });
+        }
+        return;
+      }
 
       const isLocalEndpoint =
         uploadUrl.startsWith("/") ||
@@ -339,6 +430,7 @@ export function AdminCloudflareVideoUploader({
         const finalDur = detectedDuration ?? 0;
         setMediaRef(finalUid);
         setVideoUrl(finalFileUrl);
+        setPreviewVideoUrl(finalFileUrl);
         setDurationSeconds(finalDur);
 
         try {
@@ -436,12 +528,18 @@ export function AdminCloudflareVideoUploader({
 
   function handleReset() {
     if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
     setState("idle");
     setUploadPercent(0);
     setBytesUploaded(0);
     setTotalBytes(0);
     setEncodingProgress(0);
     setMediaRef("");
+    setVideoUrl("");
+    setPreviewVideoUrl("");
     setThumbnailUrl(null);
     setErrorMessage("");
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -661,9 +759,9 @@ export function AdminCloudflareVideoUploader({
               <div className="flex items-center gap-4">
                 {/* Playable Video Preview or Thumbnail */}
                 <div className="relative h-20 w-32 rounded-lg overflow-hidden bg-black border border-slate-700 flex-none flex items-center justify-center">
-                  {videoUrl ? (
+                  {previewVideoUrl ? (
                     <video
-                      src={videoUrl}
+                      src={previewVideoUrl}
                       controls
                       playsInline
                       preload="metadata"
@@ -681,7 +779,7 @@ export function AdminCloudflareVideoUploader({
                       <Icon name="play" size={20} />
                     </div>
                   )}
-                  {durationSeconds > 0 && !videoUrl && (
+                  {durationSeconds > 0 && !previewVideoUrl && (
                     <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-white">
                       {formatDuration(durationSeconds)}
                     </span>

@@ -1,10 +1,11 @@
 import "server-only";
 import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/server/db";
-import { videoAssets, type VideoAssetRow } from "@/server/db/schema";
+import { lessons, videoAssets, type VideoAssetRow } from "@/server/db/schema";
 import { env, cloudflareStreamConfigured } from "@/server/env";
 import { logger } from "@/server/security/logger";
+import { headPrivateObject, signedMediaUrl, signedPutUploadUrl } from "@/server/storage";
 
 export class MediaConfigurationError extends Error {}
 export class MediaProviderError extends Error {}
@@ -33,6 +34,9 @@ export interface DirectUploadSessionResult {
   cloudflareUid: string;
   provider: "CLOUDFLARE_STREAM" | "CLOUDFLARE_R2" | "LOCAL_DEV";
   requireSignedUrls: boolean;
+  objectKey?: string;
+  method?: "POST" | "PUT";
+  headers?: Record<string, string>;
 }
 
 /**
@@ -132,7 +136,51 @@ export async function createDirectUploadSession(
     };
   }
 
-  // Hybrid Fallback: Local Stream Engine
+  // Hybrid Mode 2: Cloudflare R2 / S3-compatible direct presigned PUT (MP4 up to 500 MB)
+  if (
+    env.STORAGE_PROVIDER === "s3-compatible" &&
+    (mimeType === "video/mp4" || filename.toLowerCase().endsWith(".mp4")) &&
+    fileSizeBytes > 0 &&
+    fileSizeBytes <= 500 * 1024 * 1024
+  ) {
+    const putSession = await signedPutUploadUrl({
+      category: "course",
+      contentType: "video/mp4",
+      contentLength: fileSizeBytes,
+    });
+    const r2Uid = crypto.randomUUID().replace(/-/g, "");
+    const [asset] = await db
+      .insert(videoAssets)
+      .values({
+        lessonId: options.lessonId || null,
+        courseId: options.courseId || null,
+        provider: "CLOUDFLARE_R2",
+        cloudflareUid: r2Uid,
+        originalFilename: filename,
+        fileSizeBytes,
+        mimeType: "video/mp4",
+        durationSeconds: requestedDuration,
+        status: "UPLOADING",
+        encodingProgressPercent: 0,
+        playbackHlsUrl: putSession.objectKey,
+        requireSignedUrls: true,
+        uploadedByAdminId: options.adminId || null,
+      })
+      .returning();
+
+    return {
+      assetId: asset.id,
+      uploadUrl: putSession.uploadUrl,
+      cloudflareUid: r2Uid,
+      objectKey: putSession.objectKey,
+      method: "PUT",
+      headers: putSession.headers,
+      provider: "CLOUDFLARE_R2",
+      requireSignedUrls: true,
+    };
+  }
+
+  // Hybrid Fallback: Local / PostgreSQL Chunked Stream Engine
   const localMockUid = crypto.randomUUID().replace(/-/g, "");
   const [asset] = await db
     .insert(videoAssets)
@@ -158,6 +206,68 @@ export async function createDirectUploadSession(
     cloudflareUid: localMockUid,
     provider: "LOCAL_DEV",
     requireSignedUrls: false,
+  };
+}
+
+/**
+ * Verifies a direct-to-R2 video upload exists in object storage, marks the
+ * video_assets row READY, and attaches the private objectKey to its lesson.
+ */
+export async function completeR2VideoUpload(input: {
+  assetId: string;
+  durationSeconds?: number;
+}) {
+  const [asset] = await db
+    .select()
+    .from(videoAssets)
+    .where(and(eq(videoAssets.id, input.assetId), eq(videoAssets.provider, "CLOUDFLARE_R2")))
+    .limit(1);
+
+  if (!asset || !asset.playbackHlsUrl) {
+    throw new MediaProviderError("ASSET_NOT_FOUND");
+  }
+
+  const objectKey = asset.playbackHlsUrl;
+  const exists = await headPrivateObject(objectKey);
+  if (!exists) {
+    throw new MediaProviderError("R2_OBJECT_NOT_FOUND");
+  }
+
+  const finalDuration = Math.max(
+    0,
+    Math.round(input.durationSeconds ?? asset.durationSeconds ?? 0),
+  );
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(videoAssets)
+      .set({
+        status: "READY",
+        encodingProgressPercent: 100,
+        durationSeconds: finalDuration,
+        updatedAt: new Date(),
+      })
+      .where(eq(videoAssets.id, asset.id));
+
+    if (asset.lessonId) {
+      await tx
+        .update(lessons)
+        .set({
+          mediaProvider: "internal",
+          videoUrl: objectKey,
+          mediaRef: asset.cloudflareUid,
+          ...(finalDuration > 0 ? { durationSeconds: finalDuration } : {}),
+        })
+        .where(eq(lessons.id, asset.lessonId));
+    }
+  });
+
+  const previewUrl = await signedMediaUrl(objectKey).catch(() => null);
+  return {
+    objectKey,
+    uid: asset.cloudflareUid,
+    durationSeconds: finalDuration,
+    previewUrl,
   };
 }
 
