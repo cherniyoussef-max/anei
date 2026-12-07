@@ -1,0 +1,205 @@
+import crypto, { randomUUID } from "node:crypto";
+import { expect, type Page } from "@playwright/test";
+import { Client } from "pg";
+
+export function getTestDbUrl(): string {
+  const url = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+  if (!url) {
+    throw new Error("TEST_DATABASE_URL or DATABASE_URL is required for authenticated E2E fixtures");
+  }
+  return url;
+}
+
+export type IsolatedUser = {
+  userId: string;
+  email: string;
+  name: string;
+  cleanup: () => Promise<void>;
+};
+
+export async function createIsolatedUser(options: {
+  templateEmail: string;
+  prefix: string;
+  name?: string;
+  emailDomain?: string;
+  copyEnrollments?: boolean;
+  enrollSlugs?: string[];
+  personaOverride?: {
+    persona: "STUDENT" | "TEACHER" | "PARENT" | "AVS" | "SPECIALIST" | "ORGANIZATION";
+    status: "ACTIVE" | "PENDING_REVIEW";
+  };
+}): Promise<IsolatedUser> {
+  const client = new Client({ connectionString: getTestDbUrl() });
+  await client.connect();
+  const userId = randomUUID();
+  const email = `${options.prefix}-${userId}@${options.emailDomain ?? "anei.local"}`;
+
+  try {
+    const templateRes = await client.query<{ id: string; name: string }>(
+      `SELECT id, name FROM "user" WHERE email = $1 LIMIT 1`,
+      [options.templateEmail],
+    );
+    const template = templateRes.rows[0];
+    if (!template) {
+      throw new Error(`Seeded template account "${options.templateEmail}" not found`);
+    }
+
+    const userName = options.name ?? template.name;
+    const nameParts = userName.trim().split(/\s+/);
+    const firstName = nameParts[0] || "Test";
+    const lastName = nameParts.slice(1).join(" ") || "ANEI";
+
+    await client.query(
+      `INSERT INTO "user" (id, name, email, email_verified, image, role, locale, profile_type, created_at, updated_at)
+       SELECT $1, $2, $3, true, image, role, locale, profile_type, now(), now()
+       FROM "user" WHERE id = $4`,
+      [userId, userName, email, template.id],
+    );
+
+    await client.query(
+      `INSERT INTO account (id, account_id, provider_id, user_id, password, created_at, updated_at)
+       SELECT $1, $2, provider_id, $2, password, now(), now()
+       FROM account
+       WHERE user_id = $3 AND provider_id = 'credential'`,
+      [randomUUID(), userId, template.id],
+    );
+
+    await client.query(
+      `INSERT INTO user_profile (
+         id, user_id, first_name, last_name, birth_date, birth_year, phone_number, phone_verified_at,
+         country, governorate, city, preferred_locale, requested_persona, education_level, institution_name,
+         onboarding_completed_at, terms_accepted_at, privacy_accepted_at, created_at, updated_at
+       )
+       SELECT
+         gen_random_uuid()::text, $1, $2, $3, birth_date, birth_year, NULL, NULL,
+         country, governorate, city, preferred_locale, coalesce($5, requested_persona), education_level, institution_name,
+         coalesce(onboarding_completed_at, now()), coalesce(terms_accepted_at, now()), coalesce(privacy_accepted_at, now()), now(), now()
+       FROM user_profile
+       WHERE user_id = $4`,
+      [userId, firstName, lastName, template.id, options.personaOverride?.persona ?? null],
+    );
+
+    if (options.personaOverride) {
+      await client.query(
+        `INSERT INTO persona_membership (id, user_id, persona, status, is_primary, created_at, updated_at)
+         VALUES (gen_random_uuid()::text, $1, $2, $3, true, now(), now())`,
+        [userId, options.personaOverride.persona, options.personaOverride.status],
+      );
+    } else {
+      await client.query(
+        `INSERT INTO persona_membership (id, user_id, persona, status, is_primary, created_at, updated_at)
+         SELECT gen_random_uuid()::text, $1, persona, status, is_primary, now(), now()
+         FROM persona_membership
+         WHERE user_id = $2`,
+        [userId, template.id],
+      );
+    }
+
+    if (options.copyEnrollments) {
+      await client.query(
+        `INSERT INTO enrollments (id, user_id, course_id, status, progress_percent, enrolled_at)
+         SELECT gen_random_uuid()::text, $1, course_id, 'active', 0, now()
+         FROM enrollments
+         WHERE user_id = $2
+         ON CONFLICT (user_id, course_id) DO NOTHING`,
+        [userId, template.id],
+      );
+    }
+
+    if (options.enrollSlugs?.length) {
+      await client.query(
+        `INSERT INTO enrollments (id, user_id, course_id, status, progress_percent, enrolled_at)
+         SELECT gen_random_uuid()::text, $1, c.id, 'active', 0, now()
+         FROM courses c
+         WHERE c.slug = ANY($2::text[])
+         ON CONFLICT (user_id, course_id) DO NOTHING`,
+        [userId, options.enrollSlugs],
+      );
+    }
+
+    return {
+      userId,
+      email,
+      name: userName,
+      cleanup: async () => {
+        const db = new Client({ connectionString: getTestDbUrl() });
+        await db.connect();
+        try {
+          await db.query(`DELETE FROM course_discussion_posts WHERE user_id = $1`, [userId]).catch(() => undefined);
+          await db.query(`DELETE FROM "rateLimit" WHERE key LIKE $1`, [`%${email}%`]).catch(() => undefined);
+          await db.query(`DELETE FROM "user" WHERE id = $1`, [userId]).catch(() => undefined);
+        } finally {
+          await db.end();
+        }
+      },
+    };
+  } finally {
+    await client.end();
+  }
+}
+
+export async function assureCurrentTestSession(page: Page): Promise<void> {
+  const getCookie = async () =>
+    (await page.context().cookies()).find((item) => item.name.includes("session_token"));
+  await expect.poll(async () => Boolean(await getCookie()), { timeout: 20_000 }).toBe(true);
+  const cookie = (await getCookie())!;
+  const token = decodeURIComponent(cookie.value).split(".")[0];
+  const client = new Client({ connectionString: getTestDbUrl() });
+  await client.connect();
+  try {
+    await client.query(
+      `INSERT INTO auth_session_assurance
+        (id, session_id, user_id, method, verified_at, completed_at, expires_at, created_at, updated_at)
+       SELECT gen_random_uuid()::text, id, user_id, 'EMAIL', now(), now(), expires_at, now(), now()
+       FROM session WHERE token = $1
+       ON CONFLICT (session_id) DO UPDATE
+       SET verified_at = now(), completed_at = now(), expires_at = excluded.expires_at, updated_at = now()`,
+      [token],
+    );
+  } finally {
+    await client.end();
+  }
+}
+
+export async function signInWithIsolatedUser(
+  page: Page,
+  user: Pick<IsolatedUser, "email">,
+  password: string,
+  options?: { locale?: "fr" | "ar"; assureSession?: boolean },
+): Promise<void> {
+  const locale = options?.locale ?? "fr";
+  await page.goto(`/${locale}/connexion`);
+  await page.locator("#login-email-input").fill(user.email);
+  await page.locator("#login-password-input").fill(password);
+  await page.locator('form.auth-form button[type="submit"]').click();
+  await expect
+    .poll(
+      async () => Boolean((await page.context().cookies()).find((item) => item.name.includes("session_token"))),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+  await Promise.race([
+    page.locator('[data-login-step="2"]').waitFor({ state: "visible", timeout: 20_000 }),
+    page.waitForURL((url) => !url.pathname.endsWith("/connexion"), { timeout: 20_000 }),
+  ]);
+  if (options?.assureSession !== false) {
+    await assureCurrentTestSession(page);
+  }
+}
+
+export async function createIsolatedPasswordResetToken(userId: string, email: string): Promise<string> {
+  const token = crypto.randomBytes(24).toString("hex");
+  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  const client = new Client({ connectionString: getTestDbUrl() });
+  await client.connect();
+  try {
+    await client.query(
+      `INSERT INTO password_reset_tokens (id, user_id, email, token_hash, status, expires_at, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 'ACTIVE', now() + interval '30 minutes', now(), now())`,
+      [randomUUID(), userId, email, tokenHash],
+    );
+    return token;
+  } finally {
+    await client.end();
+  }
+}

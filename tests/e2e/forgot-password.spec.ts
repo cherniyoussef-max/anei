@@ -1,139 +1,52 @@
 import "dotenv/config";
 import { test, expect } from "@playwright/test";
-import path from "node:path";
 
-const ARTIFACTS_DIR = "/home/youssef/.gemini/antigravity/brain/18b8d17c-7a26-4295-942c-b87387f373b6";
-const TEST_EMAIL = "enrolled-e73c9243-ec1c-41a4-acf0-cd584551c4eb@example.test";
+const TEST_EMAIL = "forgot-e2e-nonexistent@example.test";
 
 test.describe.serial("Password Recovery Flow - Phase 1", () => {
-  test.beforeEach(async () => {
-    const { Client } = await import("pg");
-    const client = new Client({ connectionString: process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL });
-    await client.connect();
-    try {
-      await client.query('delete from "rateLimit"');
-    } finally {
-      await client.end();
-    }
-  });
-
-  test("FR: Forgot Password request, channel selection, OTP transition, and error handling", async ({ page }, testInfo) => {
-    const isMobile = testInfo.project.name === "mobile-chromium";
+  test("FR: Forgot Password request transitions to anti-enumeration confirmation and cooldown", async ({ page }, testInfo) => {
     await page.goto("/fr/forgot-password");
 
-    // 1. Verify split layout & 3D Guide Character
-    const showcase = page.locator(".auth-simple-showcase");
-    if (!isMobile) {
-      await expect(showcase).toBeVisible();
-      const guideImg = page.locator(".auth-clean-avatar-img");
-      await expect(guideImg).toBeVisible();
-      await expect(guideImg).toHaveAttribute("src", /auth-guide-verify/);
-    }
+    await expect(page.getByRole("progressbar", { name: "ÉTAPE 1 SUR 2" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Mot de passe oublié ?" })).toBeVisible();
 
-    // 2. Verify Card Header & Eyebrow Badge
-    const cardBadge = page.locator(".auth-card-badge");
-    await expect(cardBadge).toContainText("RÉCUPÉRATION DU COMPTE");
-    const title = page.locator(".auth-card-header h2");
-    await expect(title).toContainText("Mot de passe oublié ?");
-
-    // 3. Verify Channel Selection Cards
-    const channelCards = page.locator(".auth-channel-card");
-    await expect(channelCards).toHaveCount(2);
-    await expect(channelCards.first()).toHaveClass(/is-selected/);
-
-    // Capture initial form view
-    if (!isMobile) {
-      await page.screenshot({ path: path.join(ARTIFACTS_DIR, "forgot_password_step1_fr_desktop.png"), fullPage: true });
-    } else {
-      await page.screenshot({ path: path.join(ARTIFACTS_DIR, "forgot_password_step1_fr_mobile.png"), fullPage: true });
-    }
-
-    // 4. Fill in email and request OTP
     const emailInput = page.locator('input[type="email"]');
-    await emailInput.fill(TEST_EMAIL);
-
     const submitBtn = page.locator('button[type="submit"]');
+    await expect(submitBtn).toBeDisabled();
+
+    await page.screenshot({ path: testInfo.outputPath("forgot_password_step1_fr.png"), fullPage: true });
+
+    await emailInput.fill(TEST_EMAIL);
+    await expect(submitBtn).toBeEnabled();
     await submitBtn.click();
 
-    // 5. Verify transition to OTP Step
-    const noticeCard = page.locator(".auth-notice-card");
-    await expect(noticeCard).toBeVisible();
-    await expect(noticeCard).toContainText("Code de sécurité envoyé à :");
+    await expect(page.getByRole("progressbar", { name: "ÉTAPE 2 SUR 2" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Vérifiez vos e-mails" })).toBeVisible();
+    await expect(page.getByText(TEST_EMAIL)).toBeVisible();
+    await expect(page.getByText("Conseil de sécurité :")).toBeVisible();
+    await expect(page.getByRole("link", { name: /Retour à la connexion/ })).toHaveAttribute("href", "/fr/connexion");
 
-    const otpInput = page.locator("#recovery-otp-input");
-    await expect(otpInput).toBeVisible();
-
-    // 6. Test invalid OTP entry
-    await otpInput.fill("000000");
-    const verifyBtn = page.locator('button:has-text("Vérifier le code et continuer")');
-    await expect(verifyBtn).toBeEnabled();
-    await verifyBtn.click();
-
-    // Verify error banner
-    const formError = page.locator(".form-error");
-    await expect(formError).toBeVisible();
-    await expect(formError).toContainText(/Code de vérification invalide|Trop de tentatives/);
-
-    // Capture step 2 OTP verification view
-    if (!isMobile) {
-      await page.screenshot({ path: path.join(ARTIFACTS_DIR, "forgot_password_otp_fr_desktop.png"), fullPage: true });
-    } else {
-      await page.screenshot({ path: path.join(ARTIFACTS_DIR, "forgot_password_otp_fr_mobile.png"), fullPage: true });
-    }
-
-    // 7. Verify back button returns to Step 1
-    const backBtn = page.locator('button:has-text("Modifier l\'e-mail ou le canal")');
-    await backBtn.click();
-    await expect(page.locator('input[type="email"]')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("forgot_password_step2_fr.png"), fullPage: true });
   });
 
-  test("AR: Arabic RTL layout, mirrored character, channel selection, and OTP step", async ({ page }, testInfo) => {
-    const isMobile = testInfo.project.name === "mobile-chromium";
+  test("AR: Arabic RTL layout and anti-enumeration reset link confirmation", async ({ page }, testInfo) => {
     await page.goto("/ar/forgot-password");
 
-    // 1. Verify RTL layout
-    const html = page.locator("html");
-    await expect(html).toHaveAttribute("dir", "rtl");
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await expect(page.getByRole("progressbar", { name: "المرحلة 1 من 2" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "نسيت كلمة المرور؟" })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-    // 2. Verify Arabic Badge & Title
-    const cardBadge = page.locator(".auth-card-badge");
-    await expect(cardBadge).toContainText("استرجاع الحساب");
-    const title = page.locator(".auth-card-header h2");
-    await expect(title).toContainText("استرجاع كلمة المرور");
+    await page.screenshot({ path: testInfo.outputPath("forgot_password_step1_ar.png"), fullPage: true });
 
-    // 3. Verify Arabic Channel Cards
-    const channelCards = page.locator(".auth-channel-card");
-    await expect(channelCards).toHaveCount(2);
-    await expect(channelCards.first()).toContainText("البريد الإلكتروني");
-    await expect(channelCards.nth(1)).toContainText("WhatsApp");
+    await page.locator('input[type="email"]').fill(TEST_EMAIL);
+    await page.locator('button[type="submit"]').click();
 
-    // Capture initial Arabic view
-    if (!isMobile) {
-      await page.screenshot({ path: path.join(ARTIFACTS_DIR, "forgot_password_step1_ar_desktop.png"), fullPage: true });
-    } else {
-      await page.screenshot({ path: path.join(ARTIFACTS_DIR, "forgot_password_step1_ar_mobile.png"), fullPage: true });
-    }
+    await expect(page.getByRole("progressbar", { name: "المرحلة 2 من 2" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "تحقق من بريدك الإلكتروني" })).toBeVisible();
+    await expect(page.getByText(TEST_EMAIL)).toBeVisible();
+    await expect(page.getByRole("link", { name: /العودة لتسجيل الدخول/ })).toHaveAttribute("href", "/ar/connexion");
 
-    // 4. Fill in email and request OTP
-    const emailInput = page.locator('input[type="email"]');
-    await emailInput.fill(TEST_EMAIL);
-
-    const submitBtn = page.locator('button[type="submit"]');
-    await submitBtn.click();
-
-    // 5. Verify transition to OTP Step in Arabic
-    const noticeCard = page.locator(".auth-notice-card");
-    await expect(noticeCard).toBeVisible();
-    await expect(noticeCard).toContainText("تم إرسال رمز الأمان بنجاح إلى:");
-
-    const otpInput = page.locator("#recovery-otp-input");
-    await expect(otpInput).toBeVisible();
-
-    // Capture step 2 OTP verification view in Arabic
-    if (!isMobile) {
-      await page.screenshot({ path: path.join(ARTIFACTS_DIR, "forgot_password_otp_ar_desktop.png"), fullPage: true });
-    } else {
-      await page.screenshot({ path: path.join(ARTIFACTS_DIR, "forgot_password_otp_ar_mobile.png"), fullPage: true });
-    }
+    await page.screenshot({ path: testInfo.outputPath("forgot_password_step2_ar.png"), fullPage: true });
   });
 });

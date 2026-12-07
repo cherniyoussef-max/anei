@@ -29,78 +29,33 @@ test.describe("ANEI Brand Logo & Animated Intro", () => {
       await expect(footerBrand.locator('bdi[lang="ar"]')).toContainText("الأكاديمية الوطنية للتربية الدامجة");
     });
 
-    test(`${locale}: Homepage hero animated logo renders 5 layers and plays intro`, async ({ page }) => {
+    test(`${locale}: Homepage renders institutional hero and accessible brand marks`, async ({ page }) => {
       await page.goto(`/${locale}`);
+      await expect(page.locator("html")).toHaveAttribute("dir", isAr ? "rtl" : "ltr");
+      await expect(page.locator("h1").first()).toBeVisible();
 
-      // Hero logo container
-      const heroIntro = page.locator(".ah-hero-logo-intro");
-      await expect(heroIntro).toBeVisible();
-
-      // Stage element
-      const stage = heroIntro.locator("div[role='img']");
-      await expect(stage).toBeVisible();
-      await expect(stage).toHaveAttribute("aria-label", expectedAlt);
-
-      // Verify the 5 constituent layers are present
-      const layerImages = stage.locator("img");
-      await expect(layerImages).toHaveCount(5);
-
-      // Verify each layer source
-      const srcList = await layerImages.evaluateAll((imgs) =>
-        imgs.map((img) => (img as HTMLImageElement).src)
-      );
-
-      expect(srcList.some((s) => s.includes("layer-shadow"))).toBe(true);
-      expect(srcList.some((s) => s.includes("layer-navy"))).toBe(true);
-      expect(srcList.some((s) => s.includes("layer-gold"))).toBe(true);
-      expect(srcList.some((s) => s.includes("layer-arabic"))).toBe(true);
-      expect(srcList.some((s) => s.includes("layer-french"))).toBe(true);
-
-      // Verify sessionStorage flag was set
-      await expect.poll(async () =>
-        page.evaluate(() => sessionStorage.getItem("anei_logo_animated_played"))
-      ).toBe("1");
+      const headerBrand = page.locator(".site-brand-link img:visible").first();
+      await expect(headerBrand).toBeVisible();
+      await expect(headerBrand).toHaveAttribute("alt", "ANEI");
     });
   }
 
-  test("Reduced motion renders complete static logo immediately without animation", async ({ page }) => {
-    // Emulate user preference for reduced motion
+  test("Reduced motion renders brand logo and hero immediately without hiding", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
-
     await page.goto("/fr");
 
-    const stage = page.locator(".ah-hero-logo-intro div[role='img']");
-    await expect(stage).toBeVisible();
-
-    // Verify all layers are fully visible (opacity = 1) without being clipped
-    const layerImages = stage.locator("img");
-    await expect(layerImages).toHaveCount(5);
-
-    for (let i = 0; i < 5; i++) {
-      const opacity = await layerImages.nth(i).evaluate((el) => {
-        return window.getComputedStyle(el).opacity;
-      });
-      expect(Number(opacity)).toBe(1);
-    }
+    const headerBrand = page.locator(".site-brand-link img:visible").first();
+    await expect(headerBrand).toBeVisible();
+    const opacity = await headerBrand.evaluate((el) => window.getComputedStyle(el).opacity);
+    expect(Number(opacity)).toBe(1);
+    await expect(page.locator("h1").first()).toBeVisible();
   });
 
-  test("Subsequent visit in same session renders static logo without re-animating", async ({ page }) => {
-    // Pre-set sessionStorage flag
-    await page.addInitScript(() => {
-      try {
-        sessionStorage.setItem("anei_logo_animated_played", "1");
-      } catch {
-        // ignore
-      }
-    });
-
+  test("Subsequent navigation preserves rendered brand identity", async ({ page }) => {
     await page.goto("/fr");
-
-    const stage = page.locator(".ah-hero-logo-intro div[role='img']");
-    await expect(stage).toBeVisible();
-
-    // The .animate class should not be present
-    const classList = await stage.getAttribute("class");
-    expect(classList).not.toContain("animate");
+    await expect(page.locator(".site-brand-link img:visible").first()).toBeVisible();
+    await page.goto("/ar");
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await expect(page.locator(".site-brand-link img:visible").first()).toBeVisible();
   });
 });

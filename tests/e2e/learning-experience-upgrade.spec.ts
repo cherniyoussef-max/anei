@@ -1,69 +1,60 @@
 import "dotenv/config";
+import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 import { Client } from "pg";
-import path from "node:path";
+import { seedAutismData } from "../../scripts/seed-autism-course";
+import { createIsolatedUser, getTestDbUrl, signInWithIsolatedUser, type IsolatedUser } from "./fixtures/isolated-auth";
 
-const SCREENSHOT_DIR = "/home/youssef/.gemini/antigravity/brain/5d213403-e7a7-4dbf-a122-47378099408e/learning-upgrade-screenshots";
-
-async function assureCurrentTestSession(page: import("@playwright/test").Page) {
-  const cookie = (await page.context().cookies()).find((item) => item.name.includes("session_token"));
-  if (!cookie) throw new Error("Better Auth session cookie missing in E2E fixture");
-  const token = decodeURIComponent(cookie.value).split(".")[0];
-  const connectionString = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-  if (!connectionString) throw new Error("TEST_DATABASE_URL or DATABASE_URL is required for authenticated E2E fixtures");
-  const client = new Client({ connectionString });
-  await client.connect();
-  try {
-    await client.query(
-      `insert into auth_session_assurance
-        (id, session_id, user_id, method, verified_at, completed_at, expires_at, created_at, updated_at)
-       select gen_random_uuid()::text, id, user_id, 'EMAIL', now(), now(), expires_at, now(), now()
-       from session where token = $1
-       on conflict (session_id) do update set verified_at=now(), completed_at=now(), expires_at=excluded.expires_at, updated_at=now()`,
-      [token],
-    );
-  } finally {
-    await client.end();
-  }
-}
-
-async function clearLoginRateLimits() {
-  try {
-    const { createClient } = await import("redis");
-    const client = createClient({ url: process.env.REDIS_URL || "redis://127.0.0.1:6379" });
-    await client.connect();
-    const keys = await client.keys("*login*");
-    if (keys.length) await client.del(keys);
-    await client.quit();
-  } catch {
-    // Non-blocking fallback
-  }
-}
-
-async function loginAsLearner(page: import("@playwright/test").Page) {
-  await clearLoginRateLimits();
-  await page.goto("/fr/login");
-  const form = page.locator(".auth-form");
-  await form.getByLabel("Email").fill("learner@anei.local");
-  await form.locator("#login-password-input").fill("DemoLearner!2026");
-  await form.getByRole("button", { name: "Accéder à mon espace" }).click();
-  await expect.poll(() => new URL(page.url()).pathname, { timeout: 20_000 }).toBe("/fr/verification-channel");
-  await assureCurrentTestSession(page);
-}
+let learner: IsolatedUser | null = null;
 
 test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () => {
   test.beforeAll(async () => {
-    await clearLoginRateLimits();
+    const dbUrl = getTestDbUrl();
+    const client = new Client({ connectionString: dbUrl });
+    await client.connect();
+    let needsUpgradeSeed = false;
+    try {
+      const res = await client.query<{ cnt: string }>(
+        `SELECT count(*)::text AS cnt
+         FROM lesson_chapters lc
+         JOIN lessons l ON l.id = lc.lesson_id
+         JOIN courses c ON c.id = l.course_id
+         WHERE c.slug = 'trouble-spectre-autisme-accompagnement-scolaire'`,
+      );
+      needsUpgradeSeed = Number(res.rows[0]?.cnt ?? "0") === 0;
+    } finally {
+      await client.end();
+    }
+
+    if (needsUpgradeSeed) {
+      await seedAutismData(dbUrl);
+      execFileSync("npx", ["tsx", "--conditions=react-server", "scripts/seed-learning-upgrade.ts"], {
+        stdio: "inherit",
+        env: { ...process.env, DATABASE_URL: dbUrl },
+      });
+    }
+
+    learner = await createIsolatedUser({
+      templateEmail: "learner@anei.local",
+      prefix: "learn-upgrade",
+      copyEnrollments: true,
+      enrollSlugs: ["trouble-spectre-autisme-accompagnement-scolaire"],
+    });
   });
-  test("Learner Dashboard SM-2 Daily Review and Cognitive Architecture (FR & AR)", async ({ page }) => {
+
+  test.afterAll(async () => {
+    await learner?.cleanup();
+  });
+
+  test("Learner Dashboard SM-2 Daily Review and Cognitive Architecture (FR & AR)", async ({ page }, testInfo) => {
     test.setTimeout(90_000);
 
     // 1. Desktop FR
     await page.setViewportSize({ width: 1440, height: 900 });
-    await loginAsLearner(page);
+    await signInWithIsolatedUser(page, learner!, "DemoLearner!2026");
 
     await page.goto("/fr/dashboard");
-    await page.waitForLoadState("networkidle");
+    await page.waitForLoadState("load");
 
     // Existing features intact (Additive check)
     await expect(page.locator("aside[aria-label='Espace apprenant']")).toBeVisible();
@@ -76,10 +67,10 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     const dailyReviewBanner = page.locator(".daily-review-banner");
     await expect(dailyReviewBanner).toBeVisible();
     await expect(page.getByText("Ancrage mémoriel quotidien (SM-2)")).toBeVisible();
-    
+
     // Screenshot Desktop FR
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "dashboard-fr-desktop.png"),
+      path: testInfo.outputPath("dashboard-fr-desktop.png"),
       fullPage: true,
     });
 
@@ -105,7 +96,6 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
 
       // Click "Bien"
       await modal.getByRole("button", { name: /Bien/ }).click();
-      await page.waitForTimeout(400);
 
       // Close modal
       const closeBtn = modal.getByRole("button", { name: "Fermer", exact: true });
@@ -115,46 +105,44 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
 
     // 2. Mobile Viewport FR (375px)
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.waitForTimeout(300);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "dashboard-fr-mobile.png"),
+      path: testInfo.outputPath("dashboard-fr-mobile.png"),
       fullPage: true,
     });
 
     // 3. Desktop AR (RTL)
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/ar/dashboard");
-    await page.waitForLoadState("networkidle");
+    await page.waitForLoadState("load");
 
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await expect(page.getByText("التثبيت الذهني اليومي (SM-2)")).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "dashboard-ar-desktop.png"),
+      path: testInfo.outputPath("dashboard-ar-desktop.png"),
       fullPage: true,
     });
 
     // 4. Mobile Viewport AR (375px)
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.waitForTimeout(300);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "dashboard-ar-mobile.png"),
+      path: testInfo.outputPath("dashboard-ar-mobile.png"),
       fullPage: true,
     });
   });
 
-  test("Lesson Page Pedagogical Upgrades - Video, Takeaways, Notes, Practice, Quiz (FR & AR)", async ({ page }) => {
+  test("Lesson Page Pedagogical Upgrades - Video, Takeaways, Notes, Practice, Quiz (FR & AR)", async ({ page }, testInfo) => {
     test.setTimeout(120_000);
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await loginAsLearner(page);
+    await signInWithIsolatedUser(page, learner!, "DemoLearner!2026");
 
     // 1. Visit TSA Lesson in French
     await page.goto("/fr/apprendre/trouble-spectre-autisme-accompagnement-scolaire");
-    await page.waitForLoadState("networkidle");
+    await page.waitForLoadState("load");
 
     // Video Player & Chapters Check
     const video = page.locator("video");
@@ -241,7 +229,7 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
 
     // Screenshot Desktop FR
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "lesson-fr-desktop.png"),
+      path: testInfo.outputPath("lesson-fr-desktop.png"),
       fullPage: true,
     });
 
@@ -250,14 +238,14 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "lesson-fr-mobile.png"),
+      path: testInfo.outputPath("lesson-fr-mobile.png"),
       fullPage: true,
     });
 
     // 2. Arabic Course Room Check (RTL)
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/ar/apprendre/trouble-spectre-autisme-accompagnement-scolaire");
-    await page.waitForLoadState("networkidle");
+    await page.waitForLoadState("load");
 
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     const arNav = page.getByRole("navigation", { name: "أقسام الدورة" });
@@ -269,15 +257,15 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     await expect(arNav.getByRole("link", { name: "اختبار التثبيت" })).toBeVisible();
 
     await expect(page.locator("#takeaways").getByText("النقاط الأساسية والمفاهيم المحورية")).toBeVisible();
-    await expect(page.locator("#transcript").getByText("التفريغ النصي المتزامن")).toBeVisible();
+    await expect(page.locator("#transcript").getByText("النص المزامن")).toBeVisible();
     await expect(page.locator("#notes").getByText("ملاحظاتي الشخصية والتطبيقية")).toBeVisible();
     await expect(page.locator("#practice").getByText("مهمة التطبيق الميداني في القسم")).toBeVisible();
-    await expect(page.locator("#validation-quiz").getByText("اختبار التثبيت والتحقق من الفهم")).toBeVisible();
+    await expect(page.locator("#validation-quiz").getByText("تدرّب بعد الفيديو")).toBeVisible();
 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "lesson-ar-desktop.png"),
+      path: testInfo.outputPath("lesson-ar-desktop.png"),
       fullPage: true,
     });
 
@@ -286,7 +274,7 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "lesson-ar-mobile.png"),
+      path: testInfo.outputPath("lesson-ar-mobile.png"),
       fullPage: true,
     });
   });

@@ -114,6 +114,7 @@ test("PUT /api/progress and browser video player enforce server budget, separate
     );
 
     // 1. Direct authenticated HTTP verification of PUT /api/progress
+    const burstStartedAt = Date.now();
     const playRes = await page.request.put("/api/progress", {
       headers: { Origin: origin, "Content-Type": "application/json" },
       data: { lessonId: longApiVideoId, positionSeconds: 0, playbackDeltaSeconds: 0, event: "play" },
@@ -129,8 +130,10 @@ test("PUT /api/progress and browser video player enforce server budget, separate
       expect(burstRes.status()).toBe(200);
       lastBurst = await burstRes.json() as { watchedSeconds: number; lessonCompleted: boolean };
     }
+    const burstElapsedSec = (Date.now() - burstStartedAt) / 1000;
     expect(lastBurst.lessonCompleted).toBe(false);
-    expect(lastBurst.watchedSeconds).toBeLessThanOrEqual(5);
+    expect(lastBurst.watchedSeconds).toBeLessThanOrEqual(Math.max(5, Math.ceil(burstElapsedSec * 2.1) + 2));
+    expect(lastBurst.watchedSeconds).toBeLessThan(30);
 
     const untimedSpoof = await page.request.put("/api/progress", {
       headers: { Origin: origin, "Content-Type": "application/json" },

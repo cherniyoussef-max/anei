@@ -2,52 +2,36 @@ import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
+import { createIsolatedUser, getTestDbUrl, signInWithIsolatedUser, type IsolatedUser } from "./fixtures/isolated-auth";
 
 const fixture = {
   courseId: "",
   draftAssessmentId: randomUUID(),
   publishedAssessmentId: randomUUID(),
+  admin: null as IsolatedUser | null,
+  learner: null as IsolatedUser | null,
 };
 
-function databaseUrl() {
-  const value = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-  if (!value) throw new Error("TEST_DATABASE_URL or DATABASE_URL is required");
-  return value;
-}
-
-async function assureCurrentTestSession(page: Page) {
-  const cookie = (await page.context().cookies()).find((item) => item.name.includes("session_token"));
-  if (!cookie) throw new Error("Better Auth session cookie missing in E2E fixture");
-  const token = decodeURIComponent(cookie.value).split(".")[0];
-  const client = new Client({ connectionString: databaseUrl() });
-  await client.connect();
-  try {
-    await client.query(
-      `insert into auth_session_assurance
-        (id, session_id, user_id, method, verified_at, completed_at, expires_at, created_at, updated_at)
-       select gen_random_uuid()::text, id, user_id, 'EMAIL', now(), now(), expires_at, now(), now()
-       from session where token = $1
-       on conflict (session_id) do update set verified_at=now(), completed_at=now(), expires_at=excluded.expires_at, updated_at=now()`,
-      [token],
-    );
-  } finally {
-    await client.end();
-  }
-}
-
 async function login(page: Page, role: "admin" | "learner") {
-  await page.goto("/fr/login");
-  const form = page.locator(".auth-form");
-  await form.getByLabel("Email").fill(role === "admin" ? "admin@anei.local" : "learner@anei.local");
-  await form.getByLabel("Mot de passe", { exact: true }).fill(role === "admin" ? "DemoAdmin!!2026" : "DemoLearner!2026");
-  await form.getByRole("button", { name: "Accéder à mon espace" }).click();
-  await expect(page.locator('[data-login-step="2"]').or(page.locator(".auth-channel-card")).first()).toBeVisible({ timeout: 20_000 });
-  await assureCurrentTestSession(page);
+  const account = role === "admin" ? fixture.admin! : fixture.learner!;
+  await signInWithIsolatedUser(page, account, role === "admin" ? "DemoAdmin!!2026" : "DemoLearner!2026");
 }
 
 test.describe.serial("assessment experience", () => {
   test.beforeAll(async () => {
-    const client = new Client({ connectionString: databaseUrl() });
+    const learnerName = `Amal Assessment ${randomUUID().slice(0, 6)}`;
+    fixture.admin = await createIsolatedUser({
+      templateEmail: "admin@anei.local",
+      prefix: "assess-admin",
+    });
+    fixture.learner = await createIsolatedUser({
+      templateEmail: "learner@anei.local",
+      prefix: "assess-learner",
+      name: learnerName,
+      enrollSlugs: ["fondamentaux-education-inclusive"],
+    });
+
+    const client = new Client({ connectionString: getTestDbUrl() });
     await client.connect();
     try {
       const course = await client.query<{ id: string }>("select id from courses where slug = $1 limit 1", ["fondamentaux-education-inclusive"]);
@@ -83,16 +67,18 @@ test.describe.serial("assessment experience", () => {
   });
 
   test.afterAll(async () => {
-    const client = new Client({ connectionString: databaseUrl() });
+    const client = new Client({ connectionString: getTestDbUrl() });
     await client.connect();
     try {
       await client.query("delete from learning_assessment where id = any($1::text[])", [[fixture.draftAssessmentId, fixture.publishedAssessmentId]]);
     } finally {
       await client.end();
     }
+    await fixture.learner?.cleanup();
+    await fixture.admin?.cleanup();
   });
 
-  test("admin builder is responsive, bilingual, and starts single choice with three answers", async ({ page }) => {
+  test("admin builder is responsive, bilingual, and starts single choice with three answers", async ({ page }, testInfo) => {
     await login(page, "admin");
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(`/fr/admin/courses/editor/${fixture.courseId}?section=evaluation`);
@@ -102,14 +88,14 @@ test.describe.serial("assessment experience", () => {
     await expect(page.locator(".assessment-answer-row")).toHaveCount(3);
     await expect(page.locator(".assessment-answer-row input[type=radio]")).toHaveCount(3);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.screenshot({ path: "/tmp/anei-assessment-admin-fr-desktop.png", fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath("anei-assessment-admin-fr-desktop.png"), fullPage: true });
     await page.locator(".assessment-picker select").selectOption(fixture.publishedAssessmentId);
     const lockedQuestion = page.locator(".assessment-question-summary").first();
     await expect(lockedQuestion).toBeEnabled();
     await lockedQuestion.click();
     await expect(page.locator(".assessment-question-audit")).toBeVisible();
     await expect(page.locator(".assessment-question-audit .is-correct")).toHaveCount(1);
-    await page.screenshot({ path: "/tmp/anei-assessment-admin-fr-locked.png", fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath("anei-assessment-admin-fr-locked.png"), fullPage: true });
 
     for (const width of [375, 768, 1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 900 });
@@ -120,10 +106,10 @@ test.describe.serial("assessment experience", () => {
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await expect(page.getByText("اختبار الممارسات الدامجة", { exact: true }).first()).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.screenshot({ path: "/tmp/anei-assessment-admin-ar-mobile.png", fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath("anei-assessment-admin-ar-mobile.png"), fullPage: true });
   });
 
-  test("learner completes one focused question at a time with accessible navigation", async ({ page }) => {
+  test("learner completes one focused question at a time with accessible navigation", async ({ page }, testInfo) => {
     await login(page, "learner");
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(`/fr/apprendre/fondamentaux-education-inclusive/quiz/${fixture.publishedAssessmentId}`);
@@ -133,7 +119,7 @@ test.describe.serial("assessment experience", () => {
     await expect(page.locator(".assessment-choice")).toHaveCount(3);
     await page.locator(".assessment-choice").first().click();
     await expect(page.locator(".assessment-choice").first()).toHaveClass(/is-selected/);
-    await page.screenshot({ path: "/tmp/anei-assessment-learner-fr-desktop.png", fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath("anei-assessment-learner-fr-desktop.png"), fullPage: true });
 
     for (let question = 1; question < 3; question += 1) {
       await page.getByRole("button", { name: "Suivant" }).click();
@@ -145,7 +131,7 @@ test.describe.serial("assessment experience", () => {
     await dialog.getByRole("button", { name: "Soumettre l’évaluation" }).click();
     await expect(page.locator(".assessment-result")).toBeVisible();
     await expect(page.getByRole("heading", { name: "100%" })).toBeVisible();
-    await page.screenshot({ path: "/tmp/anei-assessment-learner-fr-result.png", fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath("anei-assessment-learner-fr-result.png"), fullPage: true });
 
     await page.getByRole("button", { name: "Réessayer l’évaluation" }).click();
     for (let question = 0; question < 3; question += 1) {
@@ -173,21 +159,21 @@ test.describe.serial("assessment experience", () => {
         expect(footerBox!.y + footerBox!.height).toBeLessThanOrEqual(mobileNavBox.y);
       }
     }
-    await page.screenshot({ path: "/tmp/anei-assessment-learner-ar-mobile.png" });
+    await page.screenshot({ path: testInfo.outputPath("anei-assessment-learner-ar-mobile.png") });
   });
 
-  test("admin results expose exact server analytics without responsive overflow", async ({ page }) => {
+  test("admin results expose exact server analytics without responsive overflow", async ({ page }, testInfo) => {
     await login(page, "admin");
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto("/fr/admin/assessments");
     await expect(page.getByRole("heading", { name: "Évaluations & résultats" })).toBeVisible();
     await expect(page.getByText("Évaluation finale — Inclusion", { exact: true }).first()).toBeVisible();
-    await expect(page.getByText("Amal Mansouri", { exact: true }).first()).toBeVisible();
-    await page.screenshot({ path: "/tmp/anei-assessment-results-fr-desktop.png", fullPage: true });
+    await expect(page.getByText(fixture.learner!.name, { exact: true }).first()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("anei-assessment-results-fr-desktop.png"), fullPage: true });
     await page.setViewportSize({ width: 375, height: 844 });
     await page.goto("/ar/admin/assessments");
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.screenshot({ path: "/tmp/anei-assessment-results-ar-mobile.png", fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath("anei-assessment-results-ar-mobile.png"), fullPage: true });
   });
 });

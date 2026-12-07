@@ -892,23 +892,32 @@ Les comportements dits « défis » ou perturbateurs (cris, morsures, fuites, je
     console.log("\n👥 6. Auto-enrolling demo learners in the Autism course...");
     const existingUsers = await db.select({ id: user.id, email: user.email }).from(user);
     for (const u of existingUsers) {
-      const [existingEnrollment] = await db
-        .select({ id: enrollments.id })
-        .from(enrollments)
-        .where(and(eq(enrollments.userId, u.id), eq(enrollments.courseId, courseId)))
-        .limit(1);
+      try {
+        const [existingEnrollment] = await db
+          .select({ id: enrollments.id })
+          .from(enrollments)
+          .where(and(eq(enrollments.userId, u.id), eq(enrollments.courseId, courseId)))
+          .limit(1);
 
-      if (!existingEnrollment) {
-        const enrollmentId = crypto.randomUUID();
-        await db.insert(enrollments).values({
-          id: enrollmentId,
-          userId: u.id,
-          courseId,
-          status: "active",
-          progressPercent: 0,
-          enrolledAt: new Date(),
-        });
-        console.log(`   ✓ Enrolled user ${u.email}`);
+        if (!existingEnrollment) {
+          const enrollmentId = crypto.randomUUID();
+          await db
+            .insert(enrollments)
+            .values({
+              id: enrollmentId,
+              userId: u.id,
+              courseId,
+              status: "active",
+              progressPercent: 0,
+              enrolledAt: new Date(),
+            })
+            .onConflictDoNothing();
+          console.log(`   ✓ Enrolled user ${u.email}`);
+        }
+      } catch (err: unknown) {
+        const pgCode =
+          err && typeof err === "object" && "code" in err ? (err as { code?: string }).code : undefined;
+        if (pgCode !== "23503") throw err;
       }
     }
 
