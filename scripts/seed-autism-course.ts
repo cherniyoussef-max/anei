@@ -915,8 +915,8 @@ Les comportements dits « défis » ou perturbateurs (cris, morsures, fuites, je
           console.log(`   ✓ Enrolled user ${u.email}`);
         }
       } catch (err: unknown) {
-        const pgCode =
-          err && typeof err === "object" && "code" in err ? (err as { code?: string }).code : undefined;
+        const pgErr = err as { code?: string; cause?: { code?: string } } | null;
+        const pgCode = pgErr?.code ?? pgErr?.cause?.code;
         if (pgCode !== "23503") throw err;
       }
     }

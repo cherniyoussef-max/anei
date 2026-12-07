@@ -67,12 +67,17 @@ else
   mkdir -p "$JSON_OUT_DIR"
 fi
 
-SERVER_PID=""
+CREATED_DB=0
+CREATED_DB_NAME=""
+CREATED_REDIS=0
+CREATED_REDIS_CONTAINER=""
+CREATED_MINIO=0
+CREATED_MINIO_CONTAINER=""
 SMTP_PID=""
 SMTP_DIR=""
-CURRENT_DB=""
-MINIO_CONTAINER=""
-REDIS_CONTAINER=""
+SMTP_LOG=""
+SERVER_PID=""
+SERVER_LOG=""
 
 cleanup_project_resources() {
   if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
@@ -82,40 +87,53 @@ cleanup_project_resources() {
   fi
   SERVER_PID=""
 
+  if [ -n "$SERVER_LOG" ] && [ -f "$SERVER_LOG" ]; then
+    rm -f "$SERVER_LOG"
+  fi
+  SERVER_LOG=""
+
   if [ -n "$SMTP_PID" ] && kill -0 "$SMTP_PID" 2>/dev/null; then
     kill "$SMTP_PID" 2>/dev/null || true
     wait "$SMTP_PID" 2>/dev/null || true
   fi
   SMTP_PID=""
 
+  if [ -n "$SMTP_LOG" ] && [ -f "$SMTP_LOG" ]; then
+    rm -f "$SMTP_LOG"
+  fi
+  SMTP_LOG=""
+
   if [ -n "$SMTP_DIR" ] && [ -d "$SMTP_DIR" ]; then
     rm -rf "$SMTP_DIR"
   fi
   SMTP_DIR=""
 
-  if [ -n "$MINIO_CONTAINER" ]; then
-    docker rm -f "$MINIO_CONTAINER" >/dev/null 2>&1 || true
+  if [ "$CREATED_MINIO" -eq 1 ] && [ -n "$CREATED_MINIO_CONTAINER" ]; then
+    docker rm -f "$CREATED_MINIO_CONTAINER" >/dev/null 2>&1 || true
   fi
-  MINIO_CONTAINER=""
+  CREATED_MINIO=0
+  CREATED_MINIO_CONTAINER=""
 
-  if [ -n "$REDIS_CONTAINER" ]; then
-    docker rm -f "$REDIS_CONTAINER" >/dev/null 2>&1 || true
+  if [ "$CREATED_REDIS" -eq 1 ] && [ -n "$CREATED_REDIS_CONTAINER" ]; then
+    docker rm -f "$CREATED_REDIS_CONTAINER" >/dev/null 2>&1 || true
   fi
-  REDIS_CONTAINER=""
+  CREATED_REDIS=0
+  CREATED_REDIS_CONTAINER=""
 
-  if [ -n "$CURRENT_DB" ] && [[ "$CURRENT_DB" =~ ^anei_e2e_[a-z0-9_]+$ ]]; then
-    BASE_PG_URL="$BASE_PG_URL" CURRENT_DB="$CURRENT_DB" node --input-type=module -e '
+  if [ "$CREATED_DB" -eq 1 ] && [ -n "$CREATED_DB_NAME" ] && [[ "$CREATED_DB_NAME" =~ ^anei_e2e_[a-z0-9_]+$ ]]; then
+    BASE_PG_URL="$BASE_PG_URL" CREATED_DB_NAME="$CREATED_DB_NAME" node --input-type=module -e '
       import pg from "pg";
       const client = new pg.Client({ connectionString: process.env.BASE_PG_URL });
       await client.connect();
       try {
-        await client.query(`DROP DATABASE IF EXISTS "${process.env.CURRENT_DB}" WITH (FORCE)`);
+        await client.query(`DROP DATABASE IF EXISTS "${process.env.CREATED_DB_NAME}" WITH (FORCE)`);
       } finally {
         await client.end();
       }
     ' >/dev/null 2>&1 || true
   fi
-  CURRENT_DB=""
+  CREATED_DB=0
+  CREATED_DB_NAME=""
 }
 
 cleanup_all() {
@@ -153,6 +171,8 @@ allocate_ports() {
   '
 }
 
+OVERALL_STATUS=0
+
 run_project() {
   local project="$1"
   local project_safe="${project//-/_}"
@@ -172,19 +192,20 @@ run_project() {
   local app_port smtp_port minio_port redis_port
   IFS=$'\t' read -r app_port smtp_port minio_port redis_port <<<"$(allocate_ports)"
 
-  CURRENT_DB="anei_e2e_${project_safe}_${ts}_${rand}"
+  local target_db="anei_e2e_${project_safe}_${ts}_${rand}"
   local iso_db_url
-  iso_db_url="$(BASE_PG_URL="$BASE_PG_URL" CURRENT_DB="$CURRENT_DB" node --input-type=module -e '
+  iso_db_url="$(BASE_PG_URL="$BASE_PG_URL" TARGET_DB="$target_db" node --input-type=module -e '
     const u = new URL(process.env.BASE_PG_URL);
-    u.pathname = `/${process.env.CURRENT_DB}`;
+    u.pathname = `/${process.env.TARGET_DB}`;
     console.log(u.toString());
   ')"
 
-  echo "==> [${project}] Provisioning disposable DB=${CURRENT_DB}, Redis=${redis_port}, MinIO=${minio_port}, SMTP=${smtp_port}, App=${app_port}"
+  echo "==> [${project}] Provisioning disposable DB=${target_db}, Redis=${redis_port}, MinIO=${minio_port}, SMTP=${smtp_port}, App=${app_port}"
 
-  BASE_PG_URL="$BASE_PG_URL" CURRENT_DB="$CURRENT_DB" node --input-type=module -e '
+  # Create database and record ownership ONLY after CREATE DATABASE succeeds.
+  BASE_PG_URL="$BASE_PG_URL" TARGET_DB="$target_db" node --input-type=module -e '
     import pg from "pg";
-    const db = process.env.CURRENT_DB;
+    const db = process.env.TARGET_DB;
     if (!/^anei_e2e_[a-z0-9_]+$/.test(db)) throw new Error(`Invalid disposable DB name: ${db}`);
     const client = new pg.Client({ connectionString: process.env.BASE_PG_URL });
     await client.connect();
@@ -194,11 +215,13 @@ run_project() {
       await client.end();
     }
   '
+  CREATED_DB_NAME="$target_db"
+  CREATED_DB=1
 
   env -u TEST_DATABASE_URL -u REDIS_URL DATABASE_URL="$iso_db_url" npm run db:migrate >/dev/null
   env -u TEST_DATABASE_URL -u REDIS_URL DATABASE_URL="$iso_db_url" npm run db:seed >/dev/null
 
-  ISO_DB_URL="$iso_db_url" CURRENT_DB="$CURRENT_DB" RUN_ID="$run_id" PROJECT="$project" node --input-type=module -e '
+  ISO_DB_URL="$iso_db_url" CREATED_DB_NAME="$CREATED_DB_NAME" RUN_ID="$run_id" PROJECT="$project" node --input-type=module -e '
     import pg from "pg";
     const client = new pg.Client({ connectionString: process.env.ISO_DB_URL });
     await client.connect();
@@ -213,18 +236,20 @@ run_project() {
       `);
       await client.query(
         `INSERT INTO "_anei_e2e_run_ownership" ("run_id", "database_name", "project") VALUES ($1, $2, $3)`,
-        [process.env.RUN_ID, process.env.CURRENT_DB, process.env.PROJECT],
+        [process.env.RUN_ID, process.env.CREATED_DB_NAME, process.env.PROJECT],
       );
     } finally {
       await client.end();
     }
   '
 
-  REDIS_CONTAINER="anei-e2e-redis-${project}-${rand}"
-  docker rm -f "$REDIS_CONTAINER" >/dev/null 2>&1 || true
-  docker run -d --name "$REDIS_CONTAINER" \
+  # Start isolated Redis container and track ownership ONLY after creation succeeds.
+  local redis_candidate="anei-e2e-redis-${project}-${ts}-${rand}"
+  docker run -d --name "$redis_candidate" \
     -p "127.0.0.1:${redis_port}:6379" \
     "$REDIS_IMAGE" redis-server --save "" --appendonly no >/dev/null
+  CREATED_REDIS_CONTAINER="$redis_candidate"
+  CREATED_REDIS=1
 
   REDIS_URL="redis://127.0.0.1:${redis_port}" node --input-type=module -e '
     import { createClient } from "redis";
@@ -242,22 +267,30 @@ run_project() {
     if (!ok) throw new Error("Isolated Redis container did not become ready.");
   '
 
-  MINIO_CONTAINER="anei-e2e-minio-${project}-${rand}"
+  # Start isolated MinIO container and track ownership ONLY after creation succeeds.
+  local minio_candidate="anei-e2e-minio-${project}-${ts}-${rand}"
   local minio_bucket="anei-e2e-${project}-${rand}"
-  docker rm -f "$MINIO_CONTAINER" >/dev/null 2>&1 || true
-  docker run -d --name "$MINIO_CONTAINER" \
+  docker run -d --name "$minio_candidate" \
     -p "127.0.0.1:${minio_port}:9000" \
     --tmpfs /data:rw \
     -e MINIO_ROOT_USER=minioadmin \
     -e MINIO_ROOT_PASSWORD=minioadmin \
     "$MINIO_IMAGE" server /data >/dev/null
+  CREATED_MINIO_CONTAINER="$minio_candidate"
+  CREATED_MINIO=1
 
+  local minio_ready=0
   for _ in $(seq 1 40); do
     if curl -fsS "http://127.0.0.1:${minio_port}/minio/health/live" >/dev/null 2>&1; then
+      minio_ready=1
       break
     fi
     sleep 0.25
   done
+  if [ "$minio_ready" -ne 1 ]; then
+    echo "Isolated MinIO container did not become ready on port ${minio_port}." >&2
+    return 1
+  fi
 
   MINIO_PORT="$minio_port" MINIO_BUCKET="$minio_bucket" node --input-type=module -e '
     import { S3Client, CreateBucketCommand } from "@aws-sdk/client-s3";
@@ -271,17 +304,27 @@ run_project() {
   '
 
   SMTP_DIR="$(mktemp -d /tmp/anei-e2e-smtp.XXXXXX)"
-  local smtp_log="/tmp/anei-e2e-smtp-${project}-${rand}.log"
-  node tests/e2e/fixtures/contact-smtp.mjs "$SMTP_DIR" "$smtp_port" >"$smtp_log" 2>&1 &
+  SMTP_LOG="/tmp/anei-e2e-smtp-${project}-${rand}.log"
+  node tests/e2e/fixtures/contact-smtp.mjs "$SMTP_DIR" "$smtp_port" >"$SMTP_LOG" 2>&1 &
   SMTP_PID=$!
+  local smtp_ready=0
   for _ in $(seq 1 30); do
-    if grep -q "Local capture SMTP ready" "$smtp_log" 2>/dev/null; then
+    if grep -q "Local capture SMTP ready" "$SMTP_LOG" 2>/dev/null; then
+      smtp_ready=1
+      break
+    fi
+    if ! kill -0 "$SMTP_PID" 2>/dev/null; then
       break
     fi
     sleep 0.1
   done
+  if [ "$smtp_ready" -ne 1 ]; then
+    echo "Local capture SMTP failed to start on port ${smtp_port}:" >&2
+    cat "$SMTP_LOG" >&2 || true
+    return 1
+  fi
 
-  local server_log="/tmp/anei-e2e-server-${project}-${rand}.log"
+  SERVER_LOG="/tmp/anei-e2e-server-${project}-${rand}.log"
   env -u TEST_DATABASE_URL -u PHASE05_ADMIN_DATABASE_URL \
     PORT="$app_port" \
     DATABASE_URL="$iso_db_url" \
@@ -312,26 +355,25 @@ run_project() {
     STORAGE_FORCE_PATH_STYLE="true" \
     STORAGE_ACCESS_KEY_ID="minioadmin" \
     STORAGE_SECRET_ACCESS_KEY="minioadmin" \
-    npm run start:local >"$server_log" 2>&1 &
+    npm run start:local >"$SERVER_LOG" 2>&1 &
   SERVER_PID=$!
 
+  local server_ready=0
   for _ in $(seq 1 60); do
     if curl -fsS "http://127.0.0.1:${app_port}/api/health" >/dev/null 2>&1; then
+      server_ready=1
       break
     fi
     if ! kill -0 "$SERVER_PID" 2>/dev/null; then
       echo "Server failed to start for ${project}:" >&2
-      cat "$server_log" >&2
-      rm -f "$server_log" "$smtp_log"
+      cat "$SERVER_LOG" >&2 || true
       return 1
     fi
     sleep 0.5
   done
-
-  if ! curl -fsS "http://127.0.0.1:${app_port}/api/health" >/dev/null 2>&1; then
+  if [ "$server_ready" -ne 1 ]; then
     echo "Server health check timed out for ${project}:" >&2
-    cat "$server_log" >&2
-    rm -f "$server_log" "$smtp_log"
+    cat "$SERVER_LOG" >&2 || true
     return 1
   fi
 
@@ -347,7 +389,7 @@ run_project() {
     PLAYWRIGHT_HTML_OPEN="never" \
     PLAYWRIGHT_BASE_URL="http://localhost:${app_port}" \
     TEST_DATABASE_URL="$iso_db_url" \
-    ANEI_E2E_DB_NAME="$CURRENT_DB" \
+    ANEI_E2E_DB_NAME="$CREATED_DB_NAME" \
     ANEI_E2E_RUN_ID="$run_id" \
     ANEI_SPECIALIST_TEST_DATABASE_URL="$iso_db_url" \
     REDIS_URL="redis://127.0.0.1:${redis_port}" \
@@ -362,16 +404,16 @@ run_project() {
     PLAYWRIGHT_JSON_OUTPUT_NAME="$json_out" \
     npx playwright test --project="$project" --reporter="$reporter" || pw_status=$?
 
-  rm -f "$server_log" "$smtp_log"
   cleanup_project_resources
-  return "$pw_status"
-}
-
-OVERALL_STATUS=0
-for project in "${PROJECTS[@]}"; do
-  if ! run_project "$project"; then
+  if [ "$pw_status" -ne 0 ]; then
     OVERALL_STATUS=1
   fi
+}
+
+# Call run_project directly (never inside `if !` or `||`) so `set -euo pipefail`
+# stays active throughout every provisioning step and immediately aborts on failure.
+for project in "${PROJECTS[@]}"; do
+  run_project "$project"
 done
 
 JSON_OUT_DIR="$JSON_OUT_DIR" node --input-type=module -e '
