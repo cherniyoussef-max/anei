@@ -1981,6 +1981,9 @@ test(
       await migClient.query(
         `CREATE TABLE "appointment" (LIKE public."appointment" INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`,
       );
+      await migClient.query(
+        `CREATE INDEX "appointment_student_idx" ON "appointment" ("student_user_id")`,
+      );
 
       await migClient.query(rollback0065Sql);
       await migClient.query(`DROP TABLE "_anei_rollback_0065_avs_classification", "_anei_rollback_0065_appt_classification"`);

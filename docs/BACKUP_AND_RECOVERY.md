@@ -24,5 +24,5 @@ For non-destructive verification against a loopback PostgreSQL database:
 ```bash
 bash scripts/db-backup-restore-drill.sh "$DATABASE_URL"
 ```
-This script creates a custom-format `pg_dump`, provisions a uniquely named `anei_restore_drill_*` database on loopback Postgres, restores the snapshot, asserts exact table count parity across migrations and core domain tables (`_anei_schema_migrations`, `user`, `courses`, `lessons`, `enrollments`, `lesson_progress`, `knowledge_document`), logs the measured RTO, and removes both the temporary dump and drill database on exit.
+This script writes the custom-format `pg_dump`, TOC lists, and restore diagnostics into a private `0700` per-run directory, provisions a uniquely named `anei_restore_drill_*` database on loopback Postgres, resolves expected extensions cleanly before restore without suppressing `pg_restore` errors, runs `pg_restore --exit-on-error` (failing on any nonzero exit), asserts parity across row counts (`_anei_schema_migrations`, `user`, `courses`, `lessons`, `enrollments`, `lesson_progress`, `knowledge_document`), constraints, and indexes, logs the measured RTO, and removes only the drill database and temporary working directory created by that run.
 
