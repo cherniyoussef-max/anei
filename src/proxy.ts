@@ -15,6 +15,7 @@ export function proxy(request: NextRequest) {
     "https://iframe.videodelivery.net",
     "https://*.cloudflarestream.com",
     "https://meet.jit.si",
+    "https://www.youtube-nocookie.com",
   ];
   const styleSources = ["'self'", `'nonce-${nonce}'`];
   const scriptSources = ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'"];

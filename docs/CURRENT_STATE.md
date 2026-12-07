@@ -1,52 +1,46 @@
 # Current state — ANEI Platform
 
 ## Scope
-ANEI is a bilingual FR/AR learning platform for inclusive education. The repository now implements a production-oriented modular monolith: public academy site, LMS, webinars, protected digital library, AVS directory, commerce, account security and role-gated administration.
+ANEI is a bilingual FR/AR learning and inclusive-education platform implementing a modular monolith: public academy site, LMS with server-authoritative playback telemetry, webinars, protected digital library, AVS & specialist directory/booking workflows, care workspaces, commerce, account security, and role-gated administration.
 
 ## Architecture inventory
-- **Frontend:** Next.js App Router, React Server Components by default, client components only for forms/player/session controls, Tailwind/CSS design system.
-- **Server:** Next.js Route Handlers with same-origin mutation guards, bounded body parsing, Zod validation, Better Auth sessions and service-layer business logic.
-- **Data:** PostgreSQL + Drizzle; four versioned SQL migrations including LMS modules/chapters; Redis is ephemeral infrastructure for distributed rate limiting and future jobs/cache.
-- **Auth:** email/password, email verification/reset, optional Google OAuth, connected-account display, session list/revocation and USER/ADMIN/SUPER_ADMIN RBAC.
-- **Commerce:** provider abstraction; mock is development-only, Flouci adapter verifies server-to-server, ClicToPay intentionally fails closed until official merchant protocol/certification is supplied.
-- **Media:** development demo files; production private S3-compatible object storage with authorized short-lived signed download/media URLs and admin presigned uploads.
-- **LMS:** courses -> optional modules/chapters -> lessons, server-backed progress, entitlement-protected learning, resume/previous/next navigation and unique certificates.
-- **i18n/a11y:** French + Arabic document-level `lang`/`dir`, RTL, skip link, focus styles and reduced-motion support.
-- **Admin:** content operations plus dedicated paginated users, orders/reconciliation and audit views; sensitive role changes are SUPER_ADMIN-only.
-- **Deployment:** standalone non-root Next.js container; external managed PostgreSQL/Redis/storage/SMTP/payment services expected in production.
+- **Frontend:** Next.js 16 App Router, React 19 Server Components by default, client components for forms/players/session controls, bilingual FR/AR + RTL layouts, Tailwind/CSS design system.
+- **Server:** Next.js Route Handlers enforcing trusted-origin mutation guards, bounded JSON/raw body parsing, Zod validation, Better Auth sessions (`getFreshSession` on admin/care/sensitive paths), and service-layer authorization.
+- **Data:** PostgreSQL 17 with `pgvector`; 71 versioned SQL files (`drizzle/0000`–`drizzle/0069`) managed by `scripts/migrate.ts` with advisory locking and SHA-256 checksums; Redis serves ephemeral distributed rate limiting and versioned reporting cache (graceful PostgreSQL fallback when Redis is absent or cache payload is invalid).
+- **Auth & Family Access:** email/password, assurance OTP channel verification, conditional Google OAuth, connected-account management, session revocation, and verified parent/student family linking (`VERIFIED` required for new child-data reads and messaging; appointment ownership separated via `student_user_id`).
+- **Commerce:** provider-neutral checkout; `mock` is blocked in production (`NODE_ENV=production`), Flouci adapter verifies server-to-server, ClicToPay stays disabled until merchant integration pack is supplied.
+- **Media:** local demo assets in dev; private S3-compatible object storage with short-lived signed download/playback URLs, Cloudflare Stream direct uploads/signed playback, YouTube privacy-enhanced embeds (`youtube-nocookie.com` permitted in CSP `frame-src`), and DB `app_storage_files` fallback where enabled.
+- **LMS:** courses -> modules -> lessons, server-derived cumulative playback budget (`watched_budget_ms`), `lesson_progress_events` event-ID deduplication across retries/50-event FIFO batches, distinct `403`/`400`/`503` progress API mapping, practice/final QCM assessments, and unique certificates.
+- **i18n/a11y:** French + Arabic document-level `lang`/`dir`, RTL mirroring, skip link, focus-visible styles, accessible recovery banners, and reduced-motion support.
+- **Admin:** operational console separated from public/learner shells with RBAC permissions, CRM/WhatsApp/omnichannel operations, bilingual unavailable/partial-outage reporting states (never silent fake zeroes), and audit trails.
+- **Deployment:** standalone non-root Next.js build (`.next/standalone`) + outbox worker (`scripts/worker.ts`); external managed PostgreSQL/`pgvector`, Redis, S3-compatible storage, SMTP, and payment services expected in production.
 
 ## Feature status
 | Area | Status | Notes |
 |---|---|---|
-| Public site/news/catalog/AVS/library | Working | PostgreSQL-backed; server-side search/filter/sort/pagination for discovery pages. |
-| Email/password auth | Working/configurable | Better Auth; production requires HTTPS, strong secret and email verification. |
-| Google OAuth | Configurable | Requires real Google OAuth credentials and production callback registration. |
-| Account security | Working baseline | Connected providers, active sessions, revoke one/all-other sessions, privacy-safe JSON export. |
-| Course entitlements | Working | Enforced server-side; UI ownership state follows DB state. |
-| Course modules/chapters | Implemented | Backward-compatible nullable lesson module assignment. |
-| Learning progress | Working/hardened | Client reports playback position; server derives completion and course progress. Not DRM. |
-| Certificates | Working baseline | One certificate per user/course; asynchronous branded PDF generation remains future work. |
-| Webinars | Working baseline | Registration/meeting access is server protected; external meeting-provider abstraction can be added later. |
-| Flouci | Adapter implemented | Requires official sandbox/merchant credentials and acceptance verification before launch. |
-| ClicToPay | Disabled by design | No guessed API; requires acquiring-bank/SMT technical pack and certification. |
-| Protected resources/media | Production architecture implemented | S3-compatible configuration is mandatory in production. |
-| Admin | Operational | Core content forms + paginated user/order/audit screens, role checks and audit trail. Some entity-specific enterprise CRUD screens remain optional refinement. |
-| AI/RAG | Contracts/architecture only | Production flag fails closed until retrieval, authorization, quotas and evaluation exist. |
-| Tests | Meaningful baseline | Unit/security, PostgreSQL integration hook, Playwright public/security smoke and k6 bounded load profile. |
-| CI/CD | Configured | CI, CodeQL and Dependabot are included; a committed package-lock is still required. |
+| Public site/news/catalog/AVS/library | Working | PostgreSQL-backed search/filter/sort/pagination across FR & AR. |
+| Email/password auth & assurance | Working/hardened | Assurance OTP gates sensitive workspaces; password policy enforced server-side. |
+| Google OAuth | Conditional/configurable | Feature-flagged; requires `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` & production callbacks. |
+| Account & family child-data links | Hardened (Phases 01–03) | Invitation acceptance + OTP/guardian verification required; revoked links fail closed across care & child-data endpoints. |
+| Course entitlements & LMS telemetry | Hardened (Phase 06) | Cumulative millisecond playback budget, FIFO batching (`<= 50`), idempotent `eventId` ledger, `503` auto-retry vs `4xx` manual recovery, post-video assessments. |
+| Webinars & contact outbox | Hardened (Phase 07 checks) | Scoped outbox polling, `CRON_SECRET`-protected `GET /api/cron/contact-email`, SMTP `451` backoff recovery. |
+| Flouci & AVS online booking escrow | Partially integrated | Course/resource checkout settles via Flouci/mock; `avs_booking_requests` online slots stay `PENDING_PAYMENT` (`AWAITING_PROVIDER`) and block `CONFIRMED`/escrow actions pending merchant payout rules. |
+| ClicToPay | Disabled by design | Intentionally fails closed pending acquiring-bank/SMT technical pack. |
+| Admin analytics & operations | Hardened (Phase 05) | PostgreSQL aggregation, strict Redis cache validation, explicit bilingual outage UI (`admin-reporting-degraded.spec.ts` isolated from parallel E2E). |
+| AI/RAG knowledge retrieval | Hardened (Phase 04) | Transactional `pgvector` chunk storage in PostgreSQL, token-budgeted FR/AR batching, atomic revision swap on reindex, SQL-filtered full-corpus search; production `ENABLE_AI=true` remains disabled pending security hardening sign-off. |
+| Tests & dependencies | Active CI baseline | `package-lock.json` committed; `deps:check`, `typecheck`, `lint`, `test` (`unit` + `security`), `security:audit`, PostgreSQL `test:integration`, CycloneDX SBOM, and `pgvector` CI configured. |
 
 ## Critical blockers before real production launch
-1. Generate and commit `package-lock.json` on a registry-connected machine, then execute the full dependency-backed quality gate.
-2. Provision staging/production managed PostgreSQL, private Redis, S3-compatible storage, SMTP, TLS/CDN/WAF and secret management.
-3. Acceptance-test Google OAuth and Flouci in official sandboxes/merchant environments; obtain ClicToPay contract if it will be offered.
-4. Run the documented E2E/security/load plans against an ANEI-owned staging environment and remediate findings.
-5. Complete Tunisian privacy/consumer/e-commerce/legal review and define retention/deletion obligations for financial and certificate records.
-6. Configure monitoring/error tracking/alerts and perform a backup restore drill before launch.
+1. Obtain official Flouci merchant credentials / escrow legal rules and implement online booking settlement if `PLATFORM_ESCROW` bookings will be enabled at launch.
+2. Complete acceptance verification against real staging/production vendor sandboxes (Google OAuth, Flouci, Cloudflare Stream, Meta WhatsApp, OpenAI, managed SMTP).
+3. Provision production managed PostgreSQL (`pgvector`), private Redis, S3-compatible object storage, TLS/CDN/WAF, secret rotation, and scheduled PITR backup/restore verification.
+4. Execute load testing (`tests/load/k6-smoke.js`), align/re-baseline remaining legacy v3 Playwright specs in full CI `test:e2e`, and review the 5 pre-existing moderate transitive dependency advisories (`hono`, `@hono/node-server`, `fast-uri`, `@modelcontextprotocol/sdk`, `ip-address`).
+5. Complete legal/privacy retention review for financial, medical/care, and certificate records.
 
 ## Residual risks / deliberate non-claims
-- Browser playback position cannot prove a human learned the material. High-assurance certification should add assessments or trusted playback telemetry.
-- CSP, WAF and rate limits are defense-in-depth; application authorization remains mandatory.
-- Presigned upload architecture still needs production malware scanning/media processing if untrusted uploads become common.
-- MFA is not enabled yet. The flag fails closed until a supported Better Auth flow, recovery process and UX are implemented/tested.
-- AI is not a production feature yet; only clean boundaries/contracts exist.
-- This repository is **production-oriented**, not certified secure or legally approved. A deployment-specific review and pentest remain required.
+- Client playback telemetry enforces realistic time progression and server completion rules, not DRM.
+- CSP, WAF, and rate limits are defense-in-depth; server-side authorization remains authoritative on every endpoint.
+- Presigned upload architecture does not include synchronous AV/malware scanning.
+- Admin MFA (`ENABLE_ADMIN_MFA`) stays fail-closed until full Better Auth enrollment/recovery flows are delivered.
+- `ENABLE_AI=true` in production remains fail-closed until full AI red-team/quotas sign-off is approved.
+

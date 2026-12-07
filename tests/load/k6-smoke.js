@@ -13,7 +13,20 @@ export const options = {
 const base = __ENV.BASE_URL || "http://127.0.0.1:3000";
 
 export default function smokeJourney() {
-  for (const path of ["/fr", "/fr/formations", "/fr/webinaires", "/fr/bibliotheque"]) {
+  for (const path of [
+    "/api/health",
+    "/fr",
+    "/ar",
+    "/fr/formations",
+    "/ar/formations",
+    "/fr/avs",
+    "/ar/avs",
+    "/fr/specialistes",
+    "/ar/specialistes",
+    "/fr/webinaires",
+    "/fr/bibliotheque",
+    "/ar/bibliotheque",
+  ]) {
     const response = http.get(`${base}${path}`);
     check(response, { [`${path} returns 2xx/3xx`]: (r) => r.status >= 200 && r.status < 400 });
   }

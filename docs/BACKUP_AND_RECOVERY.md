@@ -18,3 +18,11 @@ Suggested policy must be adapted to business/legal needs:
 6. destroy isolated test environment securely.
 
 Never test restore by overwriting the live database.
+
+## Automated local drill script
+For non-destructive verification against a loopback PostgreSQL database:
+```bash
+bash scripts/db-backup-restore-drill.sh "$DATABASE_URL"
+```
+This script creates a custom-format `pg_dump`, provisions a uniquely named `anei_restore_drill_*` database on loopback Postgres, restores the snapshot, asserts exact table count parity across migrations and core domain tables (`_anei_schema_migrations`, `user`, `courses`, `lessons`, `enrollments`, `lesson_progress`, `knowledge_document`), logs the measured RTO, and removes both the temporary dump and drill database on exit.
+

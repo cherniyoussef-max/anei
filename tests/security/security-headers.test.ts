@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import nextConfig from "@/../next.config";
 import { proxy } from "@/proxy";
 import { NextRequest } from "next/server";
@@ -26,7 +27,7 @@ test("security-headers: next.config.ts defines required baseline headers", async
   assert.match(headerMap.get("Permissions-Policy") ?? "", /geolocation=\(\)/);
 });
 
-test("security-headers: proxy.ts enforces strict Content-Security-Policy and response headers", () => {
+test("security-headers: proxy.ts enforces strict Content-Security-Policy and response headers", async () => {
   const req = new NextRequest("https://anei.tn/fr/dashboard");
   const res = proxy(req);
 
@@ -39,6 +40,18 @@ test("security-headers: proxy.ts enforces strict Content-Security-Policy and res
   assert.match(csp, /base-uri 'self'/);
   assert.match(csp, /form-action 'self'/);
   assert.match(csp, /'nonce-[A-Za-z0-9+/=]+'/);
+
+  const frameSrcMatch = csp.match(/frame-src ([^;]+)/);
+  assert.ok(frameSrcMatch, "CSP must declare frame-src");
+  const frameSrc = frameSrcMatch[1];
+  assert.match(frameSrc, /https:\/\/www\.youtube-nocookie\.com/);
+  assert.match(frameSrc, /https:\/\/iframe\.videodelivery\.net/);
+  assert.match(frameSrc, /https:\/\/\*\.cloudflarestream\.com/);
+  assert.match(frameSrc, /https:\/\/meet\.jit\.si/);
+  assert.doesNotMatch(frameSrc, /(^|\s)\*(\s|$)/);
+
+  const ytPlayer = await readFile("src/components/learning/YoutubePlayer.tsx", "utf8");
+  assert.match(ytPlayer, /https:\/\/www\.youtube-nocookie\.com\/embed\//);
 
   assert.equal(res.headers.get("x-content-type-options"), "nosniff");
   assert.equal(res.headers.get("x-frame-options"), "DENY");

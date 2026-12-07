@@ -43,8 +43,9 @@ test("verifyStreamWebhookSignature verifies Cloudflare Stream HMAC-SHA256 signat
   const tamperedBody = JSON.stringify({ ...JSON.parse(rawBody), duration: 999 });
   assert.equal(verifyStreamWebhookSignature(tamperedBody, header, secret), false);
 
-  // Tampered signature
-  const fakeHeader = `time=${timestamp},sig1=${signature.replace(/a/g, "b")}`;
+  // Tampered signature (deterministic first-nibble mutation; avoids probabilistic hex absence)
+  const tamperedSig = `${signature.startsWith("0") ? "1" : "0"}${signature.slice(1)}`;
+  const fakeHeader = `time=${timestamp},sig1=${tamperedSig}`;
   assert.equal(verifyStreamWebhookSignature(rawBody, fakeHeader, secret), false);
 
   // Tampered timestamp
