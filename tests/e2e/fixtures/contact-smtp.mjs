@@ -40,4 +40,5 @@ const server = net.createServer(socket => {
     }
   });
 });
-server.listen(2527, '127.0.0.1', () => console.log('Local capture SMTP ready'));
+const port = Number(process.argv[3] || process.env.CONTACT_TEST_SMTP_PORT || 2527);
+server.listen(port, '127.0.0.1', () => console.log(`Local capture SMTP ready on 127.0.0.1:${port}`));

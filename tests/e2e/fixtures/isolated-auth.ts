@@ -1,13 +1,92 @@
 import crypto, { randomUUID } from "node:crypto";
-import { expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { Client } from "pg";
 
+export const E2E_OWNERSHIP_TABLE = "_anei_e2e_run_ownership";
+export const DISPOSABLE_E2E_DB_PATTERN = /^anei_e2e_[a-z0-9_]+$/;
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
 export function getTestDbUrl(): string {
-  const url = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+  const url = process.env.TEST_DATABASE_URL?.trim();
   if (!url) {
-    throw new Error("TEST_DATABASE_URL or DATABASE_URL is required for authenticated E2E fixtures");
+    throw new Error(
+      "TEST_DATABASE_URL is required for writable E2E auth fixtures (DATABASE_URL fallback is disabled).",
+    );
+  }
+  const parsed = new URL(url);
+  if (!LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new Error(`Refusing writable E2E auth fixture against non-loopback host "${parsed.hostname}".`);
+  }
+  const dbFromUrl = parsed.pathname.replace(/^\/+/, "");
+  if (!DISPOSABLE_E2E_DB_PATTERN.test(dbFromUrl)) {
+    throw new Error(
+      `Refusing writable E2E auth fixture against non-disposable database "${dbFromUrl}" (expected anei_e2e_*).`,
+    );
+  }
+  const expectedDbName = process.env.ANEI_E2E_DB_NAME?.trim();
+  const expectedRunId = process.env.ANEI_E2E_RUN_ID?.trim();
+  if (!expectedDbName || !expectedRunId) {
+    throw new Error(
+      "ANEI_E2E_DB_NAME and ANEI_E2E_RUN_ID are required for per-run E2E database ownership verification.",
+    );
+  }
+  if (dbFromUrl !== expectedDbName) {
+    throw new Error(
+      `TEST_DATABASE_URL database "${dbFromUrl}" does not match ANEI_E2E_DB_NAME "${expectedDbName}".`,
+    );
   }
   return url;
+}
+
+export async function verifyIsolatedRunDatabaseOwnership(client: Client): Promise<void> {
+  getTestDbUrl();
+  const expectedDbName = process.env.ANEI_E2E_DB_NAME!.trim();
+  const expectedRunId = process.env.ANEI_E2E_RUN_ID!.trim();
+
+  const currentDbRes = await client.query<{ db_name: string }>(`SELECT current_database() AS db_name`);
+  const actualDbName = currentDbRes.rows[0]?.db_name;
+  if (!actualDbName || actualDbName !== expectedDbName || !DISPOSABLE_E2E_DB_PATTERN.test(actualDbName)) {
+    throw new Error(
+      `Connected database "${actualDbName}" does not match expected disposable DB "${expectedDbName}".`,
+    );
+  }
+
+  let markerRows: Array<{ run_id: string; database_name: string }>;
+  try {
+    const markerRes = await client.query<{ run_id: string; database_name: string }>(
+      `SELECT run_id, database_name FROM "${E2E_OWNERSHIP_TABLE}"`,
+    );
+    markerRows = markerRes.rows;
+  } catch (error: unknown) {
+    const pgCode =
+      error && typeof error === "object" && "code" in error ? (error as { code?: string }).code : undefined;
+    if (pgCode === "42P01") {
+      throw new Error(
+        `Refusing writable E2E auth operation on unmarked database "${actualDbName}" (missing "${E2E_OWNERSHIP_TABLE}").`,
+      );
+    }
+    throw error;
+  }
+
+  if (
+    markerRows.length !== 1 ||
+    markerRows[0]?.run_id !== expectedRunId ||
+    markerRows[0]?.database_name !== expectedDbName
+  ) {
+    throw new Error(
+      `Database "${actualDbName}" ownership mismatch: expected run "${expectedRunId}", found ${JSON.stringify(markerRows)}.`,
+    );
+  }
+}
+
+async function waitForSessionCookie(page: Page, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const cookie = (await page.context().cookies()).find((item) => item.name.includes("session_token"));
+    if (cookie) return cookie;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`Timed out waiting ${timeoutMs}ms for Better Auth session_token cookie.`);
 }
 
 export type IsolatedUser = {
@@ -35,6 +114,8 @@ export async function createIsolatedUser(options: {
   const email = `${options.prefix}-${userId}@${options.emailDomain ?? "anei.local"}`;
 
   try {
+    await verifyIsolatedRunDatabaseOwnership(client);
+
     const templateRes = await client.query<{ id: string; name: string }>(
       `SELECT id, name FROM "user" WHERE email = $1 LIMIT 1`,
       [options.templateEmail],
@@ -125,6 +206,7 @@ export async function createIsolatedUser(options: {
         const db = new Client({ connectionString: getTestDbUrl() });
         await db.connect();
         try {
+          await verifyIsolatedRunDatabaseOwnership(db);
           await db.query(`DELETE FROM course_discussion_posts WHERE user_id = $1`, [userId]).catch(() => undefined);
           await db.query(`DELETE FROM "rateLimit" WHERE key LIKE $1`, [`%${email}%`]).catch(() => undefined);
           await db.query(`DELETE FROM "user" WHERE id = $1`, [userId]).catch(() => undefined);
@@ -139,14 +221,12 @@ export async function createIsolatedUser(options: {
 }
 
 export async function assureCurrentTestSession(page: Page): Promise<void> {
-  const getCookie = async () =>
-    (await page.context().cookies()).find((item) => item.name.includes("session_token"));
-  await expect.poll(async () => Boolean(await getCookie()), { timeout: 20_000 }).toBe(true);
-  const cookie = (await getCookie())!;
-  const token = decodeURIComponent(cookie.value).split(".")[0];
   const client = new Client({ connectionString: getTestDbUrl() });
   await client.connect();
   try {
+    await verifyIsolatedRunDatabaseOwnership(client);
+    const cookie = await waitForSessionCookie(page, 20_000);
+    const token = decodeURIComponent(cookie.value).split(".")[0];
     await client.query(
       `INSERT INTO auth_session_assurance
         (id, session_id, user_id, method, verified_at, completed_at, expires_at, created_at, updated_at)
@@ -172,12 +252,7 @@ export async function signInWithIsolatedUser(
   await page.locator("#login-email-input").fill(user.email);
   await page.locator("#login-password-input").fill(password);
   await page.locator('form.auth-form button[type="submit"]').click();
-  await expect
-    .poll(
-      async () => Boolean((await page.context().cookies()).find((item) => item.name.includes("session_token"))),
-      { timeout: 20_000 },
-    )
-    .toBe(true);
+  await waitForSessionCookie(page, 20_000);
   await Promise.race([
     page.locator('[data-login-step="2"]').waitFor({ state: "visible", timeout: 20_000 }),
     page.waitForURL((url) => !url.pathname.endsWith("/connexion"), { timeout: 20_000 }),
@@ -193,6 +268,7 @@ export async function createIsolatedPasswordResetToken(userId: string, email: st
   const client = new Client({ connectionString: getTestDbUrl() });
   await client.connect();
   try {
+    await verifyIsolatedRunDatabaseOwnership(client);
     await client.query(
       `INSERT INTO password_reset_tokens (id, user_id, email, token_hash, status, expires_at, created_at, updated_at)
        VALUES ($1, $2, $3, $4, 'ACTIVE', now() + interval '30 minutes', now(), now())`,

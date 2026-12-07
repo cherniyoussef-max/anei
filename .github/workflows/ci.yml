@@ -92,7 +92,7 @@ jobs:
   e2e:
     needs: quality
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     services:
       postgres:
         image: pgvector/pgvector:0.8.6-pg17
@@ -106,9 +106,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
-      redis:
-        image: redis:8-alpine
-        ports: ["6379:6379"]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -122,24 +119,12 @@ jobs:
       - run: npm ci
       - name: Prepare database service
         run: sudo systemctl stop postgresql || true
-      - run: npm run db:migrate
-      - name: Seed test content
-        run: npm run db:seed
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - name: Start production build
-        run: npm run start > /tmp/anei-next.log 2>&1 &
-      - name: Wait for liveness
-        run: |
-          for i in {1..40}; do
-            curl -fsS http://127.0.0.1:3000/api/live && exit 0
-            sleep 1
-          done
-          cat /tmp/anei-next.log
-          exit 1
-      - run: npm run test:e2e
-        env:
-          PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000
+      - name: Run full isolated E2E suite (desktop + mobile)
+        run: npm run test:e2e:full
+      - name: Run isolated reporting outage E2E suite
+        run: npm run test:e2e:reporting-degraded
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
