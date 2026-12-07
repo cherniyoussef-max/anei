@@ -179,6 +179,8 @@ test("signedPutUploadUrl issues a server-controlled PUT presigned URL pinned to 
   const parsed = new URL(put.uploadUrl);
   assert.equal(parsed.pathname.includes(put.objectKey), true);
   assert.equal(parsed.searchParams.get("X-Amz-Expires"), "300");
+  assert.equal(parsed.searchParams.has("x-amz-checksum-crc32"), false);
+  assert.equal(parsed.searchParams.has("x-amz-sdk-checksum-algorithm"), false);
 });
 
 // --- resource download entitlement (getPurchasedResourceForDownload) ---

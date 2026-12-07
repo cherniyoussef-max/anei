@@ -29,6 +29,8 @@ function client() {
     region: env.STORAGE_REGION!,
     endpoint: env.STORAGE_ENDPOINT || undefined,
     forcePathStyle: env.STORAGE_FORCE_PATH_STYLE,
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
     credentials: {
       accessKeyId: env.STORAGE_ACCESS_KEY_ID!,
       secretAccessKey: env.STORAGE_SECRET_ACCESS_KEY!,
