@@ -802,3 +802,161 @@ test("Chromium stops background retries on non-retryable 4xx, shows accessible r
   }
 });
 
+test("PUT /api/progress preserves 400/403, returns retryable 503 without leakage on DB storage faults, and Chromium auto-retries with preserved eventIds", async ({ page, baseURL }) => {
+  test.skip(!baseURL || !database || !localHost(new URL(baseURL).hostname) || !localHost(new URL(database).hostname), "Isolated local app and PostgreSQL required");
+  test.setTimeout(120_000);
+
+  const origin = new URL(baseURL!).origin;
+  const db = new Client({ connectionString: database });
+  await db.connect();
+
+  const createdUsers: string[] = [];
+  const createdCourses: string[] = [];
+  const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
+  const trigFn = `fail_e2e_prog_${suffix}`;
+  const trigName = `trg_fail_e2e_prog_${suffix}`;
+
+  try {
+    const learnerId = await createAndSignInLearner(page, db, createdUsers);
+    const courseId = randomUUID();
+    const unauthorizedCourseId = randomUUID();
+    createdCourses.push(courseId, unauthorizedCourseId);
+    const slug = `telemetry-route503-${suffix}`;
+    const lessonId = randomUUID();
+    const unauthorizedLessonId = randomUUID();
+    const enrollmentId = randomUUID();
+
+    await db.query(
+      `insert into courses (id,slug,title_fr,title_ar,summary_fr,summary_ar,description_fr,description_ar,category,level,mode,trainer_name,duration_minutes,objectives,published,price_millimes,created_at,updated_at)
+       values
+         ($1,$2,'Panne Stockage 503','عطل تخزين','Résumé','ملخص','Description','وصف','inclusion','beginner','online','Formateur',10,'{"fr":[],"ar":[]}'::jsonb,true,0,now(),now()),
+         ($3,$4,'Cours Non Inscrit','غير مسجل','Résumé','ملخص','Description','وصف','inclusion','beginner','online','Formateur',10,'{"fr":[],"ar":[]}'::jsonb,true,0,now(),now())`,
+      [courseId, slug, unauthorizedCourseId, `unauth-${suffix}`],
+    );
+    await db.query(
+      `insert into lessons (id,course_id,position,title_fr,title_ar,duration_seconds,video_url,media_provider,preview,created_at)
+       values
+         ($1,$2,1,'Leçon 5s route 503','درس',5,'/demo/inclusion-intro.mp4','internal',false,now()),
+         ($3,$4,1,'Leçon non autorisée','غير مصرح',5,'/demo/inclusion-intro.mp4','internal',false,now())`,
+      [lessonId, courseId, unauthorizedLessonId, unauthorizedCourseId],
+    );
+    await db.query(
+      `insert into enrollments (id,user_id,course_id,status,progress_percent,enrolled_at)
+       values ($1,$2,$3,'active',0,now())`,
+      [enrollmentId, learnerId, courseId],
+    );
+
+    // 1. Preserve 400 invalid input and 403 unauthorized lesson access over real HTTP.
+    const invalidRes = await page.request.put("/api/progress", {
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      data: { lessonId: "not-a-uuid", positionSeconds: 1 },
+    });
+    expect(invalidRes.status()).toBe(400);
+    expect(await invalidRes.json()).toEqual({ error: "INVALID_INPUT" });
+
+    const forbiddenRes = await page.request.put("/api/progress", {
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      data: { lessonId: unauthorizedLessonId, positionSeconds: 1, playbackDeltaSeconds: 0, event: "play" },
+    });
+    expect(forbiddenRes.status()).toBe(403);
+    expect(await forbiddenRes.json()).toEqual({ error: "FORBIDDEN" });
+
+    // 2. Open enrolled course in Chromium and watch play -> real DB storage trigger fault -> 503 -> automatic retry.
+    await page.goto(`/fr/apprendre/${slug}?lesson=${lessonId}`);
+    const video = page.locator("video");
+    await expect.poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
+
+    const playOk = page.waitForResponse(
+      (r) => r.url().endsWith("/api/progress") && r.status() === 200 && (r.request().postData() ?? "").includes('"play"'),
+      { timeout: 10_000 },
+    );
+    await page.getByRole("button", { name: "Lire la vidéo", exact: true }).click();
+    await playOk;
+    await expect.poll(() => video.evaluate((el) => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(2.1);
+
+    // Inject real PostgreSQL write fault scoped ONLY to this test lessonId.
+    expect(lessonId).toMatch(/^[0-9a-f-]{36}$/);
+    await db.query(`
+      create or replace function ${trigFn}() returns trigger as $$
+      begin
+        raise exception 'simulated_pg_storage_fault_secret_detail' using errcode = 'P0001';
+      end;
+      $$ language plpgsql;
+    `);
+    await db.query(`
+      create trigger ${trigName}
+      before insert or update on lesson_progress
+      for each row
+      when (new.lesson_id = '${lessonId}')
+      execute function ${trigFn}();
+    `);
+
+    const pause503Promise = page.waitForResponse(
+      (r) => r.url().endsWith("/api/progress") && r.status() === 503 && (r.request().postData() ?? "").includes('"pause"'),
+      { timeout: 10_000 },
+    );
+    const pauseRetry200Promise = page.waitForResponse(
+      (r) => r.url().endsWith("/api/progress") && r.status() === 200 && (r.request().postData() ?? "").includes('"pause"'),
+      { timeout: 15_000 },
+    );
+
+    await page.getByRole("button", { name: "Pause", exact: true }).click();
+    const pause503 = await pause503Promise;
+    const raw503Text = await pause503.text();
+    expect(JSON.parse(raw503Text)).toEqual({ error: "PROGRESS_STORAGE_UNAVAILABLE" });
+    expect(raw503Text).not.toMatch(/simulated_pg_storage_fault|secret_detail|lesson_progress|P0001|select |update /i);
+
+    const failedPausePayload = pause503.request().postDataJSON() as { eventId?: string; playbackDeltaSeconds?: number };
+    expect(typeof failedPausePayload.eventId).toBe("string");
+    expect(failedPausePayload.playbackDeltaSeconds).toBeGreaterThanOrEqual(1.5);
+
+    // Non-retryable 4xx alert must NOT appear for temporary 503 storage failure.
+    await expect(page.getByTestId("progress-non-retryable-alert")).toHaveCount(0);
+
+    // Drop PostgreSQL fault so the browser's automatic background retry succeeds cleanly.
+    await db.query(`drop trigger if exists ${trigName} on lesson_progress`);
+    await db.query(`drop function if exists ${trigFn}()`);
+
+    const pauseRetry200 = await pauseRetry200Promise;
+    const retriedPausePayload = pauseRetry200.request().postDataJSON() as { eventId?: string; playbackDeltaSeconds?: number };
+    expect(retriedPausePayload.eventId).toBe(failedPausePayload.eventId);
+    expect(retriedPausePayload.playbackDeltaSeconds).toBe(failedPausePayload.playbackDeltaSeconds);
+
+    // Resume and finish naturally -> completion confirmed server-side with each event credited once.
+    await page.getByRole("button", { name: "Lire la vidéo", exact: true }).click();
+    await expect(page.getByText("Félicitations, formation terminée !")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Leçon terminée", { exact: true })).toBeVisible();
+
+    const { rows: [evtCount] } = await db.query<{ cnt: number }>(
+      `select count(*)::int as cnt from lesson_progress_events where enrollment_id=$1 and lesson_id=$2`,
+      [enrollmentId, lessonId],
+    );
+    expect(evtCount!.cnt).toBe(4);
+
+    const { rows: [cert] } = await db.query(`select code from certificates where user_id=$1 and course_id=$2`, [learnerId, courseId]);
+    expect(cert?.code).toMatch(/^ANEI-/);
+    const { rows: pts } = await db.query(
+      `select reason, count(*)::int as cnt from points_ledger where user_id=$1 group by reason order by reason`,
+      [learnerId],
+    );
+    expect(pts).toEqual([
+      { reason: "COURSE_COMPLETE", cnt: 1 },
+      { reason: "LESSON_COMPLETE", cnt: 1 },
+    ]);
+  } finally {
+    await db.query(`drop trigger if exists ${trigName} on lesson_progress`).catch(() => {});
+    await db.query(`drop function if exists ${trigFn}() cascade`).catch(() => {});
+    await db.query(`delete from lesson_progress_events where enrollment_id in (select id from enrollments where user_id = any($1))`, [createdUsers]);
+    await db.query(`delete from points_ledger where user_id = any($1)`, [createdUsers]);
+    await db.query(`delete from certificates where user_id = any($1)`, [createdUsers]);
+    for (const courseId of createdCourses) {
+      await db.query(`delete from courses where id = $1`, [courseId]);
+    }
+    if (createdUsers.length > 0) {
+      await db.query(`delete from "user" where id = any($1)`, [createdUsers]);
+    }
+    await db.end();
+  }
+});
+
+

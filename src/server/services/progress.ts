@@ -13,6 +13,33 @@ import {
 } from "@/server/db/schema";
 import { checkAndGrantAvsCertification } from "@/server/services/avs-certification-engine";
 import { grantPoints, POINT_VALUES } from "@/server/services/points";
+import { logger } from "@/server/security/logger";
+
+export class LessonAccessDeniedError extends Error {
+  constructor(message = "LESSON_NOT_ACCESSIBLE") {
+    super(message);
+    this.name = "LessonAccessDeniedError";
+  }
+}
+
+export function mapProgressRouteError(
+  error: unknown,
+  context: { lessonId: string },
+): { status: 403 | 503; body: { error: "FORBIDDEN" | "PROGRESS_STORAGE_UNAVAILABLE" } } {
+  if (error instanceof LessonAccessDeniedError) {
+    return { status: 403, body: { error: "FORBIDDEN" } };
+  }
+  const pgCode =
+    error && typeof error === "object" && "code" in error && typeof error.code === "string"
+      ? error.code
+      : undefined;
+  logger.error("progress.update_failed", {
+    lessonId: context.lessonId,
+    pgCode,
+    errorName: error instanceof Error ? error.name : undefined,
+  });
+  return { status: 503, body: { error: "PROGRESS_STORAGE_UNAVAILABLE" } };
+}
 
 export type ProgressPlaybackEvent = "play" | "heartbeat" | "pause" | "seek" | "ended" | "complete";
 
@@ -74,7 +101,7 @@ export async function updateLessonProgress(input: {
       )
       .limit(1)
       .for("update", { of: enrollments });
-    if (!owned) throw new Error("LESSON_NOT_ACCESSIBLE");
+    if (!owned) throw new LessonAccessDeniedError();
 
     const [previous] = await tx
       .select()

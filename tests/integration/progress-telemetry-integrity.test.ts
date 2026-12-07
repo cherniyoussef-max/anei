@@ -774,3 +774,186 @@ test("progress telemetry: FIFO drain above 50-event API cap preserves outage bud
   });
 });
 
+test("progress route: separates 403 access denial from 503 storage failure without leakage and auto-retries with preserved eventIds", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    const { LessonAccessDeniedError, mapProgressRouteError, updateLessonProgress } = await import("@/server/services/progress");
+    const { LessonPlaybackTelemetry } = await import("@/components/learning/lesson-playback-telemetry");
+
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const hexId = suffix.replace(/[^a-f0-9]/gi, "");
+    const trigFn = `fail_prog_int_${hexId}`;
+    const trigName = `trg_fail_prog_int_${hexId}`;
+
+    const userId = crypto.randomUUID();
+    const otherUserId = crypto.randomUUID();
+    const courseId = crypto.randomUUID();
+    const lessonId = crypto.randomUUID();
+    const enrollmentId = crypto.randomUUID();
+
+    await client.query(
+      `insert into "user" (id, name, email, email_verified, role, profile_type, locale, created_at, updated_at)
+       values
+         ($1, 'Storage Recovery QA', $2, true, 'USER', 'learner', 'fr', now(), now()),
+         ($3, 'Unenrolled QA', $4, true, 'USER', 'learner', 'fr', now(), now())`,
+      [userId, `storage-rec-${suffix}@example.test`, otherUserId, `unenrolled-${suffix}@example.test`],
+    );
+    await client.query(
+      `insert into courses (id, slug, title_fr, title_ar, summary_fr, summary_ar, description_fr, description_ar, category, level, mode, trainer_name, duration_minutes, objectives, published, price_millimes, created_at, updated_at)
+       values ($1, $2, 'Cours Storage 503', 'دورة', 'Resume', 'ملخص', 'Desc FR', 'Desc AR', 'inclusion', 'beginner', 'online', 'Formateur', 10, '{"fr":[],"ar":[]}'::jsonb, true, 0, now(), now())`,
+      [courseId, `storage-rec-${suffix}`],
+    );
+    await client.query(
+      `insert into lessons (id, course_id, position, title_fr, title_ar, duration_seconds, video_url, media_provider, preview, created_at)
+       values ($1, $2, 1, 'Leçon 5s recovery', 'درس', 5, '/demo/inclusion-intro.mp4', 'internal', false, now())`,
+      [lessonId, courseId],
+    );
+    await client.query(
+      `insert into enrollments (id, user_id, course_id, status, progress_percent, enrolled_at)
+       values ($1, $2, $3, 'active', 0, now())`,
+      [enrollmentId, userId, courseId],
+    );
+
+    const originalFetch = globalThis.fetch;
+
+    try {
+      // 1. Access denial must map to 403 FORBIDDEN.
+      let deniedError: unknown = null;
+      try {
+        await updateLessonProgress({ userId: otherUserId, lessonId, positionSeconds: 1, playbackDeltaSeconds: 0, event: "play" });
+      } catch (err) {
+        deniedError = err;
+      }
+      assert.ok(deniedError instanceof LessonAccessDeniedError);
+      assert.deepEqual(mapProgressRouteError(deniedError, { lessonId }), {
+        status: 403,
+        body: { error: "FORBIDDEN" },
+      });
+
+      // 2. Operational / PostgreSQL errors must map to retryable 503 with zero internal detail leakage.
+      const dbFault = Object.assign(new Error("ECONNRESET postgres://anei:secret@127.0.0.1:5432/anei_prod"), { code: "08006" });
+      const mapped503 = mapProgressRouteError(dbFault, { lessonId });
+      assert.equal(mapped503.status, 503);
+      assert.deepEqual(mapped503.body, { error: "PROGRESS_STORAGE_UNAVAILABLE" });
+      assert.doesNotMatch(JSON.stringify(mapped503), /secret|ECONNRESET|08006|postgres/i);
+
+      // 3. Inject temporary PostgreSQL trigger fault on lesson_progress for this lessonId,
+      // run real LessonPlaybackTelemetry against real updateLessonProgress + mapProgressRouteError,
+      // and verify original eventId retention, automatic retry, and single-credit recovery.
+      const requests: Array<{ status: number; eventId?: string; event?: string; playbackDeltaSeconds?: number }> = [];
+      const syncStates: Array<{ error: boolean; retryable?: boolean; status?: number }> = [];
+
+      globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          lessonId: string;
+          eventId?: string;
+          positionSeconds?: number;
+          playbackDeltaSeconds?: number;
+          event?: "play" | "heartbeat" | "pause" | "seek" | "ended" | "complete";
+          completed?: boolean;
+          events?: Array<{ eventId: string; positionSeconds: number; playbackDeltaSeconds: number; event: "play" | "heartbeat" | "pause" | "seek" | "ended" | "complete"; completed?: boolean }>;
+        };
+        const sentEventId = body.eventId ?? body.events?.[0]?.eventId;
+        const sentEvent = body.event ?? body.events?.[0]?.event;
+        const sentDelta = body.playbackDeltaSeconds ?? body.events?.[0]?.playbackDeltaSeconds;
+        try {
+          const snapshot = await updateLessonProgress({ userId, ...body });
+          requests.push({ status: 200, eventId: sentEventId, event: sentEvent, playbackDeltaSeconds: sentDelta });
+          return new Response(JSON.stringify(snapshot), { status: 200, headers: { "Content-Type": "application/json" } });
+        } catch (err) {
+          const mapped = mapProgressRouteError(err, { lessonId: body.lessonId });
+          requests.push({ status: mapped.status, eventId: sentEventId, event: sentEvent, playbackDeltaSeconds: sentDelta });
+          return new Response(JSON.stringify(mapped.body), { status: mapped.status, headers: { "Content-Type": "application/json" } });
+        }
+      }) as typeof fetch;
+
+      const telemetry = new LessonPlaybackTelemetry(lessonId, (state) => {
+        syncStates.push({ error: state.error, retryable: state.errorInfo?.retryable, status: state.errorInfo?.status });
+      });
+
+      await telemetry.onPlay(0);
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '3 seconds' where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, lessonId],
+      );
+
+      assert.match(lessonId, /^[0-9a-f-]{36}$/);
+      await client.query(`
+        create or replace function ${trigFn}() returns trigger as $$
+        begin
+          raise exception 'transient_pg_storage_fault_internal_sql_secret' using errcode = 'P0001';
+        end;
+        $$ language plpgsql;
+      `);
+      await client.query(`
+        create trigger ${trigName}
+        before insert or update on lesson_progress
+        for each row
+        when (new.lesson_id = '${lessonId}')
+        execute function ${trigFn}();
+      `);
+
+      // Simulate 2.5s buffered watch prior to pause; initial flush hits PostgreSQL trigger -> 503.
+      telemetry.onTimeUpdate(2.5, false, 15);
+      const pauseAttempt = telemetry.onPause(2.5, false);
+      assert.ok(pauseAttempt);
+      await assert.rejects(pauseAttempt, /PROGRESS_HTTP_503/);
+
+      const failedPause = requests.find((r) => r.status === 503);
+      assert.ok(failedPause?.eventId, "Failed 503 pause must carry a client eventId");
+      assert.equal(failedPause.event, "pause");
+      assert.ok((failedPause.playbackDeltaSeconds ?? 0) >= 2);
+      assert.equal(syncStates.at(-1)?.retryable, true, "503 storage failure must remain retryable");
+      assert.equal(telemetry.getPendingCount(), 1, "Unacknowledged event must remain queued after 503");
+
+      // Restore storage cleanly before the automatic retry timer (~1.5s) fires.
+      await client.query(`drop trigger if exists ${trigName} on lesson_progress`);
+      await client.query(`drop function if exists ${trigFn}()`);
+
+      const deadline = Date.now() + 6000;
+      while (telemetry.getPendingCount() > 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      assert.equal(telemetry.getPendingCount(), 0, "Automatic retry must drain the retained event after storage recovery");
+
+      const pauseAttempts = requests.filter((r) => r.event === "pause");
+      assert.equal(pauseAttempts.length, 2);
+      assert.equal(pauseAttempts[0]?.status, 503);
+      assert.equal(pauseAttempts[1]?.status, 200);
+      assert.equal(pauseAttempts[1]?.eventId, pauseAttempts[0]?.eventId, "Automatic retry must retain the exact original eventId");
+
+      // Resume & end -> server confirms completion cleanly with pause credited once.
+      await telemetry.onPlay(2.5);
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '3 seconds' where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, lessonId],
+      );
+      telemetry.onTimeUpdate(5, false, 15);
+      const endSnapshot = await telemetry.onEnded(5);
+      telemetry.dispose();
+
+      assert.equal(endSnapshot?.lessonCompleted, true);
+      assert.equal(endSnapshot?.courseCompleted, true);
+      assert.equal(endSnapshot?.acceptedBudgetMs, 5000);
+      assert.match(endSnapshot?.certificateCode ?? "", /^ANEI-/);
+
+      const { rows: eventRows } = await client.query<{ cnt: number }>(
+        `select count(*)::int as cnt from lesson_progress_events where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, lessonId],
+      );
+      assert.equal(eventRows[0]?.cnt, 4, "play + pause + resume play + ended must each be credited once");
+    } finally {
+      globalThis.fetch = originalFetch;
+      await client.query(`drop trigger if exists ${trigName} on lesson_progress`).catch(() => {});
+      await client.query(`drop function if exists ${trigFn}() cascade`).catch(() => {});
+      await client.query(`delete from lesson_progress_events where enrollment_id = $1`, [enrollmentId]);
+      await client.query(`delete from points_ledger where user_id = $1`, [userId]);
+      await client.query(`delete from certificates where user_id = $1`, [userId]);
+      await client.query(`delete from lesson_progress where enrollment_id = $1`, [enrollmentId]);
+      await client.query(`delete from enrollments where id = $1`, [enrollmentId]);
+      await client.query(`delete from courses where id = $1`, [courseId]);
+      await client.query(`delete from "user" where id in ($1, $2)`, [userId, otherUserId]);
+    }
+  });
+});
+
+

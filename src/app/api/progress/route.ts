@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSession } from "@/server/auth/session";
-import { updateLessonProgress } from "@/server/services/progress";
+import { mapProgressRouteError, updateLessonProgress } from "@/server/services/progress";
 import { isTrustedMutation } from "@/server/security/origin";
 import { consumeRateLimit } from "@/server/security/rate-limit";
 import { readLimitedJson } from "@/server/security/request-body";
@@ -50,7 +50,8 @@ export async function PUT(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   try {
     return NextResponse.json(await updateLessonProgress({ userId: session.user.id, ...parsed.data }));
-  } catch {
-    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  } catch (error) {
+    const mapped = mapProgressRouteError(error, { lessonId: parsed.data.lessonId });
+    return NextResponse.json(mapped.body, { status: mapped.status });
   }
 }
