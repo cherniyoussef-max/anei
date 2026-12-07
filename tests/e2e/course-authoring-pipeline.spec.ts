@@ -95,11 +95,21 @@ test("a bilingual course goes from draft and real video upload to practice and a
     await lessonForm.locator('input[type=file][accept^="video/"]').setInputFiles({
       name: "lesson.mp4", mimeType: "video/mp4", buffer: video,
     });
-    await expect(lessonForm.locator('[name="videoUrl"]')).toHaveValue(/^\/api\/storage\/files\/video\//);
+    await expect(lessonForm.locator('[name="videoUrl"]')).toHaveValue(/^(?:\/api\/storage\/files\/video\/|course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\.mp4)/);
     videoPath = await lessonForm.locator('[name="videoUrl"]').inputValue();
-    const videoFile = await api.get(videoPath);
-    expect(videoFile.status()).toBe(200);
-    expect(await videoFile.body()).toEqual(video);
+    if (videoPath.startsWith("/api/storage/files/")) {
+      const videoFile = await api.get(videoPath);
+      expect(videoFile.status()).toBe(200);
+      expect(await videoFile.body()).toEqual(video);
+    } else {
+      const { rows: [asset] } = await db.query(
+        `select status, provider, playback_hls_url from video_assets where playback_hls_url = $1`,
+        [videoPath],
+      );
+      expect(asset).toBeTruthy();
+      expect(asset.status).toBe("READY");
+      expect(asset.provider).toBe("CLOUDFLARE_R2");
+    }
     const lessonResponse = page.waitForResponse(r => r.url().endsWith("/api/admin/lessons") && r.request().method() === "POST");
     await lessonForm.getByRole("button", { name: "Ajouter la leçon" }).click();
     const lessonResult = await lessonResponse;
@@ -143,7 +153,7 @@ test("a bilingual course goes from draft and real video upload to practice and a
     await expect(page.getByRole("heading", { name: "Plan des leçons" })).toBeVisible();
     const studioLesson = page.locator(".studio-lesson").filter({ hasText: "Observer avant d’interpréter" });
     await expect(studioLesson.getByText("FR", { exact: true })).toBeVisible();
-    await expect(studioLesson.locator(".studio-lesson-metadata")).toContainText("Questions d’exercice 1");
+    await expect(studioLesson.locator(".studio-lesson-metadata")).toContainText("Quiz post-vidéo 1");
     await studioLesson.getByRole("link", { name: "Aperçu" }).click();
     await expect(page.getByRole("heading", { name: "Vue apprenant" })).toBeVisible();
     await expect.poll(() => page.locator("video").evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
@@ -321,7 +331,11 @@ test("a bilingual course goes from draft and real video upload to practice and a
     expect((await db.query("select published from courses where id=$1", [courseId])).rows[0].published).toBe(false);
   } finally {
     if (courseId) await db.query("delete from courses where id=$1", [courseId]);
-    if (videoPath) await db.query("delete from app_storage_files where object_key=$1", [videoPath.replace("/api/storage/files/", "")]);
+    if (videoPath?.startsWith("/api/storage/files/")) {
+      await db.query("delete from app_storage_files where object_key=$1", [videoPath.replace("/api/storage/files/", "")]);
+    } else if (videoPath) {
+      await db.query("delete from video_assets where playback_hls_url=$1", [videoPath]);
+    }
     await db.query('delete from "user" where id=any($1)', [users]);
     await db.end();
     await learnerContext.close();

@@ -275,6 +275,7 @@ run_project() {
     --tmpfs /data:rw \
     -e MINIO_ROOT_USER=minioadmin \
     -e MINIO_ROOT_PASSWORD=minioadmin \
+    -e MINIO_API_CORS_ALLOW_ORIGIN="*" \
     "$MINIO_IMAGE" server /data >/dev/null
   CREATED_MINIO_CONTAINER="$minio_candidate"
   CREATED_MINIO=1

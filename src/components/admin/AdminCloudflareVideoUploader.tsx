@@ -86,8 +86,13 @@ export function AdminCloudflareVideoUploader({
 
   const ar = locale === "ar";
 
+  const isManagedFileUpload = Boolean(
+    initialVideoUrl &&
+      (/^course\/\d{4}-\d{2}-\d{2}\//.test(initialVideoUrl) ||
+        initialVideoUrl.startsWith("/api/storage/files/")),
+  );
   const [provider, setProvider] = useState<string>(
-    initialMediaProvider || "cloudflare_stream",
+    isManagedFileUpload ? "cloudflare_stream" : (initialMediaProvider || "cloudflare_stream"),
   );
   const [mediaRef, setMediaRef] = useState<string>(initialMediaRef || "");
   const [videoUrl, setVideoUrl] = useState<string>(initialVideoUrl || "");

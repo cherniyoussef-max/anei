@@ -111,9 +111,31 @@ export async function updateLessonProgress(input: {
       .for("update", { of: lessonProgress });
 
     const hasVideo = owned.lesson.mediaProvider !== "youtube" && Boolean(owned.lesson.videoUrl || owned.lesson.mediaRef);
-    const readyAssetDuration =
-      hasVideo && owned.lesson.durationSeconds <= 0
-        ? (
+    let activeExactMatchedDuration = 0;
+    let readyAssetDuration = 0;
+    if (hasVideo) {
+      const exactCondition =
+        owned.lesson.mediaProvider === "cloudflare_stream" && owned.lesson.mediaRef
+          ? eq(videoAssets.cloudflareUid, owned.lesson.mediaRef)
+          : owned.lesson.videoUrl
+            ? eq(videoAssets.playbackHlsUrl, owned.lesson.videoUrl)
+            : null;
+      if (exactCondition) {
+        activeExactMatchedDuration =
+          (
+            await tx
+              .select({ durationSeconds: videoAssets.durationSeconds })
+              .from(videoAssets)
+              .where(and(exactCondition, eq(videoAssets.status, "READY"), gt(videoAssets.durationSeconds, 0)))
+              .orderBy(desc(videoAssets.updatedAt))
+              .limit(1)
+          )[0]?.durationSeconds ?? 0;
+      }
+      if (activeExactMatchedDuration > 0) {
+        readyAssetDuration = activeExactMatchedDuration;
+      } else if (owned.lesson.durationSeconds <= 0) {
+        readyAssetDuration =
+          (
             await tx
               .select({ durationSeconds: videoAssets.durationSeconds })
               .from(videoAssets)
@@ -126,9 +148,13 @@ export async function updateLessonProgress(input: {
               )
               .orderBy(desc(videoAssets.updatedAt))
               .limit(1)
-          )[0]?.durationSeconds ?? 0
-        : 0;
-    const targetDuration = owned.lesson.durationSeconds > 0 ? owned.lesson.durationSeconds : readyAssetDuration;
+          )[0]?.durationSeconds ?? 0;
+      }
+    }
+    const targetDuration =
+      owned.lesson.durationSeconds > 0
+        ? Math.max(owned.lesson.durationSeconds, activeExactMatchedDuration)
+        : readyAssetDuration;
 
     const normalizedIncoming: ProgressTelemetryEventInput[] = input.events?.length
       ? input.events

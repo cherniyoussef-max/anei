@@ -178,17 +178,61 @@ export async function signedPutUploadUrl(input: {
   };
 }
 
-/** Verifies that a private object key exists in configured S3-compatible storage. */
-export async function headPrivateObject(objectKey: string): Promise<boolean> {
+/** Reads private object existence, byte length, and content type from S3-compatible storage. */
+export async function headPrivateObjectMetadata(objectKey: string): Promise<{
+  exists: boolean;
+  contentLength: number;
+  contentType?: string;
+}> {
   assertPrivateObjectKey(objectKey);
   try {
-    await client().send(new HeadObjectCommand({ Bucket: env.STORAGE_BUCKET!, Key: objectKey }));
-    return true;
+    const res = await client().send(new HeadObjectCommand({ Bucket: env.STORAGE_BUCKET!, Key: objectKey }));
+    return {
+      exists: true,
+      contentLength: typeof res.ContentLength === "number" ? res.ContentLength : 0,
+      contentType: res.ContentType,
+    };
   } catch (err: unknown) {
     const status = (err as { $metadata?: { httpStatusCode?: number }; name?: string })?.$metadata?.httpStatusCode;
     const name = (err as { name?: string })?.name;
     if (status === 404 || name === "NoSuchKey" || name === "NotFound") {
-      return false;
+      return { exists: false, contentLength: 0 };
+    }
+    throw err;
+  }
+}
+
+/** Verifies that a private object key exists in configured S3-compatible storage. */
+export async function headPrivateObject(objectKey: string): Promise<boolean> {
+  const meta = await headPrivateObjectMetadata(objectKey);
+  return meta.exists;
+}
+
+/** Fetches an inclusive byte slice from a private S3-compatible object for server inspection. */
+export async function getPrivateObjectRange(
+  objectKey: string,
+  start: number,
+  end: number,
+): Promise<Uint8Array | null> {
+  assertPrivateObjectKey(objectKey);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start) {
+    throw new Error("INVALID_BYTE_RANGE");
+  }
+  try {
+    const res = await client().send(
+      new GetObjectCommand({
+        Bucket: env.STORAGE_BUCKET!,
+        Key: objectKey,
+        Range: `bytes=${start}-${end}`,
+      }),
+    );
+    if (!res.Body) return null;
+    return await res.Body.transformToByteArray();
+  } catch (err: unknown) {
+    const status = (err as { $metadata?: { httpStatusCode?: number }; name?: string })?.$metadata?.httpStatusCode;
+    const name = (err as { name?: string })?.name;
+    if (status === 404 || status === 416 || name === "NoSuchKey" || name === "NotFound") {
+      return null;
     }
     throw err;
   }

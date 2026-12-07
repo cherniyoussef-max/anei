@@ -7,6 +7,7 @@ import { auditLogs, courseModules, lessons } from "@/server/db/schema";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import { lessonMediaReferenceSchema, mediaProviderSchema, resolveMediaRef, InvalidLessonMediaError } from "@/server/services/lesson-media";
+import { findReadyVideoAssetInTx, linkLessonVideoAssetInTx } from "@/server/media/cloudflare-stream";
 
 const idSchema = z.string().uuid();
 const patchSchema = z.object({
@@ -64,6 +65,29 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const { position: nextPosition, ...rest } = parsed.data;
   const lesson = await db.transaction(async (tx) => {
+    const nextVideoUrl = parsed.data.videoUrl !== undefined ? parsed.data.videoUrl : existing.videoUrl;
+    const matchedAsset = await findReadyVideoAssetInTx(tx, {
+      adminId: session.user.id,
+      lessonId: existing.id,
+      mediaProvider: nextProvider,
+      videoUrl: nextVideoUrl,
+      mediaRef,
+    });
+    const resolvedDuration =
+      matchedAsset && matchedAsset.durationSeconds > 0
+        ? matchedAsset.durationSeconds
+        : rest.durationSeconds;
+    const patchValues = {
+      ...rest,
+      ...(resolvedDuration !== undefined ? { durationSeconds: resolvedDuration } : {}),
+      mediaProvider: nextProvider,
+      mediaRef,
+    };
+    const mediaReplaced =
+      nextProvider === "youtube" ||
+      (parsed.data.videoUrl !== undefined && parsed.data.videoUrl !== existing.videoUrl) ||
+      Boolean(matchedAsset);
+
     if (nextPosition !== undefined && nextPosition !== existing.position) {
       // Reordering swap — see the identical pattern and rationale in
       // /api/admin/modules/[id]/route.ts.
@@ -75,14 +99,21 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (occupant) {
         await tx.update(lessons).set({ position: TEMP_OFFSET + nextPosition }).where(eq(lessons.id, occupant.id));
       }
-      await tx.update(lessons).set({ ...rest, mediaProvider: nextProvider, mediaRef, position: nextPosition }).where(eq(lessons.id, id.data));
+      await tx.update(lessons).set({ ...patchValues, position: nextPosition }).where(eq(lessons.id, id.data));
       if (occupant) {
         await tx.update(lessons).set({ position: existing.position }).where(eq(lessons.id, occupant.id));
       }
-      const [updated] = await tx.select().from(lessons).where(eq(lessons.id, id.data));
-      return updated;
+    } else {
+      await tx.update(lessons).set(patchValues).where(eq(lessons.id, id.data));
     }
-    const [updated] = await tx.update(lessons).set({ ...rest, mediaProvider: nextProvider, mediaRef }).where(eq(lessons.id, id.data)).returning();
+
+    await linkLessonVideoAssetInTx(tx, {
+      lessonId: existing.id,
+      courseId: existing.courseId,
+      matchedAssetId: matchedAsset?.id ?? null,
+      unlinkPrevious: mediaReplaced,
+    });
+    const [updated] = await tx.select().from(lessons).where(eq(lessons.id, id.data));
     return updated;
   });
   await db.insert(auditLogs).values({

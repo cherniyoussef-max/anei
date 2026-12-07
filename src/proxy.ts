@@ -26,10 +26,15 @@ export function proxy(request: NextRequest) {
     connectSources.push("https://accounts.google.com");
     styleSources.push("https://accounts.google.com/gsi/style");
   }
+  const imgSources = ["'self'", "blob:", "data:", "https:"];
+  const mediaSources = ["'self'", "blob:", "https:"];
   if (process.env.STORAGE_PROVIDER === "s3-compatible") {
     try {
       if (process.env.STORAGE_ENDPOINT) {
-        connectSources.push(new URL(process.env.STORAGE_ENDPOINT).origin);
+        const storageOrigin = new URL(process.env.STORAGE_ENDPOINT).origin;
+        connectSources.push(storageOrigin);
+        imgSources.push(storageOrigin);
+        mediaSources.push(storageOrigin);
       } else if (process.env.STORAGE_BUCKET && process.env.STORAGE_REGION) {
         connectSources.push(`https://${process.env.STORAGE_BUCKET}.s3.${process.env.STORAGE_REGION}.amazonaws.com`);
       }
@@ -43,13 +48,19 @@ export function proxy(request: NextRequest) {
     styleSources.push("'unsafe-inline'");
   }
 
+  const hostname = request.nextUrl.hostname.toLowerCase();
+  const isLoopbackHttp =
+    request.nextUrl.protocol === "http:" &&
+    request.headers.get("x-forwarded-proto") !== "https" &&
+    (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]");
+
   const csp = [
     "default-src 'self'",
     `script-src ${scriptSources.join(" ")}`,
     `style-src ${styleSources.join(" ")}`,
     "style-src-attr 'unsafe-inline'",
-    "img-src 'self' blob: data: https:",
-    "media-src 'self' blob: https:",
+    `img-src ${imgSources.join(" ")}`,
+    `media-src ${mediaSources.join(" ")}`,
     "font-src 'self' data:",
     `connect-src ${connectSources.join(" ")}`,
     "object-src 'none'",
@@ -57,7 +68,7 @@ export function proxy(request: NextRequest) {
     "form-action 'self'",
     "frame-ancestors 'none'",
     `frame-src ${frameSources.join(" ")}`,
-    ...(isDev ? [] : ["upgrade-insecure-requests"]),
+    ...(isDev || isLoopbackHttp ? [] : ["upgrade-insecure-requests"]),
   ].join("; ");
 
   const requestHeaders = new Headers(request.headers);

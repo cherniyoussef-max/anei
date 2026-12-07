@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import { lessonMediaReferenceSchema, mediaProviderSchema, resolveMediaRef, InvalidLessonMediaError } from "@/server/services/lesson-media";
+import { findReadyVideoAssetInTx, linkLessonVideoAssetInTx } from "@/server/media/cloudflare-stream";
 
 const mediaReference = lessonMediaReferenceSchema;
 const schema = z.object({
@@ -46,7 +47,29 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error instanceof InvalidLessonMediaError ? error.message : "INVALID_MEDIA" }, { status: 400 });
   }
   try {
-    const [lesson] = await db.insert(lessons).values({ ...parsed.data, mediaRef }).returning();
+    const lesson = await db.transaction(async (tx) => {
+      const matchedAsset = await findReadyVideoAssetInTx(tx, {
+        adminId: session.user.id,
+        mediaProvider: parsed.data.mediaProvider,
+        videoUrl: parsed.data.videoUrl,
+        mediaRef,
+      });
+      const trustedDuration =
+        matchedAsset && matchedAsset.durationSeconds > 0
+          ? matchedAsset.durationSeconds
+          : parsed.data.durationSeconds;
+      const [created] = await tx
+        .insert(lessons)
+        .values({ ...parsed.data, mediaRef, durationSeconds: trustedDuration })
+        .returning();
+      await linkLessonVideoAssetInTx(tx, {
+        lessonId: created.id,
+        courseId: created.courseId,
+        matchedAssetId: matchedAsset?.id ?? null,
+        unlinkPrevious: false,
+      });
+      return created;
+    });
     await db.insert(auditLogs).values({ actorUserId: session.user.id, action: "lesson.create", entityType: "lesson", entityId: lesson.id, metadata: { courseId: lesson.courseId } });
     return NextResponse.json({ lesson }, { status: 201 });
   } catch {

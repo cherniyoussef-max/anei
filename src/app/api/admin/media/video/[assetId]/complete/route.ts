@@ -46,12 +46,19 @@ export async function POST(
   try {
     const result = await completeR2VideoUpload({
       assetId,
+      adminId: session.user.id,
       durationSeconds: parsed.data.durationSeconds,
     });
     return NextResponse.json(result, { status: 200, headers: noStore });
   } catch (error) {
     if (error instanceof MediaProviderError) {
-      const status = error.message === "ASSET_NOT_FOUND" ? 404 : 400;
+      const status = error.message === "FORBIDDEN"
+        ? 403
+        : error.message === "ASSET_NOT_FOUND" || error.message === "R2_OBJECT_NOT_FOUND"
+        ? 404
+        : error.message === "UPLOAD_SIZE_MISMATCH"
+        ? 409
+        : 400;
       return NextResponse.json({ error: error.message }, { status, headers: noStore });
     }
     logger.error("r2_video_complete.failed", { assetId, error: String(error) });

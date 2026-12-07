@@ -975,11 +975,13 @@
 .lesson-recall-deck { display:grid; gap:.85rem }
 .lesson-recall-progress-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem }
 .lesson-recall-step { font-size:.82rem; font-weight:700; color:#425670; font-variant-numeric:tabular-nums }
-.lesson-recall-dots { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem }
-.lesson-recall-dot { inline-size:10px; block-size:10px; border-radius:999px; border:1px solid #C9D2DF; background:#F1F4F8; cursor:pointer; padding:0; transition:transform .15s ease, background .15s ease, border-color .15s ease }
-.lesson-recall-dot.is-active { inline-size:22px; background:#2559D6; border-color:#2559D6 }
-.lesson-recall-dot.is-understood { background:#14765A; border-color:#14765A }
-.lesson-recall-dot.is-review { background:#B45309; border-color:#B45309 }
+.lesson-recall-dots { display:flex; flex-wrap:wrap; align-items:center; gap:.15rem }
+.lesson-recall-dot { position:relative; inline-size:28px; block-size:28px; border-radius:999px; border:0; background:transparent; cursor:pointer; padding:0; display:inline-grid; place-items:center; transition:inline-size .15s ease }
+.lesson-recall-dot::after { content:""; inline-size:10px; block-size:10px; border-radius:999px; border:1px solid #C9D2DF; background:#F1F4F8; transition:inline-size .15s ease, background .15s ease, border-color .15s ease }
+.lesson-recall-dot.is-active { inline-size:32px }
+.lesson-recall-dot.is-active::after { inline-size:22px; background:#2559D6; border-color:#2559D6 }
+.lesson-recall-dot.is-understood::after { background:#14765A; border-color:#14765A }
+.lesson-recall-dot.is-review::after { background:#B45309; border-color:#B45309 }
 .lesson-recall-dot:focus-visible { outline:2px solid #2559D6; outline-offset:2px }
 
 .lesson-recall-stage { perspective:1200px }

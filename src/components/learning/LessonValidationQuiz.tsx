@@ -188,6 +188,12 @@ export function LessonValidationQuiz({
             {result.passed && (nextLessonHref || assessmentHref) && (
               <Link
                 href={(nextLessonHref || assessmentHref)!}
+                title={nextLessonHref ? nextLessonTitle : undefined}
+                aria-label={
+                  nextLessonHref && nextLessonTitle
+                    ? `${isAr ? "الدرس التالي" : en ? "Next lesson" : "Leçon suivante"}: ${nextLessonTitle}`
+                    : undefined
+                }
                 className="min-h-11 px-4 py-2 rounded-lg bg-[#2559D6] hover:bg-[#1745B8] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
                 <span>

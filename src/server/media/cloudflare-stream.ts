@@ -1,11 +1,12 @@
 import "server-only";
 import crypto from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, or } from "drizzle-orm";
 import { db } from "@/server/db";
 import { lessons, videoAssets, type VideoAssetRow } from "@/server/db/schema";
 import { env, cloudflareStreamConfigured } from "@/server/env";
 import { logger } from "@/server/security/logger";
-import { headPrivateObject, signedMediaUrl, signedPutUploadUrl } from "@/server/storage";
+import { getPrivateObjectRange, headPrivateObjectMetadata, signedMediaUrl, signedPutUploadUrl } from "@/server/storage";
+import { parseMp4DurationSeconds } from "@/server/media/mp4-duration";
 
 export class MediaConfigurationError extends Error {}
 export class MediaProviderError extends Error {}
@@ -210,65 +211,194 @@ export async function createDirectUploadSession(
 }
 
 /**
- * Verifies a direct-to-R2 video upload exists in object storage, marks the
- * video_assets row READY, and attaches the private objectKey to its lesson.
+ * Verifies a direct-to-R2 video upload exists in object storage with matching size,
+ * extracts trusted container duration when present, marks the video_assets row READY
+ * idempotently, and attaches the private objectKey to its lesson.
  */
 export async function completeR2VideoUpload(input: {
   assetId: string;
+  adminId?: string;
   durationSeconds?: number;
 }) {
-  const [asset] = await db
+  const [initialAsset] = await db
     .select()
     .from(videoAssets)
     .where(and(eq(videoAssets.id, input.assetId), eq(videoAssets.provider, "CLOUDFLARE_R2")))
     .limit(1);
 
-  if (!asset || !asset.playbackHlsUrl) {
+  if (!initialAsset || !initialAsset.playbackHlsUrl) {
     throw new MediaProviderError("ASSET_NOT_FOUND");
   }
-
-  const objectKey = asset.playbackHlsUrl;
-  const exists = await headPrivateObject(objectKey);
-  if (!exists) {
-    throw new MediaProviderError("R2_OBJECT_NOT_FOUND");
+  if (initialAsset.uploadedByAdminId && input.adminId && initialAsset.uploadedByAdminId !== input.adminId) {
+    throw new MediaProviderError("FORBIDDEN");
   }
 
-  const finalDuration = Math.max(
-    0,
-    Math.round(input.durationSeconds ?? asset.durationSeconds ?? 0),
-  );
+  const objectKey = initialAsset.playbackHlsUrl;
+  const meta = await headPrivateObjectMetadata(objectKey);
+  if (!meta.exists) {
+    throw new MediaProviderError("R2_OBJECT_NOT_FOUND");
+  }
+  if (meta.contentLength <= 0 || (initialAsset.fileSizeBytes > 0 && meta.contentLength !== initialAsset.fileSizeBytes)) {
+    throw new MediaProviderError("UPLOAD_SIZE_MISMATCH");
+  }
 
-  await db.transaction(async (tx) => {
+  // Inspect MP4 container (`moov` -> `mvhd`) when not already finalized so duration
+  // comes from the stored media rather than trusting an arbitrary client claim.
+  let containerDuration: number | null = null;
+  if (initialAsset.status !== "READY") {
+    const headEnd = Math.min(meta.contentLength - 1, 65_535);
+    const headBytes = await getPrivateObjectRange(objectKey, 0, headEnd).catch(() => null);
+    if (headBytes) {
+      containerDuration = parseMp4DurationSeconds(headBytes);
+    }
+    if (containerDuration === null && meta.contentLength > 65_536) {
+      const tailStart = Math.max(0, meta.contentLength - 262_144);
+      const tailBytes = await getPrivateObjectRange(objectKey, tailStart, meta.contentLength - 1).catch(() => null);
+      if (tailBytes) {
+        containerDuration = parseMp4DurationSeconds(tailBytes);
+      }
+    }
+  }
+
+  const txResult = await db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select()
+      .from(videoAssets)
+      .where(and(eq(videoAssets.id, input.assetId), eq(videoAssets.provider, "CLOUDFLARE_R2")))
+      .limit(1)
+      .for("update");
+
+    if (!locked || !locked.playbackHlsUrl) {
+      throw new MediaProviderError("ASSET_NOT_FOUND");
+    }
+
+    if (locked.status === "READY") {
+      return {
+        durationSeconds: locked.durationSeconds,
+        uid: locked.cloudflareUid,
+        idempotentReplay: true,
+      };
+    }
+
+    const fallbackDuration = Math.max(
+      0,
+      Math.round(input.durationSeconds ?? locked.durationSeconds ?? 0),
+    );
+    const finalDuration = containerDuration !== null && containerDuration > 0
+      ? containerDuration
+      : fallbackDuration;
+
     await tx
       .update(videoAssets)
       .set({
         status: "READY",
         encodingProgressPercent: 100,
         durationSeconds: finalDuration,
+        fileSizeBytes: meta.contentLength,
         updatedAt: new Date(),
       })
-      .where(eq(videoAssets.id, asset.id));
+      .where(eq(videoAssets.id, locked.id));
 
-    if (asset.lessonId) {
+    if (locked.lessonId) {
+      await tx
+        .update(videoAssets)
+        .set({ lessonId: null, updatedAt: new Date() })
+        .where(and(eq(videoAssets.lessonId, locked.lessonId), ne(videoAssets.id, locked.id)));
+
       await tx
         .update(lessons)
         .set({
           mediaProvider: "internal",
           videoUrl: objectKey,
-          mediaRef: asset.cloudflareUid,
-          ...(finalDuration > 0 ? { durationSeconds: finalDuration } : {}),
+          mediaRef: locked.cloudflareUid,
+          durationSeconds: finalDuration,
         })
-        .where(eq(lessons.id, asset.lessonId));
+        .where(eq(lessons.id, locked.lessonId));
     }
+
+    return {
+      durationSeconds: finalDuration,
+      uid: locked.cloudflareUid,
+      idempotentReplay: false,
+    };
   });
 
   const previewUrl = await signedMediaUrl(objectKey).catch(() => null);
   return {
     objectKey,
-    uid: asset.cloudflareUid,
-    durationSeconds: finalDuration,
+    uid: txResult.uid,
+    durationSeconds: txResult.durationSeconds,
     previewUrl,
+    ...(txResult.idempotentReplay ? { idempotentReplay: true } : {}),
   };
+}
+
+type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function findReadyVideoAssetInTx(
+  tx: DbTransaction,
+  input: {
+    adminId: string;
+    lessonId?: string | null;
+    mediaProvider: string;
+    videoUrl?: string | null;
+    mediaRef?: string | null;
+  },
+): Promise<VideoAssetRow | null> {
+  const mediaMatch =
+    input.mediaProvider === "cloudflare_stream" && input.mediaRef
+      ? eq(videoAssets.cloudflareUid, input.mediaRef)
+      : input.mediaProvider === "internal" && input.videoUrl
+        ? eq(videoAssets.playbackHlsUrl, input.videoUrl)
+        : null;
+  if (!mediaMatch) return null;
+
+  const lessonOwnership = input.lessonId
+    ? or(isNull(videoAssets.lessonId), eq(videoAssets.lessonId, input.lessonId))
+    : isNull(videoAssets.lessonId);
+
+  const [asset] = await tx
+    .select()
+    .from(videoAssets)
+    .where(
+      and(
+        mediaMatch,
+        eq(videoAssets.status, "READY"),
+        or(isNull(videoAssets.uploadedByAdminId), eq(videoAssets.uploadedByAdminId, input.adminId)),
+        lessonOwnership,
+      ),
+    )
+    .orderBy(desc(videoAssets.updatedAt))
+    .limit(1);
+
+  return asset ?? null;
+}
+
+export async function linkLessonVideoAssetInTx(
+  tx: DbTransaction,
+  input: {
+    lessonId: string;
+    courseId: string;
+    matchedAssetId: string | null;
+    unlinkPrevious: boolean;
+  },
+) {
+  if (input.unlinkPrevious) {
+    await tx
+      .update(videoAssets)
+      .set({ lessonId: null, updatedAt: new Date() })
+      .where(
+        input.matchedAssetId
+          ? and(eq(videoAssets.lessonId, input.lessonId), ne(videoAssets.id, input.matchedAssetId))
+          : eq(videoAssets.lessonId, input.lessonId),
+      );
+  }
+  if (input.matchedAssetId) {
+    await tx
+      .update(videoAssets)
+      .set({ lessonId: input.lessonId, courseId: input.courseId, updatedAt: new Date() })
+      .where(eq(videoAssets.id, input.matchedAssetId));
+  }
 }
 
 /**
