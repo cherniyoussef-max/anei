@@ -47,20 +47,43 @@ export function StreamLessonPlayer({
   const [activeResolution, setActiveResolution] = useState<number | null>(null);
   const [saveError, setSaveError] = useState(false);
 
-  const trackProgress = useCallback(async (progressPromise: Promise<ServerProgressSnapshot> | null) => {
+  const applyServerSnapshot = useCallback((result: ServerProgressSnapshot) => {
+    savedPosition.current = Math.floor(result.acceptedBudgetMs / 1000);
+    if (result.lessonCompleted && !complete.current) {
+      complete.current = true;
+      router.refresh();
+    } else {
+      complete.current = result.lessonCompleted;
+    }
+  }, [router]);
+
+  useEffect(() => {
+    const sync = telemetry.current;
+    sync.revive();
+    sync.setUpdateListener((state) => {
+      setSaveError(state.error);
+      if (state.snapshot) {
+        applyServerSnapshot(state.snapshot);
+      }
+    });
+    return () => {
+      sync.setUpdateListener(undefined);
+      sync.dispose();
+    };
+  }, [applyServerSnapshot]);
+
+  const trackProgress = useCallback(async (progressPromise: Promise<ServerProgressSnapshot | null> | null) => {
     if (!progressPromise) return null;
     try {
       const result = await progressPromise;
-      savedPosition.current = result.watchedSeconds;
-      complete.current = result.lessonCompleted;
-      setSaveError(false);
-      if (result.lessonCompleted) router.refresh();
+      if (result) {
+        applyServerSnapshot(result);
+      }
       return result;
     } catch {
-      setSaveError(true);
       return null;
     }
-  }, [router]);
+  }, [applyServerSnapshot]);
 
   useEffect(() => {
     const controller = new AbortController();

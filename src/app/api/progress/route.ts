@@ -8,9 +8,10 @@ import { readLimitedJson } from "@/server/security/request-body";
 
 const playbackEventSchema = z.enum(["play", "heartbeat", "pause", "seek", "ended", "complete"]);
 
-const schema = z
+const singleTelemetrySchema = z
   .object({
     lessonId: z.string().uuid(),
+    eventId: z.string().trim().min(1).max(128).optional(),
     watchedSeconds: z.number().int().nonnegative().max(24 * 60 * 60).optional(),
     positionSeconds: z.number().int().nonnegative().max(24 * 60 * 60).optional(),
     playbackDeltaSeconds: z.number().nonnegative().max(300).optional(),
@@ -20,6 +21,24 @@ const schema = z
   .refine((data) => data.positionSeconds !== undefined || data.watchedSeconds !== undefined, {
     message: "POSITION_OR_WATCHED_REQUIRED",
   });
+
+const batchTelemetrySchema = z.object({
+  lessonId: z.string().uuid(),
+  events: z
+    .array(
+      z.object({
+        eventId: z.string().trim().min(1).max(128),
+        positionSeconds: z.number().int().nonnegative().max(24 * 60 * 60),
+        playbackDeltaSeconds: z.number().nonnegative().max(300),
+        event: playbackEventSchema,
+        completed: z.boolean().optional(),
+      }),
+    )
+    .min(1)
+    .max(50),
+});
+
+const schema = z.union([batchTelemetrySchema, singleTelemetrySchema]);
 
 export async function PUT(request: Request) {
   if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });

@@ -341,11 +341,308 @@ test("progress telemetry: frequency-invariant cumulative budget, short videos, p
         { reason: "LESSON_COMPLETE", cnt: 6 },
       ]);
     } finally {
+      await client.query(`delete from lesson_progress_events where enrollment_id = $1`, [enrollmentId]);
       await client.query(`delete from points_ledger where user_id = $1`, [userId]);
       await client.query(`delete from certificates where user_id = $1`, [userId]);
       await client.query(`delete from lesson_progress where enrollment_id = $1`, [enrollmentId]);
       await client.query(`delete from enrollments where id = $1`, [enrollmentId]);
       await client.query(`delete from video_assets where course_id = $1`, [courseId]);
+      await client.query(`delete from courses where id = $1`, [courseId]);
+      await client.query(`delete from "user" where id = $1`, [userId]);
+    }
+  });
+});
+
+test("progress telemetry: server retries are idempotent by eventId even after lost response on commit or batch catch-up", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    const { updateLessonProgress } = await import("@/server/services/progress");
+
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const userId = crypto.randomUUID();
+    const courseId = crypto.randomUUID();
+    const lessonId = crypto.randomUUID();
+    const enrollmentId = crypto.randomUUID();
+
+    await client.query(
+      `insert into "user" (id, name, email, email_verified, role, profile_type, locale, created_at, updated_at)
+       values ($1, 'Idempotency QA', $2, true, 'USER', 'learner', 'fr', now(), now())`,
+      [userId, `progress-idem-${suffix}@example.test`],
+    );
+    await client.query(
+      `insert into courses (id, slug, title_fr, title_ar, summary_fr, summary_ar, description_fr, description_ar, category, level, mode, trainer_name, duration_minutes, objectives, published, price_millimes, created_at, updated_at)
+       values ($1, $2, 'Cours Idem', 'دورة', 'Resume', 'ملخص', 'Desc FR', 'Desc AR', 'inclusion', 'beginner', 'online', 'Formateur', 5, '{"fr":[],"ar":[]}'::jsonb, true, 0, now(), now())`,
+      [courseId, `progress-idem-${suffix}`],
+    );
+    await client.query(
+      `insert into lessons (id, course_id, position, title_fr, title_ar, duration_seconds, video_url, media_provider, preview, created_at)
+       values ($1, $2, 1, 'Vidéo 5s', 'فيديو 5', 5, '/demo/inclusion-intro.mp4', 'internal', false, now())`,
+      [lessonId, courseId],
+    );
+    await client.query(
+      `insert into enrollments (id, user_id, course_id, status, progress_percent, enrolled_at)
+       values ($1, $2, $3, 'active', 0, now())`,
+      [enrollmentId, userId, courseId],
+    );
+
+    try {
+      const playEventId = crypto.randomUUID();
+      await updateLessonProgress({
+        userId,
+        lessonId,
+        eventId: playEventId,
+        positionSeconds: 0,
+        playbackDeltaSeconds: 0,
+        event: "play",
+      });
+
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '2500 milliseconds'
+         where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, lessonId],
+      );
+
+      // Pause commits 2000ms, response lost by caller -> exact same payload retried twice with playbackDeltaSeconds=2
+      const pauseEventId = crypto.randomUUID();
+      const firstPauseCommit = await updateLessonProgress({
+        userId,
+        lessonId,
+        eventId: pauseEventId,
+        positionSeconds: 2,
+        playbackDeltaSeconds: 2,
+        event: "pause",
+      });
+      assert.equal(firstPauseCommit.acceptedBudgetMs, 2000);
+      assert.equal(firstPauseCommit.watchedSeconds, 2);
+      assert.equal(firstPauseCommit.lessonCompleted, false);
+
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '30 seconds'
+         where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, lessonId],
+      );
+
+      const retriedPause1 = await updateLessonProgress({
+        userId,
+        lessonId,
+        eventId: pauseEventId,
+        positionSeconds: 2,
+        playbackDeltaSeconds: 2,
+        event: "pause",
+      });
+      const retriedPause2 = await updateLessonProgress({
+        userId,
+        lessonId,
+        eventId: pauseEventId,
+        positionSeconds: 2,
+        playbackDeltaSeconds: 2,
+        event: "pause",
+      });
+      assert.equal(retriedPause1.idempotentReplay, true);
+      assert.equal(retriedPause2.idempotentReplay, true);
+      assert.equal(retriedPause2.acceptedBudgetMs, 2000, "Retried pause interval must be credited exactly once");
+      assert.equal(retriedPause2.lessonCompleted, false);
+
+      // Resume -> Natural end delivered via batch catch-up after temporary outage -> completes cleanly once
+      const resumePlayId = crypto.randomUUID();
+      const endedEventId = crypto.randomUUID();
+      const catchUp = await updateLessonProgress({
+        userId,
+        lessonId,
+        events: [
+          { eventId: pauseEventId, positionSeconds: 2, playbackDeltaSeconds: 2, event: "pause" },
+          { eventId: resumePlayId, positionSeconds: 2, playbackDeltaSeconds: 0, event: "play" },
+          { eventId: endedEventId, positionSeconds: 5, playbackDeltaSeconds: 3, event: "ended", completed: true },
+        ],
+      });
+      assert.equal(catchUp.acceptedBudgetMs, 5000);
+      assert.equal(catchUp.watchedSeconds, 5);
+      assert.equal(catchUp.lessonCompleted, true);
+      assert.equal(catchUp.courseCompleted, true);
+      assert.match(catchUp.certificateCode ?? "", /^ANEI-/);
+
+      const endedReplay = await updateLessonProgress({
+        userId,
+        lessonId,
+        eventId: endedEventId,
+        positionSeconds: 5,
+        playbackDeltaSeconds: 3,
+        event: "ended",
+        completed: true,
+      });
+      assert.equal(endedReplay.idempotentReplay, true);
+      assert.equal(endedReplay.acceptedBudgetMs, 5000);
+
+      const { rows: points } = await client.query<{ reason: string; cnt: number }>(
+        `select reason, count(*)::int as cnt from points_ledger where user_id = $1 group by reason order by reason`,
+        [userId],
+      );
+      assert.deepEqual(points, [
+        { reason: "COURSE_COMPLETE", cnt: 1 },
+        { reason: "LESSON_COMPLETE", cnt: 1 },
+      ]);
+      const { rows: [evtCount] } = await client.query<{ cnt: number }>(
+        `select count(*)::int as cnt from lesson_progress_events where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, lessonId],
+      );
+      assert.equal(evtCount.cnt, 4);
+    } finally {
+      await client.query(`delete from lesson_progress_events where enrollment_id = $1`, [enrollmentId]);
+      await client.query(`delete from points_ledger where user_id = $1`, [userId]);
+      await client.query(`delete from certificates where user_id = $1`, [userId]);
+      await client.query(`delete from lesson_progress where enrollment_id = $1`, [enrollmentId]);
+      await client.query(`delete from enrollments where id = $1`, [enrollmentId]);
+      await client.query(`delete from courses where id = $1`, [courseId]);
+      await client.query(`delete from "user" where id = $1`, [userId]);
+    }
+  });
+});
+
+test("migration 0068 + 0069: preserves resume positions and existing completions without converting historical positions into points or certificates", { skip: !url }, async () => {
+  const { readFile } = await import("node:fs/promises");
+  const path = await import("node:path");
+
+  await withClient(async (client) => {
+    const { updateLessonProgress } = await import("@/server/services/progress");
+
+    const schemaName = `test_mig_0068_${crypto.randomUUID().slice(0, 8)}`;
+    const migration0068 = await readFile(path.resolve("drizzle/0068_lesson_progress_playback_telemetry.sql"), "utf8");
+    const migration0069 = await readFile(path.resolve("drizzle/0069_lesson_progress_event_idempotency.sql"), "utf8");
+
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const userId = crypto.randomUUID();
+    const courseId = crypto.randomUUID();
+    const incompleteLessonId = crypto.randomUUID();
+    const completedLessonId = crypto.randomUUID();
+    const enrollmentId = crypto.randomUUID();
+
+    await client.query(`create schema "${schemaName}"`);
+    try {
+      await client.query(`set search_path to "${schemaName}", public`);
+      await client.query(`
+        create table "lesson_progress" (
+          "id" text primary key,
+          "enrollment_id" text not null,
+          "lesson_id" text not null,
+          "watched_seconds" integer not null default 0,
+          "completed" boolean not null default false,
+          "updated_at" timestamp with time zone not null default now()
+        )
+      `);
+      await client.query(
+        `insert into "lesson_progress" ("id", "enrollment_id", "lesson_id", "watched_seconds", "completed")
+         values
+           ('row-incomplete', $1, $2, 230, false),
+           ('row-completed', $1, $3, 180, true)`,
+        [enrollmentId, incompleteLessonId, completedLessonId],
+      );
+
+      await client.query(migration0068);
+      await client.query(migration0069);
+
+      const { rows: migratedRows } = await client.query<{
+        id: string;
+        watched_seconds: number;
+        resume_seconds: number;
+        watched_budget_ms: number;
+        playback_active: boolean;
+        completed: boolean;
+      }>(`select id, watched_seconds, resume_seconds, watched_budget_ms, playback_active, completed from "lesson_progress" order by id`);
+
+      assert.deepEqual(migratedRows, [
+        {
+          id: "row-completed",
+          watched_seconds: 180,
+          resume_seconds: 180,
+          watched_budget_ms: 180_000,
+          playback_active: false,
+          completed: true,
+        },
+        {
+          id: "row-incomplete",
+          watched_seconds: 230,
+          resume_seconds: 230,
+          watched_budget_ms: 0,
+          playback_active: false,
+          completed: false,
+        },
+      ]);
+    } finally {
+      await client.query(`set search_path to public`);
+      await client.query(`drop schema if exists "${schemaName}" cascade`);
+    }
+
+    await client.query(
+      `insert into "user" (id, name, email, email_verified, role, profile_type, locale, created_at, updated_at)
+       values ($1, 'Migration 0068 QA', $2, true, 'USER', 'learner', 'fr', now(), now())`,
+      [userId, `mig-0068-${suffix}@example.test`],
+    );
+    await client.query(
+      `insert into courses (id, slug, title_fr, title_ar, summary_fr, summary_ar, description_fr, description_ar, category, level, mode, trainer_name, duration_minutes, objectives, published, price_millimes, created_at, updated_at)
+       values ($1, $2, 'Cours Mig 0068', 'دورة', 'Resume', 'ملخص', 'Desc FR', 'Desc AR', 'inclusion', 'beginner', 'online', 'Formateur', 15, '{"fr":[],"ar":[]}'::jsonb, true, 0, now(), now())`,
+      [courseId, `mig-0068-${suffix}`],
+    );
+    await client.query(
+      `insert into lessons (id, course_id, position, title_fr, title_ar, duration_seconds, video_url, media_provider, preview, created_at)
+       values
+         ($1, $3, 1, 'Leçon incomplète historique', 'ناقص', 240, '/demo/inclusion-intro.mp4', 'internal', false, now()),
+         ($2, $3, 2, 'Leçon complétée historique', 'مكتمل', 180, '/demo/inclusion-intro.mp4', 'internal', false, now())`,
+      [incompleteLessonId, completedLessonId, courseId],
+    );
+    await client.query(
+      `insert into enrollments (id, user_id, course_id, status, progress_percent, enrolled_at)
+       values ($1, $2, $3, 'active', 50, now() - interval '7 days')`,
+      [enrollmentId, userId, courseId],
+    );
+    await client.query(
+      `insert into lesson_progress (id, enrollment_id, lesson_id, watched_seconds, resume_seconds, watched_budget_ms, playback_active, last_telemetry_at, completed, updated_at)
+       values
+         ($1, $3, $4, 230, 230, 0, false, null, false, now() - interval '7 days'),
+         ($2, $3, $5, 180, 180, 180000, false, null, true, now() - interval '7 days')`,
+      [crypto.randomUUID(), crypto.randomUUID(), enrollmentId, incompleteLessonId, completedLessonId],
+    );
+
+    try {
+      await updateLessonProgress({ userId, lessonId: incompleteLessonId, positionSeconds: 230, playbackDeltaSeconds: 0, event: "play" });
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '1 second' where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, incompleteLessonId],
+      );
+      const afterMinimalEnd = await updateLessonProgress({
+        userId,
+        lessonId: incompleteLessonId,
+        positionSeconds: 240,
+        playbackDeltaSeconds: 1,
+        event: "ended",
+        completed: true,
+      });
+      assert.equal(afterMinimalEnd.lessonCompleted, false, "Historical position 230 + 1s watch must NOT auto-complete 240s video");
+      assert.equal(afterMinimalEnd.acceptedBudgetMs, 1000);
+      assert.equal(afterMinimalEnd.courseCompleted, false);
+      assert.equal(afterMinimalEnd.certificateCode, null);
+
+      const existingDone = await updateLessonProgress({
+        userId,
+        lessonId: completedLessonId,
+        positionSeconds: 180,
+        playbackDeltaSeconds: 0,
+        event: "ended",
+        completed: true,
+      });
+      assert.equal(existingDone.lessonCompleted, true);
+      assert.equal(existingDone.resumeSeconds, 180);
+      assert.equal(existingDone.courseCompleted, false);
+      assert.equal(existingDone.certificateCode, null);
+
+      const { rows: pts } = await client.query(`select * from points_ledger where user_id = $1`, [userId]);
+      const { rows: certs } = await client.query(`select * from certificates where user_id = $1`, [userId]);
+      assert.equal(pts.length, 0, "Historical progress alone must never grant new points");
+      assert.equal(certs.length, 0, "Historical progress alone must never mint a certificate");
+    } finally {
+      await client.query(`delete from lesson_progress_events where enrollment_id = $1`, [enrollmentId]);
+      await client.query(`delete from points_ledger where user_id = $1`, [userId]);
+      await client.query(`delete from certificates where user_id = $1`, [userId]);
+      await client.query(`delete from lesson_progress where enrollment_id = $1`, [enrollmentId]);
+      await client.query(`delete from enrollments where id = $1`, [enrollmentId]);
       await client.query(`delete from courses where id = $1`, [courseId]);
       await client.query(`delete from "user" where id = $1`, [userId]);
     }

@@ -543,6 +543,38 @@ export const lessonProgress = pgTable(
   ],
 );
 
+export const lessonProgressEvents = pgTable(
+  "lesson_progress_events",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    enrollmentId: text("enrollment_id")
+      .notNull()
+      .references(() => enrollments.id, { onDelete: "cascade" }),
+    lessonId: text("lesson_id")
+      .notNull()
+      .references(() => lessons.id, { onDelete: "cascade" }),
+    eventId: text("event_id").notNull(),
+    eventType: text("event_type").notNull(),
+    positionSeconds: integer("position_seconds").notNull().default(0),
+    playbackDeltaMs: integer("playback_delta_ms").notNull().default(0),
+    responseSnapshot: jsonb("response_snapshot").$type<{
+      percent: number;
+      lessonCompleted: boolean;
+      courseCompleted: boolean;
+      certificateCode: string | null;
+      watchedSeconds: number;
+      resumeSeconds: number;
+      acceptedBudgetMs: number;
+      playbackActive: boolean;
+    }>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    uniqueIndex("lesson_progress_events_unique").on(table.enrollmentId, table.lessonId, table.eventId),
+    index("lesson_progress_events_lookup_idx").on(table.enrollmentId, table.lessonId, table.createdAt),
+  ],
+);
+
 export const videoCheckpoint = pgTable(
   "video_checkpoint",
   {

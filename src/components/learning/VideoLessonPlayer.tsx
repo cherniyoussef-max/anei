@@ -90,6 +90,8 @@ export function VideoLessonPlayer({
   const en = locale === "en";
 
   const [completed, setCompleted] = useState(initiallyCompleted);
+  const completedRef = useRef(initiallyCompleted);
+  const courseCelebratedRef = useRef(false);
   const [acceptedWatchedSeconds, setAcceptedWatchedSeconds] = useState(initialWatchedSeconds ?? 0);
   const [saving, setSaving] = useState(false);
   const [showChaptersMenu, setShowChaptersMenu] = useState(false);
@@ -119,32 +121,54 @@ export function VideoLessonPlayer({
 
   const currentRate = controls.rate;
 
-  // Apply server-confirmed progress state (never trust client guesses for completion)
-  const applyProgressRequest = useCallback(
-    async (request: Promise<ServerProgressSnapshot> | null): Promise<ServerProgressSnapshot | null> => {
-      if (!request) return null;
-      setSaving(true);
-      try {
-        const result = await request;
-        setProgressError(false);
-        setAcceptedWatchedSeconds(result.watchedSeconds);
-        if (result.lessonCompleted) {
-          setCompleted(true);
-          router.refresh();
-        }
-        if (result.courseCompleted) {
-          setCourseComplete({ certificateCode: result.certificateCode ?? null });
-          confetti({ particleCount: 200, spread: 100, origin: { y: 0.5 } });
-        }
-        return result;
-      } catch {
-        setProgressError(true);
-        return null;
-      } finally {
-        setSaving(false);
+  const applyServerSnapshot = useCallback(
+    (result: ServerProgressSnapshot) => {
+      setAcceptedWatchedSeconds(Math.floor(result.acceptedBudgetMs / 1000));
+      if (result.lessonCompleted && !completedRef.current) {
+        completedRef.current = true;
+        setCompleted(true);
+        router.refresh();
+      }
+      if (result.courseCompleted && !courseCelebratedRef.current) {
+        courseCelebratedRef.current = true;
+        setCourseComplete({ certificateCode: result.certificateCode ?? null });
+        confetti({ particleCount: 200, spread: 100, origin: { y: 0.5 } });
       }
     },
     [router]
+  );
+
+  useEffect(() => {
+    const sync = telemetry.current;
+    sync.revive();
+    sync.setUpdateListener((state) => {
+      setSaving(state.saving);
+      setProgressError(state.error);
+      if (state.snapshot) {
+        applyServerSnapshot(state.snapshot);
+      }
+    });
+    return () => {
+      sync.setUpdateListener(undefined);
+      sync.dispose();
+    };
+  }, [applyServerSnapshot]);
+
+  // Apply server-confirmed progress state (retaining failed saves for automatic retry)
+  const applyProgressRequest = useCallback(
+    async (request: Promise<ServerProgressSnapshot | null> | null): Promise<ServerProgressSnapshot | null> => {
+      if (!request) return null;
+      try {
+        const result = await request;
+        if (result) {
+          applyServerSnapshot(result);
+        }
+        return result;
+      } catch {
+        return null;
+      }
+    },
+    [applyServerSnapshot]
   );
 
   const togglePlay = useCallback(() => {

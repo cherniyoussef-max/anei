@@ -1,13 +1,44 @@
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/server/db";
-import { certificates, courses, enrollments, learningAssessment, learningAttempt, lessonProgress, lessons, videoAssets } from "@/server/db/schema";
+import {
+  certificates,
+  courses,
+  enrollments,
+  learningAssessment,
+  learningAttempt,
+  lessonProgress,
+  lessonProgressEvents,
+  lessons,
+  videoAssets,
+} from "@/server/db/schema";
 import { checkAndGrantAvsCertification } from "@/server/services/avs-certification-engine";
 import { grantPoints, POINT_VALUES } from "@/server/services/points";
 
 export type ProgressPlaybackEvent = "play" | "heartbeat" | "pause" | "seek" | "ended" | "complete";
 
+export type ProgressTelemetryEventInput = {
+  eventId?: string;
+  positionSeconds: number;
+  playbackDeltaSeconds?: number;
+  event: ProgressPlaybackEvent;
+  completed?: boolean;
+};
+
+export type ProgressUpdateResponse = {
+  percent: number;
+  lessonCompleted: boolean;
+  courseCompleted: boolean;
+  certificateCode: string | null;
+  watchedSeconds: number;
+  resumeSeconds: number;
+  acceptedBudgetMs: number;
+  playbackActive: boolean;
+  idempotentReplay?: boolean;
+};
+
 export const PLAYBACK_RATE_MULTIPLIER = 2.1;
 export const MAX_HEARTBEAT_GAP_MS = 45_000;
+export const MAX_OUTAGE_PLAY_CATCHUP_MS = 15_000;
 export const UNTIMED_VIDEO_MIN_WATCH_SECONDS = 30;
 
 /**
@@ -15,22 +46,32 @@ export const UNTIMED_VIDEO_MIN_WATCH_SECONDS = 30;
  * derived server-side from a frequency-invariant cumulative millisecond playback
  * budget (`Math.floor(dtMs * PLAYBACK_RATE_MULTIPLIER)`) plus trusted media
  * duration (`lessons.durationSeconds` or `video_assets.durationSeconds`).
+ * Retried payloads sharing the same `eventId` are deduplicated in PostgreSQL via
+ * `lesson_progress_events` so lost responses never double-credit watch time.
  */
 export async function updateLessonProgress(input: {
   userId: string;
   lessonId: string;
+  eventId?: string;
   watchedSeconds?: number;
   positionSeconds?: number;
   playbackDeltaSeconds?: number;
   event?: ProgressPlaybackEvent;
   completed?: boolean;
-}) {
+  events?: ProgressTelemetryEventInput[];
+}): Promise<ProgressUpdateResponse> {
   const result = await db.transaction(async (tx) => {
     const [owned] = await tx
       .select({ enrollment: enrollments, lesson: lessons })
       .from(lessons)
       .innerJoin(enrollments, eq(enrollments.courseId, lessons.courseId))
-      .where(and(eq(lessons.id, input.lessonId), eq(enrollments.userId, input.userId), eq(enrollments.status, "active")))
+      .where(
+        and(
+          eq(lessons.id, input.lessonId),
+          eq(enrollments.userId, input.userId),
+          inArray(enrollments.status, ["active", "completed"]),
+        ),
+      )
       .limit(1)
       .for("update", { of: enrollments });
     if (!owned) throw new Error("LESSON_NOT_ACCESSIBLE");
@@ -62,54 +103,164 @@ export async function updateLessonProgress(input: {
         : 0;
     const targetDuration = owned.lesson.durationSeconds > 0 ? owned.lesson.durationSeconds : readyAssetDuration;
 
-    const rawPosition = Math.max(0, Math.round(input.positionSeconds ?? input.watchedSeconds ?? 0));
-    const resumeSeconds = targetDuration > 0 ? Math.min(rawPosition, targetDuration) : rawPosition;
-    const event: ProgressPlaybackEvent =
-      input.event ?? (!hasVideo && input.completed ? "complete" : "heartbeat");
+    const normalizedIncoming: ProgressTelemetryEventInput[] = input.events?.length
+      ? input.events
+      : [
+          {
+            eventId: input.eventId,
+            positionSeconds: Math.max(0, Math.round(input.positionSeconds ?? input.watchedSeconds ?? 0)),
+            playbackDeltaSeconds: input.playbackDeltaSeconds,
+            event: input.event ?? (!hasVideo && input.completed ? "complete" : "heartbeat"),
+            completed: input.completed,
+          },
+        ];
+
+    const incomingEventIds = normalizedIncoming
+      .map((item) => item.eventId)
+      .filter((value): value is string => Boolean(value));
+
+    const existingEventRows =
+      incomingEventIds.length > 0
+        ? await tx
+            .select({
+              eventId: lessonProgressEvents.eventId,
+              responseSnapshot: lessonProgressEvents.responseSnapshot,
+            })
+            .from(lessonProgressEvents)
+            .where(
+              and(
+                eq(lessonProgressEvents.enrollmentId, owned.enrollment.id),
+                eq(lessonProgressEvents.lessonId, input.lessonId),
+                inArray(lessonProgressEvents.eventId, incomingEventIds),
+              ),
+            )
+        : [];
+
+    const seenEventIds = new Set(existingEventRows.map((row) => row.eventId));
+    const freshEvents: ProgressTelemetryEventInput[] = [];
+    for (const item of normalizedIncoming) {
+      if (item.eventId) {
+        if (seenEventIds.has(item.eventId)) continue;
+        seenEventIds.add(item.eventId);
+      }
+      freshEvents.push(item);
+    }
+
+    // All supplied events were already committed earlier (e.g., lost HTTP response retry):
+    // return authoritative persisted state with zero extra budget credit or rewards.
+    if (freshEvents.length === 0) {
+      const currentWatchedSeconds = previous?.watchedSeconds ?? 0;
+      const currentResumeSeconds = previous?.resumeSeconds ?? 0;
+      const currentBudgetMs = previous?.watchedBudgetMs ?? 0;
+      const currentActive = previous?.playbackActive ?? false;
+      const currentCompleted = Boolean(previous?.completed);
+
+      let certificateCode: string | null = null;
+      if (owned.enrollment.status === "completed") {
+        const [cert] = await tx
+          .select({ code: certificates.code })
+          .from(certificates)
+          .where(and(eq(certificates.userId, input.userId), eq(certificates.courseId, owned.lesson.courseId)))
+          .limit(1);
+        certificateCode = cert?.code ?? null;
+      }
+
+      const lastSnapshot = existingEventRows[existingEventRows.length - 1]?.responseSnapshot;
+      return {
+        response: {
+          percent: owned.enrollment.progressPercent,
+          lessonCompleted: currentCompleted,
+          courseCompleted: owned.enrollment.status === "completed",
+          certificateCode: certificateCode ?? lastSnapshot?.certificateCode ?? null,
+          watchedSeconds: currentWatchedSeconds,
+          resumeSeconds: currentResumeSeconds,
+          acceptedBudgetMs: currentBudgetMs,
+          playbackActive: currentActive,
+          idempotentReplay: true,
+        },
+        professionalGrade: null,
+        courseId: owned.lesson.courseId,
+      };
+    }
 
     const nowDate = new Date();
     const nowMs = nowDate.getTime();
     const prevWatchedSeconds = previous?.watchedSeconds ?? 0;
-    const prevBudgetMs = previous?.watchedBudgetMs ?? prevWatchedSeconds * 1000;
+    const prevBudgetMs = previous?.watchedBudgetMs ?? 0;
     const prevActive = previous?.playbackActive ?? false;
-    const prevTelemetryMs = previous?.lastTelemetryAt?.getTime() ?? previous?.updatedAt?.getTime() ?? null;
+    const prevTelemetryMs = previous?.lastTelemetryAt?.getTime() ?? null;
 
     let nextBudgetMs = prevBudgetMs;
+    let resumeSeconds = previous?.resumeSeconds ?? 0;
     let watchedSeconds = prevWatchedSeconds;
-    let nextPlaybackActive = false;
+    let nextPlaybackActive = prevActive;
     let nextTelemetryAt: Date = nowDate;
+    let explicitCompletionRequested = false;
+
+    const processedRecords: Array<{
+      eventId: string;
+      eventType: ProgressPlaybackEvent;
+      positionSeconds: number;
+      playbackDeltaMs: number;
+    }> = [];
 
     if (hasVideo) {
       const maxBudgetMs = targetDuration > 0 ? targetDuration * 1000 : Number.MAX_SAFE_INTEGER;
+      const rawDtMs = prevTelemetryMs !== null ? Math.max(0, nowMs - prevTelemetryMs) : 0;
+      const effectiveDtMs = prevActive
+        ? Math.min(rawDtMs, MAX_HEARTBEAT_GAP_MS)
+        : freshEvents.length > 1
+          ? Math.min(rawDtMs, MAX_OUTAGE_PLAY_CATCHUP_MS)
+          : 0;
+      let remainingWindowCapMs = Math.floor(effectiveDtMs * PLAYBACK_RATE_MULTIPLIER);
+      let touchedNonSeek = false;
 
-      if (event === "play") {
-        nextPlaybackActive = true;
-        nextTelemetryAt = nowDate;
-      } else if (event === "seek") {
-        // Seeking repositions resumeSeconds cleanly without earning watch budget.
-        nextPlaybackActive = prevActive;
-        nextTelemetryAt = prevActive ? nowDate : (previous?.lastTelemetryAt ?? nowDate);
-      } else {
-        const shouldCredit = prevActive && prevTelemetryMs !== null;
+      for (const item of freshEvents) {
+        const clampedPos =
+          targetDuration > 0
+            ? Math.min(Math.max(0, Math.round(item.positionSeconds)), targetDuration)
+            : Math.max(0, Math.round(item.positionSeconds));
+        resumeSeconds = clampedPos;
+
         let earnedMs = 0;
+        if (item.event === "play") {
+          nextPlaybackActive = true;
+          touchedNonSeek = true;
+        } else if (item.event === "seek") {
+          // Seeking updates resumeSeconds without crediting watch budget.
+          if (nextPlaybackActive) touchedNonSeek = true;
+        } else {
+          touchedNonSeek = true;
+          if (nextPlaybackActive && prevTelemetryMs !== null && remainingWindowCapMs > 0) {
+            const requestedDeltaMs =
+              item.playbackDeltaSeconds !== undefined
+                ? Math.max(0, Math.round(item.playbackDeltaSeconds * 1000))
+                : Math.max(0, clampedPos * 1000 - nextBudgetMs);
 
-        if (shouldCredit) {
-          const rawDtMs = Math.max(0, nowMs - prevTelemetryMs);
-          const effectiveDtMs = Math.min(rawDtMs, MAX_HEARTBEAT_GAP_MS);
-          const rateCapMs = Math.floor(effectiveDtMs * PLAYBACK_RATE_MULTIPLIER);
-          const requestedDeltaMs =
-            input.playbackDeltaSeconds !== undefined
-              ? Math.max(0, Math.round(input.playbackDeltaSeconds * 1000))
-              : Math.max(0, resumeSeconds * 1000 - prevBudgetMs);
-
-          if (requestedDeltaMs > 0 && rateCapMs > 0) {
-            earnedMs = Math.min(requestedDeltaMs, rateCapMs, Math.max(0, maxBudgetMs - prevBudgetMs));
+            if (requestedDeltaMs > 0) {
+              earnedMs = Math.min(requestedDeltaMs, remainingWindowCapMs, Math.max(0, maxBudgetMs - nextBudgetMs));
+              nextBudgetMs = Math.min(maxBudgetMs, nextBudgetMs + earnedMs);
+              remainingWindowCapMs = Math.max(0, remainingWindowCapMs - earnedMs);
+            }
+          }
+          nextPlaybackActive = item.event === "heartbeat" ? nextPlaybackActive : false;
+          if (item.event === "ended" || item.event === "complete" || Boolean(item.completed)) {
+            explicitCompletionRequested = true;
           }
         }
 
-        nextBudgetMs = Math.min(maxBudgetMs, prevBudgetMs + earnedMs);
-        nextPlaybackActive = event === "heartbeat" ? prevActive : false;
-        nextTelemetryAt = nowDate;
+        if (item.eventId) {
+          processedRecords.push({
+            eventId: item.eventId,
+            eventType: item.event,
+            positionSeconds: clampedPos,
+            playbackDeltaMs: earnedMs,
+          });
+        }
+      }
+
+      if (!touchedNonSeek && !prevActive) {
+        nextTelemetryAt = previous?.lastTelemetryAt ?? nowDate;
       }
 
       const derivedWatchedSeconds = Math.floor(nextBudgetMs / 1000);
@@ -118,17 +269,32 @@ export async function updateLessonProgress(input: {
         targetDuration > 0 ? Math.min(derivedWatchedSeconds, targetDuration) : derivedWatchedSeconds,
       );
     } else {
-      const cappedPosition = targetDuration > 0 ? Math.min(rawPosition, targetDuration) : rawPosition;
-      watchedSeconds = Math.max(prevWatchedSeconds, cappedPosition);
-      nextBudgetMs = Math.max(prevBudgetMs, watchedSeconds * 1000);
+      for (const item of freshEvents) {
+        const cappedPosition =
+          targetDuration > 0
+            ? Math.min(Math.max(0, Math.round(item.positionSeconds)), targetDuration)
+            : Math.max(0, Math.round(item.positionSeconds));
+        resumeSeconds = cappedPosition;
+        watchedSeconds = Math.max(watchedSeconds, cappedPosition);
+        nextBudgetMs = Math.max(nextBudgetMs, watchedSeconds * 1000);
+        if (item.event === "ended" || item.event === "complete" || Boolean(item.completed)) {
+          explicitCompletionRequested = true;
+        }
+        if (item.eventId) {
+          processedRecords.push({
+            eventId: item.eventId,
+            eventType: item.event,
+            positionSeconds: cappedPosition,
+            playbackDeltaMs: 0,
+          });
+        }
+      }
       nextPlaybackActive = false;
       nextTelemetryAt = nowDate;
     }
 
     const completionThresholdMs =
       targetDuration > 0 ? Math.ceil(targetDuration * 900) : UNTIMED_VIDEO_MIN_WATCH_SECONDS * 1000;
-    const explicitCompletionRequested =
-      event === "ended" || event === "complete" || Boolean(input.completed);
 
     const lessonCompleted =
       Boolean(previous?.completed) ||
@@ -136,7 +302,7 @@ export async function updateLessonProgress(input: {
         ? targetDuration > 0
           ? nextBudgetMs >= completionThresholdMs
           : explicitCompletionRequested && nextBudgetMs >= completionThresholdMs
-        : Boolean(input.completed));
+        : explicitCompletionRequested);
 
     await tx
       .insert(lessonProgress)
@@ -208,12 +374,18 @@ export async function updateLessonProgress(input: {
     const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
     const allLessonsDone = done === total && total > 0;
     const needsFinalAssessment = Boolean(finalAssessment || course?.qualifies);
-    const courseCompleted = allLessonsDone && (!needsFinalAssessment || Boolean(passedAttempt));
+    const courseCompleted =
+      owned.enrollment.status === "completed" ||
+      (allLessonsDone && (!needsFinalAssessment || Boolean(passedAttempt)));
     const progressPercent = courseCompleted ? 100 : allLessonsDone ? 95 : Math.min(99, percent);
 
     await tx
       .update(enrollments)
-      .set({ progressPercent, status: courseCompleted ? "completed" : "active", completedAt: courseCompleted ? new Date() : null })
+      .set({
+        progressPercent,
+        status: courseCompleted ? "completed" : "active",
+        completedAt: courseCompleted ? (owned.enrollment.completedAt ?? nowDate) : null,
+      })
       .where(eq(enrollments.id, owned.enrollment.id));
 
     let certificateCode: string | null = null;
@@ -243,17 +415,45 @@ export async function updateLessonProgress(input: {
       }
     }
 
+    const response: ProgressUpdateResponse = {
+      percent: progressPercent,
+      lessonCompleted,
+      courseCompleted,
+      certificateCode,
+      watchedSeconds,
+      resumeSeconds,
+      acceptedBudgetMs: nextBudgetMs,
+      playbackActive: nextPlaybackActive,
+    };
+
+    if (processedRecords.length > 0) {
+      await tx
+        .insert(lessonProgressEvents)
+        .values(
+          processedRecords.map((rec) => ({
+            enrollmentId: owned.enrollment.id,
+            lessonId: input.lessonId,
+            eventId: rec.eventId,
+            eventType: rec.eventType,
+            positionSeconds: rec.positionSeconds,
+            playbackDeltaMs: rec.playbackDeltaMs,
+            responseSnapshot: {
+              percent: response.percent,
+              lessonCompleted: response.lessonCompleted,
+              courseCompleted: response.courseCompleted,
+              certificateCode: response.certificateCode,
+              watchedSeconds: response.watchedSeconds,
+              resumeSeconds: response.resumeSeconds,
+              acceptedBudgetMs: response.acceptedBudgetMs,
+              playbackActive: response.playbackActive,
+            },
+          })),
+        )
+        .onConflictDoNothing({ target: [lessonProgressEvents.enrollmentId, lessonProgressEvents.lessonId, lessonProgressEvents.eventId] });
+    }
+
     return {
-      response: {
-        percent: progressPercent,
-        lessonCompleted,
-        courseCompleted,
-        certificateCode,
-        watchedSeconds,
-        resumeSeconds,
-        acceptedBudgetMs: nextBudgetMs,
-        playbackActive: nextPlaybackActive,
-      },
+      response,
       professionalGrade: courseCompleted && course?.qualifies && course.target === "AVS" ? passedAttempt?.percentage : null,
       courseId: owned.lesson.courseId,
     };
