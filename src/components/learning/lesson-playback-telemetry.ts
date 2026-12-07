@@ -1,3 +1,5 @@
+export const MAX_TELEMETRY_BATCH_SIZE = 50;
+
 export type PlaybackTelemetryEvent = "play" | "heartbeat" | "pause" | "seek" | "ended" | "complete";
 
 export type ServerProgressSnapshot = {
@@ -12,10 +14,17 @@ export type ServerProgressSnapshot = {
   idempotentReplay?: boolean;
 };
 
+export type TelemetryErrorInfo = {
+  retryable: boolean;
+  status?: number;
+  code?: string;
+};
+
 export type TelemetrySyncState = {
   snapshot?: ServerProgressSnapshot;
   saving: boolean;
   error: boolean;
+  errorInfo: TelemetryErrorInfo | null;
   pendingCount: number;
 };
 
@@ -38,10 +47,27 @@ function roundDeltaSeconds(value: number) {
   return Math.max(0, Math.round(value * 1000) / 1000);
 }
 
+function isNonRetryableClientError(status: number) {
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+class NonRetryableTelemetryError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(status: number, code?: string) {
+    super(`PROGRESS_HTTP_${status}`);
+    this.status = status;
+    this.code = code;
+  }
+}
+
 /**
  * Tracks continuous, un-seeked HTML5 media playback, assigns an idempotent
- * `eventId` to each state transition, retains unacknowledged events across
- * temporary failures / dropped responses, and retries in strict FIFO order.
+ * `eventId` to each transition, retains unacknowledged events across transient
+ * failures, drains them in FIFO batches within `MAX_TELEMETRY_BATCH_SIZE` (50),
+ * and halts background retries on non-retryable 4xx responses with explicit
+ * manual recovery actions.
  */
 export class LessonPlaybackTelemetry {
   private readonly lessonId: string;
@@ -49,6 +75,8 @@ export class LessonPlaybackTelemetry {
   private inFlightFlush: Promise<ServerProgressSnapshot | null> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private failureCount = 0;
+  private blockedError: TelemetryErrorInfo | null = null;
+  private lastFailedBatchCount = 0;
   private disposed = false;
   private lastMediaTime: number | null = null;
   private bufferedDeltaSeconds = 0;
@@ -67,10 +95,7 @@ export class LessonPlaybackTelemetry {
 
   dispose() {
     this.disposed = true;
-    if (this.retryTimer) {
-      clearTimeout(this.retryTimer);
-      this.retryTimer = null;
-    }
+    this.clearRetryTimer();
   }
 
   revive() {
@@ -89,14 +114,43 @@ export class LessonPlaybackTelemetry {
   }
 
   private scheduleRetry() {
-    if (this.disposed || this.pendingEvents.length === 0 || this.retryTimer) return;
+    if (this.disposed || this.blockedError || this.pendingEvents.length === 0 || this.retryTimer) return;
     const delayMs = Math.min(5000, 400 * Math.pow(2, Math.max(0, this.failureCount - 1)));
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      if (!this.disposed && this.pendingEvents.length > 0) {
+      if (!this.disposed && !this.blockedError && this.pendingEvents.length > 0) {
         void this.flush().catch(() => {});
       }
     }, delayMs);
+  }
+
+  retryManual(): Promise<ServerProgressSnapshot | null> {
+    this.blockedError = null;
+    this.lastFailedBatchCount = 0;
+    this.failureCount = 0;
+    this.clearRetryTimer();
+    return this.flush();
+  }
+
+  discardBlockedBatch() {
+    const removeCount =
+      this.lastFailedBatchCount > 0 ? this.lastFailedBatchCount : this.pendingEvents.length;
+    if (removeCount > 0) {
+      this.pendingEvents.splice(0, removeCount);
+    }
+    this.lastFailedBatchCount = 0;
+    this.blockedError = null;
+    this.failureCount = 0;
+    this.clearRetryTimer();
+    this.onUpdate?.({
+      saving: this.pendingEvents.length > 0,
+      error: false,
+      errorInfo: null,
+      pendingCount: this.pendingEvents.length,
+    });
+    if (!this.disposed && this.pendingEvents.length > 0) {
+      void this.flush().catch(() => {});
+    }
   }
 
   private enqueue(item: Omit<TelemetryQueueItem, "eventId">): Promise<ServerProgressSnapshot | null> {
@@ -104,6 +158,15 @@ export class LessonPlaybackTelemetry {
       ...item,
       eventId: createClientEventId(),
     });
+    if (this.blockedError) {
+      this.onUpdate?.({
+        saving: false,
+        error: true,
+        errorInfo: this.blockedError,
+        pendingCount: this.pendingEvents.length,
+      });
+      return Promise.resolve(null);
+    }
     this.clearRetryTimer();
     return this.flush();
   }
@@ -111,28 +174,29 @@ export class LessonPlaybackTelemetry {
   flush(): Promise<ServerProgressSnapshot | null> {
     if (this.inFlightFlush) {
       return this.inFlightFlush.then(() => {
-        if (!this.disposed && this.pendingEvents.length > 0) {
+        if (!this.disposed && !this.blockedError && this.pendingEvents.length > 0) {
           return this.flush();
         }
         return null;
       });
     }
 
-    if (this.pendingEvents.length === 0 || this.disposed) {
+    if (this.pendingEvents.length === 0 || this.disposed || this.blockedError) {
       return Promise.resolve(null);
     }
 
     this.onUpdate?.({
       saving: true,
       error: false,
+      errorInfo: null,
       pendingCount: this.pendingEvents.length,
     });
 
     const run = (async (): Promise<ServerProgressSnapshot | null> => {
       let lastSnapshot: ServerProgressSnapshot | null = null;
       try {
-        while (!this.disposed && this.pendingEvents.length > 0) {
-          const batch = [...this.pendingEvents];
+        while (!this.disposed && !this.blockedError && this.pendingEvents.length > 0) {
+          const batch = this.pendingEvents.slice(0, MAX_TELEMETRY_BATCH_SIZE);
           const sentCount = batch.length;
           const body =
             sentCount === 1
@@ -150,26 +214,49 @@ export class LessonPlaybackTelemetry {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
           });
+
           if (!response.ok) {
+            if (isNonRetryableClientError(response.status)) {
+              const errJson = (await response.json().catch(() => null)) as { error?: string } | null;
+              this.lastFailedBatchCount = sentCount;
+              throw new NonRetryableTelemetryError(response.status, errJson?.error);
+            }
             throw new Error(`PROGRESS_HTTP_${response.status}`);
           }
+
           const snapshot = (await response.json()) as ServerProgressSnapshot;
           lastSnapshot = snapshot;
           this.pendingEvents.splice(0, sentCount);
+          this.lastFailedBatchCount = 0;
           this.failureCount = 0;
+          this.blockedError = null;
           this.onUpdate?.({
             snapshot,
             saving: this.pendingEvents.length > 0,
             error: false,
+            errorInfo: null,
             pendingCount: this.pendingEvents.length,
           });
         }
         return lastSnapshot;
       } catch (err) {
+        if (err instanceof NonRetryableTelemetryError) {
+          this.blockedError = { retryable: false, status: err.status, code: err.code };
+          this.clearRetryTimer();
+          this.onUpdate?.({
+            saving: false,
+            error: true,
+            errorInfo: this.blockedError,
+            pendingCount: this.pendingEvents.length,
+          });
+          throw err;
+        }
         this.failureCount += 1;
+        const retryInfo: TelemetryErrorInfo = { retryable: true };
         this.onUpdate?.({
           saving: false,
           error: true,
+          errorInfo: retryInfo,
           pendingCount: this.pendingEvents.length,
         });
         this.scheduleRetry();

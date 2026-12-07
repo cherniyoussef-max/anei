@@ -25,7 +25,11 @@ import {
 } from "lucide-react";
 import { LessonPlaybackToolbar } from "./LessonPlaybackToolbar";
 import { useLessonVideoControls } from "./useLessonVideoControls";
-import { LessonPlaybackTelemetry, type ServerProgressSnapshot } from "./lesson-playback-telemetry";
+import {
+  LessonPlaybackTelemetry,
+  type ServerProgressSnapshot,
+  type TelemetryErrorInfo,
+} from "./lesson-playback-telemetry";
 import type { TranscriptCue } from "@/lib/lesson-transcript";
 import type { Locale } from "@/types";
 import type { LearnerCheckpoint } from "@/server/services/video-checkpoints";
@@ -104,6 +108,7 @@ export function VideoLessonPlayer({
   const [isMuted, setIsMuted] = useState(false);
   const [playbackError, setPlaybackError] = useState(false);
   const [progressError, setProgressError] = useState(false);
+  const [progressErrorInfo, setProgressErrorInfo] = useState<TelemetryErrorInfo | null>(null);
   const [checkpointError, setCheckpointError] = useState(false);
   const [checkpointState, setCheckpointState] = useState(checkpoints);
   const [quizSelected, setQuizSelected] = useState<string | null>(null);
@@ -144,6 +149,7 @@ export function VideoLessonPlayer({
     sync.setUpdateListener((state) => {
       setSaving(state.saving);
       setProgressError(state.error);
+      setProgressErrorInfo(state.errorInfo);
       if (state.snapshot) {
         applyServerSnapshot(state.snapshot);
       }
@@ -880,7 +886,70 @@ export function VideoLessonPlayer({
       {!postVideo.started && <LessonPlaybackToolbar locale={locale} rate={currentRate} setSpeed={controls.setSpeed}
         seekBy={controls.seekBy} captions={controls.captionMode} toggleCaptions={transcript ? controls.toggleCaptions : undefined} />}
       {playbackError && <p role="alert" className="lesson-playback-message">{ar ? "تعذّر تشغيل الفيديو. أعد تحميل الصفحة للمحاولة." : en ? "The video could not play. Reload the page to retry." : "La vidéo n’a pas pu être lue. Rechargez la page pour réessayer."}</p>}
-      {progressError && <p role="status" className="lesson-playback-message">{ar ? "تعذّر حفظ تقدّمك." : en ? "Progress could not be saved." : "La progression n’a pas pu être enregistrée."}</p>}
+      {progressError && progressErrorInfo && !progressErrorInfo.retryable ? (
+        <div
+          role="alert"
+          data-testid="progress-non-retryable-alert"
+          className="mt-3 flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-950 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="space-y-1">
+            <p className="font-semibold">
+              {progressErrorInfo.status === 401
+                ? ar
+                  ? "انتهت صلاحية جلستك وتعذّر حفظ التقدّم."
+                  : en
+                    ? "Your session expired and progress could not be saved."
+                    : "Votre session a expiré et la progression n’a pas pu être enregistrée."
+                : ar
+                  ? "تعذّر قبول دفعة التقدّم الحالية من الخادم. توقّفت المحاولات التلقائية."
+                  : en
+                    ? "The server rejected this progress batch. Automatic retries are paused."
+                    : "Le serveur a refusé cet envoi de progression. Les nouvelles tentatives automatiques sont en pause."}
+            </p>
+            <p className="text-xs text-red-800">
+              {progressErrorInfo.status === 401
+                ? ar
+                  ? "أعد تسجيل الدخول ثم اضغط على إعادة المحاولة، أو تجاهل الدفعة المحظورة للمتابعة."
+                  : en
+                    ? "Sign in again then retry saving, or dismiss the blocked batch to continue."
+                    : "Reconnectez-vous puis réessayez la sauvegarde, ou ignorez le lot bloqué pour continuer."
+                : ar
+                  ? "يمكنك إعادة المحاولة يدوياً أو تجاهل الدفعة المحظورة لمتابعة تسجيل المشاهدة."
+                  : en
+                    ? "You can retry manually or dismiss this blocked batch to resume progress tracking."
+                    : "Vous pouvez réessayer manuellement ou ignorer ce lot bloqué pour reprendre le suivi."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {progressErrorInfo.status === 401 ? (
+              <Link
+                href={`/${locale}/connexion`}
+                className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-900 hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+              >
+                {ar ? "تسجيل الدخول" : en ? "Sign in" : "Se reconnecter"}
+              </Link>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void telemetry.current.retryManual()}
+              className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-red-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-900"
+            >
+              {ar ? "إعادة المحاولة" : en ? "Retry save" : "Réessayer la sauvegarde"}
+            </button>
+            <button
+              type="button"
+              onClick={() => telemetry.current.discardBlockedBatch()}
+              className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-900 hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+            >
+              {ar ? "تجاهل والمتابعة" : en ? "Dismiss & resume" : "Ignorer et continuer"}
+            </button>
+          </div>
+        </div>
+      ) : progressError ? (
+        <p role="status" className="lesson-playback-message">
+          {ar ? "تعذّر حفظ تقدّمك." : en ? "Progress could not be saved." : "La progression n’a pas pu être enregistrée."}
+        </p>
+      ) : null}
 
       {/* Completion Modal */}
       {courseComplete ? (

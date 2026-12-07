@@ -450,3 +450,355 @@ test("Chromium retains unacknowledged pause events across temporary 503 failure 
     await db.end();
   }
 });
+
+test("Chromium queues >50 events during an outage, drains FIFO batches <=50 on recovery, credits intervals once, and confirms completion from server", async ({ page, baseURL }) => {
+  test.skip(!baseURL || !database || !localHost(new URL(baseURL).hostname) || !localHost(new URL(database).hostname), "Isolated local app and PostgreSQL required");
+  test.setTimeout(120_000);
+
+  const db = new Client({ connectionString: database });
+  await db.connect();
+
+  const createdUsers: string[] = [];
+  const createdCourses: string[] = [];
+
+  try {
+    const learnerId = await createAndSignInLearner(page, db, createdUsers);
+    const courseId = randomUUID();
+    createdCourses.push(courseId);
+    const slug = `telemetry-fifo50-${randomUUID().slice(0, 8)}`;
+    const lessonId = randomUUID();
+    const enrollmentId = randomUUID();
+
+    await db.query(
+      `insert into courses (id,slug,title_fr,title_ar,summary_fr,summary_ar,description_fr,description_ar,category,level,mode,trainer_name,duration_minutes,objectives,published,price_millimes,created_at,updated_at)
+       values ($1,$2,'Drain FIFO 50+','استئناف الدفعات','Résumé','ملخص','Description','وصف','inclusion','beginner','online','Formateur',10,'{"fr":[],"ar":[]}'::jsonb,true,0,now(),now())`,
+      [courseId, slug],
+    );
+    await db.query(
+      `insert into lessons (id,course_id,position,title_fr,title_ar,duration_seconds,video_url,media_provider,preview,created_at)
+       values ($1,$2,1,'Leçon Drain FIFO 50+','درس',5,'/demo/inclusion-intro.mp4','internal',false,now())`,
+      [lessonId, courseId],
+    );
+    await db.query(
+      `insert into enrollments (id,user_id,course_id,status,progress_percent,enrolled_at)
+       values ($1,$2,$3,'active',0,now())`,
+      [enrollmentId, learnerId, courseId],
+    );
+
+    await page.goto(`/fr/apprendre/${slug}?lesson=${lessonId}`);
+    const video = page.locator("video");
+    await expect.poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
+
+    type CapturedBatch = {
+      status: number;
+      events: Array<{ eventId?: string; event?: string; playbackDeltaSeconds?: number }>;
+    };
+
+    let outage = false;
+    let captureDrain = false;
+    let failSecondBatchOnce = false;
+    let inFlightProgress = 0;
+    const drainBatches: CapturedBatch[] = [];
+
+    await page.route("**/api/progress", async (route) => {
+      inFlightProgress += 1;
+      try {
+        const raw = route.request().postDataJSON() as {
+          eventId?: string;
+          event?: string;
+          playbackDeltaSeconds?: number;
+          events?: Array<{ eventId?: string; event?: string; playbackDeltaSeconds?: number }>;
+        } | null;
+        const normalizedEvents = raw?.events ?? (raw?.event ? [{ eventId: raw.eventId, event: raw.event, playbackDeltaSeconds: raw.playbackDeltaSeconds }] : []);
+
+        if (outage) {
+          await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "OUTAGE" }) });
+          return;
+        }
+
+        if (captureDrain && failSecondBatchOnce && drainBatches.length === 1) {
+          failSecondBatchOnce = false;
+          drainBatches.push({ status: 503, events: normalizedEvents });
+          await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "PARTIAL_BATCH_FAIL" }) });
+          return;
+        }
+
+        const response = await route.fetch();
+        if (captureDrain) {
+          drainBatches.push({ status: response.status(), events: normalizedEvents });
+        }
+        await route.fulfill({ response });
+      } finally {
+        inFlightProgress -= 1;
+      }
+    });
+
+    const playOk = page.waitForResponse(
+      (r) => r.url().endsWith("/api/progress") && r.status() === 200 && (r.request().postData() ?? "").includes('"play"'),
+      { timeout: 10_000 },
+    );
+    await page.getByRole("button", { name: "Lire la vidéo", exact: true }).click();
+    await playOk;
+    await expect.poll(() => video.evaluate((el) => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(2.1);
+
+    // Outage starts: pause + 52 seeks queue 53 unacknowledged events while /api/progress returns 503.
+    outage = true;
+    const pauseFailed = page.waitForResponse(
+      (r) => r.url().endsWith("/api/progress") && r.status() === 503 && (r.request().postData() ?? "").includes('"pause"'),
+      { timeout: 10_000 },
+    );
+    await page.getByRole("button", { name: "Pause", exact: true }).click();
+    await pauseFailed;
+
+    await video.evaluate(async (el) => {
+      const v = el as HTMLVideoElement;
+      for (let i = 0; i < 52; i += 1) {
+        await new Promise<void>((resolve) => {
+          v.addEventListener("seeked", () => resolve(), { once: true });
+          v.currentTime = i % 2 === 0 ? 0.5 : 1.5;
+        });
+      }
+    });
+    await expect.poll(() => inFlightProgress).toBe(0);
+
+    // Restore connection and capture FIFO drain batches; 2nd batch fails once to prove only batch 1 is removed.
+    captureDrain = true;
+    failSecondBatchOnce = true;
+    outage = false;
+
+    const endedOk = page.waitForResponse(
+      (r) => r.url().endsWith("/api/progress") && r.status() === 200 && (r.request().postData() ?? "").includes('"ended"'),
+      { timeout: 20_000 },
+    );
+    await page.getByRole("button", { name: "Lire la vidéo", exact: true }).click();
+
+    await expect.poll(() => drainBatches.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
+    // Batch 1 is 50 FIFO events starting with the queued pause (credit >= 1.5s).
+    expect(drainBatches[0]!.status).toBe(200);
+    expect(drainBatches[0]!.events.length).toBe(50);
+    expect(drainBatches[0]!.events[0]!.event).toBe("pause");
+    expect(drainBatches[0]!.events[0]!.playbackDeltaSeconds).toBeGreaterThanOrEqual(1.5);
+
+    // Batch 2 (4 remaining events) fails once with 503, then retries automatically with identical eventIds.
+    expect(drainBatches[1]!.status).toBe(503);
+    expect(drainBatches[1]!.events.length).toBeLessThanOrEqual(50);
+    expect(drainBatches[1]!.events.length).toBeGreaterThanOrEqual(4);
+    expect(drainBatches[2]!.status).toBe(200);
+    expect(drainBatches[2]!.events.map((e) => e.eventId)).toEqual(drainBatches[1]!.events.map((e) => e.eventId));
+
+    const batch1Ids = new Set(drainBatches[0]!.events.map((e) => e.eventId));
+    for (const evt of drainBatches[1]!.events) {
+      expect(batch1Ids.has(evt.eventId)).toBe(false);
+    }
+
+    // Completion UI must not be visible before server confirms ended=true.
+    await expect(page.getByText("Leçon terminée", { exact: true })).toHaveCount(0);
+    const endedRes = await endedOk;
+    const endedJson = await endedRes.json() as { lessonCompleted: boolean; courseCompleted: boolean; acceptedBudgetMs: number };
+    expect(endedJson.lessonCompleted).toBe(true);
+    expect(endedJson.courseCompleted).toBe(true);
+    expect(endedJson.acceptedBudgetMs).toBeGreaterThanOrEqual(4000);
+
+    await expect(page.getByText("Félicitations, formation terminée !")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Leçon terminée", { exact: true })).toBeVisible();
+
+    const uniqueQueuedIds = new Set(drainBatches.flatMap((b) => b.events.map((e) => e.eventId).filter(Boolean)));
+    const { rows: [evtRow] } = await db.query<{ cnt: number }>(
+      `select count(*)::int as cnt from lesson_progress_events where enrollment_id=$1 and lesson_id=$2`,
+      [enrollmentId, lessonId],
+    );
+    // Initial play (before captureDrain) + unique drained/ended events.
+    expect(evtRow!.cnt).toBe(1 + uniqueQueuedIds.size);
+
+    const { rows: [cert] } = await db.query(`select code from certificates where user_id=$1 and course_id=$2`, [learnerId, courseId]);
+    expect(cert?.code).toMatch(/^ANEI-/);
+    const { rows: pts } = await db.query(
+      `select reason, count(*)::int as cnt from points_ledger where user_id=$1 group by reason order by reason`,
+      [learnerId],
+    );
+    expect(pts).toEqual([
+      { reason: "COURSE_COMPLETE", cnt: 1 },
+      { reason: "LESSON_COMPLETE", cnt: 1 },
+    ]);
+  } finally {
+    await db.query(`delete from lesson_progress_events where enrollment_id in (select id from enrollments where user_id = any($1))`, [createdUsers]);
+    await db.query(`delete from points_ledger where user_id = any($1)`, [createdUsers]);
+    await db.query(`delete from certificates where user_id = any($1)`, [createdUsers]);
+    for (const courseId of createdCourses) {
+      await db.query(`delete from courses where id = $1`, [courseId]);
+    }
+    if (createdUsers.length > 0) {
+      await db.query(`delete from "user" where id = any($1)`, [createdUsers]);
+    }
+    await db.end();
+  }
+});
+
+test("Chromium stops background retries on non-retryable 4xx, shows accessible recovery actions, and recovers cleanly", async ({ page, baseURL }) => {
+  test.skip(!baseURL || !database || !localHost(new URL(baseURL).hostname) || !localHost(new URL(database).hostname), "Isolated local app and PostgreSQL required");
+  test.setTimeout(120_000);
+
+  const db = new Client({ connectionString: database });
+  await db.connect();
+
+  const createdUsers: string[] = [];
+  const createdCourses: string[] = [];
+
+  try {
+    const learnerId = await createAndSignInLearner(page, db, createdUsers);
+    const courseId = randomUUID();
+    createdCourses.push(courseId);
+    const slug = `telemetry-4xx-${randomUUID().slice(0, 8)}`;
+    const lesson1Id = randomUUID();
+    const lesson2Id = randomUUID();
+    const enrollmentId = randomUUID();
+
+    await db.query(
+      `insert into courses (id,slug,title_fr,title_ar,summary_fr,summary_ar,description_fr,description_ar,category,level,mode,trainer_name,duration_minutes,objectives,published,price_millimes,created_at,updated_at)
+       values ($1,$2,'Récupération 4xx','معالجة الأخطاء','Résumé','ملخص','Description','وصف','inclusion','beginner','online','Formateur',10,'{"fr":[],"ar":[]}'::jsonb,true,0,now(),now())`,
+      [courseId, slug],
+    );
+    await db.query(
+      `insert into lessons (id,course_id,position,title_fr,title_ar,duration_seconds,video_url,media_provider,preview,created_at)
+       values
+         ($1,$3,1,'Leçon 1 retry manuel 400','درس 1',5,'/demo/inclusion-intro.mp4','internal',false,now()),
+         ($2,$3,2,'Leçon 2 ignorer lot bloqué','درس 2',5,'/demo/inclusion-intro.mp4','internal',false,now())`,
+      [lesson1Id, lesson2Id, courseId],
+    );
+    await db.query(
+      `insert into enrollments (id,user_id,course_id,status,progress_percent,enrolled_at)
+       values ($1,$2,$3,'active',0,now())`,
+      [enrollmentId, learnerId, courseId],
+    );
+
+    // Lesson 1: 400 halts automatic retries; visible recovery alert lets learner manually retry cleanly.
+    await page.goto(`/fr/apprendre/${slug}?lesson=${lesson1Id}`);
+    const video1 = page.locator("video");
+    await expect.poll(() => video1.evaluate((el) => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
+
+    let reject400 = true;
+    let rejectedRequests = 0;
+    let captured400EventId: string | undefined;
+
+    await page.route("**/api/progress", async (route) => {
+      const body = route.request().postDataJSON() as { event?: string; eventId?: string; playbackDeltaSeconds?: number } | null;
+      if (reject400 && body?.event === "pause") {
+        rejectedRequests += 1;
+        captured400EventId = body.eventId;
+        await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "INVALID_INPUT" }) });
+        return;
+      }
+      await route.continue();
+    });
+
+    const play1Ok = page.waitForResponse(
+      (r) => r.url().endsWith("/api/progress") && r.status() === 200 && (r.request().postData() ?? "").includes('"play"'),
+      { timeout: 10_000 },
+    );
+    await page.getByRole("button", { name: "Lire la vidéo", exact: true }).click();
+    await play1Ok;
+    await expect.poll(() => video1.evaluate((el) => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(2.0);
+
+    const rejectedPauseRes = page.waitForResponse(
+      (r) => r.url().endsWith("/api/progress") && r.status() === 400,
+      { timeout: 10_000 },
+    );
+    await page.getByRole("button", { name: "Pause", exact: true }).click();
+    await rejectedPauseRes;
+
+    const alertBanner = page.getByTestId("progress-non-retryable-alert");
+    await expect(alertBanner).toBeVisible();
+    await expect(alertBanner).toContainText("Le serveur a refusé cet envoi de progression.");
+
+    // Prove automatic retries remain stopped (>1.8s > 1.5s retry delay).
+    await page.waitForTimeout(1800);
+    expect(rejectedRequests).toBe(1);
+
+    reject400 = false;
+    const manualRetryOk = page.waitForResponse(
+      (r) => r.url().endsWith("/api/progress") && r.status() === 200 && (r.request().postData() ?? "").includes(captured400EventId ?? "__none__"),
+      { timeout: 10_000 },
+    );
+    await page.getByRole("button", { name: "Réessayer la sauvegarde", exact: true }).click();
+    await manualRetryOk;
+    await expect(alertBanner).toHaveCount(0);
+
+    const l1EndedOk = page.waitForResponse(
+      (r) => r.url().endsWith("/api/progress") && r.status() === 200 && (r.request().postData() ?? "").includes('"ended"'),
+      { timeout: 15_000 },
+    );
+    await page.getByRole("button", { name: "Lire la vidéo", exact: true }).click();
+    await l1EndedOk;
+    await expect(page.getByText("Leçon terminée", { exact: true })).toBeVisible();
+
+    // Lesson 2: Dismiss blocked batch clears alert and resumes progress tracking cleanly.
+    await page.unroute("**/api/progress");
+    await page.goto(`/fr/apprendre/${slug}?lesson=${lesson2Id}`);
+    const video2 = page.locator("video");
+    await expect.poll(() => video2.evaluate((el) => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
+
+    let rejectPause2 = true;
+    let pause2RejectedCount = 0;
+    await page.route("**/api/progress", async (route) => {
+      const body = route.request().postDataJSON() as { event?: string } | null;
+      if (rejectPause2 && body?.event === "pause") {
+        pause2RejectedCount += 1;
+        await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "INVALID_INPUT" }) });
+        return;
+      }
+      await route.continue();
+    });
+
+    const play2Ok = page.waitForResponse(
+      (r) => r.url().endsWith("/api/progress") && r.status() === 200 && (r.request().postData() ?? "").includes('"play"'),
+      { timeout: 10_000 },
+    );
+    await page.getByRole("button", { name: "Lire la vidéo", exact: true }).click();
+    await play2Ok;
+    await expect.poll(() => video2.evaluate((el) => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(1.1);
+
+    const pause2Res = page.waitForResponse(
+      (r) => r.url().endsWith("/api/progress") && r.status() === 400,
+      { timeout: 10_000 },
+    );
+    await page.getByRole("button", { name: "Pause", exact: true }).click();
+    await pause2Res;
+    expect(pause2RejectedCount).toBe(1);
+
+    const alert2 = page.getByTestId("progress-non-retryable-alert");
+    await expect(alert2).toBeVisible();
+
+    rejectPause2 = false;
+    await page.getByRole("button", { name: "Ignorer et continuer", exact: true }).click();
+    await expect(alert2).toHaveCount(0);
+
+    // Seek back to 0 so natural end accumulates full remaining >=4s watch and completes course.
+    await video2.evaluate((el) => {
+      (el as HTMLVideoElement).currentTime = 0;
+    });
+    await page.getByRole("button", { name: "Lire la vidéo", exact: true }).click();
+    await expect(page.getByText("Félicitations, formation terminée !")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Leçon terminée", { exact: true })).toBeVisible();
+
+    const { rows: pts } = await db.query(
+      `select reason, count(*)::int as cnt from points_ledger where user_id=$1 group by reason order by reason`,
+      [learnerId],
+    );
+    expect(pts).toEqual([
+      { reason: "COURSE_COMPLETE", cnt: 1 },
+      { reason: "LESSON_COMPLETE", cnt: 2 },
+    ]);
+  } finally {
+    await db.query(`delete from lesson_progress_events where enrollment_id in (select id from enrollments where user_id = any($1))`, [createdUsers]);
+    await db.query(`delete from points_ledger where user_id = any($1)`, [createdUsers]);
+    await db.query(`delete from certificates where user_id = any($1)`, [createdUsers]);
+    for (const courseId of createdCourses) {
+      await db.query(`delete from courses where id = $1`, [courseId]);
+    }
+    if (createdUsers.length > 0) {
+      await db.query(`delete from "user" where id = any($1)`, [createdUsers]);
+    }
+    await db.end();
+  }
+});
+

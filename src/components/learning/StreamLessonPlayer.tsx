@@ -2,10 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import type Hls from "hls.js";
 import { LessonPlaybackToolbar } from "./LessonPlaybackToolbar";
 import { useLessonVideoControls } from "./useLessonVideoControls";
-import { LessonPlaybackTelemetry, type ServerProgressSnapshot } from "./lesson-playback-telemetry";
+import {
+  LessonPlaybackTelemetry,
+  type ServerProgressSnapshot,
+  type TelemetryErrorInfo,
+} from "./lesson-playback-telemetry";
 import type { TranscriptCue } from "@/lib/lesson-transcript";
 import type { Locale } from "@/types";
 
@@ -46,6 +51,7 @@ export function StreamLessonPlayer({
   const [quality, setQuality] = useState(-1);
   const [activeResolution, setActiveResolution] = useState<number | null>(null);
   const [saveError, setSaveError] = useState(false);
+  const [saveErrorInfo, setSaveErrorInfo] = useState<TelemetryErrorInfo | null>(null);
 
   const applyServerSnapshot = useCallback((result: ServerProgressSnapshot) => {
     savedPosition.current = Math.floor(result.acceptedBudgetMs / 1000);
@@ -62,6 +68,7 @@ export function StreamLessonPlayer({
     sync.revive();
     sync.setUpdateListener((state) => {
       setSaveError(state.error);
+      setSaveErrorInfo(state.errorInfo);
       if (state.snapshot) {
         applyServerSnapshot(state.snapshot);
       }
@@ -276,7 +283,64 @@ export function StreamLessonPlayer({
           {activeResolution && <span className="text-slate-700" role="status">{ar ? "الدقة الحالية" : "En cours"} · {activeResolution}p</span>}
         </label>
       )}
-      {saveError && <p role="status" className="text-sm text-red-800">{ar ? "تعذّر حفظ تقدّم المشاهدة." : "La progression de lecture n’a pas pu être enregistrée."}</p>}
+      {saveError && saveErrorInfo && !saveErrorInfo.retryable ? (
+        <div
+          role="alert"
+          data-testid="stream-progress-non-retryable-alert"
+          className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-950 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="space-y-1">
+            <p className="font-semibold">
+              {saveErrorInfo.status === 401
+                ? ar
+                  ? "انتهت صلاحية جلستك وتعذّر حفظ التقدّم."
+                  : locale === "en"
+                    ? "Your session expired and progress could not be saved."
+                    : "Votre session a expiré et la progression de lecture n’a pas pu être enregistrée."
+                : ar
+                  ? "تعذّر قبول دفعة المشاهدة من الخادم. توقّفت المحاولات التلقائية."
+                  : locale === "en"
+                    ? "The server rejected this playback batch. Automatic retries are paused."
+                    : "Le serveur a refusé cet envoi de progression. Les nouvelles tentatives automatiques sont en pause."}
+            </p>
+            <p className="text-xs text-red-800">
+              {ar
+                ? "يمكنك إعادة المحاولة يدوياً أو تجاهل الدفعة المحظورة لمتابعة المشاهدة."
+                : locale === "en"
+                  ? "You can retry manually or dismiss this blocked batch to continue tracking."
+                  : "Vous pouvez réessayer manuellement ou ignorer ce lot bloqué pour reprendre le suivi."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {saveErrorInfo.status === 401 ? (
+              <Link
+                href={`/${locale}/connexion`}
+                className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-900 hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+              >
+                {ar ? "تسجيل الدخول" : locale === "en" ? "Sign in" : "Se reconnecter"}
+              </Link>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void telemetry.current.retryManual()}
+              className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-red-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-900"
+            >
+              {ar ? "إعادة المحاولة" : locale === "en" ? "Retry save" : "Réessayer la sauvegarde"}
+            </button>
+            <button
+              type="button"
+              onClick={() => telemetry.current.discardBlockedBatch()}
+              className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-900 hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+            >
+              {ar ? "تجاهل والمتابعة" : locale === "en" ? "Dismiss & resume" : "Ignorer et continuer"}
+            </button>
+          </div>
+        </div>
+      ) : saveError ? (
+        <p role="status" className="text-sm text-red-800">
+          {ar ? "تعذّر حفظ تقدّم المشاهدة." : "La progression de lecture n’a pas pu être enregistrée."}
+        </p>
+      ) : null}
     </div>
   );
 }

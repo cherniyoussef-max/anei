@@ -648,3 +648,129 @@ test("migration 0068 + 0069: preserves resume positions and existing completions
     }
   });
 });
+
+test("progress telemetry: FIFO drain above 50-event API cap preserves outage budget, IDs, and completion decisions", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    const { updateLessonProgress } = await import("@/server/services/progress");
+
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const userId = crypto.randomUUID();
+    const courseId = crypto.randomUUID();
+    const lessonId = crypto.randomUUID();
+    const enrollmentId = crypto.randomUUID();
+
+    await client.query(
+      `insert into "user" (id, name, email, email_verified, role, profile_type, locale, created_at, updated_at)
+       values ($1, 'Batch Drain QA', $2, true, 'USER', 'learner', 'fr', now(), now())`,
+      [userId, `batch-drain-${suffix}@example.test`],
+    );
+    await client.query(
+      `insert into courses (id, slug, title_fr, title_ar, summary_fr, summary_ar, description_fr, description_ar, category, level, mode, trainer_name, duration_minutes, objectives, published, price_millimes, created_at, updated_at)
+       values ($1, $2, 'Cours Drain 50+', 'دورة', 'Resume', 'ملخص', 'Desc FR', 'Desc AR', 'inclusion', 'beginner', 'online', 'Formateur', 10, '{"fr":[],"ar":[]}'::jsonb, true, 0, now(), now())`,
+      [courseId, `batch-drain-${suffix}`],
+    );
+    await client.query(
+      `insert into lessons (id, course_id, position, title_fr, title_ar, duration_seconds, video_url, media_provider, preview, created_at)
+       values ($1, $2, 1, 'Leçon 18s multi-lots', 'درس', 18, '/demo/inclusion-intro.mp4', 'internal', false, now())`,
+      [lessonId, courseId],
+    );
+    await client.query(
+      `insert into enrollments (id, user_id, course_id, status, progress_percent, enrolled_at)
+       values ($1, $2, $3, 'active', 0, now())`,
+      [enrollmentId, userId, courseId],
+    );
+
+    try {
+      await updateLessonProgress({
+        userId,
+        lessonId,
+        eventId: `play-${suffix}`,
+        positionSeconds: 0,
+        playbackDeltaSeconds: 0,
+        event: "play",
+      });
+
+      // Simulate 18s outage window before queued batches drain back-to-back.
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '18 seconds' where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, lessonId],
+      );
+
+      const queuedEvents = Array.from({ length: 65 }, (_, index) => {
+        if (index === 48) {
+          return {
+            eventId: `evt-${suffix}-${index}`,
+            positionSeconds: 8,
+            playbackDeltaSeconds: 8,
+            event: "heartbeat" as const,
+          };
+        }
+        if (index === 64) {
+          return {
+            eventId: `evt-${suffix}-${index}`,
+            positionSeconds: 18,
+            playbackDeltaSeconds: 9,
+            event: "ended" as const,
+            completed: true,
+          };
+        }
+        return {
+          eventId: `evt-${suffix}-${index}`,
+          positionSeconds: index < 48 ? (index % 2 === 0 ? 2 : 4) : (index % 2 === 0 ? 9 : 10),
+          playbackDeltaSeconds: 0,
+          event: "seek" as const,
+        };
+      });
+
+      const batch1 = queuedEvents.slice(0, 50);
+      const batch2 = queuedEvents.slice(50);
+      assert.equal(batch1.length, 50);
+      assert.equal(batch2.length, 15);
+
+      const res1 = await updateLessonProgress({ userId, lessonId, events: batch1 });
+      assert.equal(res1.acceptedBudgetMs, 8000);
+      assert.equal(res1.lessonCompleted, false, "8s watched on 18s video must remain incomplete before batch 2");
+      assert.equal(res1.courseCompleted, false);
+
+      // Replaying batch 1 (e.g. lost HTTP response) must return idempotent replay without double credit.
+      const res1Replay = await updateLessonProgress({ userId, lessonId, events: batch1 });
+      assert.equal(res1Replay.idempotentReplay, true);
+      assert.equal(res1Replay.acceptedBudgetMs, 8000);
+
+      // Batch 2 arrives immediately and must receive remaining carried outage wall-clock budget.
+      const res2 = await updateLessonProgress({ userId, lessonId, events: batch2 });
+      assert.equal(res2.acceptedBudgetMs, 17000);
+      assert.equal(res2.lessonCompleted, true);
+      assert.equal(res2.courseCompleted, true);
+      assert.match(res2.certificateCode ?? "", /^ANEI-/);
+
+      const res2Replay = await updateLessonProgress({ userId, lessonId, events: batch2 });
+      assert.equal(res2Replay.idempotentReplay, true);
+      assert.equal(res2Replay.acceptedBudgetMs, 17000);
+
+      const { rows: eventRows } = await client.query<{ cnt: number }>(
+        `select count(*)::int as cnt from lesson_progress_events where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, lessonId],
+      );
+      assert.equal(eventRows[0]?.cnt, 66, "Initial play + 65 queued batch events must each be persisted once");
+
+      const { rows: pointRows } = await client.query<{ reason: string; cnt: number }>(
+        `select reason, count(*)::int as cnt from points_ledger where user_id = $1 group by reason order by reason`,
+        [userId],
+      );
+      assert.deepEqual(pointRows, [
+        { reason: "COURSE_COMPLETE", cnt: 1 },
+        { reason: "LESSON_COMPLETE", cnt: 1 },
+      ]);
+    } finally {
+      await client.query(`delete from lesson_progress_events where enrollment_id = $1`, [enrollmentId]);
+      await client.query(`delete from points_ledger where user_id = $1`, [userId]);
+      await client.query(`delete from certificates where user_id = $1`, [userId]);
+      await client.query(`delete from lesson_progress where enrollment_id = $1`, [enrollmentId]);
+      await client.query(`delete from enrollments where id = $1`, [enrollmentId]);
+      await client.query(`delete from courses where id = $1`, [courseId]);
+      await client.query(`delete from "user" where id = $1`, [userId]);
+    }
+  });
+});
+

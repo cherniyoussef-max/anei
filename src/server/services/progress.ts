@@ -204,6 +204,8 @@ export async function updateLessonProgress(input: {
       playbackDeltaMs: number;
     }> = [];
 
+    const isFullDrainBatch = normalizedIncoming.length === 50;
+
     if (hasVideo) {
       const maxBudgetMs = targetDuration > 0 ? targetDuration * 1000 : Number.MAX_SAFE_INTEGER;
       const rawDtMs = prevTelemetryMs !== null ? Math.max(0, nowMs - prevTelemetryMs) : 0;
@@ -261,6 +263,11 @@ export async function updateLessonProgress(input: {
 
       if (!touchedNonSeek && !prevActive) {
         nextTelemetryAt = previous?.lastTelemetryAt ?? nowDate;
+      } else if (isFullDrainBatch && prevTelemetryMs !== null) {
+        const earnedInBatch = Math.max(0, nextBudgetMs - prevBudgetMs);
+        const consumedWallMs = Math.ceil(earnedInBatch / PLAYBACK_RATE_MULTIPLIER);
+        const minAnchorMs = Math.max(prevTelemetryMs, nowMs - MAX_HEARTBEAT_GAP_MS);
+        nextTelemetryAt = new Date(Math.min(nowMs, minAnchorMs + consumedWallMs));
       }
 
       const derivedWatchedSeconds = Math.floor(nextBudgetMs / 1000);
