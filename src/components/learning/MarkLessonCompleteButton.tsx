@@ -35,14 +35,17 @@ export function MarkLessonCompleteButton({
 
       if (response.ok) {
         const result = (await response.json()) as {
+          lessonCompleted?: boolean;
           courseCompleted?: boolean;
         };
-        setCompleted(true);
-        confetti({ particleCount: 120, spread: 75, origin: { y: 0.6 }, disableForReducedMotion: true });
-        if (result.courseCompleted) {
-          confetti({ particleCount: 200, spread: 100, origin: { y: 0.5 }, disableForReducedMotion: true });
+        if (result.lessonCompleted) {
+          setCompleted(true);
+          confetti({ particleCount: 120, spread: 75, origin: { y: 0.6 }, disableForReducedMotion: true });
+          if (result.courseCompleted) {
+            confetti({ particleCount: 200, spread: 100, origin: { y: 0.5 }, disableForReducedMotion: true });
+          }
+          router.refresh();
         }
-        router.refresh();
       }
     } finally {
       setLoading(false);

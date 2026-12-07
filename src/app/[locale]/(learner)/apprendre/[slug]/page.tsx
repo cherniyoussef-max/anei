@@ -366,7 +366,8 @@ export default async function CourseRoomPage({
                     lessonId={activeLesson.id}
                     title={ar ? activeLesson.titleAr : activeLesson.titleFr}
                     locale={locale}
-                    initialSeconds={activeProgress?.watchedSeconds ?? 0}
+                    initialSeconds={activeProgress?.resumeSeconds ?? 0}
+                    initialWatchedSeconds={activeProgress?.watchedSeconds ?? 0}
                     initiallyCompleted={activeProgress?.completed ?? false}
                     transcript={learningData?.transcript}
                   />
@@ -376,7 +377,8 @@ export default async function CourseRoomPage({
                     lessonId={activeLesson.id}
                     videoUrl={activeLesson.videoUrl}
                     title={ar ? activeLesson.titleAr : activeLesson.titleFr}
-                    initialSeconds={activeProgress?.watchedSeconds ?? 0}
+                    initialSeconds={activeProgress?.resumeSeconds ?? 0}
+                    initialWatchedSeconds={activeProgress?.watchedSeconds ?? 0}
                     initiallyCompleted={activeProgress?.completed ?? false}
                     locale={locale}
                     checkpoints={checkpoints}

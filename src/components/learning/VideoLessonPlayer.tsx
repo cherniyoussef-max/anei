@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { LessonPlaybackToolbar } from "./LessonPlaybackToolbar";
 import { useLessonVideoControls } from "./useLessonVideoControls";
+import { LessonPlaybackTelemetry, type ServerProgressSnapshot } from "./lesson-playback-telemetry";
 import type { TranscriptCue } from "@/lib/lesson-transcript";
 import type { Locale } from "@/types";
 import type { LearnerCheckpoint } from "@/server/services/video-checkpoints";
@@ -49,6 +50,7 @@ type Props = {
   videoUrl: string;
   title: string;
   initialSeconds: number;
+  initialWatchedSeconds?: number;
   initiallyCompleted: boolean;
   locale: Locale;
   checkpoints?: LearnerCheckpoint[];
@@ -66,6 +68,7 @@ export function VideoLessonPlayer({
   videoUrl,
   title,
   initialSeconds,
+  initialWatchedSeconds,
   initiallyCompleted,
   locale,
   checkpoints = [],
@@ -79,7 +82,7 @@ export function VideoLessonPlayer({
 }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const controls = useLessonVideoControls(video, transcript);
-  const lastReported = useRef(initialSeconds);
+  const telemetry = useRef(new LessonPlaybackTelemetry(lessonId));
   const container = useRef<HTMLDivElement>(null);
   const hudTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const router = useRouter();
@@ -87,6 +90,7 @@ export function VideoLessonPlayer({
   const en = locale === "en";
 
   const [completed, setCompleted] = useState(initiallyCompleted);
+  const [acceptedWatchedSeconds, setAcceptedWatchedSeconds] = useState(initialWatchedSeconds ?? 0);
   const [saving, setSaving] = useState(false);
   const [showChaptersMenu, setShowChaptersMenu] = useState(false);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
@@ -115,53 +119,32 @@ export function VideoLessonPlayer({
 
   const currentRate = controls.rate;
 
-  // Save progress to server
-  const saveProgress = useCallback(
-    async (secondsToSave?: number, markCompleted?: boolean) => {
-      if (!video.current && typeof secondsToSave === "undefined") return;
+  // Apply server-confirmed progress state (never trust client guesses for completion)
+  const applyProgressRequest = useCallback(
+    async (request: Promise<ServerProgressSnapshot> | null): Promise<ServerProgressSnapshot | null> => {
+      if (!request) return null;
       setSaving(true);
-      const rawSeconds = typeof secondsToSave !== "undefined" ? secondsToSave : (video.current?.currentTime ?? 0);
-      const isNaturalEnd = Boolean(markCompleted || video.current?.ended);
-      const watchedSeconds = Math.max(
-        0,
-        isNaturalEnd ? Math.round(rawSeconds) : Math.floor(rawSeconds),
-      );
       try {
-        const response = await fetch("/api/progress", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            lessonId,
-            watchedSeconds,
-            completed: Boolean(markCompleted || completed),
-          }),
-        });
-        if (response.ok) {
-          const result = (await response.json()) as {
-            lessonCompleted?: boolean;
-            courseCompleted?: boolean;
-            certificateCode?: string | null;
-          };
-          lastReported.current = Math.max(lastReported.current, watchedSeconds);
-          setProgressError(false);
-          if (result.lessonCompleted) {
-            setCompleted(true);
-            router.refresh();
-          }
-          if (result.courseCompleted) {
-            setCourseComplete({ certificateCode: result.certificateCode ?? null });
-            confetti({ particleCount: 200, spread: 100, origin: { y: 0.5 } });
-          }
-        } else {
-          setProgressError(true);
+        const result = await request;
+        setProgressError(false);
+        setAcceptedWatchedSeconds(result.watchedSeconds);
+        if (result.lessonCompleted) {
+          setCompleted(true);
+          router.refresh();
         }
+        if (result.courseCompleted) {
+          setCourseComplete({ certificateCode: result.certificateCode ?? null });
+          confetti({ particleCount: 200, spread: 100, origin: { y: 0.5 } });
+        }
+        return result;
       } catch {
         setProgressError(true);
+        return null;
       } finally {
         setSaving(false);
       }
     },
-    [completed, lessonId, router]
+    [router]
   );
 
   const togglePlay = useCallback(() => {
@@ -194,11 +177,12 @@ export function VideoLessonPlayer({
   const skipTime = useCallback(
     (deltaSeconds: number) => {
       if (!video.current) return;
+      if (!completed) void applyProgressRequest(telemetry.current.beginSeek());
       const target = Math.max(0, Math.min(duration || Infinity, video.current.currentTime + deltaSeconds));
       video.current.currentTime = target;
       setCurrentTime(target);
     },
-    [duration]
+    [applyProgressRequest, completed, duration]
   );
 
   const togglePiP = useCallback(async () => {
@@ -224,6 +208,7 @@ export function VideoLessonPlayer({
     const handleSeekEvent = (event: Event) => {
       const customEvent = event as CustomEvent<{ seconds: number }>;
       if (typeof customEvent.detail?.seconds === "number" && video.current) {
+        if (!completed) void applyProgressRequest(telemetry.current.beginSeek());
         const target = Math.max(0, Math.min(duration || Infinity, customEvent.detail.seconds));
         video.current.currentTime = target;
         setCurrentTime(target);
@@ -234,10 +219,37 @@ export function VideoLessonPlayer({
     };
     window.addEventListener("anei:seek-video", handleSeekEvent);
     return () => window.removeEventListener("anei:seek-video", handleSeekEvent);
-  }, [duration]);
+  }, [applyProgressRequest, completed, duration]);
+
+  const restoredInitial = useRef(false);
 
   const toggleCaptionsRef = useRef(controls.toggleCaptions);
   useEffect(() => { toggleCaptionsRef.current = controls.toggleCaptions; }, [controls.toggleCaptions]);
+
+  const prepareCaptionsRef = useRef(controls.prepareCaptions);
+  useEffect(() => { prepareCaptionsRef.current = controls.prepareCaptions; }, [controls.prepareCaptions]);
+
+  useEffect(() => {
+    const media = video.current;
+    if (!media) return;
+    const applyInitialRestore = () => {
+      const mediaDuration = Number.isFinite(media.duration) ? media.duration : 0;
+      if (mediaDuration <= 0 || media.readyState < 1) return;
+      setDuration(mediaDuration);
+      prepareCaptionsRef.current(media);
+      if (!restoredInitial.current) {
+        restoredInitial.current = true;
+        if (initialSeconds > 0 && initialSeconds < mediaDuration - 0.5) {
+          telemetry.current.suppressInitialRestoreSeek();
+          media.currentTime = initialSeconds;
+          setCurrentTime(initialSeconds);
+        }
+      }
+    };
+    applyInitialRestore();
+    media.addEventListener("loadedmetadata", applyInitialRestore);
+    return () => media.removeEventListener("loadedmetadata", applyInitialRestore);
+  }, [initialSeconds]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -295,6 +307,7 @@ export function VideoLessonPlayer({
 
   function onSeekBarClick(event: React.MouseEvent<HTMLDivElement>) {
     if (!video.current || !duration) return;
+    if (!completed) void applyProgressRequest(telemetry.current.beginSeek());
     const rect = event.currentTarget.getBoundingClientRect();
     const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
     const target = fraction * duration;
@@ -307,7 +320,10 @@ export function VideoLessonPlayer({
     const now = video.current.currentTime;
     setCurrentTime(now);
     window.dispatchEvent(new CustomEvent("anei:video-time-update", { detail: { currentTime: now, time: now } }));
-    if (!saving && !completed && !video.current.seeking && now - lastReported.current >= 15) void saveProgress(now);
+    if (!completed) {
+      const req = telemetry.current.onTimeUpdate(now, video.current.seeking, 15);
+      if (req) void applyProgressRequest(req);
+    }
   }
 
   function skipVideo() {
@@ -321,10 +337,12 @@ export function VideoLessonPlayer({
     }
   }
 
-  // When video reaches end naturally: trigger post-video quiz if any, and save completion
+  // When video reaches end naturally: save telemetry, preserve post-video quiz, celebrate ONLY on server confirmation
   async function onEnded() {
     setIsPlaying(false);
-    if (!completed) await saveProgress(duration || video.current?.currentTime || 0, true);
+    const saved = !completed
+      ? await applyProgressRequest(telemetry.current.onEnded(video.current?.currentTime ?? duration ?? 0))
+      : null;
     if (checkpointState.length > 0) {
       setPostVideo({
         started: true,
@@ -334,9 +352,8 @@ export function VideoLessonPlayer({
         total: checkpointState.filter((cp) => cp.kind === "QUIZ").length,
         done: false,
       });
-    } else {
+    } else if (saved?.lessonCompleted) {
       confetti({ particleCount: 140, spread: 75, origin: { y: 0.6 } });
-      router.refresh();
     }
   }
 
@@ -366,8 +383,12 @@ export function VideoLessonPlayer({
 
     if (nextIndex >= postVideo.queue.length) {
       setPostVideo((state) => ({ ...state, score: state.score + delta, done: true }));
-      if (!completed) await saveProgress(duration, true);
-      confetti({ particleCount: 160, spread: 85, origin: { y: 0.55 } });
+      const saved = !completed
+        ? await applyProgressRequest(telemetry.current.onCompleteAction(video.current?.currentTime ?? duration ?? 0))
+        : null;
+      if (saved?.lessonCompleted) {
+        confetti({ particleCount: 160, spread: 85, origin: { y: 0.55 } });
+      }
     } else {
       setPostVideo((state) => ({ ...state, index: nextIndex, score: state.score + delta }));
     }
@@ -419,17 +440,32 @@ export function VideoLessonPlayer({
           onError={() => setPlaybackError(true)}
           onLoadedMetadata={() => {
             if (!video.current) return;
-            if (Number.isFinite(video.current.duration)) setDuration(video.current.duration);
+            const mediaDuration = Number.isFinite(video.current.duration) ? video.current.duration : 0;
+            if (mediaDuration > 0) setDuration(mediaDuration);
             controls.prepareCaptions(video.current);
-            if (initialSeconds > 0) {
-              video.current.currentTime = Math.min(initialSeconds, Math.max(0, video.current.duration - 1));
-            }
           }}
           onTimeUpdate={onTimeUpdate}
-          onPlay={() => { setIsPlaying(true); setPlaybackError(false); }}
+          onPlay={() => {
+            setIsPlaying(true);
+            setPlaybackError(false);
+            if (!completed && video.current) {
+              void applyProgressRequest(telemetry.current.onPlay(video.current.currentTime));
+            }
+          }}
+          onSeeking={() => {
+            if (!completed) {
+              void applyProgressRequest(telemetry.current.onSeeking());
+            }
+          }}
+          onSeeked={() => {
+            if (!video.current || completed) return;
+            void applyProgressRequest(telemetry.current.onSeeked(video.current.currentTime, video.current.paused));
+          }}
           onPause={() => {
             setIsPlaying(false);
-            if (!video.current?.ended && !completed) void saveProgress();
+            if (video.current && !video.current.ended && !completed) {
+              void applyProgressRequest(telemetry.current.onPause(video.current.currentTime, video.current.ended));
+            }
           }}
           onEnded={() => void onEnded()}
         >
@@ -784,6 +820,7 @@ export function VideoLessonPlayer({
         {postVideo.started ? (
           <PostVideoQuizPanel
             locale={locale}
+            lessonCompleted={completed}
             queue={postVideo.queue}
             index={postVideo.index}
             score={postVideo.score}
@@ -804,6 +841,7 @@ export function VideoLessonPlayer({
             onReplayVideo={() => {
               setPostVideo((prev) => ({ ...prev, started: false }));
               if (video.current) {
+                if (!completed) void applyProgressRequest(telemetry.current.beginSeek());
                 video.current.currentTime = 0;
                 void video.current.play().catch(() => setPlaybackError(true));
               }
@@ -844,9 +882,19 @@ export function VideoLessonPlayer({
                 : completed
                 ? ar
                   ? "تم إكمال الدرس بنجاح"
+                  : en
+                  ? "Lesson completed"
                   : "Leçon validée"
+                : acceptedWatchedSeconds > 0
+                ? ar
+                  ? `الوقت المحتسب · ${formatTime(acceptedWatchedSeconds)}`
+                  : en
+                  ? `Saved watch time · ${formatTime(acceptedWatchedSeconds)}`
+                  : `Temps validé · ${formatTime(acceptedWatchedSeconds)}`
                 : ar
                 ? "يُحفظ التقدم تلقائيًا عند المشاهدة"
+                : en
+                ? "Progress saves automatically as you watch"
                 : "La progression est enregistrée automatiquement"}
             </p>
           </div>
@@ -979,6 +1027,7 @@ function CourseCompletionModal({
 // Post-Video Quiz Panel (Appears after the video completes)
 function PostVideoQuizPanel({
   locale,
+  lessonCompleted,
   queue,
   index,
   score,
@@ -997,6 +1046,7 @@ function PostVideoQuizPanel({
   saveError,
 }: {
   locale: Locale;
+  lessonCompleted: boolean;
   queue: LearnerCheckpoint[];
   index: number;
   score: number;
@@ -1027,7 +1077,17 @@ function PostVideoQuizPanel({
             <CheckCircle2 size={32} />
           </span>
           <h3 className="mt-4 font-[family-name:var(--font-fraunces)] text-2xl font-bold">
-            {ar ? "أحسنت! أكملت الدرس والاختبار" : en ? "Well done! Lesson & Quiz complete" : "Bravo, leçon et quiz validés !"}
+            {lessonCompleted
+              ? ar
+                ? "أحسنت! أكملت الدرس والاختبار"
+                : en
+                ? "Well done! Lesson & Quiz complete"
+                : "Bravo, leçon et quiz validés !"
+              : ar
+              ? "انتهى الاختبار — أكمل مشاهدة الفيديو لتأكيد الدرس"
+              : en
+              ? "Quiz finished — finish watching the video to complete this lesson"
+              : "Quiz terminé — terminez le visionnage pour valider la leçon"}
           </h3>
           {total > 0 ? (
             <p className="mt-2 text-base font-semibold text-[#e2bd7d]" dir="ltr">
@@ -1035,9 +1095,17 @@ function PostVideoQuizPanel({
             </p>
           ) : null}
           <p className="mt-2 text-xs text-white/70">
-            {ar
-              ? "تم تسجيل إنجازك بنجاح. يمكنك الآن الانتقال للخطوة التالية أو إعادة مشاهدة الفيديو."
-              : "Vos acquis sont validés. Vous pouvez passer à l'étape suivante ou revoir la vidéo."}
+            {lessonCompleted
+              ? ar
+                ? "تم تسجيل إنجازك بنجاح. يمكنك الآن الانتقال للخطوة التالية أو إعادة مشاهدة الفيديو."
+                : en
+                ? "Your completion is saved. Continue to the next step or replay the video."
+                : "Vos acquis sont validés. Vous pouvez passer à l'étape suivante ou revoir la vidéo."
+              : ar
+              ? "يُعتمد إكمال الدرس بعد بلوغ الحد المطلوب للمشاهدة الفعلية للفيديو."
+              : en
+              ? "Lesson completion unlocks once required active watch time is verified."
+              : "La validation de la leçon nécessite d’avoir visionné la durée requise de la vidéo."}
           </p>
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">

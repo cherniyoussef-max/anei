@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type Hls from "hls.js";
 import { LessonPlaybackToolbar } from "./LessonPlaybackToolbar";
 import { useLessonVideoControls } from "./useLessonVideoControls";
+import { LessonPlaybackTelemetry, type ServerProgressSnapshot } from "./lesson-playback-telemetry";
 import type { TranscriptCue } from "@/lib/lesson-transcript";
 import type { Locale } from "@/types";
 
@@ -12,11 +13,20 @@ type Playback =
   | { status: "loading" | "forbidden" | "unavailable" }
   | { status: "ready"; hlsUrl?: string; iframeUrl?: string; videoUrl?: string };
 
-export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0, initiallyCompleted = false, transcript }: {
+export function StreamLessonPlayer({
+  lessonId,
+  title,
+  locale,
+  initialSeconds = 0,
+  initialWatchedSeconds,
+  initiallyCompleted = false,
+  transcript,
+}: {
   lessonId: string;
   title: string;
   locale: Locale;
   initialSeconds?: number;
+  initialWatchedSeconds?: number;
   initiallyCompleted?: boolean;
   transcript?: { language: string; cues: TranscriptCue[] } | null;
 }) {
@@ -25,9 +35,9 @@ export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0
   const videoRef = useRef<HTMLVideoElement>(null);
   const controls = useLessonVideoControls(videoRef, transcript);
   const playerRef = useRef<Hls | null>(null);
+  const telemetry = useRef(new LessonPlaybackTelemetry(lessonId));
   const position = useRef(initialSeconds);
-  const savedPosition = useRef(initialSeconds);
-  const saving = useRef(false);
+  const savedPosition = useRef(initialWatchedSeconds ?? 0);
   const complete = useRef(initiallyCompleted);
   const [playback, setPlayback] = useState<Playback>({ status: "loading" });
   const [request, setRequest] = useState(0);
@@ -36,6 +46,21 @@ export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0
   const [quality, setQuality] = useState(-1);
   const [activeResolution, setActiveResolution] = useState<number | null>(null);
   const [saveError, setSaveError] = useState(false);
+
+  const trackProgress = useCallback(async (progressPromise: Promise<ServerProgressSnapshot> | null) => {
+    if (!progressPromise) return null;
+    try {
+      const result = await progressPromise;
+      savedPosition.current = result.watchedSeconds;
+      complete.current = result.lessonCompleted;
+      setSaveError(false);
+      if (result.lessonCompleted) router.refresh();
+      return result;
+    } catch {
+      setSaveError(true);
+      return null;
+    }
+  }, [router]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -101,41 +126,43 @@ export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0
     };
   }, [hlsUrl, fallback, request]);
 
+  const restoredInitial = useRef(false);
+  const prepareCaptionsRef = useRef(controls.prepareCaptions);
+  useEffect(() => { prepareCaptionsRef.current = controls.prepareCaptions; }, [controls.prepareCaptions]);
+
+  useEffect(() => {
+    const media = videoRef.current;
+    if (!media) return;
+    const applyRestore = () => {
+      if (media.readyState < 1) return;
+      prepareCaptionsRef.current(media);
+      const mediaDuration = Number.isFinite(media.duration) ? media.duration : 0;
+      if (!restoredInitial.current) {
+        restoredInitial.current = true;
+        if (position.current > 0 && (mediaDuration <= 0 || position.current < mediaDuration - 0.5)) {
+          telemetry.current.suppressInitialRestoreSeek();
+          media.currentTime = Math.min(position.current, mediaDuration || position.current);
+        }
+      }
+    };
+    applyRestore();
+    media.addEventListener("loadedmetadata", applyRestore);
+    return () => media.removeEventListener("loadedmetadata", applyRestore);
+  }, [playback, fallback]);
+
   useEffect(() => {
     function seek(event: Event) {
       const seconds: unknown = (event as CustomEvent<{ seconds?: number }>).detail?.seconds;
       const video = videoRef.current;
       if (video && typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0) {
+        if (!complete.current) void trackProgress(telemetry.current.beginSeek());
         video.currentTime = Math.min(seconds, video.duration || seconds);
         video.scrollIntoView({ block: "nearest" });
       }
     }
     window.addEventListener("anei:seek-video", seek);
     return () => window.removeEventListener("anei:seek-video", seek);
-  }, []);
-
-  async function saveProgress(watched: number) {
-    const seconds = Math.floor(watched);
-    if (saving.current || complete.current || seconds <= savedPosition.current) return;
-    saving.current = true;
-    try {
-      const response = await fetch("/api/progress", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lessonId, watchedSeconds: seconds }),
-      });
-      if (!response.ok) throw new Error("PROGRESS_FAILED");
-      const result = await response.json() as { lessonCompleted: boolean };
-      savedPosition.current = seconds;
-      complete.current = result.lessonCompleted;
-      setSaveError(false);
-      if (result.lessonCompleted) router.refresh();
-    } catch {
-      setSaveError(true);
-    } finally {
-      saving.current = false;
-    }
-  }
+  }, [trackProgress]);
 
   function retry() {
     setQualities([]);
@@ -174,14 +201,35 @@ export function StreamLessonPlayer({ lessonId, title, locale, initialSeconds = 0
           controls
           playsInline
           preload="metadata"
-          onLoadedMetadata={event => { controls.prepareCaptions(event.currentTarget); if (position.current > 0) event.currentTarget.currentTime = Math.min(position.current, event.currentTarget.duration || position.current); }}
+          onLoadedMetadata={event => {
+            controls.prepareCaptions(event.currentTarget);
+          }}
+          onPlay={event => {
+            if (!complete.current) void trackProgress(telemetry.current.onPlay(event.currentTarget.currentTime));
+          }}
+          onSeeking={() => {
+            if (!complete.current) void trackProgress(telemetry.current.onSeeking());
+          }}
+          onSeeked={event => {
+            if (!complete.current) void trackProgress(telemetry.current.onSeeked(event.currentTarget.currentTime, event.currentTarget.paused));
+          }}
           onTimeUpdate={event => {
             position.current = event.currentTarget.currentTime;
             window.dispatchEvent(new CustomEvent("anei:video-time-update", { detail: { currentTime: position.current, time: position.current } }));
-            if (position.current - savedPosition.current >= 30) void saveProgress(position.current);
+            if (!complete.current) {
+              void trackProgress(telemetry.current.onTimeUpdate(event.currentTarget.currentTime, event.currentTarget.seeking, 30));
+            }
           }}
-          onPause={event => void saveProgress(event.currentTarget.currentTime)}
-          onEnded={event => void saveProgress(event.currentTarget.currentTime)}
+          onPause={event => {
+            if (!complete.current && !event.currentTarget.ended) {
+              void trackProgress(telemetry.current.onPause(event.currentTarget.currentTime, event.currentTarget.ended));
+            }
+          }}
+          onEnded={event => {
+            if (!complete.current) {
+              void trackProgress(telemetry.current.onEnded(event.currentTarget.currentTime));
+            }
+          }}
           onError={() => setFallback(true)}
         />
       )}

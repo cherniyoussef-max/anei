@@ -528,12 +528,18 @@ export const lessonProgress = pgTable(
       .notNull()
       .references(() => lessons.id, { onDelete: "cascade" }),
     watchedSeconds: integer("watched_seconds").notNull().default(0),
+    resumeSeconds: integer("resume_seconds").notNull().default(0),
+    watchedBudgetMs: integer("watched_budget_ms").notNull().default(0),
+    playbackActive: boolean("playback_active").notNull().default(false),
+    lastTelemetryAt: timestamp("last_telemetry_at", { withTimezone: true }),
     completed: boolean("completed").notNull().default(false),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
   },
   (table) => [
     uniqueIndex("lesson_progress_unique").on(table.enrollmentId, table.lessonId),
     check("lesson_progress_watched_nonnegative", sql`${table.watchedSeconds} >= 0`),
+    check("lesson_progress_resume_nonnegative", sql`${table.resumeSeconds} >= 0`),
+    check("lesson_progress_budget_nonnegative", sql`${table.watchedBudgetMs} >= 0`),
   ],
 );
 

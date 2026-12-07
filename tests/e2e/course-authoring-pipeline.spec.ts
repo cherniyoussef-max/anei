@@ -250,10 +250,28 @@ test("a bilingual course goes from draft and real video upload to practice and a
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).playbackRate)).toBe(1.5);
     await videoControls.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).playbackRate)).toBe(1.25);
+
+    // Seeking to 0:02 and playing 2s..5s updates resume_seconds=5 while holding watched_seconds<5 and completed=false
+    await expect.poll(async () => (await db.query(
+      `select lp.resume_seconds from lesson_progress lp join enrollments e on e.id=lp.enrollment_id where e.user_id=$1 and lp.lesson_id=$2`,
+      [learnerId, lesson.id],
+    )).rows[0]?.resume_seconds).toBe(5);
+    const { rows: [partialProgress] } = await db.query(
+      `select lp.watched_seconds, lp.resume_seconds, lp.completed from lesson_progress lp join enrollments e on e.id=lp.enrollment_id where e.user_id=$1 and lp.lesson_id=$2`,
+      [learnerId, lesson.id],
+    );
+    expect(partialProgress.resume_seconds).toBe(5);
+    expect(partialProgress.watched_seconds).toBeLessThan(5);
+    expect(partialProgress.completed).toBe(false);
+    await expect(learner.getByText("Leçon terminée", { exact: true })).toHaveCount(0);
+
+    // Rewind to 0:00 and watch the skipped start (~2.5s+) so cumulative server watch budget completes the lesson
+    await learner.evaluate(() => window.dispatchEvent(new CustomEvent("anei:seek-video", { detail: { seconds: 0 } })));
     await expect.poll(async () => (await db.query(
       `select lp.completed from lesson_progress lp join enrollments e on e.id=lp.enrollment_id where e.user_id=$1 and lp.lesson_id=$2`,
       [learnerId, lesson.id],
-    )).rows[0]?.completed).toBe(true);
+    )).rows[0]?.completed, { timeout: 15_000 }).toBe(true);
+    await expect(learner.getByText("Leçon terminée", { exact: true })).toBeVisible();
 
     await learner.getByRole("radio", { name: "Interpréter", exact: true }).check();
     const firstPractice = learner.waitForResponse(r => r.url().endsWith("/api/learning/quiz-attempt"));

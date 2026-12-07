@@ -16,15 +16,18 @@ async function withClient<T>(fn: (client: Client) => Promise<T>) {
   }
 }
 
-test("progress telemetry: single-request watch-time spoofing cannot complete long video lessons or mint certificates", { skip: !url }, async () => {
+test("progress telemetry: frequency-invariant cumulative budget, short videos, pauses, seeking, untimed policy, and manual text completion", { skip: !url }, async () => {
   await withClient(async (client) => {
-    const { updateLessonProgress } = await import("@/server/services/progress");
+    const { updateLessonProgress, UNTIMED_VIDEO_MIN_WATCH_SECONDS } = await import("@/server/services/progress");
 
     const suffix = crypto.randomUUID().slice(0, 8);
     const userId = crypto.randomUUID();
     const courseId = crypto.randomUUID();
-    const videoLessonId = crypto.randomUUID();
-    const zeroDurationVideoLessonId = crypto.randomUUID();
+    const shortVideo5sId = crypto.randomUUID();
+    const shortVideo2xId = crypto.randomUUID();
+    const longVideo240sId = crypto.randomUUID();
+    const untimedVideoId = crypto.randomUUID();
+    const assetBackedVideoId = crypto.randomUUID();
     const textLessonId = crypto.randomUUID();
     const enrollmentId = crypto.randomUUID();
 
@@ -41,82 +44,284 @@ test("progress telemetry: single-request watch-time spoofing cannot complete lon
     await client.query(
       `insert into lessons (id, course_id, position, title_fr, title_ar, duration_seconds, video_url, media_provider, preview, created_at)
        values
-         ($1, $4, 1, 'Leçon vidéo 300s', 'فيديو', 300, '/demo/inclusion-intro.mp4', 'internal', false, now()),
-         ($2, $4, 2, 'Leçon vidéo 0s', 'فيديو 0', 0, '/demo/inclusion-intro.mp4', 'internal', false, now()),
-         ($3, $4, 3, 'Leçon texte', 'نص', 0, null, 'internal', false, now())`,
-      [videoLessonId, zeroDurationVideoLessonId, textLessonId, courseId],
+         ($1, $7, 1, 'Courte 5s (1x)', 'قصير 5', 5, '/demo/inclusion-intro.mp4', 'internal', false, now()),
+         ($2, $7, 2, 'Courte 5s (2x)', 'قصير 2x', 5, '/demo/inclusion-intro.mp4', 'internal', false, now()),
+         ($3, $7, 3, 'Longue 240s', 'طويل 240', 240, '/demo/inclusion-intro.mp4', 'internal', false, now()),
+         ($4, $7, 4, 'Vidéo sans durée', 'بدون مدة', 0, '/demo/inclusion-intro.mp4', 'internal', false, now()),
+         ($5, $7, 5, 'Vidéo durée asset', 'مدة أصل', 0, null, 'cloudflare_stream', false, now()),
+         ($6, $7, 6, 'Leçon texte', 'نص', 0, null, 'internal', false, now())`,
+      [shortVideo5sId, shortVideo2xId, longVideo240sId, untimedVideoId, assetBackedVideoId, textLessonId, courseId],
+    );
+    await client.query(
+      `update lessons set media_ref = 'cf-uid-test-' || $2 where id = $1`,
+      [assetBackedVideoId, suffix],
+    );
+    await client.query(
+      `insert into video_assets (id, lesson_id, course_id, provider, cloudflare_uid, status, duration_seconds, created_at, updated_at)
+       values ($1, $2, $3, 'CLOUDFLARE_STREAM', $4, 'READY', 20, now(), now())`,
+      [crypto.randomUUID(), assetBackedVideoId, courseId, `cf-uid-asset-${suffix}`],
     );
     await client.query(
       `insert into enrollments (id, user_id, course_id, status, progress_percent, enrolled_at)
-       values ($1, $2, $3, 'active', 0, now())`,
+       values ($1, $2, $3, 'active', 0, now() - interval '2 hours')`,
       [enrollmentId, userId, courseId],
     );
 
     try {
-      // 1. Immediate single-request spoof (300s watchedSeconds + completed: true at t=0s) is clamped and blocked
-      const immediateSpoof = await updateLessonProgress({
+      // 1. Cold unstarted request without "play" earns 0s even with 2h old enrollment
+      const coldSpoof = await updateLessonProgress({
         userId,
-        lessonId: videoLessonId,
-        watchedSeconds: 300,
+        lessonId: longVideo240sId,
+        watchedSeconds: 240,
         completed: true,
       });
-      assert.equal(immediateSpoof.lessonCompleted, false, "Forged instantaneous 300s jump must not complete the video lesson");
-      assert.equal(immediateSpoof.courseCompleted, false);
-      assert.equal(immediateSpoof.certificateCode, null);
-      assert.ok(immediateSpoof.watchedSeconds <= 5, `Expected tightly bounded initial advance, got ${immediateSpoof.watchedSeconds}`);
+      assert.equal(coldSpoof.lessonCompleted, false);
+      assert.equal(coldSpoof.watchedSeconds, 0);
+      assert.equal(coldSpoof.acceptedBudgetMs, 0);
 
-      // 2. Backdate enrollment 1 hour cleanly -> first ping STILL capped at <= 50% (150s < 270s), preventing 1-shot completion
-      const secondTestRes = await client.query<{ id: string }>(
-        `insert into lessons (id, course_id, position, title_fr, title_ar, duration_seconds, video_url, media_provider, preview, created_at)
-         values ($1, $2, 4, 'Leçon vidéo 240s', 'فيديو 240', 240, '/demo/inclusion-intro.mp4', 'internal', false, now())
-         returning id`,
-        [crypto.randomUUID(), courseId],
+      // 2. Seeking stores resumeSeconds independently without crediting watchedSeconds
+      const seekRes = await updateLessonProgress({
+        userId,
+        lessonId: longVideo240sId,
+        positionSeconds: 225,
+        playbackDeltaSeconds: 0,
+        event: "seek",
+      });
+      assert.equal(seekRes.resumeSeconds, 225);
+      assert.equal(seekRes.watchedSeconds, 0);
+      assert.equal(seekRes.acceptedBudgetMs, 0);
+      assert.equal(seekRes.lessonCompleted, false);
+
+      // 3. Request burst invariance: 60 rapid calls in ~100ms after "play" cannot inflate budget
+      await updateLessonProgress({
+        userId,
+        lessonId: longVideo240sId,
+        positionSeconds: 0,
+        playbackDeltaSeconds: 0,
+        event: "play",
+      });
+      const burstStart = Date.now();
+      let burstLast = seekRes;
+      for (let i = 1; i <= 60; i++) {
+        burstLast = await updateLessonProgress({
+          userId,
+          lessonId: longVideo240sId,
+          positionSeconds: Math.min(240, i * 4),
+          playbackDeltaSeconds: 15,
+          event: "heartbeat",
+        });
+      }
+      const burstElapsedMs = Date.now() - burstStart + 25;
+      assert.equal(burstLast.lessonCompleted, false);
+      assert.ok(
+        burstLast.acceptedBudgetMs <= Math.ceil(burstElapsedMs * 2.1),
+        `Burst credit ${burstLast.acceptedBudgetMs}ms exceeded 2.1x real elapsed ${burstElapsedMs}ms`,
       );
-      const longVideoLessonId = secondTestRes.rows[0].id;
-      await client.query(`update enrollments set enrolled_at = now() - interval '1 hour' where id = $1`, [enrollmentId]);
+      assert.ok(burstLast.watchedSeconds <= 2, `Burst watchedSeconds must remain tiny, got ${burstLast.watchedSeconds}`);
 
-      const firstPingAfterLongWait = await updateLessonProgress({
-        userId,
-        lessonId: longVideoLessonId,
-        watchedSeconds: 240,
-        completed: true,
-      });
-      assert.equal(firstPingAfterLongWait.lessonCompleted, false);
-      assert.ok(firstPingAfterLongWait.watchedSeconds <= 120, `First ping must be capped <= 50%, got ${firstPingAfterLongWait.watchedSeconds}`);
-
-      // Rapid 2nd ping immediately (0s later) cannot jump to 240s either
-      const rapidSecondPing = await updateLessonProgress({
-        userId,
-        lessonId: longVideoLessonId,
-        watchedSeconds: 240,
-        completed: true,
-      });
-      assert.equal(rapidSecondPing.lessonCompleted, false);
-
-      // Genuine elapsed heartbeat interval (simulate 70s wall-clock elapsed since previous heartbeat at 120s -> reaches 240s at <=2x)
+      // Reset budget cleanly for deterministic long-pause, duplicate-save, and 1x-2x tests
       await client.query(
-        `update lesson_progress set updated_at = now() - interval '70 seconds'
+        `update lesson_progress
+         set watched_seconds = 0, resume_seconds = 0, watched_budget_ms = 0, playback_active = true, last_telemetry_at = now() - interval '10 seconds'
          where enrollment_id = $1 and lesson_id = $2`,
-        [enrollmentId, longVideoLessonId],
+        [enrollmentId, longVideo240sId],
       );
-      const legitimateComplete = await updateLessonProgress({
-        userId,
-        lessonId: longVideoLessonId,
-        watchedSeconds: 240,
-      });
-      assert.equal(legitimateComplete.lessonCompleted, true, "Genuine progressive elapsed playback must complete the video lesson");
-      assert.equal(legitimateComplete.watchedSeconds, 240);
 
-      // 3. Uploaded video with durationSeconds = 0 cannot complete with watchedSeconds = 0
-      const zeroWatchForged = await updateLessonProgress({
+      // 4. Duplicate saves (same position / 0 delta) earn 0 and do not bank idle time
+      const tenSecSave = await updateLessonProgress({
         userId,
-        lessonId: zeroDurationVideoLessonId,
-        watchedSeconds: 0,
+        lessonId: longVideo240sId,
+        positionSeconds: 10,
+        playbackDeltaSeconds: 10,
+        event: "heartbeat",
+      });
+      assert.equal(tenSecSave.watchedSeconds, 10);
+      assert.equal(tenSecSave.acceptedBudgetMs, 10_000);
+
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '30 seconds'
+         where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, longVideo240sId],
+      );
+      const duplicateSave = await updateLessonProgress({
+        userId,
+        lessonId: longVideo240sId,
+        positionSeconds: 10,
+        event: "heartbeat",
+      });
+      assert.equal(duplicateSave.watchedSeconds, 10);
+      assert.equal(duplicateSave.acceptedBudgetMs, 10_000, "Duplicate position must earn 0ms extra");
+
+      // 5. Long pause: pause event disables active playback; 2h pause + resume spoof earns 0ms
+      const paused = await updateLessonProgress({
+        userId,
+        lessonId: longVideo240sId,
+        positionSeconds: 10,
+        playbackDeltaSeconds: 0,
+        event: "pause",
+      });
+      assert.equal(paused.playbackActive, false);
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '2 hours', updated_at = now() - interval '2 hours'
+         where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, longVideo240sId],
+      );
+      const afterPauseSpoof = await updateLessonProgress({
+        userId,
+        lessonId: longVideo240sId,
+        positionSeconds: 240,
+        playbackDeltaSeconds: 230,
+        event: "ended",
         completed: true,
       });
-      assert.equal(zeroWatchForged.lessonCompleted, false);
+      assert.equal(afterPauseSpoof.watchedSeconds, 10, "Paused 2h interval must earn 0s");
+      assert.equal(afterPauseSpoof.lessonCompleted, false);
 
-      // 4. Non-video text lesson retains explicit MarkLessonCompleteButton completion (`watchedSeconds: 1, completed: true`)
+      // Even if tab hibernated without pause (playback_active = true, 2h old), gap cap prevents 240s completion
+      await client.query(
+        `update lesson_progress set playback_active = true, last_telemetry_at = now() - interval '2 hours'
+         where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, longVideo240sId],
+      );
+      const hibernatedGap = await updateLessonProgress({
+        userId,
+        lessonId: longVideo240sId,
+        positionSeconds: 240,
+        playbackDeltaSeconds: 230,
+        event: "heartbeat",
+      });
+      assert.ok(hibernatedGap.watchedSeconds <= 105, `Single orphaned gap should stay capped <= 45s*2.1, got ${hibernatedGap.watchedSeconds}`);
+      assert.equal(hibernatedGap.lessonCompleted, false);
+
+      // 6. Normal 1x-2x progressive playback finishes 240s video (2x: 35s wall -> ~65s media per heartbeat)
+      for (const delta of [60, 55]) {
+        await client.query(
+          `update lesson_progress set last_telemetry_at = now() - interval '35 seconds'
+           where enrollment_id = $1 and lesson_id = $2`,
+          [enrollmentId, longVideo240sId],
+        );
+        await updateLessonProgress({
+          userId,
+          lessonId: longVideo240sId,
+          positionSeconds: 220,
+          playbackDeltaSeconds: delta,
+          event: "heartbeat",
+        });
+      }
+      const { rows: [longRow] } = await client.query<{ completed: boolean; watched_seconds: number }>(
+        `select completed, watched_seconds from lesson_progress where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, longVideo240sId],
+      );
+      assert.equal(longRow.completed, true, "Normal progressive 2x heartbeats must complete 240s lesson");
+      assert.ok(longRow.watched_seconds >= 216);
+
+      // 7. Short 5s videos at 1x and 2x playback
+      await updateLessonProgress({ userId, lessonId: shortVideo5sId, positionSeconds: 0, playbackDeltaSeconds: 0, event: "play" });
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '5 seconds' where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, shortVideo5sId],
+      );
+      const short1x = await updateLessonProgress({
+        userId,
+        lessonId: shortVideo5sId,
+        positionSeconds: 5,
+        playbackDeltaSeconds: 5,
+        event: "ended",
+        completed: true,
+      });
+      assert.equal(short1x.lessonCompleted, true, "5s video at 1x must complete cleanly");
+      assert.equal(short1x.watchedSeconds, 5);
+
+      await updateLessonProgress({ userId, lessonId: shortVideo2xId, positionSeconds: 0, playbackDeltaSeconds: 0, event: "play" });
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '2500 milliseconds' where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, shortVideo2xId],
+      );
+      const short2x = await updateLessonProgress({
+        userId,
+        lessonId: shortVideo2xId,
+        positionSeconds: 5,
+        playbackDeltaSeconds: 5,
+        event: "ended",
+        completed: true,
+      });
+      assert.equal(short2x.lessonCompleted, true, "5s video at 2x (~2500ms real time) must complete cleanly");
+      assert.equal(short2x.watchedSeconds, 5);
+
+      // 8. Trusted duration fallback from READY video_assets (20s -> rejects 10s, completes at 18s)
+      await updateLessonProgress({ userId, lessonId: assetBackedVideoId, positionSeconds: 0, playbackDeltaSeconds: 0, event: "play" });
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '12 seconds' where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, assetBackedVideoId],
+      );
+      const assetHalf = await updateLessonProgress({
+        userId,
+        lessonId: assetBackedVideoId,
+        positionSeconds: 10,
+        playbackDeltaSeconds: 10,
+        event: "heartbeat",
+      });
+      assert.equal(assetHalf.lessonCompleted, false);
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '10 seconds' where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, assetBackedVideoId],
+      );
+      const assetDone = await updateLessonProgress({
+        userId,
+        lessonId: assetBackedVideoId,
+        positionSeconds: 20,
+        playbackDeltaSeconds: 10,
+        event: "ended",
+        completed: true,
+      });
+      assert.equal(assetDone.lessonCompleted, true);
+      assert.equal(assetDone.watchedSeconds, 20);
+
+      // 9. Video without any duration enforces explicit UNTIMED_VIDEO_MIN_WATCH_SECONDS (30s) + ended
+      const forgedUntimed = await updateLessonProgress({
+        userId,
+        lessonId: untimedVideoId,
+        watchedSeconds: 1,
+        completed: true,
+      });
+      assert.equal(forgedUntimed.lessonCompleted, false);
+
+      await updateLessonProgress({ userId, lessonId: untimedVideoId, positionSeconds: 0, playbackDeltaSeconds: 0, event: "play" });
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '12 seconds' where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, untimedVideoId],
+      );
+      const tooShortUntimed = await updateLessonProgress({
+        userId,
+        lessonId: untimedVideoId,
+        positionSeconds: 10,
+        playbackDeltaSeconds: 10,
+        event: "ended",
+        completed: true,
+      });
+      assert.equal(tooShortUntimed.lessonCompleted, false, `Untimed video must require ${UNTIMED_VIDEO_MIN_WATCH_SECONDS}s watched`);
+
+      await updateLessonProgress({ userId, lessonId: untimedVideoId, positionSeconds: 10, playbackDeltaSeconds: 0, event: "play" });
+      await client.query(
+        `update lesson_progress set last_telemetry_at = now() - interval '25 seconds' where enrollment_id = $1 and lesson_id = $2`,
+        [enrollmentId, untimedVideoId],
+      );
+      const validUntimed = await updateLessonProgress({
+        userId,
+        lessonId: untimedVideoId,
+        positionSeconds: 32,
+        playbackDeltaSeconds: 22,
+        event: "ended",
+        completed: true,
+      });
+      assert.equal(validUntimed.lessonCompleted, true);
+      assert.equal(validUntimed.watchedSeconds, 32);
+
+      // Before final text lesson completes, no certificate yet and only 5 LESSON_COMPLETE point entries
+      const { rows: preCerts } = await client.query<{ code: string }>(`select code from certificates where user_id = $1`, [userId]);
+      assert.equal(preCerts.length, 0);
+
+      // 10. Non-video text lesson preserves explicit MarkLessonCompleteButton manual completion and triggers final course certificate
       const textDone = await updateLessonProgress({
         userId,
         lessonId: textLessonId,
@@ -124,10 +329,23 @@ test("progress telemetry: single-request watch-time spoofing cannot complete lon
         completed: true,
       });
       assert.equal(textDone.lessonCompleted, true);
+      assert.equal(textDone.courseCompleted, true);
+      assert.match(textDone.certificateCode ?? "", /^ANEI-/);
+
+      const { rows: points } = await client.query<{ reason: string; cnt: number }>(
+        `select reason, count(*)::int as cnt from points_ledger where user_id = $1 group by reason order by reason`,
+        [userId],
+      );
+      assert.deepEqual(points, [
+        { reason: "COURSE_COMPLETE", cnt: 1 },
+        { reason: "LESSON_COMPLETE", cnt: 6 },
+      ]);
     } finally {
+      await client.query(`delete from points_ledger where user_id = $1`, [userId]);
       await client.query(`delete from certificates where user_id = $1`, [userId]);
       await client.query(`delete from lesson_progress where enrollment_id = $1`, [enrollmentId]);
       await client.query(`delete from enrollments where id = $1`, [enrollmentId]);
+      await client.query(`delete from video_assets where course_id = $1`, [courseId]);
       await client.query(`delete from courses where id = $1`, [courseId]);
       await client.query(`delete from "user" where id = $1`, [userId]);
     }
