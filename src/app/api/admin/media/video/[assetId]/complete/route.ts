@@ -58,6 +58,8 @@ export async function POST(
         ? 404
         : error.message === "UPLOAD_SIZE_MISMATCH"
         ? 409
+        : error.message === "INVALID_VIDEO_METADATA"
+        ? 422
         : 400;
       return NextResponse.json({ error: error.message }, { status, headers: noStore });
     }

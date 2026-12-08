@@ -1,5 +1,6 @@
 import crypto, { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { Client } from "pg";
 import {
@@ -15,33 +16,57 @@ const hasIsolatedEnv =
   Boolean(process.env.ANEI_E2E_DB_NAME) &&
   Boolean(process.env.ANEI_E2E_RUN_ID);
 
-function makeSyntheticMp4(durationSeconds: number): Buffer {
-  const mkBox = (type: string, payload: Uint8Array) => {
-    const out = new Uint8Array(8 + payload.length);
-    new DataView(out.buffer).setUint32(0, out.length, false);
-    for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
-    out.set(payload, 8);
-    return out;
-  };
+function makeBox(type: string, payload: Uint8Array): Uint8Array {
+  const out = new Uint8Array(8 + payload.length);
+  new DataView(out.buffer).setUint32(0, out.length, false);
+  for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+  out.set(payload, 8);
+  return out;
+}
+
+function makeMvhdV0(timescale: number, durationUnits: number): Uint8Array {
   const mvhd = new Uint8Array(24);
   const view = new DataView(mvhd.buffer);
   mvhd[0] = 0;
-  view.setUint32(12, 1000, false);
-  view.setUint32(16, durationSeconds * 1000, false);
-  return Buffer.concat([
-    mkBox("ftyp", Buffer.from("isom\0\0\x02\0isom")),
-    mkBox("moov", mkBox("mvhd", mvhd)),
-    mkBox("mdat", new Uint8Array(256)),
-  ]);
+  view.setUint32(12, timescale, false);
+  view.setUint32(16, durationUnits, false);
+  return makeBox("mvhd", mvhd);
 }
 
-test("Phase 09 R2 upload, interrupted/retry, replace video, unauthorized boundary, trusted duration, and FR/AR flip recall", async ({
+function makeSyntheticMp4(
+  durationSeconds: number,
+  options?: { timescale?: number; totalLength?: number; markerByte?: number; middleGapLayout?: boolean },
+): Buffer {
+  const timescale = options?.timescale ?? 1000;
+  const durationUnits = timescale > 0 ? durationSeconds * timescale : 10_000;
+  const ftyp = makeBox("ftyp", Buffer.from("isom\0\0\x02\0isom"));
+  const moov = makeBox("moov", makeMvhdV0(timescale, durationUnits));
+  if (options?.middleGapLayout) {
+    const mdat = makeBox("mdat", new Uint8Array(140 * 1024).fill(options?.markerByte ?? 0x11));
+    const free = makeBox("free", new Uint8Array(320 * 1024).fill(0x22));
+    return Buffer.concat([ftyp, mdat, moov, free]);
+  }
+  const fixedHeaderLen = ftyp.length + moov.length + 8;
+  const mdatPayloadLen =
+    options?.totalLength && options.totalLength > fixedHeaderLen ? options.totalLength - fixedHeaderLen : 256;
+  const mdat = makeBox("mdat", new Uint8Array(mdatPayloadLen).fill(options?.markerByte ?? 0x11));
+  return Buffer.concat([ftyp, moov, mdat]);
+}
+
+async function saveScreenshotCopy(fileName: string, buffer: Buffer) {
+  const outDir = process.env.ANEI_P09_SCREENSHOT_DIR?.trim();
+  if (!outDir) return;
+  await mkdir(outDir, { recursive: true });
+  await writeFile(path.join(outDir, fileName), buffer);
+}
+
+test("Phase 09 R2 staging->immutable publish, PUT replay immutability, strict MP4 metadata, staged replacement cancel/save, and FR/AR flip recall", async ({
   page,
   browser,
   baseURL,
 }, testInfo) => {
   test.skip(!baseURL || !hasIsolatedEnv, "Requires isolated E2E runner with MinIO, Redis, and disposable PostgreSQL");
-  test.setTimeout(150_000);
+  test.setTimeout(180_000);
 
   const origin = new URL(baseURL!).origin;
   const db = new Client({ connectionString: getTestDbUrl() });
@@ -52,11 +77,12 @@ test("Phase 09 R2 upload, interrupted/retry, replace video, unauthorized boundar
   const slug = `phase09-r2-${randomUUID().slice(0, 8)}`;
   let courseId: string | undefined;
   const uploadedObjectKeys: string[] = [];
+  const createdAssetIds: string[] = [];
   const consoleErrors: string[] = [];
 
-  async function mutate(api: APIRequestContext, method: string, path: string, expectedStatus: number, data: object) {
-    const response = await api.fetch(path, { method, headers: { origin }, data });
-    expect(response.status(), `${method} ${path}: ${await response.text()}`).toBe(expectedStatus);
+  async function mutate(api: APIRequestContext, method: string, reqPath: string, expectedStatus: number, data: object) {
+    const response = await api.fetch(reqPath, { method, headers: { origin }, data });
+    expect(response.status(), `${method} ${reqPath}: ${await response.text()}`).toBe(expectedStatus);
     return response.json();
   }
 
@@ -81,7 +107,7 @@ test("Phase 09 R2 upload, interrupted/retry, replace video, unauthorized boundar
     });
     usersToCleanup.push(adminA, adminB, entitledLearner, outsiderLearner);
 
-    // Non-admin learner cannot access upload-url or lesson creation
+    // Non-admin learner cannot access upload-url or complete routes
     const outsiderCtx = await browser.newContext({ baseURL });
     const outsiderPage = await outsiderCtx.newPage();
     await signInWithIsolatedUser(outsiderPage, outsiderLearner, "DemoLearner!2026");
@@ -120,69 +146,135 @@ test("Phase 09 R2 upload, interrupted/retry, replace video, unauthorized boundar
     ).course;
     courseId = course.id;
 
-    // 1. Interrupted upload, size mismatch, cross-admin 403, and completion retry with trusted mvhd duration
-    const forgedDurationMp4 = makeSyntheticMp4(37);
-    const sessionRes = await mutate(apiA, "POST", "/api/admin/media/video/upload-url", 201, {
-      filename: "trusted-37s.mp4",
-      fileSizeBytes: forgedDurationMp4.length,
+    // 1. Metadata & failure checks: missing object, truncated PUT, malformed MP4, zero-timescale MP4, and middle-gap moov MP4
+    const middleGap42sMp4 = makeSyntheticMp4(42, { middleGapLayout: true, markerByte: 0x33 });
+    const metaSession = await mutate(apiA, "POST", "/api/admin/media/video/upload-url", 201, {
+      filename: "middle-gap-42s.mp4",
+      fileSizeBytes: middleGap42sMp4.length,
       mimeType: "video/mp4",
       durationSeconds: 1,
       courseId,
     });
-    expect(sessionRes.provider).toBe("CLOUDFLARE_R2");
-    expect(sessionRes.method).toBe("PUT");
-    uploadedObjectKeys.push(sessionRes.objectKey);
+    createdAssetIds.push(metaSession.assetId);
+    expect(metaSession.provider).toBe("CLOUDFLARE_R2");
+    expect(metaSession.method).toBe("PUT");
+    expect(metaSession.objectKey).toMatch(/^staging\/course\//);
 
     // Complete before PUT -> 404 R2_OBJECT_NOT_FOUND
-    const missingComplete = await mutate(apiA, "POST", `/api/admin/media/video/${sessionRes.assetId}/complete`, 404, {
-      durationSeconds: 1,
+    const missingComplete = await mutate(apiA, "POST", `/api/admin/media/video/${metaSession.assetId}/complete`, 404, {
+      durationSeconds: 15,
     });
     expect(missingComplete.error).toBe("R2_OBJECT_NOT_FOUND");
 
-    // Truncated / mismatched Content-Length PUT is rejected by MinIO/SigV4, leaving asset UPLOADING
-    const partialPut = await page.request.fetch(sessionRes.uploadUrl, {
+    // Truncated Content-Length PUT is rejected by MinIO/SigV4, leaving asset UPLOADING
+    const partialPut = await page.request.fetch(metaSession.uploadUrl, {
       method: "PUT",
       headers: { "Content-Type": "video/mp4" },
-      data: forgedDurationMp4.subarray(0, 48),
+      data: middleGap42sMp4.subarray(0, 48),
     });
     expect(partialPut.ok()).toBe(false);
-    const mismatchComplete = await mutate(apiA, "POST", `/api/admin/media/video/${sessionRes.assetId}/complete`, 404, {
-      durationSeconds: 1,
-    });
-    expect(mismatchComplete.error).toBe("R2_OBJECT_NOT_FOUND");
 
-    // Full PUT
-    const fullPut = await page.request.fetch(sessionRes.uploadUrl, {
-      method: "PUT",
-      headers: { "Content-Type": "video/mp4" },
-      data: forgedDurationMp4,
+    // Malformed MP4 bytes with exact matching length -> 422 INVALID_VIDEO_METADATA (never trusts client duration!)
+    const malformedBytes = Buffer.alloc(middleGap42sMp4.length, 0x58);
+    expect(
+      (
+        await page.request.fetch(metaSession.uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": "video/mp4" },
+          data: malformedBytes,
+        })
+      ).ok(),
+    ).toBe(true);
+    const malformedComplete = await mutate(apiA, "POST", `/api/admin/media/video/${metaSession.assetId}/complete`, 422, {
+      durationSeconds: 15,
     });
-    expect(fullPut.ok()).toBe(true);
+    expect(malformedComplete.error).toBe("INVALID_VIDEO_METADATA");
+    expect(
+      (await db.query(`SELECT status FROM video_assets WHERE id = $1`, [metaSession.assetId])).rows[0].status,
+    ).toBe("UPLOADING");
 
-    // Cross-admin B cannot complete Admin A's upload
+    // Zero-timescale MP4 -> 422 INVALID_VIDEO_METADATA, still UPLOADING
+    const zeroTimescaleMp4 = makeSyntheticMp4(42, { timescale: 0, middleGapLayout: true });
+    expect(
+      (
+        await page.request.fetch(metaSession.uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": "video/mp4" },
+          data: zeroTimescaleMp4,
+        })
+      ).ok(),
+    ).toBe(true);
+    const zeroTsComplete = await mutate(apiA, "POST", `/api/admin/media/video/${metaSession.assetId}/complete`, 422, {
+      durationSeconds: 15,
+    });
+    expect(zeroTsComplete.error).toBe("INVALID_VIDEO_METADATA");
+    expect(
+      (await db.query(`SELECT status FROM video_assets WHERE id = $1`, [metaSession.assetId])).rows[0].status,
+    ).toBe("UPLOADING");
+
+    // Valid middle-gap MP4 (moov outside first 64KB & last 256KB) -> cross-admin 403 -> complete publishes final key & 42s
+    expect(
+      (
+        await page.request.fetch(metaSession.uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": "video/mp4" },
+          data: middleGap42sMp4,
+        })
+      ).ok(),
+    ).toBe(true);
+
     const adminBCtx = await browser.newContext({ baseURL });
     const adminBPage = await adminBCtx.newPage();
     await signInWithIsolatedUser(adminBPage, adminB, "DemoAdmin!!2026");
-    await mutate(adminBPage.request, "POST", `/api/admin/media/video/${sessionRes.assetId}/complete`, 403, {
-      durationSeconds: 37,
+    await mutate(adminBPage.request, "POST", `/api/admin/media/video/${metaSession.assetId}/complete`, 403, {
+      durationSeconds: 42,
     });
     await adminBCtx.close();
 
-    // First complete returns container duration 37s (ignoring forged 1s)
-    const completed1 = await mutate(apiA, "POST", `/api/admin/media/video/${sessionRes.assetId}/complete`, 200, {
+    const completedMetaAsset = await mutate(apiA, "POST", `/api/admin/media/video/${metaSession.assetId}/complete`, 200, {
       durationSeconds: 1,
     });
-    expect(completed1.durationSeconds).toBe(37);
-    expect(completed1.idempotentReplay).toBeUndefined();
+    expect(completedMetaAsset.durationSeconds).toBe(42);
+    expect(completedMetaAsset.objectKey).toMatch(/^course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\.mp4$/);
+    uploadedObjectKeys.push(completedMetaAsset.objectKey);
 
-    // Retry complete is idempotent
-    const retryComplete = await mutate(apiA, "POST", `/api/admin/media/video/${sessionRes.assetId}/complete`, 200, {
-      durationSeconds: 99,
+    // 2. Upload real playable MP4 (inclusion-intro.mp4, 5s) -> complete -> test PUT URL replay immutability
+    const initialPlayableMp4 = await readFile("public/demo/inclusion-intro.mp4");
+    const sameLenTamperedMp4 = makeSyntheticMp4(2, {
+      totalLength: initialPlayableMp4.length,
+      markerByte: 0x6b,
     });
-    expect(retryComplete.idempotentReplay).toBe(true);
-    expect(retryComplete.durationSeconds).toBe(37);
+    expect(sameLenTamperedMp4.length).toBe(initialPlayableMp4.length);
 
-    // Create lesson with forged short durationSeconds=1 -> server attaches READY asset & overrides to 37s
+    const session1 = await mutate(apiA, "POST", "/api/admin/media/video/upload-url", 201, {
+      filename: "initial-playable.mp4",
+      fileSizeBytes: initialPlayableMp4.length,
+      mimeType: "video/mp4",
+      durationSeconds: 1,
+      courseId,
+    });
+    createdAssetIds.push(session1.assetId);
+    expect(session1.objectKey).toMatch(/^staging\/course\//);
+
+    expect(
+      (
+        await page.request.fetch(session1.uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": "video/mp4" },
+          data: initialPlayableMp4,
+        })
+      ).ok(),
+    ).toBe(true);
+
+    const completed1 = await mutate(apiA, "POST", `/api/admin/media/video/${session1.assetId}/complete`, 200, {
+      durationSeconds: 1,
+    });
+    expect(completed1.durationSeconds).toBe(5);
+    expect(completed1.objectKey).toBe(session1.objectKey.slice("staging/".length));
+    expect(completed1.idempotentReplay).toBeUndefined();
+    uploadedObjectKeys.push(completed1.objectKey);
+
+    // Attach verified final asset to lesson (forged duration 1 overridden to 5)
     const createdLesson = (
       await mutate(apiA, "POST", "/api/admin/lessons", 201, {
         courseId,
@@ -194,42 +286,30 @@ test("Phase 09 R2 upload, interrupted/retry, replace video, unauthorized boundar
         videoUrl: completed1.objectKey,
       })
     ).lesson;
-    expect(createdLesson.durationSeconds).toBe(37);
+    expect(createdLesson.durationSeconds).toBe(5);
+    expect(createdLesson.videoUrl).toBe(completed1.objectKey);
 
-    // 2. Replace existing lesson video via UI (`AdminLessonRow` -> `AdminCloudflareVideoUploader`)
-    await page.goto(`/fr/admin/courses/editor/${courseId}?section=lessons`);
-    const studioRow = page.locator(".studio-lesson").filter({ hasText: "Rappel actif et inclusion" });
-    await studioRow.getByRole("button", { name: "Modifier" }).click();
-
-    const replacementMp4 = await readFile("public/demo/avs-practice.mp4");
-    const editForm = page.locator("article form.admin-course-form").filter({ has: page.getByRole("button", { name: "Annuler" }) });
-    await editForm.getByRole("button", { name: "Remplacer la vidéo" }).click();
-    await editForm.locator('input[type=file][accept^="video/"]').setInputFiles({
-      name: "replacement.mp4",
-      mimeType: "video/mp4",
-      buffer: replacementMp4,
+    // Immutability regression: reuse still-valid original PUT URL with same-length tampered bytes
+    const replayPut = await page.request.fetch(session1.uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": "video/mp4" },
+      data: sameLenTamperedMp4,
     });
-    await expect(editForm.locator('[name="videoUrl"]')).toHaveValue(/^course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\.mp4$/);
-    const replacedKey = await editForm.locator('[name="videoUrl"]').inputValue();
-    expect(replacedKey).not.toBe(completed1.objectKey);
-    uploadedObjectKeys.push(replacedKey);
+    expect(replayPut.ok()).toBe(true);
 
-    const savePatch = page.waitForResponse(
-      (res) => res.url().endsWith(`/api/admin/lessons/${createdLesson.id}`) && res.request().method() === "PATCH",
-    );
-    await editForm.getByRole("button", { name: "Enregistrer" }).click();
-    expect((await savePatch).status()).toBe(200);
+    const retryComplete = await mutate(apiA, "POST", `/api/admin/media/video/${session1.assetId}/complete`, 200, {
+      durationSeconds: 2,
+    });
+    expect(retryComplete.idempotentReplay).toBe(true);
+    expect(retryComplete.objectKey).toBe(completed1.objectKey);
+    expect(retryComplete.durationSeconds).toBe(5);
 
-    const dbLessonAfterReplace = await db.query(
-      `SELECT video_url, duration_seconds FROM lessons WHERE id = $1`,
-      [createdLesson.id],
-    );
-    expect(dbLessonAfterReplace.rows[0].video_url).toBe(replacedKey);
-    expect(dbLessonAfterReplace.rows[0].duration_seconds).toBe(5);
-    const oldAssetRow = await db.query(`SELECT lesson_id FROM video_assets WHERE id = $1`, [sessionRes.assetId]);
-    expect(oldAssetRow.rows[0].lesson_id).toBeNull();
+    // Confirm staging key cannot be fetched directly unsigned and was cleaned up
+    const bucketOriginAndPath = new URL(session1.uploadUrl);
+    const stagingDirectUrl = `${bucketOriginAndPath.origin}${bucketOriginAndPath.pathname}`;
+    expect((await page.request.get(stagingDirectUrl)).status()).toBe(403);
 
-    // Add bilingual flashcards (2 cards), mini-quiz, and final assessment
+    // Publish course with bilingual flashcards & quiz so we can test learner playback after replay AND after cancel
     for (const card of [
       {
         conceptFr: "Observation neutre",
@@ -295,18 +375,17 @@ test("Phase 09 R2 upload, interrupted/retry, replace video, unauthorized boundar
     await mutate(apiA, "POST", `${examPath}/publication`, 200, { published: true });
     await mutate(apiA, "PATCH", `/api/admin/courses/${courseId}`, 200, { published: true });
 
-    // 3. Non-entitled learner cannot access private MinIO playback URL or workspace
+    // Non-entitled learner cannot open course room or read raw MinIO object
     await outsiderPage.goto(`/fr/apprendre/${slug}`);
     await expect(outsiderPage).not.toHaveURL(new RegExp(`/apprendre/${slug}$`));
-    const rawMinioUrl = `${new URL(sessionRes.uploadUrl).origin}${new URL(sessionRes.uploadUrl).pathname.replace(
-      sessionRes.objectKey,
-      replacedKey,
+    const rawFinalUrl = `${bucketOriginAndPath.origin}${bucketOriginAndPath.pathname.replace(
+      session1.objectKey,
+      completed1.objectKey,
     )}`;
-    const unsignedFetch = await outsiderPage.request.get(rawMinioUrl);
-    expect(unsignedFetch.status()).toBe(403);
+    expect((await outsiderPage.request.get(rawFinalUrl)).status()).toBe(403);
     await outsiderCtx.close();
 
-    // 4. Entitled learner playback + progress + FR/AR flip revision cards + keyboard + reduced-motion + quiz + exam
+    // Enroll learner and prove playback serves originally verified bytes despite PUT replay
     const isMobileProject = testInfo.project.name === "mobile-chromium";
     const learnerCtx = await browser.newContext({
       baseURL,
@@ -325,13 +404,102 @@ test("Phase 09 R2 upload, interrupted/retry, replace video, unauthorized boundar
       [randomUUID(), entitledLearner.userId, courseId],
     );
 
-    // FR check + R2/MinIO video playback + forged progress rejection
+    await learner.goto(`/fr/apprendre/${slug}`, { waitUntil: "networkidle" });
+    const player = learner.locator("video");
+    await expect.poll(() => player.evaluate((el) => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
+    const initialPlaybackSrc = await player.evaluate((el) => (el as HTMLVideoElement).currentSrc);
+    expect(initialPlaybackSrc).toContain("X-Amz-Signature=");
+    expect(initialPlaybackSrc).toContain(completed1.objectKey);
+    const initialServedBytes = Buffer.from(await (await learner.request.get(initialPlaybackSrc)).body());
+    expect(initialServedBytes.equals(initialPlayableMp4)).toBe(true);
+
+    // 3. Staged video replacement: begin replacement in Admin UI -> Cancel -> verify old lesson & asset untouched
+    const replacementMp4 = await readFile("public/demo/avs-practice.mp4");
+    expect(replacementMp4.equals(initialPlayableMp4)).toBe(false);
+
+    await page.goto(`/fr/admin/courses/editor/${courseId}?section=lessons`);
+    const studioRow = page.locator(".studio-lesson").filter({ hasText: "Rappel actif et inclusion" });
+    await studioRow.getByRole("button", { name: "Modifier" }).click();
+
+    const editForm = page.locator("article form.admin-course-form").filter({ has: page.getByRole("button", { name: "Annuler" }) });
+    await editForm.getByRole("button", { name: "Remplacer la vidéo" }).click();
+    await editForm.locator('input[type=file][accept^="video/"]').setInputFiles({
+      name: "staged-cancel.mp4",
+      mimeType: "video/mp4",
+      buffer: replacementMp4,
+    });
+    await expect(editForm.locator('[name="videoUrl"]')).toHaveValue(/^course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\.mp4$/);
+    const canceledStagedKey = await editForm.locator('[name="videoUrl"]').inputValue();
+    expect(canceledStagedKey).not.toBe(completed1.objectKey);
+    uploadedObjectKeys.push(canceledStagedKey);
+
+    // Before Save or Cancel: persisted lesson row and old asset link must STILL point to initial asset
+    const dbBeforeSave = await db.query(`SELECT video_url, duration_seconds FROM lessons WHERE id = $1`, [createdLesson.id]);
+    expect(dbBeforeSave.rows[0].video_url).toBe(completed1.objectKey);
+    expect(dbBeforeSave.rows[0].duration_seconds).toBe(5);
+    expect(
+      (await db.query(`SELECT lesson_id FROM video_assets WHERE id = $1`, [session1.assetId])).rows[0].lesson_id,
+    ).toBe(createdLesson.id);
+    expect(
+      (await db.query(`SELECT lesson_id, status FROM video_assets WHERE playback_hls_url = $1`, [canceledStagedKey])).rows[0],
+    ).toEqual({ lesson_id: null, status: "READY" });
+
+    // Click Cancel: old lesson URL, duration, linked asset, and learner playback remain active
+    await editForm.getByRole("button", { name: "Annuler" }).click();
+    await expect(studioRow).toBeVisible();
+    const dbAfterCancel = await db.query(`SELECT video_url, duration_seconds FROM lessons WHERE id = $1`, [createdLesson.id]);
+    expect(dbAfterCancel.rows[0].video_url).toBe(completed1.objectKey);
+    expect(dbAfterCancel.rows[0].duration_seconds).toBe(5);
+    expect(
+      (await db.query(`SELECT lesson_id FROM video_assets WHERE id = $1`, [session1.assetId])).rows[0].lesson_id,
+    ).toBe(createdLesson.id);
+
+    await learner.reload({ waitUntil: "networkidle" });
+    const postCancelSrc = await learner.locator("video").evaluate((el) => (el as HTMLVideoElement).currentSrc);
+    expect(postCancelSrc).toContain(completed1.objectKey);
+    expect(Buffer.from(await (await learner.request.get(postCancelSrc)).body()).equals(initialPlayableMp4)).toBe(true);
+
+    // 4. Reopen edit, replace with replacementMp4, Save -> atomic switch to new verified asset & unlink old one
+    await studioRow.getByRole("button", { name: "Modifier" }).click();
+    const editForm2 = page.locator("article form.admin-course-form").filter({ has: page.getByRole("button", { name: "Annuler" }) });
+    await editForm2.getByRole("button", { name: "Remplacer la vidéo" }).click();
+    await editForm2.locator('input[type=file][accept^="video/"]').setInputFiles({
+      name: "replacement.mp4",
+      mimeType: "video/mp4",
+      buffer: replacementMp4,
+    });
+    await expect(editForm2.locator('[name="videoUrl"]')).toHaveValue(/^course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\.mp4$/);
+    const replacedKey = await editForm2.locator('[name="videoUrl"]').inputValue();
+    expect(replacedKey).not.toBe(completed1.objectKey);
+    uploadedObjectKeys.push(replacedKey);
+
+    const savePatch = page.waitForResponse(
+      (res) => res.url().endsWith(`/api/admin/lessons/${createdLesson.id}`) && res.request().method() === "PATCH",
+    );
+    await editForm2.getByRole("button", { name: "Enregistrer" }).click();
+    expect((await savePatch).status()).toBe(200);
+
+    const dbLessonAfterReplace = await db.query(
+      `SELECT video_url, duration_seconds FROM lessons WHERE id = $1`,
+      [createdLesson.id],
+    );
+    expect(dbLessonAfterReplace.rows[0].video_url).toBe(replacedKey);
+    expect(dbLessonAfterReplace.rows[0].duration_seconds).toBe(5);
+    expect(
+      (await db.query(`SELECT lesson_id FROM video_assets WHERE id = $1`, [session1.assetId])).rows[0].lesson_id,
+    ).toBeNull();
+    expect(
+      (await db.query(`SELECT lesson_id FROM video_assets WHERE playback_hls_url = $1`, [replacedKey])).rows[0].lesson_id,
+    ).toBe(createdLesson.id);
+
+    // 5. Learner now receives signed URL for the replacement video + progress + FR/AR flip recall + keyboard + reduced-motion + quiz/exam
     await learner.goto(`/fr/apprendre/${slug}`, { waitUntil: "networkidle" });
     await expect(learner.locator("html")).toHaveAttribute("dir", "ltr");
-    const player = learner.locator("video");
     await expect.poll(() => player.evaluate((el) => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
     const currentVideoSrc = await player.evaluate((el) => (el as HTMLVideoElement).currentSrc);
     expect(currentVideoSrc).toContain("X-Amz-Signature=");
+    expect(currentVideoSrc).toContain(replacedKey);
+    expect(Buffer.from(await (await learner.request.get(currentVideoSrc)).body()).equals(replacementMp4)).toBe(true);
 
     const forgedProgress = await mutate(learner.request, "PUT", "/api/progress", 200, {
       lessonId: createdLesson.id,
@@ -356,7 +524,6 @@ test("Phase 09 R2 upload, interrupted/retry, replace video, unauthorized boundar
     await learner.getByRole("button", { name: "Compris", exact: true }).click();
     await expect(learner.locator("#lesson-recall .lesson-recall-counter")).toContainText("1 / 2");
 
-    // Toggle "Toutes les cartes" grid view and back
     await learner.getByRole("button", { name: "Toutes les cartes" }).click();
     await expect(learner.locator("#lesson-recall .lesson-recall-mini-card")).toHaveCount(2);
     await learner.locator("#lesson-recall .lesson-recall-mini-card").nth(1).click();
@@ -366,9 +533,13 @@ test("Phase 09 R2 upload, interrupted/retry, replace video, unauthorized boundar
     await expect
       .poll(() => learner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
       .toBe(true);
-    await learner.screenshot({ path: testInfo.outputPath(`p09-fr-${testInfo.project.name}.png`), fullPage: true });
+    const frShot = await learner.screenshot({
+      path: testInfo.outputPath(`p09-fr-${testInfo.project.name}.png`),
+      fullPage: true,
+    });
+    await saveScreenshotCopy(`p09-fr-${testInfo.project.name}.png`, frShot);
 
-    // Reduced-motion check + Arabic RTL check
+    // Reduced-motion + Arabic RTL check
     await learner.emulateMedia({ reducedMotion: "reduce" });
     await learner.goto(`/ar/apprendre/${slug}`, { waitUntil: "networkidle" });
     await expect(learner.locator("html")).toHaveAttribute("dir", "rtl");
@@ -387,7 +558,11 @@ test("Phase 09 R2 upload, interrupted/retry, replace video, unauthorized boundar
     await expect
       .poll(() => learner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
       .toBe(true);
-    await learner.screenshot({ path: testInfo.outputPath(`p09-ar-rtl-${testInfo.project.name}.png`), fullPage: true });
+    const arShot = await learner.screenshot({
+      path: testInfo.outputPath(`p09-ar-rtl-${testInfo.project.name}.png`),
+      fullPage: true,
+    });
+    await saveScreenshotCopy(`p09-ar-rtl-${testInfo.project.name}.png`, arShot);
 
     // Complete lesson playback budget + mini-quiz + final assessment in FR
     await learner.emulateMedia({ reducedMotion: "no-preference" });
@@ -436,6 +611,9 @@ test("Phase 09 R2 upload, interrupted/retry, replace video, unauthorized boundar
     await learnerCtx.close();
   } finally {
     if (courseId) await db.query(`DELETE FROM courses WHERE id = $1`, [courseId]);
+    if (createdAssetIds.length > 0) {
+      await db.query(`DELETE FROM video_assets WHERE id = ANY($1)`, [createdAssetIds]);
+    }
     if (uploadedObjectKeys.length > 0) {
       await db.query(`DELETE FROM video_assets WHERE playback_hls_url = ANY($1)`, [uploadedObjectKeys]);
     }

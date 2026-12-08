@@ -1,11 +1,14 @@
 /**
- * Integration tests for Phase 09 R2 presigned PUT media pipeline, upload failures,
- * idempotent completion retries, container duration extraction, lesson attachment/replacement,
- * unauthorized access boundaries, and learner progress/playback entitlement.
+ * Integration tests for Phase 09 R2 staging -> immutable publish pipeline,
+ * upload/metadata failures (including malformed MP4, zero-timescale MP4, and
+ * moov outside head-64KB/tail-256KB), presigned PUT replay immutability,
+ * idempotent completion retries, staged replacement, unauthorized boundaries,
+ * and learner progress/playback entitlement.
  *
  * Uses TEST_S3_ENDPOINT when provided (e.g. a disposable Docker MinIO service),
  * otherwise launches an in-process S3-compatible HTTP server on 127.0.0.1 so
- * real AWS SDK S3Client PUT / HEAD / Range GET wire calls run cleanly in CI.
+ * real AWS SDK S3Client PUT / CopyObject / DeleteObject / HEAD / Range GET
+ * wire calls run cleanly in CI.
  */
 import http from "node:http";
 import crypto from "node:crypto";
@@ -25,15 +28,30 @@ function makeBox(type: string, payload: Uint8Array): Uint8Array {
   return out;
 }
 
-function makeSyntheticMp4(durationSeconds: number): Buffer {
-  const mvhdPayload = new Uint8Array(24);
-  const mvhdView = new DataView(mvhdPayload.buffer);
-  mvhdPayload[0] = 0;
-  mvhdView.setUint32(12, 1000, false);
-  mvhdView.setUint32(16, durationSeconds * 1000, false);
+function makeMvhdV0(timescale: number, duration: number): Uint8Array {
+  const payload = new Uint8Array(24);
+  const view = new DataView(payload.buffer);
+  payload[0] = 0;
+  view.setUint32(12, timescale, false);
+  view.setUint32(16, duration, false);
+  return makeBox("mvhd", payload);
+}
+
+function makeSyntheticMp4(
+  durationSeconds: number,
+  options?: { timescale?: number; markerByte?: number; middleGapLayout?: boolean },
+): Buffer {
+  const timescale = options?.timescale ?? 1000;
+  const durationUnits = timescale > 0 ? durationSeconds * timescale : 10_000;
   const ftyp = makeBox("ftyp", Buffer.from("isom\0\0\x02\0isom"));
-  const moov = makeBox("moov", makeBox("mvhd", mvhdPayload));
-  const mdat = makeBox("mdat", new Uint8Array(256));
+  const moov = makeBox("moov", makeMvhdV0(timescale, durationUnits));
+  if (options?.middleGapLayout) {
+    // moov strictly outside first-64KB head sample and last-256KB tail sample
+    const mdat = makeBox("mdat", new Uint8Array(140 * 1024).fill(options?.markerByte ?? 0x11));
+    const free = makeBox("free", new Uint8Array(320 * 1024).fill(0x22));
+    return Buffer.concat([ftyp, mdat, moov, free]);
+  }
+  const mdat = makeBox("mdat", new Uint8Array(256).fill(options?.markerByte ?? 0x11));
   return Buffer.concat([ftyp, moov, mdat]);
 }
 
@@ -57,11 +75,36 @@ function startS3CompatibleStub() {
         res.end("Flexible checksum parameters unsupported");
         return;
       }
+
+      const copySource = req.headers["x-amz-copy-source"];
+      if (typeof copySource === "string" && copySource.length > 0) {
+        const sourceKey = decodeURIComponent(copySource.replace(/^\/+/, ""));
+        const sourceObj = objects.get(sourceKey);
+        if (!sourceObj) {
+          res.writeHead(404, { "Content-Type": "application/xml" });
+          res.end("<Error><Code>NoSuchKey</Code></Error>");
+          return;
+        }
+        const copied = Buffer.from(sourceObj.body);
+        objects.set(key, { body: copied, contentType: sourceObj.contentType });
+        const etag = `"${crypto.createHash("md5").update(copied).digest("hex")}"`;
+        res.writeHead(200, { "Content-Type": "application/xml" });
+        res.end(`<CopyObjectResult><LastModified>${new Date().toISOString()}</LastModified><ETag>${etag}</ETag></CopyObjectResult>`);
+        return;
+      }
+
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       const body = Buffer.concat(chunks);
       objects.set(key, { body, contentType: String(req.headers["content-type"] || "application/octet-stream") });
       res.writeHead(200, { ETag: `"${crypto.createHash("md5").update(body).digest("hex")}"` });
+      res.end();
+      return;
+    }
+
+    if (req.method === "DELETE") {
+      objects.delete(key);
+      res.writeHead(204);
       res.end();
       return;
     }
@@ -125,7 +168,7 @@ function startS3CompatibleStub() {
 }
 
 test(
-  "Phase 09 R2 pipeline: upload -> failure/retry -> replace -> unauthorized -> trusted duration playback",
+  "Phase 09 R2 pipeline: staging->immutable publish, replay immutability, strict MP4 metadata, staged replacement, and telemetry",
   { skip: !dbUrl },
   async () => {
     const stub = process.env.TEST_S3_ENDPOINT ? null : startS3CompatibleStub();
@@ -159,11 +202,13 @@ test(
         findReadyVideoAssetInTx,
         linkLessonVideoAssetInTx,
       } = await import("@/server/media/cloudflare-stream");
+      const { headPrivateObjectMetadata } = await import("@/server/storage");
       const { getPublishedCourse } = await import("@/server/queries/catalog");
       const { getLearningCourse, getLessonForPlayback } = await import("@/server/queries/account");
       const { updateLessonProgress } = await import("@/server/services/progress");
       const { db: drizzleDb } = await import("@/server/db");
       const { lessons } = await import("@/server/db/schema");
+      const { eq } = await import("drizzle-orm");
 
       for (const [id, role, emailPrefix] of [
         [adminAId, "USER", "r2-admin-a"],
@@ -194,20 +239,25 @@ test(
         [enrollmentId, entitledLearnerId, courseId],
       );
 
-      const mp4_42s = makeSyntheticMp4(42);
+      // Middle-gap MP4 (~460KB) where moov/mvhd sits outside first-64KB and last-256KB samples
+      const mp4_42s = makeSyntheticMp4(42, { markerByte: 0x33, middleGapLayout: true });
+      const sameLenTamperedMp4 = makeSyntheticMp4(3, { markerByte: 0x77, middleGapLayout: true });
+      assert.equal(sameLenTamperedMp4.length, mp4_42s.length);
       const mp4_5s = await readFile("public/demo/avs-practice.mp4");
 
-      // 1. Create R2 presigned PUT upload session (unattached to lesson yet, as on new lesson creation)
+      // 1. Upload session targets staging key (`staging/course/...`)
       const session1 = await createDirectUploadSession({
         filename: "first-42s.mp4",
         fileSizeBytes: mp4_42s.length,
         mimeType: "video/mp4",
-        durationSeconds: 1, // Client lies with 1s
+        durationSeconds: 1, // forged short client duration
         courseId,
         adminId: adminAId,
       });
       assert.equal(session1.provider, "CLOUDFLARE_R2");
       assert.equal(session1.method, "PUT");
+      assert.ok(session1.objectKey?.startsWith("staging/course/"), "Presigned PUT must target staging/");
+      const expectedFinalKey = session1.objectKey!.slice("staging/".length);
       const putUrl1 = new URL(session1.uploadUrl);
       assert.equal(putUrl1.searchParams.has("x-amz-checksum-crc32"), false);
 
@@ -228,10 +278,29 @@ test(
         () => completeR2VideoUpload({ assetId: session1.assetId, adminId: adminAId, durationSeconds: 1 }),
         /UPLOAD_SIZE_MISMATCH/,
       );
-      const midRow = await db.query(`SELECT status FROM video_assets WHERE id = $1`, [session1.assetId]);
-      assert.equal(midRow.rows[0].status, "UPLOADING");
+      assert.equal((await db.query(`SELECT status FROM video_assets WHERE id = $1`, [session1.assetId])).rows[0].status, "UPLOADING");
 
-      // 4. Retry upload with full MP4 payload
+      // 4. Reject malformed MP4 and zero-timescale MP4 without ever trusting client duration
+      const malformedBytes = Buffer.alloc(mp4_42s.length, 0x58); // non-MP4 garbage with matching byte length
+      assert.equal((await fetch(session1.uploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4" }, body: new Uint8Array(malformedBytes) })).ok, true);
+      await assert.rejects(
+        () => completeR2VideoUpload({ assetId: session1.assetId, adminId: adminAId, durationSeconds: 15 }),
+        /INVALID_VIDEO_METADATA/,
+      );
+      assert.equal((await db.query(`SELECT status FROM video_assets WHERE id = $1`, [session1.assetId])).rows[0].status, "UPLOADING");
+      assert.equal((await headPrivateObjectMetadata(expectedFinalKey)).exists, false);
+
+      const zeroTimescaleMp4 = makeSyntheticMp4(42, { timescale: 0, middleGapLayout: true });
+      assert.equal(zeroTimescaleMp4.length, mp4_42s.length);
+      assert.equal((await fetch(session1.uploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4" }, body: new Uint8Array(zeroTimescaleMp4) })).ok, true);
+      await assert.rejects(
+        () => completeR2VideoUpload({ assetId: session1.assetId, adminId: adminAId, durationSeconds: 15 }),
+        /INVALID_VIDEO_METADATA/,
+      );
+      assert.equal((await db.query(`SELECT status FROM video_assets WHERE id = $1`, [session1.assetId])).rows[0].status, "UPLOADING");
+      assert.equal((await headPrivateObjectMetadata(expectedFinalKey)).exists, false);
+
+      // 5. Retry upload with valid middle-gap 42s MP4 -> cross-admin 403 -> immutable publish to final key
       const fullPut = await fetch(session1.uploadUrl, {
         method: "PUT",
         headers: { "Content-Type": "video/mp4" },
@@ -239,38 +308,32 @@ test(
       });
       assert.equal(fullPut.ok, true);
 
-      // 5. Unauthorized cross-admin completion is rejected
       await assert.rejects(
         () => completeR2VideoUpload({ assetId: session1.assetId, adminId: adminBId, durationSeconds: 42 }),
         /FORBIDDEN/,
       );
 
-      // 6. Complete upload overrides forged duration (1s -> 42s via mvhd) and supports idempotent retry
       const completed1 = await completeR2VideoUpload({
         assetId: session1.assetId,
         adminId: adminAId,
-        durationSeconds: 1,
+        durationSeconds: 1, // forged client claim must be ignored
       });
+      assert.equal(completed1.objectKey, expectedFinalKey);
+      assert.equal(completed1.objectKey.startsWith("course/"), true);
       assert.equal(completed1.durationSeconds, 42);
       assert.equal(completed1.idempotentReplay, undefined);
       assert.ok(completed1.previewUrl && completed1.previewUrl.includes("X-Amz-Signature="));
+      assert.equal((await headPrivateObjectMetadata(session1.objectKey!)).exists, false, "Staging object must be deleted after publish");
+      assert.equal((await headPrivateObjectMetadata(completed1.objectKey)).exists, true, "Immutable final key must exist");
 
-      const retry1 = await completeR2VideoUpload({
-        assetId: session1.assetId,
-        adminId: adminAId,
-        durationSeconds: 99,
-      });
-      assert.equal(retry1.idempotentReplay, true);
-      assert.equal(retry1.durationSeconds, 42);
-
-      // 7. Attach asset on lesson creation with forged duration 1s -> synced to 42s & linked
+      // 6. Attach immutable final asset to lesson with forged duration 1s -> overridden to 42s
       await drizzleDb.transaction(async (tx) => {
         const matched = await findReadyVideoAssetInTx(tx, {
           adminId: adminAId,
           mediaProvider: "internal",
           videoUrl: completed1.objectKey,
         });
-        assert.ok(matched, "Expected READY video_asset to match objectKey");
+        assert.ok(matched, "Expected READY video_asset to match immutable final objectKey");
         const [created] = await tx
           .insert(lessons)
           .values({
@@ -293,10 +356,25 @@ test(
         });
       });
 
-      const lessonRow1 = await db.query(`SELECT duration_seconds FROM lessons WHERE id = $1`, [lessonId]);
-      assert.equal(lessonRow1.rows[0].duration_seconds, 42);
+      // 7. Immutability regression: reuse the still-valid original staging PUT URL with same-length tampered bytes
+      const replayPut = await fetch(session1.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "video/mp4" },
+        body: new Uint8Array(sameLenTamperedMp4),
+      });
+      assert.equal(replayPut.ok, true);
 
-      // 8. Unauthorized vs entitled learner playback URL & byte-range serving
+      const retry1 = await completeR2VideoUpload({
+        assetId: session1.assetId,
+        adminId: adminAId,
+        durationSeconds: 3,
+      });
+      assert.equal(retry1.idempotentReplay, true);
+      assert.equal(retry1.objectKey, completed1.objectKey);
+      assert.equal(retry1.durationSeconds, 42);
+      assert.equal((await headPrivateObjectMetadata(session1.objectKey!)).exists, false, "Replay staging copy must be cleaned up");
+
+      // 8. Unauthorized vs entitled learner playback STILL serves the originally verified 42s bytes
       const outsiderCatalog = await getPublishedCourse(slug);
       assert.ok(outsiderCatalog);
       assert.equal(outsiderCatalog.lessons[0]?.videoUrl, null);
@@ -310,6 +388,13 @@ test(
       assert.ok(workspace);
       const signedVideoUrl = workspace.lessons[0]?.videoUrl;
       assert.ok(signedVideoUrl && signedVideoUrl.includes("X-Amz-Signature="));
+      const fullDownloadRes = await fetch(signedVideoUrl);
+      assert.equal(fullDownloadRes.status, 200);
+      assert.deepEqual(
+        Buffer.from(await fullDownloadRes.arrayBuffer()),
+        mp4_42s,
+        "Entitled learner playback must serve the originally verified bytes, never replayed staging bytes",
+      );
       const rangeRes = await fetch(signedVideoUrl, { headers: { Range: "bytes=0-31" } });
       assert.equal(rangeRes.status, 206);
       assert.deepEqual(Buffer.from(await rangeRes.arrayBuffer()), mp4_42s.subarray(0, 32));
@@ -323,14 +408,14 @@ test(
       });
       assert.equal(forgedProgress.lessonCompleted, false);
 
-      // 10. Replace existing video on lesson with 5s demo MP4 -> unlinks old asset and updates duration to 5s
+      // 10. Staged video replacement (upload with lessonId: null does NOT mutate lesson before save)
       const session2 = await createDirectUploadSession({
         filename: "replacement-5s.mp4",
         fileSizeBytes: mp4_5s.length,
         mimeType: "video/mp4",
         durationSeconds: 1,
         courseId,
-        lessonId,
+        lessonId: null,
         adminId: adminAId,
       });
       const put2 = await fetch(session2.uploadUrl, {
@@ -346,11 +431,37 @@ test(
         durationSeconds: 1,
       });
       assert.equal(completed2.durationSeconds, 5);
+      assert.ok(completed2.objectKey.startsWith("course/"));
 
-      const oldAssetAfterReplace = await db.query(`SELECT lesson_id FROM video_assets WHERE id = $1`, [session1.assetId]);
-      assert.equal(oldAssetAfterReplace.rows[0].lesson_id, null, "Superseded video_asset must be unlinked");
-      const newAssetAfterReplace = await db.query(`SELECT lesson_id FROM video_assets WHERE id = $1`, [session2.assetId]);
-      assert.equal(newAssetAfterReplace.rows[0].lesson_id, lessonId);
+      // Before save: lesson and old asset link remain active
+      assert.equal((await db.query(`SELECT video_url, duration_seconds FROM lessons WHERE id = $1`, [lessonId])).rows[0].video_url, completed1.objectKey);
+      assert.equal((await db.query(`SELECT duration_seconds FROM lessons WHERE id = $1`, [lessonId])).rows[0].duration_seconds, 42);
+      assert.equal((await db.query(`SELECT lesson_id FROM video_assets WHERE id = $1`, [session1.assetId])).rows[0].lesson_id, lessonId);
+      assert.equal((await db.query(`SELECT lesson_id FROM video_assets WHERE id = $1`, [session2.assetId])).rows[0].lesson_id, null);
+
+      // Simulate explicit save transaction switching atomically to replacement asset
+      await drizzleDb.transaction(async (tx) => {
+        const matched = await findReadyVideoAssetInTx(tx, {
+          adminId: adminAId,
+          lessonId,
+          mediaProvider: "internal",
+          videoUrl: completed2.objectKey,
+        });
+        assert.ok(matched);
+        await tx
+          .update(lessons)
+          .set({ videoUrl: completed2.objectKey, durationSeconds: matched.durationSeconds, mediaProvider: "internal", mediaRef: null })
+          .where(eq(lessons.id, lessonId));
+        await linkLessonVideoAssetInTx(tx, {
+          lessonId,
+          courseId,
+          matchedAssetId: matched.id,
+          unlinkPrevious: true,
+        });
+      });
+
+      assert.equal((await db.query(`SELECT lesson_id FROM video_assets WHERE id = $1`, [session1.assetId])).rows[0].lesson_id, null);
+      assert.equal((await db.query(`SELECT lesson_id FROM video_assets WHERE id = $1`, [session2.assetId])).rows[0].lesson_id, lessonId);
       const lessonAfterReplace = await db.query(`SELECT video_url, duration_seconds FROM lessons WHERE id = $1`, [lessonId]);
       assert.equal(lessonAfterReplace.rows[0].video_url, completed2.objectKey);
       assert.equal(lessonAfterReplace.rows[0].duration_seconds, 5);

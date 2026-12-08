@@ -10,6 +10,7 @@ export interface AdminStreamVideoUploaderProps {
   initialVideoUrl?: string | null;
   lessonId?: string | null;
   courseId?: string | null;
+  deferLessonAttachment?: boolean;
   initialDurationSeconds?: number;
   onUploaded?: (result: {
     provider: string;

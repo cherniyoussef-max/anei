@@ -150,6 +150,7 @@ export function AdminLessonRow({ locale, courseId, lesson, modules = [], coverag
           locale={locale}
           lessonId={lesson.id}
           courseId={courseId}
+          deferLessonAttachment
           initialMediaProvider={lesson.mediaProvider}
           initialMediaRef={lesson.mediaRef}
           initialVideoUrl={lesson.videoUrl}

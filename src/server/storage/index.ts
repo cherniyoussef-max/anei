@@ -1,6 +1,13 @@
 import "server-only";
 import crypto from "node:crypto";
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  CopyObjectCommand,
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { env } from "@/server/env";
@@ -155,10 +162,12 @@ export async function signedPutUploadUrl(input: {
   category: "resource" | "course" | "avatar" | "certificate" | "care";
   contentType: string;
   contentLength: number;
+  staging?: boolean;
 }) {
   validateUpload(input);
   const ext = EXTENSIONS[input.contentType];
-  const key = `${input.category}/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${ext}`;
+  const baseKey = `${input.category}/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${ext}`;
+  const key = input.staging ? `staging/${baseKey}` : baseKey;
   const uploadUrl = await getSignedUrl(
     client(),
     new PutObjectCommand({
@@ -238,3 +247,36 @@ export async function getPrivateObjectRange(
   }
 }
 
+/** Copies a staged object to a server-controlled immutable final key inside the private bucket. */
+export async function copyPrivateObject(sourceKey: string, destinationKey: string): Promise<void> {
+  assertPrivateObjectKey(sourceKey);
+  assertPrivateObjectKey(destinationKey);
+  const encodedSource = sourceKey.split("/").map(encodeURIComponent).join("/");
+  await client().send(
+    new CopyObjectCommand({
+      Bucket: env.STORAGE_BUCKET!,
+      CopySource: `${env.STORAGE_BUCKET!}/${encodedSource}`,
+      Key: destinationKey,
+    }),
+  );
+}
+
+/** Deletes a staged or superseded object key from the private bucket, ignoring already-absent keys. */
+export async function deletePrivateObject(objectKey: string): Promise<void> {
+  assertPrivateObjectKey(objectKey);
+  try {
+    await client().send(
+      new DeleteObjectCommand({
+        Bucket: env.STORAGE_BUCKET!,
+        Key: objectKey,
+      }),
+    );
+  } catch (err: unknown) {
+    const status = (err as { $metadata?: { httpStatusCode?: number }; name?: string })?.$metadata?.httpStatusCode;
+    const name = (err as { name?: string })?.name;
+    if (status === 404 || name === "NoSuchKey" || name === "NotFound") {
+      return;
+    }
+    throw err;
+  }
+}

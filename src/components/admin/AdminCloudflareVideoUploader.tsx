@@ -10,6 +10,7 @@ interface AdminCloudflareVideoUploaderProps {
   locale: Locale;
   lessonId?: string | null;
   courseId?: string | null;
+  deferLessonAttachment?: boolean;
   initialMediaProvider?: string;
   initialMediaRef?: string | null;
   initialVideoUrl?: string | null;
@@ -74,6 +75,7 @@ export function AdminCloudflareVideoUploader({
   locale,
   lessonId,
   courseId,
+  deferLessonAttachment = false,
   initialMediaProvider = "cloudflare_stream",
   initialMediaRef = null,
   initialVideoUrl = null,
@@ -262,7 +264,7 @@ export function AdminCloudflareVideoUploader({
           fileSizeBytes: file.size,
           mimeType: file.type || "video/mp4",
           durationSeconds: detectedDuration || undefined,
-          lessonId: lessonId || null,
+          lessonId: deferLessonAttachment ? null : (lessonId || null),
           courseId: courseId || null,
         }),
       });
@@ -326,6 +328,13 @@ export function AdminCloudflareVideoUploader({
         });
 
         if (!completeRes.ok) {
+          if (completeRes.status === 422) {
+            throw new Error(
+              ar
+                ? "ملف MP4 غير صالح أو تعذّر التحقق من مدّته."
+                : "Fichier MP4 invalide ou durée introuvable dans les métadonnées.",
+            );
+          }
           throw new Error("R2_COMPLETION_FAILED");
         }
 

@@ -31,7 +31,7 @@ export async function GET(
         progressPercent: result.progressPercent,
         durationSeconds: result.durationSeconds,
         thumbnailUrl: result.thumbnailUrl,
-        playbackHlsUrl: result.playbackHlsUrl,
+        playbackHlsUrl: result.isReady ? result.playbackHlsUrl : null,
         cloudflareUid: result.asset.cloudflareUid,
         lessonId: result.asset.lessonId,
       },
