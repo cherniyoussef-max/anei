@@ -1,68 +1,109 @@
-# Phase 09 Report — R2 Media Lifecycle, Quiz & Course Experience Verification
+# Phase 09 Report — R2 Media Lifecycle, Immutability, Strict Duration & Course Verification
 
 - **Branch:** `feat/r2-quiz-course-experience`
 - **Accepted Phase 08 Baseline:**
   - Implementation SHA: `11432707f8cf0d06805851ada60f381aa5584796` (`test(integration): isolate full-e2e-runner regression in temporary fixture workspace without .next build`)
-  - Report SHA: `88a27f2349cdb17cf46d7b1489b251e0be6270c0` (`docs(reports): record clean-checkout pre-build integration proof and Phase 08 verification` — updates `reports/antigravity/08-e2e-suite-rebaselining/REPORT.md`)
-- **Feature Branch Commits Audited (`1143270` / `88a27f2` → `1bbffc0`):**
-  1. `6c62381` (`feat(learning,storage): add R2 presigned PUT media pipeline and interactive flip revision cards`) — added `CLOUDFLARE_R2` presigned `PUT` session flow in `src/server/storage/index.ts`, `src/server/media/cloudflare-stream.ts`, `/api/admin/storage/presign-upload`, `/api/admin/media/video/upload-url`, `/api/admin/media/video/[assetId]/complete`, `AdminCloudflareVideoUploader.tsx`, `AdminObjectUpload.tsx`, `AdminLessonRow.tsx`, interactive Recto/Verso `LessonRecall.tsx` deck, `LessonValidationQuiz.tsx` next-step CTA, `src/app/[locale]/(learner)/apprendre/[slug]/page.tsx`, `course-room.css`, plus `storage-route-contracts.test.ts`, `storage-authorization.test.ts`, and `course-authoring-pipeline.spec.ts`.
-  2. `1bbffc0b3789b115e04389b03a6d2b12e92a1ab9` (`fix(storage): disable AWS SDK flexible CRC32 checksums for R2 presigned PUT`) — added `requestChecksumCalculation: "WHEN_REQUIRED"` and `responseChecksumValidation: "WHEN_REQUIRED"` to `getS3Client()` in `src/server/storage/index.ts` and CRC32 query-parameter absence assertion in `tests/integration/storage-authorization.test.ts`.
-- **Phase 09 Tested Implementation SHA:** `a11c7f6159ae04f889bd2542021eebab6231aac0` (`feat(media,learning): harden R2 video lifecycle, trusted duration, and FR/AR flip recall verification`)
+  - Report SHA: `88a27f2349cdb17cf46d7b1489b251e0be6270c0` (`docs(reports): record clean-checkout pre-build integration proof and Phase 08 verification`)
+- **Prior Feature Branch History Audited (`1143270` → `a11c7f6`):**
+  1. `6c62381` (`feat(learning,storage): add R2 presigned PUT media pipeline and interactive flip revision cards`)
+  2. `1bbffc0b3789b115e04389b03a6d2b12e92a1ab9` (`fix(storage): disable AWS SDK flexible CRC32 checksums for R2 presigned PUT`)
+  3. `a11c7f6159ae04f889bd2542021eebab6231aac0` (`feat(media,learning): harden R2 video lifecycle, trusted duration, and FR/AR flip recall verification`)
+  4. `a8bc50548d77bc553d049d4eb2aa27ddf33ad354` (`docs(reports): record Phase 09 R2 lifecycle, trusted duration, and FR/AR flip recall verification` — superseded by this report)
+- **Current Phase 09 Tested Implementation SHA:** `fce7a3552627b36b239e2859a809f6862747d1cb` (`fix(media,learning): enforce immutable R2 publish, strict MP4 duration, and staged video replacement`)
+- **Report Commit:** Committed in a dedicated commit on `feat/r2-quiz-course-experience` immediately after `fce7a3552627b36b239e2859a809f6862747d1cb` (the `HEAD` commit touching only this report).
+- **Phase Boundary:** Stopped before Phase 10 for independent review.
+- **Live Cloudflare R2 / Stream Staging Status:** **NOT RUN** (no live Cloudflare R2/Stream credentials authorized in this phase; all checks ran against disposable local PostgreSQL, Docker MinIO, Docker Redis, local SMTP capture, and an in-process S3-compatible server for CI portability).
 
-## 1. Findings & Phase 09 Hardening
+---
 
-Audit and end-to-end execution of `1bbffc0` surfaced several real gaps between the presigned `PUT` upload UI, lesson metadata binding, CSP, and trusted progress telemetry:
+## 1. Phase 09 Findings Addressed (Corrections atop `a11c7f6`)
 
-1. **Unverified `/complete` ownership, byte size, concurrency/idempotency, and client-trusted duration:**
-   - `completeR2VideoUpload` (`src/server/media/cloudflare-stream.ts`) and `POST /api/admin/media/video/[assetId]/complete` (`src/app/api/admin/media/video/[assetId]/complete/route.ts`) were hardened to enforce `uploadedByAdminId` ownership (`FORBIDDEN` → `403`), verify object existence & exact byte length via `headPrivateObjectMetadata` (`src/server/storage/index.ts`; `R2_OBJECT_NOT_FOUND` → `404`, `UPLOAD_SIZE_MISMATCH` → `409`), lock the `video_assets` row with `FOR UPDATE`, return `idempotentReplay: true` cleanly on completion retries without altering final state, and unlink superseded `video_assets` rows on the lesson when replacing a video.
-   - Added zero-dependency ISO BMFF `parseMp4DurationSeconds()` in `src/server/media/mp4-duration.ts` inspecting `moov` → `mvhd` (v0/v1) over bounded `GetObject` byte ranges (`getPrivateObjectRange` in `src/server/storage/index.ts`: head 64 KB + tail 262 KB fallback) so stored MP4 container duration overrides forged short client duration claims.
-2. **Lesson create/replace `video_assets` linkage & progress enforcement:**
-   - `POST /api/admin/lessons` (`src/app/api/admin/lessons/route.ts`) and `PATCH /api/admin/lessons/[id]` (`src/app/api/admin/lessons/[id]/route.ts`) now resolve matching `READY` `video_assets` rows transactionally (`findReadyVideoAssetInTx`, `linkLessonVideoAssetInTx`), link `lessonId` / `courseId`, unlink old assets on replacement or provider switch, and persist trusted `durationSeconds` from the `READY` asset when `> 0`.
-   - `updateLessonProgress` (`src/server/services/progress.ts`) now checks `READY` `video_assets` matching the active lesson `videoUrl` / `mediaRef` before falling back to `lessonId`, ensuring a replaced video uses its own asset duration rather than a stale asset.
-3. **Editing/replacing uploaded R2 videos in Admin UI & CSP support:**
-   - `AdminCloudflareVideoUploader.tsx` previously defaulted `mediaProvider="internal"` edits onto the `"URL vidéo directe"` tab, exposing raw `course/YYYY-MM-DD/...` keys instead of `"Vidéo prête & protégée"` + `"Remplacer la vidéo"`. Uploaded R2/storage keys now open on the upload tab's `ready` state while preserving `mediaProvider: "internal"` and `videoUrl` hidden values.
-   - `src/proxy.ts` now includes the configured `STORAGE_ENDPOINT` origin in `img-src` and `media-src` CSP directives alongside `connect-src` (and skips `upgrade-insecure-requests` on plain loopback HTTP) so browser `<video>` playback from an S3-compatible MinIO endpoint is permitted while external origins remain restricted.
-4. **Course-room accessibility & UX polish:**
-   - Wired `nextLessonTitle` to `title` and `aria-label` on the next-lesson CTA in `src/components/learning/LessonValidationQuiz.tsx` (clearing the unused-prop lint warning).
-   - Enlarged `.lesson-recall-dot` interactive hit targets (`28px × 28px`, active `32px × 28px`) via `::after` pills in `src/app/[locale]/(learner)/apprendre/[slug]/course-room.css`.
-5. **E2E alignment & MinIO CORS:**
-   - Added `-e MINIO_API_CORS_ALLOW_ORIGIN="*"` in `scripts/run-full-e2e.sh` for isolated browser presigned `PUT` uploads.
-   - Updated `tests/e2e/course-authoring-pipeline.spec.ts` to accept both `course/YYYY-MM-DD/<uuid>.mp4` S3/MinIO object keys (`CLOUDFLARE_R2` rows in `video_assets`) and `/api/storage/files/video/...` local keys, plus `"Quiz post-vidéo 1"`.
+1. **Completed R2 Video Immutability Against 5-Minute Presigned `PUT` Replay (`src/server/storage/index.ts`, `src/server/media/cloudflare-stream.ts`, `src/app/api/admin/media/video/[assetId]/status/route.ts`):**
+   - `signedPutUploadUrl` now supports `staging: true` (`staging/course/YYYY-MM-DD/<uuid>.mp4`). `createDirectUploadSession` issues presigned `PUT` URLs strictly scoped to the `staging/` key rather than the final playback key.
+   - `completeR2VideoUpload` validates the staging object, copies it first-write-only (`copyPrivateObject`) to a server-controlled immutable final key (`course/YYYY-MM-DD/<uuid>.mp4`), re-verifies the copied final object before committing `READY` (`playbackHlsUrl = finalKey`), and deletes the `staging/` object (`deletePrivateObject`).
+   - If the asset is already `READY` (or if an interrupted retry finds `finalKey` already published), `completeR2VideoUpload` never overwrites `finalKey` from `staging/`, cleans up any replayed `staging/` object, and returns `idempotentReplay: true` with `finalKey`.
+   - `/api/admin/media/video/[assetId]/status` returns `playbackHlsUrl: null` until `isReady === true` so unverified staging keys are never exposed as playable media.
+   - Verified in both integration (`tests/integration/r2-video-pipeline.test.ts`) and browser E2E (`tests/e2e/r2-quiz-course-experience.spec.ts`) by completing an upload, reusing the still-valid original `PUT` URL with same-length different bytes, retrying `/complete`, confirming staging cleanup, and proving learner `<video>` playback still serves the exact original bytes.
 
-## 2. Test Coverage Added
+2. **Strict MP4 Container Duration Inspection Without Client Fallback (`src/server/media/mp4-duration.ts`, `src/server/media/cloudflare-stream.ts`, `src/app/api/admin/media/video/[assetId]/complete/route.ts`, `src/components/admin/AdminCloudflareVideoUploader.tsx`):**
+   - Replaced brute-force byte scanning and head/tail-only reads with structural ISO BMFF walking (`parseMp4DurationSeconds` and `inspectRemoteMp4DurationSeconds`) starting at offset `0` (`ftyp` / `styp` / `moov`), walking top-level boxes via bounded 16-byte `Range` hops to locate `moov` -> `mvhd` (v0 and v1) even when metadata sits strictly outside the first-64KB and last-256KB samples or inside `> 4 MB` `moov` containers.
+   - Removed the silent fallback to client-supplied `durationSeconds` in `completeR2VideoUpload`. When container duration is missing or invalid (malformed MP4, truncated boxes, zero timescale, zero duration, invalid `mvhd` version), `completeR2VideoUpload` throws `INVALID_VIDEO_METADATA` (mapped to HTTP `422` in `complete/route.ts` and localized error feedback in `AdminCloudflareVideoUploader.tsx`), leaving `video_assets.status === "UPLOADING"` with no final object published.
+   - Verified in unit (`tests/unit/mp4-duration.test.ts`), integration, and E2E suites.
 
-- **Unit (`tests/unit/mp4-duration.test.ts`):** `parseMp4DurationSeconds` across `public/demo/{video,inclusion-intro,avs-practice,classroom-tools}.mp4` (`5s`), synthetic `mvhd` v0 (`42s`) & v1 (`126s`), tail-`moov` slices (`20s`), and invalid/zero-timescale buffers.
-- **Integration (`tests/integration/r2-video-pipeline.test.ts`):** Disposable PG + real AWS SDK `S3Client` calls against an in-process S3-compatible HTTP server (or `TEST_S3_ENDPOINT` MinIO) verifying CRC32 query-param absence, `R2_OBJECT_NOT_FOUND`, `UPLOAD_SIZE_MISMATCH`, cross-admin `FORBIDDEN`, container duration override (`1s` → `42s`), completion retry idempotency (`idempotentReplay: true`), lesson attach & replacement unlinking old assets (`42s` → `5s`), non-entitled `403`/denial vs entitled HTTP `206` byte-range playback, and `updateLessonProgress` enforcement.
-- **Playwright E2E (`tests/e2e/r2-quiz-course-experience.spec.ts`):** Runs in both `chromium` (`1440×900` learner) and `mobile-chromium` (`375×820` touch learner) against disposable PG + Docker MinIO + Docker Redis + SMTP capture:
-  - Unauthorized learner rejected (`403`) on `/upload-url` and `/complete`; cross-admin rejected (`403`) on `/complete`; unauthenticated unsigned MinIO object request rejected (`403`); non-entitled learner blocked from `/apprendre/[slug]`.
-  - Interrupted / incomplete upload (`R2_OBJECT_NOT_FOUND`, rejected truncated `PUT`), full retry, idempotent `/complete` retry, forged `durationSeconds: 1` overridden to `37s` on `POST /api/admin/lessons`.
-  - Video replacement via `AdminLessonRow` → `AdminCloudflareVideoUploader` (`"Remplacer la vidéo"` → `avs-practice.mp4` `5s`), unlinking old asset and syncing `lessons.duration_seconds = 5`.
-  - Entitled learner MinIO `<video>` playback (`X-Amz-Signature`, `readyState > 0`, zero console errors), forged `PUT /api/progress` rejected, playback budget completion, mini-quiz fail → retry → pass, and final graded assessment certificate issuance (`ANEI-...`).
-  - FR (`dir="ltr"`) & AR (`dir="rtl"`) flip revision cards (`[data-recall-flip]`, keyboard `Enter`/`Space`, `"Compris"` / `"تحتاج مراجعة"`, `"Toutes les cartes"` grid toggle), `prefers-reduced-motion: reduce` (`transitionDuration <= 0.001s`), and zero horizontal overflow at `375` and `1440`.
+3. **Staged Video Replacements Before Explicit Save (`src/components/admin/AdminLessonRow.tsx`, `src/components/admin/AdminStreamVideoUploader.tsx`, `src/components/admin/AdminCloudflareVideoUploader.tsx`):**
+   - Added `deferLessonAttachment` (`true` on `AdminLessonRow`'s `AdminStreamVideoUploader`), so replacing a video during lesson editing sends `lessonId: null` to `/api/admin/media/video/upload-url`. Uploading and completing a replacement video produces an unattached `READY` asset (`lesson_id = null`) without altering the persisted `lessons` row or existing linked `video_assets` row before the admin clicks `"Enregistrer"`.
+   - Verified in E2E (`tests/e2e/r2-quiz-course-experience.spec.ts`): beginning replacement -> verifying DB before save/cancel -> clicking `"Annuler"` leaves the old lesson URL, duration (`5s`), old `video_assets.lesson_id`, and learner playback active; reopening `"Modifier"`, uploading a replacement MP4, and clicking `"Enregistrer"` (`PATCH /api/admin/lessons/[id]`) atomically switches `lessons.video_url` & `duration_seconds` to the new asset and unlinks (`lesson_id = null`) the old asset.
 
-## 3. Exact Verification Results (Run After Final Code Edit)
+4. **Trailing Blank Line Cleanup (`src/server/storage/index.ts`):**
+   - Removed the trailing blank line at EOF; `git diff --check 11432707f8cf0d06805851ada60f381aa5584796..fce7a3552627b36b239e2859a809f6862747d1cb` exits `0` with no whitespace or EOF diagnostics.
 
-| Command | Result | Exact Observed Output |
+---
+
+## 2. Files Changed vs Accepted Phase 08 Baseline (`11432707..fce7a355`, excluding report)
+
+26 files changed (`2748` insertions, `86` deletions):
+- `scripts/run-full-e2e.sh`
+- `src/app/[locale]/(learner)/apprendre/[slug]/course-room.css`
+- `src/app/[locale]/(learner)/apprendre/[slug]/page.tsx`
+- `src/app/api/admin/lessons/[id]/route.ts`
+- `src/app/api/admin/lessons/route.ts`
+- `src/app/api/admin/media/video/[assetId]/complete/route.ts`
+- `src/app/api/admin/media/video/[assetId]/status/route.ts`
+- `src/app/api/admin/media/video/upload-url/route.ts`
+- `src/app/api/admin/storage/presign-upload/route.ts`
+- `src/components/admin/AdminCloudflareVideoUploader.tsx`
+- `src/components/admin/AdminLessonRow.tsx`
+- `src/components/admin/AdminObjectUpload.tsx`
+- `src/components/admin/AdminStreamVideoUploader.tsx`
+- `src/components/learning/LessonRecall.tsx`
+- `src/components/learning/LessonValidationQuiz.tsx`
+- `src/proxy.ts`
+- `src/server/media/cloudflare-stream.ts`
+- `src/server/media/mp4-duration.ts`
+- `src/server/services/progress.ts`
+- `src/server/storage/index.ts`
+- `tests/e2e/course-authoring-pipeline.spec.ts`
+- `tests/e2e/r2-quiz-course-experience.spec.ts`
+- `tests/integration/r2-video-pipeline.test.ts`
+- `tests/integration/storage-authorization.test.ts`
+- `tests/unit/mp4-duration.test.ts`
+- `tests/unit/storage-route-contracts.test.ts`
+
+---
+
+## 3. Reproducible Verification Results (All Run After Final Code Edit)
+
+| Check | Exact Command | Result & Exact Counts |
 | --- | --- | --- |
-| `npm run deps:check` | PASS | Dependency baseline consistent (`next@16.5.0`, `react@19.2.8`, `sharp@0.35.6`, `postcss@8.5.26`, `drizzle-kit@0.31.10`, `eslint@9.39.5`) |
-| `npm run typecheck` | PASS | `tsc --noEmit` exit `0` |
-| `npm run lint` | PASS | `eslint .` → `0` errors (`4` pre-existing warnings in untouched files) |
-| `npm run test` | PASS | `test:unit`: `405` passed, `0` failed, `0` skipped; `test:security`: `77` passed, `0` failed, `0` skipped |
-| `npm run test:integration` | PASS | `365` passed, `0` failed, `0` skipped |
-| `npm run security:audit` | PASS | Exit `0` |
-| `npm run build` | PASS | Standalone build exit `0` |
-| `npm run check` | PASS | `typecheck`, `lint` (`0` errors, `4` warnings), `test:unit` (`405/405`), `test:security` (`77/77`) |
-| `npm run test:e2e:full` (`chromium`) | PASS | `passed=103`, `failed=0`, `skipped=0`, `flaky=0`, `didNotRun=0`, `total=103` (`158839ms`) |
-| `npm run test:e2e:full` (`mobile-chromium`) | PASS | `passed=103`, `failed=0`, `skipped=0`, `flaky=0`, `didNotRun=0`, `total=103` (`181138ms`) |
-| `npm run test:e2e:reporting-degraded` | PASS | `1 passed` (`9.9s`) |
+| Diff hygiene | `git diff --check 11432707f8cf0d06805851ada60f381aa5584796` | PASS (exit `0`, clean) |
+| Dependencies | `npm run deps:check` | PASS (`next@16.5.0`, `react@19.2.8`, `sharp@0.35.6`, `postcss@8.5.26`, `drizzle-kit@0.31.10`, `eslint@9.39.5`) |
+| Typecheck | `npm run typecheck` | PASS (`tsc --noEmit`, exit `0`) |
+| Lint | `npm run lint` | PASS (`0` errors, `4` pre-existing warnings in untouched files) |
+| Unit & Security | `npm run test` | PASS (`test:unit`: `407` passed, `0` failed, `0` skipped; `test:security`: `77` passed, `0` failed, `0` skipped) |
+| Integration | `TEST_DATABASE_URL="postgresql://anei:anei@127.0.0.1:5432/anei" npm run test:integration` | PASS (`365` passed, `0` failed, `0` skipped) |
+| Security Audit | `npm run security:audit` | PASS (exit `0`) |
+| Build | `npm run build` | PASS (standalone build exit `0`) |
+| Combined Check | `npm run check` | PASS (`typecheck`, `lint` `0` errors/`4` warnings, `test:unit` `407/407`, `test:security` `77/77`) |
+| Full E2E (`chromium`) | `ANEI_P09_SCREENSHOT_DIR=... ANEI_E2E_JSON_DIR=/tmp/anei-p09-e2e-json npm run test:e2e:full` | PASS (`passed=103`, `failed=0`, `skipped=0`, `flaky=0`, `didNotRun=0`, `total=103`, `durationMs=212698`) |
+| Full E2E (`mobile-chromium`) | Same runner (`--project mobile-chromium` pass) | PASS (`passed=103`, `failed=0`, `skipped=0`, `flaky=0`, `didNotRun=0`, `total=103`, `durationMs=222623`) |
+| Degraded Reporting E2E | `npm run test:e2e:reporting-degraded` | PASS (`1` passed in `9.6s`) |
+| Live Cloudflare R2/Stream Staging | — | **NOT RUN** (requires authorized Cloudflare R2/Stream staging account/buckets/secrets) |
 
-## 4. What Disposable Local Services Prove vs What Requires Authorized Staging
+---
 
-### Proved Locally (PostgreSQL + Docker MinIO + Docker Redis + Local SMTP + Playwright Chromium)
-- AWS SDK v3 SigV4 presigned `PUT` & `GET` URLs work without flexible CRC32 checksum query mismatches (`1bbffc0`) and succeed over browser `XMLHttpRequest` CORS preflight/`PUT` against an S3-compatible object store.
-- Missing/interrupted uploads (`404 R2_OBJECT_NOT_FOUND`, rejected truncated `PUT`), byte-length verification (`409 UPLOAD_SIZE_MISMATCH` via integration stub), cross-admin/non-entitled `403` isolation, idempotent `/complete` retries, MP4 `moov`/`mvhd` container duration parsing over `Range` reads, lesson attach/replacement lifecycle, HTTP `206`/signed `<video>` playback under CSP, progress watch-budget gating, and FR/AR RTL flip cards, quizzes, keyboard controls, and `prefers-reduced-motion`.
+## 4. Visual Verification Evidence (FR/AR Desktop & Mobile Screenshots)
 
-### Remaining Limits Requiring Authorized Cloudflare R2 / Cloudflare Stream Staging
-- **Live Cloudflare R2 Edge Behavior:** Real Cloudflare R2 bucket CORS policy propagation, R2 TLS endpoints, and Cloudflare API token IAM permissions cannot be exercised against loopback MinIO; staging must verify direct browser `PUT` and `<video>` `206` streaming against the provisioned R2 bucket CORS configuration.
-- **Cloudflare Stream Mode (`ENABLE_CLOUDFLARE_STREAM=true`):** When Cloudflare Stream is enabled in staging/production, HLS transcoding webhooks (`HMAC` signature validation), encoding progress polling, and Stream signed playback tokens depend on live Cloudflare Stream credentials/webhooks not active in local MinIO tests.
-- **Real-Device & Network Conditions:** Headless Chromium / Pixel 7 emulation validates DOM, keyboard, `prefers-reduced-motion`, RTL, and media playback against local MinIO, not real cellular throttling or iOS Safari / macOS WebKit H.264/HLS codec quirks (WebKit browser was not run locally).
+Captured during the verified Phase 09 E2E run and visually inspected via `view_file`:
+
+- `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09/p09-fr-chromium.png` (Desktop `1440px`, FR `dir="ltr"`): Video player, `#lesson-recall` interactive flip-card deck (`1 / 2 comprises`, card indicators, `Recto · Question`), post-video validation quiz, notes, Q&A, and assessments panel render cleanly with zero horizontal overflow.
+- `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09/p09-ar-rtl-chromium.png` (Desktop `1440px`, AR `dir="rtl"`): Full RTL layout mirroring, Arabic navigation/tabs, `#lesson-recall` flip cards (`0 / 2 مفهومة`, `الوجه الأمامي · سؤال`, mirrored prev/next arrows), and `prefers-reduced-motion: reduce` verified (`transitionDuration <= 0.001s`).
+- `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09/p09-fr-mobile-chromium.png` (Mobile `375px`, FR `dir="ltr"`): Clean single-column vertical flow, 28px+ recall dot hit targets, readable button sizing, and zero horizontal overflow.
+- `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09/p09-ar-rtl-mobile-chromium.png` (Mobile `375px`, AR `dir="rtl"`): Clean RTL mobile stacking, Arabic typography, and zero horizontal overflow.
+
+---
+
+## 5. Remaining Limitations
+
+- **Live Cloudflare R2 / Cloudflare Stream Staging (`NOT RUN`):** Loopback MinIO (`S3Client` + Docker MinIO) proves SigV4 presigned `PUT`, staging->final `CopyObject`/`DeleteObject`, byte-length checks, `Range` inspection, and `206` signed `<video>` playback, but does not exercise live Cloudflare R2 bucket CORS propagation, R2 TLS endpoints, scoped Cloudflare API token IAM permissions, or `ENABLE_CLOUDFLARE_STREAM=true` HLS encoding webhooks and Stream signed tokens.
+- **Uncommitted/Aborted Staged Assets:** Canceling an in-progress replacement leaves any already-completed replacement `video_assets` row unattached (`lesson_id = null`) and safe from lesson playback; any uncompleted `UPLOADING` staging object remains only in `staging/` until an admin lifecycle/GC job sweeps expired `UPLOADING` objects.
+- **WebKit / Real Hardware Networks:** Verified in Chromium (`1440×900`) and mobile Pixel 7 emulation (`375×820`); Safari/WebKit H.264/HLS quirks and mobile cellular throttling remain to be checked in staging/device QA.
