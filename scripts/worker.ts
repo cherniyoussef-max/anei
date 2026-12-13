@@ -81,10 +81,16 @@ async function main() {
       }
       if (env.STORAGE_PROVIDER === "s3-compatible" && cycleStartedAt >= nextR2CleanupAt) {
         try {
-          const cleanup = await cleanupR2AbandonedAndStaleAssets({ now: new Date(cycleStartedAt) });
-          if (cleanup.claimedCount > 0 || cleanup.failedCount > 0) {
+          const cleanup = await cleanupR2AbandonedAndStaleAssets({
+            now: new Date(cycleStartedAt),
+            timeBudgetMs: env.R2_CLEANUP_TIME_BUDGET_MS,
+            maxStorageOperations: env.R2_CLEANUP_MAX_OPS_PER_RUN,
+            batchSize: env.R2_CLEANUP_BATCH_SIZE,
+            leaseMs: Math.max(env.R2_CLEANUP_LEASE_MS, env.R2_CLEANUP_TIME_BUDGET_MS * 2),
+          });
+          if (cleanup.claimedCount > 0 || cleanup.failedCount > 0 || cleanup.budgetExhausted) {
             console.log(
-              `[r2-cleanup-watchdog] claimed=${cleanup.claimedCount} expired=${cleanup.expiredCount} deleted=${cleanup.deletedObjectCount} cleaned=${cleanup.cleanedCount} retry=${cleanup.retryScheduledCount} failed=${cleanup.failedCount}`,
+              `[r2-cleanup-watchdog] claimed=${cleanup.claimedCount} expired=${cleanup.expiredCount} deleted=${cleanup.deletedObjectCount} cleaned=${cleanup.cleanedCount} retry=${cleanup.retryScheduledCount} failed=${cleanup.failedCount} ops=${cleanup.storageOperationsCount} budgetExhausted=${cleanup.budgetExhausted}`,
             );
           }
         } catch (err) {

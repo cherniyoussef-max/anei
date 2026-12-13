@@ -1,6 +1,6 @@
 import "server-only";
 import crypto from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or } from "drizzle-orm";
 import { db } from "@/server/db";
 import { lessons, videoAssets, type VideoAssetRow } from "@/server/db/schema";
 import { env, cloudflareStreamConfigured } from "@/server/env";
@@ -224,7 +224,9 @@ export async function createDirectUploadSession(
 export const R2_UPLOAD_EXPIRY_MS = env.R2_UPLOAD_EXPIRY_MS;
 export const R2_LATE_COMMIT_GRACE_MS = env.R2_LATE_COMMIT_GRACE_MS;
 export const R2_LATE_RESWEEP_DELAY_MS = 5 * 60 * 1000;
-export const R2_CLEANUP_LEASE_MS = 5 * 60 * 1000;
+export const R2_CLEANUP_LEASE_MS = env.R2_CLEANUP_LEASE_MS;
+export const R2_CLEANUP_TIME_BUDGET_MS = env.R2_CLEANUP_TIME_BUDGET_MS;
+export const R2_CLEANUP_MAX_OPS_PER_RUN = env.R2_CLEANUP_MAX_OPS_PER_RUN;
 export const R2_CLEANUP_DEFAULT_BATCH_SIZE = env.R2_CLEANUP_BATCH_SIZE;
 export const R2_CLEANUP_MAX_LIST_PAGES_PER_ASSET = 2;
 export const R2_CLEANUP_MAX_KEYS_PER_PAGE = 100;
@@ -260,6 +262,7 @@ function resolveR2StorageOps(overrides?: Partial<R2CompletionStorageOps>): R2Com
     merged.listPrivateObjectKeysByPrefixBounded = async (prefix) => ({
       keys: await customList(prefix),
       truncated: false,
+      pagesListed: 1,
     });
   }
   return merged;
@@ -339,15 +342,20 @@ async function cleanupStaleAssetPublishObjects(input: {
   maxListPages?: number;
   maxKeysPerPage?: number;
   maxDeletes?: number;
+  remainingOps?: number;
+  deadlineMs?: number;
 }): Promise<{
   deletedKeys: string[];
   failedCount: number;
   lastError: string | null;
   truncated: boolean;
+  opsUsed: number;
+  budgetExhausted: boolean;
 }> {
   const maxListPages = Math.min(20, Math.max(1, Math.trunc(input.maxListPages ?? R2_CLEANUP_MAX_LIST_PAGES_PER_ASSET)));
   const maxKeysPerPage = Math.min(1000, Math.max(1, Math.trunc(input.maxKeysPerPage ?? R2_CLEANUP_MAX_KEYS_PER_PAGE)));
   const maxDeletes = Math.min(200, Math.max(1, Math.trunc(input.maxDeletes ?? R2_CLEANUP_MAX_DELETES_PER_ASSET)));
+  const remainingOps = Math.max(0, Math.trunc(input.remainingOps ?? Number.MAX_SAFE_INTEGER));
 
   const targets = new Set<string>();
   const addTarget = (key: string | null | undefined) => {
@@ -361,25 +369,38 @@ async function cleanupStaleAssetPublishObjects(input: {
     addTarget(key);
   }
 
+  let opsUsed = 0;
+  let budgetExhausted = false;
   let listError: string | null = null;
+  let listTimedOut = false;
   let listTruncated = false;
+
   if (input.publishPrefix) {
-    try {
-      const listed = await input.storage.listPrivateObjectKeysByPrefixBounded(input.publishPrefix, {
-        maxPages: maxListPages,
-        maxKeysPerPage,
-      });
-      listTruncated = listed.truncated;
-      for (const key of listed.keys) {
-        addTarget(key);
+    if (opsUsed >= remainingOps || (input.deadlineMs !== undefined && Date.now() >= input.deadlineMs)) {
+      budgetExhausted = true;
+    } else {
+      const allowedPages = Math.min(maxListPages, remainingOps - opsUsed);
+      try {
+        const listed = await input.storage.listPrivateObjectKeysByPrefixBounded(input.publishPrefix, {
+          maxPages: allowedPages,
+          maxKeysPerPage,
+          deadlineMs: input.deadlineMs,
+        });
+        opsUsed += Math.max(1, listed.pagesListed ?? 1);
+        listTruncated = listed.truncated || (listed.truncated && allowedPages < maxListPages);
+        for (const key of listed.keys) {
+          addTarget(key);
+        }
+      } catch (err) {
+        opsUsed += 1;
+        listError = sanitizeCleanupError(err);
+        listTimedOut = err instanceof StorageTimeoutError || listError.startsWith("STORAGE_TIMEOUT:");
+        logger.warn("r2_stale_prefix_list.failed", {
+          assetId: input.assetId,
+          prefix: input.publishPrefix,
+          error: listError,
+        });
       }
-    } catch (err) {
-      listError = sanitizeCleanupError(err);
-      logger.warn("r2_stale_prefix_list.failed", {
-        assetId: input.assetId,
-        prefix: input.publishPrefix,
-        error: listError,
-      });
     }
   }
 
@@ -390,26 +411,45 @@ async function cleanupStaleAssetPublishObjects(input: {
   const deletedKeys: string[] = [];
   let failedCount = 0;
   let lastDeleteError: string | null = null;
-  for (const key of boundedTargets) {
-    try {
-      await input.storage.deletePrivateObject(key);
-      deletedKeys.push(key);
-    } catch (err) {
-      failedCount += 1;
-      lastDeleteError = sanitizeCleanupError(err);
-      logger.warn("r2_staging_cleanup.failed", {
-        assetId: input.assetId,
-        key,
-        error: lastDeleteError,
-      });
+
+  if (!listTimedOut && !budgetExhausted) {
+    for (const key of boundedTargets) {
+      if (opsUsed >= remainingOps || (input.deadlineMs !== undefined && Date.now() >= input.deadlineMs)) {
+        budgetExhausted = true;
+        break;
+      }
+      opsUsed += 1;
+      try {
+        await input.storage.deletePrivateObject(key, { deadlineMs: input.deadlineMs });
+        deletedKeys.push(key);
+      } catch (err) {
+        failedCount += 1;
+        lastDeleteError = sanitizeCleanupError(err);
+        logger.warn("r2_staging_cleanup.failed", {
+          assetId: input.assetId,
+          key,
+          error: lastDeleteError,
+        });
+        if (err instanceof StorageTimeoutError || lastDeleteError.startsWith("STORAGE_TIMEOUT:")) {
+          if (input.deadlineMs !== undefined && Date.now() >= input.deadlineMs) {
+            budgetExhausted = true;
+          }
+          break;
+        }
+      }
     }
   }
+
+  const unfinishedTargets =
+    deletedKeys.length + failedCount < boundedTargets.length || listTimedOut || budgetExhausted;
 
   return {
     deletedKeys,
     failedCount: failedCount + (listError ? 1 : 0),
     lastError: listError ?? lastDeleteError,
-    truncated: listTruncated || deleteTruncated,
+    truncated: listTruncated || deleteTruncated || unfinishedTargets,
+    opsUsed,
+    budgetExhausted: budgetExhausted || (input.deadlineMs !== undefined && Date.now() >= input.deadlineMs),
   };
 }
 
@@ -419,6 +459,9 @@ export interface CleanupR2AssetsOptions {
   lateCommitGraceMs?: number;
   lateResweepDelayMs?: number;
   batchSize?: number;
+  timeBudgetMs?: number;
+  maxStorageOperations?: number;
+  leaseMs?: number;
   maxListPagesPerAsset?: number;
   maxKeysPerPage?: number;
   maxDeletesPerAsset?: number;
@@ -436,24 +479,32 @@ export interface CleanupR2AssetsResult {
   retryScheduledCount: number;
   failedCount: number;
   truncatedAssetIds: string[];
+  storageOperationsCount: number;
+  budgetExhausted: boolean;
+  elapsedMs: number;
 }
 
 /**
- * Bounded lifecycle sweep for Cloudflare R2 video assets:
- * 1. Claims a bounded batch using PostgreSQL `FOR UPDATE SKIP LOCKED` so active
- *    uploads/completions holding row locks are never interrupted.
+ * Budget-bounded lifecycle sweep for Cloudflare R2 video assets:
+ * 1. Claims one due asset at a time (`LIMIT 1 FOR UPDATE SKIP LOCKED`) with a
+ *    short processing lease (`leaseMs`), never holding DB locks across S3 I/O
+ *    and never stranding unstarted backlog rows behind expired leases.
  * 2. Expires abandoned `UPLOADING` assets older than `expiryMs` to `'ERROR'`
  *    (so late completion attempts fail with `UPLOAD_EXPIRED` / HTTP 410).
- * 3. Sweeps staging + orphaned keys outside DB transactions, preserving each
- *    `READY` asset's database-committed winning `playbackHlsUrl`.
- * 4. Re-checks during the late-commit grace window (`lateCommitGraceMs`) and
- *    records bounded failures/truncation for backoff retry before marking `'CLEANED'`.
+ * 3. Sweeps staging + orphaned keys outside DB transactions within an explicit
+ *    wall-clock budget (`timeBudgetMs`) and total operation budget
+ *    (`maxStorageOperations`), always preserving each `READY` asset's committed
+ *    `playbackHlsUrl`.
+ * 4. Preserves `'RETRY'` whenever late-commit grace (`lateCommitGraceMs`),
+ *    transient S3 failures, or budget truncation remain incomplete so subsequent
+ *    daily Vercel cron / worker runs drain remaining work cleanly.
  */
 export async function cleanupR2AbandonedAndStaleAssets(
   options: CleanupR2AssetsOptions = {},
 ): Promise<CleanupR2AssetsResult> {
+  const startedAtMs = Date.now();
   const storage = resolveR2StorageOps(options.storageOps);
-  const now = options.now ?? new Date();
+  const now = options.now ?? new Date(startedAtMs);
   const expiryMs = Math.min(7 * 86_400_000, Math.max(60_000, Math.trunc(options.expiryMs ?? env.R2_UPLOAD_EXPIRY_MS)));
   const lateCommitGraceMs = Math.min(
     86_400_000,
@@ -464,6 +515,18 @@ export async function cleanupR2AbandonedAndStaleAssets(
     Math.max(5_000, Math.trunc(options.lateResweepDelayMs ?? R2_LATE_RESWEEP_DELAY_MS)),
   );
   const batchSize = Math.min(50, Math.max(1, Math.trunc(options.batchSize ?? env.R2_CLEANUP_BATCH_SIZE)));
+  const timeBudgetMs = Math.min(
+    120_000,
+    Math.max(200, Math.trunc(options.timeBudgetMs ?? env.R2_CLEANUP_TIME_BUDGET_MS)),
+  );
+  const maxStorageOperations = Math.min(
+    200,
+    Math.max(1, Math.trunc(options.maxStorageOperations ?? env.R2_CLEANUP_MAX_OPS_PER_RUN)),
+  );
+  const leaseMs = Math.min(
+    1_800_000,
+    Math.max(1_000, Math.trunc(options.leaseMs ?? Math.max(env.R2_CLEANUP_LEASE_MS, timeBudgetMs * 2))),
+  );
   const maxListPagesPerAsset = Math.min(
     20,
     Math.max(1, Math.trunc(options.maxListPagesPerAsset ?? R2_CLEANUP_MAX_LIST_PAGES_PER_ASSET)),
@@ -477,60 +540,81 @@ export async function cleanupR2AbandonedAndStaleAssets(
     Math.max(1, Math.trunc(options.maxDeletesPerAsset ?? R2_CLEANUP_MAX_DELETES_PER_ASSET)),
   );
 
+  const deadlineMs = startedAtMs + timeBudgetMs;
   const staleBefore = new Date(now.getTime() - expiryMs);
-  const leaseUntil = new Date(now.getTime() + R2_CLEANUP_LEASE_MS);
+  const leaseUntil = new Date(now.getTime() + leaseMs);
 
-  const claimed = await db.transaction(async (tx) => {
-    const candidates = await tx
-      .select({
-        id: videoAssets.id,
-        cloudflareUid: videoAssets.cloudflareUid,
-        status: videoAssets.status,
-        playbackHlsUrl: videoAssets.playbackHlsUrl,
-        storageCleanupAttempts: videoAssets.storageCleanupAttempts,
-        storageCleanedAt: videoAssets.storageCleanedAt,
-        updatedAt: videoAssets.updatedAt,
-      })
-      .from(videoAssets)
-      .where(
-        and(
-          eq(videoAssets.provider, "CLOUDFLARE_R2"),
-          isNotNull(videoAssets.playbackHlsUrl),
-          or(
-            and(eq(videoAssets.status, "UPLOADING"), lt(videoAssets.updatedAt, staleBefore)),
-            and(
-              inArray(videoAssets.status, ["READY", "ERROR"]),
-              or(
-                eq(videoAssets.storageCleanupStatus, "PENDING"),
-                and(
-                  eq(videoAssets.storageCleanupStatus, "RETRY"),
-                  or(
-                    isNull(videoAssets.storageCleanupNextRetryAt),
-                    lte(videoAssets.storageCleanupNextRetryAt, now),
+  const result: CleanupR2AssetsResult = {
+    claimedCount: 0,
+    expiredCount: 0,
+    readyProcessedCount: 0,
+    errorProcessedCount: 0,
+    deletedObjectCount: 0,
+    deletedKeys: [],
+    cleanedCount: 0,
+    retryScheduledCount: 0,
+    failedCount: 0,
+    truncatedAssetIds: [],
+    storageOperationsCount: 0,
+    budgetExhausted: false,
+    elapsedMs: 0,
+  };
+
+  const seenAssetIds: string[] = [];
+
+  while (result.claimedCount < batchSize) {
+    const remainingBudgetMs = deadlineMs - Date.now();
+    const minClaimRemainingMs = Math.min(50, Math.floor(timeBudgetMs * 0.05));
+    if (
+      result.storageOperationsCount >= maxStorageOperations ||
+      (result.claimedCount > 0 && remainingBudgetMs <= minClaimRemainingMs) ||
+      remainingBudgetMs <= 0
+    ) {
+      result.budgetExhausted = true;
+      break;
+    }
+
+    const claimedItem = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({
+          id: videoAssets.id,
+          cloudflareUid: videoAssets.cloudflareUid,
+          status: videoAssets.status,
+          playbackHlsUrl: videoAssets.playbackHlsUrl,
+          storageCleanupAttempts: videoAssets.storageCleanupAttempts,
+          storageCleanedAt: videoAssets.storageCleanedAt,
+          updatedAt: videoAssets.updatedAt,
+        })
+        .from(videoAssets)
+        .where(
+          and(
+            eq(videoAssets.provider, "CLOUDFLARE_R2"),
+            isNotNull(videoAssets.playbackHlsUrl),
+            seenAssetIds.length > 0 ? notInArray(videoAssets.id, seenAssetIds) : undefined,
+            or(
+              and(eq(videoAssets.status, "UPLOADING"), lt(videoAssets.updatedAt, staleBefore)),
+              and(
+                inArray(videoAssets.status, ["READY", "ERROR"]),
+                or(
+                  eq(videoAssets.storageCleanupStatus, "PENDING"),
+                  and(
+                    eq(videoAssets.storageCleanupStatus, "RETRY"),
+                    or(
+                      isNull(videoAssets.storageCleanupNextRetryAt),
+                      lte(videoAssets.storageCleanupNextRetryAt, now),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      )
-      .orderBy(asc(videoAssets.updatedAt), asc(videoAssets.id))
-      .limit(batchSize)
-      .for("update", { skipLocked: true });
+        )
+        .orderBy(asc(videoAssets.updatedAt), asc(videoAssets.id))
+        .limit(1)
+        .for("update", { skipLocked: true });
 
-    const claimedItems: Array<{
-      id: string;
-      cloudflareUid: string;
-      status: "READY" | "ERROR";
-      wasExpired: boolean;
-      playbackHlsUrl: string;
-      storageCleanupAttempts: number;
-      storageCleanedAt: Date | null;
-      referenceTime: Date;
-    }> = [];
+      if (!row || !row.playbackHlsUrl) return null;
 
-    for (const row of candidates) {
-      if (!row.playbackHlsUrl) continue;
       if (row.status === "UPLOADING") {
         await tx
           .update(videoAssets)
@@ -542,75 +626,75 @@ export async function cleanupR2AbandonedAndStaleAssets(
             updatedAt: now,
           })
           .where(eq(videoAssets.id, row.id));
-        claimedItems.push({
+        return {
           id: row.id,
           cloudflareUid: row.cloudflareUid,
-          status: "ERROR",
+          status: "ERROR" as const,
           wasExpired: true,
           playbackHlsUrl: row.playbackHlsUrl,
           storageCleanupAttempts: row.storageCleanupAttempts,
-          storageCleanedAt: row.storageCleanedAt,
           referenceTime: now,
-        });
-      } else if (row.status === "READY" || row.status === "ERROR") {
+        };
+      }
+
+      if (row.status === "READY" || row.status === "ERROR") {
         await tx
           .update(videoAssets)
           .set({
+            storageCleanupStatus: "RETRY",
             storageCleanupNextRetryAt: leaseUntil,
           })
           .where(eq(videoAssets.id, row.id));
-        claimedItems.push({
+        return {
           id: row.id,
           cloudflareUid: row.cloudflareUid,
           status: row.status,
           wasExpired: false,
           playbackHlsUrl: row.playbackHlsUrl,
           storageCleanupAttempts: row.storageCleanupAttempts,
-          storageCleanedAt: row.storageCleanedAt,
           referenceTime: row.updatedAt,
-        });
+        };
       }
-    }
 
-    return claimedItems;
-  });
+      return null;
+    });
 
-  const result: CleanupR2AssetsResult = {
-    claimedCount: claimed.length,
-    expiredCount: claimed.filter((item) => item.wasExpired).length,
-    readyProcessedCount: claimed.filter((item) => item.status === "READY").length,
-    errorProcessedCount: claimed.filter((item) => item.status === "ERROR").length,
-    deletedObjectCount: 0,
-    deletedKeys: [],
-    cleanedCount: 0,
-    retryScheduledCount: 0,
-    failedCount: 0,
-    truncatedAssetIds: [],
-  };
+    if (!claimedItem) break;
 
-  for (const item of claimed) {
-    const cleanup = resolvePublishCleanupContext(item.playbackHlsUrl, item.cloudflareUid);
-    const winningObjectKey = item.status === "READY" ? item.playbackHlsUrl : null;
+    seenAssetIds.push(claimedItem.id);
+    result.claimedCount += 1;
+    if (claimedItem.wasExpired) result.expiredCount += 1;
+    if (claimedItem.status === "READY") result.readyProcessedCount += 1;
+    else result.errorProcessedCount += 1;
+
+    const cleanup = resolvePublishCleanupContext(claimedItem.playbackHlsUrl, claimedItem.cloudflareUid);
+    const winningObjectKey = claimedItem.status === "READY" ? claimedItem.playbackHlsUrl : null;
     const sweep = await cleanupStaleAssetPublishObjects({
-      assetId: item.id,
+      assetId: claimedItem.id,
       storage,
       winningObjectKey,
       stagingCleanupKey: cleanup.stagingCleanupKey,
       publishPrefix: cleanup.publishPrefix,
-      extraKeys: winningObjectKey === null ? [item.playbackHlsUrl] : undefined,
+      extraKeys: winningObjectKey === null ? [claimedItem.playbackHlsUrl] : undefined,
       maxListPages: maxListPagesPerAsset,
       maxKeysPerPage,
       maxDeletes: maxDeletesPerAsset,
+      remainingOps: maxStorageOperations - result.storageOperationsCount,
+      deadlineMs,
     });
 
+    result.storageOperationsCount += sweep.opsUsed;
     result.deletedObjectCount += sweep.deletedKeys.length;
     result.deletedKeys.push(...sweep.deletedKeys);
     if (sweep.truncated) {
-      result.truncatedAssetIds.push(item.id);
+      result.truncatedAssetIds.push(claimedItem.id);
+    }
+    if (sweep.budgetExhausted) {
+      result.budgetExhausted = true;
     }
 
     if (sweep.failedCount > 0) {
-      const nextAttempts = item.storageCleanupAttempts + 1;
+      const nextAttempts = claimedItem.storageCleanupAttempts + 1;
       const backoffMs = Math.min(60 * 60 * 1000, 60_000 * 2 ** Math.min(nextAttempts - 1, 6));
       await db
         .update(videoAssets)
@@ -621,13 +705,13 @@ export async function cleanupR2AbandonedAndStaleAssets(
           storageCleanupNextRetryAt: new Date(now.getTime() + backoffMs),
           ...(sweep.deletedKeys.length > 0 ? { storageCleanedAt: now } : {}),
         })
-        .where(and(eq(videoAssets.id, item.id), eq(videoAssets.status, item.status)));
+        .where(and(eq(videoAssets.id, claimedItem.id), eq(videoAssets.status, claimedItem.status)));
       result.failedCount += 1;
       result.retryScheduledCount += 1;
       continue;
     }
 
-    if (sweep.truncated) {
+    if (sweep.truncated || sweep.budgetExhausted) {
       await db
         .update(videoAssets)
         .set({
@@ -636,12 +720,13 @@ export async function cleanupR2AbandonedAndStaleAssets(
           storageCleanupNextRetryAt: now,
           ...(sweep.deletedKeys.length > 0 ? { storageCleanedAt: now } : {}),
         })
-        .where(and(eq(videoAssets.id, item.id), eq(videoAssets.status, item.status)));
+        .where(and(eq(videoAssets.id, claimedItem.id), eq(videoAssets.status, claimedItem.status)));
       result.retryScheduledCount += 1;
+      if (sweep.budgetExhausted) break;
       continue;
     }
 
-    const ageMs = Math.max(0, now.getTime() - item.referenceTime.getTime());
+    const ageMs = Math.max(0, now.getTime() - claimedItem.referenceTime.getTime());
     if (ageMs < lateCommitGraceMs) {
       await db
         .update(videoAssets)
@@ -651,7 +736,7 @@ export async function cleanupR2AbandonedAndStaleAssets(
           storageCleanupNextRetryAt: new Date(now.getTime() + lateResweepDelayMs),
           ...(sweep.deletedKeys.length > 0 ? { storageCleanedAt: now } : {}),
         })
-        .where(and(eq(videoAssets.id, item.id), eq(videoAssets.status, item.status)));
+        .where(and(eq(videoAssets.id, claimedItem.id), eq(videoAssets.status, claimedItem.status)));
       result.retryScheduledCount += 1;
       continue;
     }
@@ -664,10 +749,11 @@ export async function cleanupR2AbandonedAndStaleAssets(
         storageCleanupNextRetryAt: null,
         storageCleanedAt: now,
       })
-      .where(and(eq(videoAssets.id, item.id), eq(videoAssets.status, item.status)));
+      .where(and(eq(videoAssets.id, claimedItem.id), eq(videoAssets.status, claimedItem.status)));
     result.cleanedCount += 1;
   }
 
+  result.elapsedMs = Date.now() - startedAtMs;
   return result;
 }
 

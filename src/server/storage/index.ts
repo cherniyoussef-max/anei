@@ -408,8 +408,8 @@ export async function copyPrivateObject(
 /** Lists private object keys under a validated prefix with bounded pagination. */
 export async function listPrivateObjectKeysByPrefixBounded(
   prefix: string,
-  options?: { maxPages?: number; maxKeysPerPage?: number },
-): Promise<{ keys: string[]; truncated: boolean }> {
+  options?: { maxPages?: number; maxKeysPerPage?: number; deadlineMs?: number },
+): Promise<{ keys: string[]; truncated: boolean; pagesListed: number }> {
   const normalizedPrefix = prefix.replace(/\/+$/, "");
   assertPrivateObjectKey(normalizedPrefix);
   const { requestTimeoutMs } = getStorageTimeouts();
@@ -418,9 +418,16 @@ export async function listPrivateObjectKeysByPrefixBounded(
   const keys: string[] = [];
   let continuationToken: string | undefined;
   let truncated = false;
+  let pagesListed = 0;
 
   for (let page = 0; page < maxPages; page += 1) {
-    const res = await withStorageTimeout("LIST", requestTimeoutMs, (abortSignal, s3) =>
+    const remainingMs =
+      options?.deadlineMs !== undefined ? options.deadlineMs - Date.now() : requestTimeoutMs;
+    if (remainingMs <= 0) {
+      throw new StorageTimeoutError("LIST", requestTimeoutMs);
+    }
+    const pageTimeoutMs = Math.max(50, Math.min(requestTimeoutMs, remainingMs));
+    const res = await withStorageTimeout("LIST", pageTimeoutMs, (abortSignal, s3) =>
       s3.send(
         new ListObjectsV2Command({
           Bucket: env.STORAGE_BUCKET!,
@@ -431,6 +438,7 @@ export async function listPrivateObjectKeysByPrefixBounded(
         { abortSignal },
       ),
     );
+    pagesListed += 1;
     for (const item of res.Contents ?? []) {
       if (item.Key) keys.push(item.Key);
     }
@@ -448,7 +456,7 @@ export async function listPrivateObjectKeysByPrefixBounded(
     }
   }
 
-  return { keys, truncated };
+  return { keys, truncated, pagesListed };
 }
 
 /** Lists private object keys under a validated prefix for stale-attempt cleanup sweeps. */
@@ -461,11 +469,19 @@ export async function listPrivateObjectKeysByPrefix(prefix: string): Promise<str
 }
 
 /** Deletes a staged or superseded object key from the private bucket, ignoring already-absent keys. */
-export async function deletePrivateObject(objectKey: string): Promise<void> {
+export async function deletePrivateObject(
+  objectKey: string,
+  options?: { deadlineMs?: number },
+): Promise<void> {
   assertPrivateObjectKey(objectKey);
   const { requestTimeoutMs } = getStorageTimeouts();
+  const remainingMs = options?.deadlineMs !== undefined ? options.deadlineMs - Date.now() : requestTimeoutMs;
+  if (remainingMs <= 0) {
+    throw new StorageTimeoutError("DELETE", requestTimeoutMs);
+  }
+  const deleteTimeoutMs = Math.max(50, Math.min(requestTimeoutMs, remainingMs));
   try {
-    await withStorageTimeout("DELETE", requestTimeoutMs, (abortSignal, s3) =>
+    await withStorageTimeout("DELETE", deleteTimeoutMs, (abortSignal, s3) =>
       s3.send(
         new DeleteObjectCommand({
           Bucket: env.STORAGE_BUCKET!,

@@ -24,7 +24,13 @@ export async function GET(request: Request) {
     );
   }
 
-  const summary = await cleanupR2AbandonedAndStaleAssets();
+  const timeBudgetMs = Math.min(50_000, env.R2_CLEANUP_TIME_BUDGET_MS);
+  const summary = await cleanupR2AbandonedAndStaleAssets({
+    timeBudgetMs,
+    maxStorageOperations: env.R2_CLEANUP_MAX_OPS_PER_RUN,
+    batchSize: env.R2_CLEANUP_BATCH_SIZE,
+    leaseMs: Math.max(env.R2_CLEANUP_LEASE_MS, timeBudgetMs * 2),
+  });
   return NextResponse.json(
     {
       ok: true,
@@ -37,6 +43,9 @@ export async function GET(request: Request) {
       retryScheduledCount: summary.retryScheduledCount,
       failedCount: summary.failedCount,
       truncatedCount: summary.truncatedAssetIds.length,
+      storageOperationsCount: summary.storageOperationsCount,
+      budgetExhausted: summary.budgetExhausted,
+      elapsedMs: summary.elapsedMs,
     },
     { status: 200, headers: { "Cache-Control": "no-store" } },
   );

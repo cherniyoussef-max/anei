@@ -226,6 +226,7 @@ test(
 
     const db = new Client({ connectionString: dbUrl });
     await db.connect();
+    await db.query(`SELECT pg_advisory_lock(9090909)`);
 
     const suffix = crypto.randomUUID().slice(0, 8);
     const adminId = crypto.randomUUID();
@@ -609,7 +610,90 @@ test(
         maxPages: 1,
         maxKeysPerPage: 2,
       });
-      assert.deepEqual(testListRes, { keys: [], truncated: false });
+      assert.deepEqual(testListRes, { keys: [], truncated: false, pagesListed: 1 });
+
+      // -----------------------------------------------------------------------
+      // 7. Concurrent worker/cron calls do not reclaim leased rows, and an
+      //    abandoned lease recovers automatically after leaseMs elapses.
+      // -----------------------------------------------------------------------
+      const concurrentA = await createStagedUpload({ mp4: mp4_9s, filename: "conc-a.mp4" });
+      const concurrentB = await createStagedUpload({ mp4: mp4_9s, filename: "conc-b.mp4" });
+      await db.query(`UPDATE video_assets SET updated_at = $1 WHERE id = $2`, [
+        new Date(sevenHoursAgo.getTime() - 1000),
+        concurrentA.assetId,
+      ]);
+      await db.query(`UPDATE video_assets SET updated_at = $1 WHERE id = $2`, [
+        sevenHoursAgo,
+        concurrentB.assetId,
+      ]);
+
+      let notifyLeaseHeld!: () => void;
+      const leaseHeldPromise = new Promise<void>((resolve) => {
+        notifyLeaseHeld = resolve;
+      });
+      let releaseFirstDelete!: () => void;
+      const waitFirstDelete = new Promise<void>((resolve) => {
+        releaseFirstDelete = resolve;
+      });
+
+      const workerOnePromise = cleanupR2AbandonedAndStaleAssets({
+        now: t0,
+        batchSize: 1,
+        leaseMs: 120_000,
+        storageOps: {
+          deletePrivateObject: async (key, opts) => {
+            notifyLeaseHeld();
+            await waitFirstDelete;
+            return deletePrivateObject(key, opts);
+          },
+        },
+      });
+
+      await leaseHeldPromise;
+      // Concurrent cron/worker arrives while Worker 1 holds a 120s lease on concurrentA
+      const workerTwoResult = await cleanupR2AbandonedAndStaleAssets({
+        now: t0,
+        batchSize: 2,
+        leaseMs: 120_000,
+      });
+      assert.equal(workerTwoResult.claimedCount, 1);
+      assert.equal(workerTwoResult.deletedKeys.includes(concurrentB.objectKey!), true);
+      assert.equal(workerTwoResult.deletedKeys.includes(concurrentA.objectKey!), false);
+
+      releaseFirstDelete();
+      const workerOneResult = await workerOnePromise;
+      assert.equal(workerOneResult.claimedCount, 1);
+      assert.equal(workerOneResult.deletedKeys.includes(concurrentA.objectKey!), true);
+
+      // Lease recovery after simulated worker crash: asset in RETRY with active 120s lease
+      const crashedSession = await createStagedUpload({ mp4: mp4_9s, filename: "crashed-lease.mp4" });
+      const tCrash = new Date();
+      await db.query(
+        `UPDATE video_assets
+         SET status = 'ERROR',
+             updated_at = $1,
+             storage_cleanup_status = 'RETRY',
+             storage_cleanup_next_retry_at = $2
+         WHERE id = $3`,
+        [new Date(tCrash.getTime() - 40 * 60 * 1000), new Date(tCrash.getTime() + 120_000), crashedSession.assetId],
+      );
+      const beforeLeaseExpiry = await cleanupR2AbandonedAndStaleAssets({
+        now: tCrash,
+      });
+      assert.equal(beforeLeaseExpiry.deletedKeys.includes(crashedSession.objectKey!), false);
+      assert.equal((await headPrivateObjectMetadata(crashedSession.objectKey!)).exists, true);
+
+      // Simulate time passing beyond 120s lease by moving DB timestamps back relative to tCrash
+      await db.query(
+        `UPDATE video_assets
+         SET storage_cleanup_next_retry_at = $1
+         WHERE id = $2`,
+        [new Date(tCrash.getTime() - 5_000), crashedSession.assetId],
+      );
+      const recoveredLease = await cleanupR2AbandonedAndStaleAssets({ now: tCrash });
+      assert.equal(recoveredLease.deletedKeys.includes(crashedSession.objectKey!), true);
+      assert.equal(recoveredLease.cleanedCount >= 1, true);
+      assert.equal((await headPrivateObjectMetadata(crashedSession.objectKey!)).exists, false);
 
       // Remove winning test objects cleanly from MinIO
       await deletePrivateObject(freshCompleted.objectKey);
@@ -620,6 +704,7 @@ test(
       await db.query(`DELETE FROM lessons WHERE id = $1`, [lessonId]);
       await db.query(`DELETE FROM courses WHERE id = $1`, [courseId]);
       await db.query(`DELETE FROM "user" WHERE id = $1`, [adminId]);
+      await db.query(`SELECT pg_advisory_unlock(9090909)`).catch(() => undefined);
       await db.end();
       if (stub) await stub.close();
       if (previousCronSecret === undefined) {

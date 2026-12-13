@@ -862,7 +862,17 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
       for (const width of widths) {
         const height = width <= 375 ? 812 : 900;
         await learner.setViewportSize({ width, height });
-        await learner.evaluate(() => window.scrollTo(0, 0));
+        await learner.evaluate(
+          () =>
+            new Promise<void>((resolve) => {
+              requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                  window.scrollTo(0, 0);
+                  resolve();
+                });
+              });
+            }),
+        );
 
         // 1. Top check: header nav, video controls, focus ring, syllabus placement
         await assertViewportIntegrity(
@@ -970,7 +980,17 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
       for (const width of widths) {
         const height = width <= 375 ? 812 : 900;
         await learner.setViewportSize({ width, height });
-        await learner.evaluate(() => window.scrollTo(0, 0));
+        await learner.evaluate(
+          () =>
+            new Promise<void>((resolve) => {
+              requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                  window.scrollTo(0, 0);
+                  resolve();
+                });
+              });
+            }),
+        );
         await assertViewportIntegrity(
           learner,
           [
