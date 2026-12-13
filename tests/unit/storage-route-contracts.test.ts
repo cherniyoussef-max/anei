@@ -96,13 +96,16 @@ test("R2 video complete endpoint enforces origin, admin permission, rate limit, 
   assert.equal(source.includes("objectKey"), false, "complete endpoint must never accept client-supplied objectKey");
 });
 
-test("copyPrivateObject attaches cf-copy-destination-if-none-match: * in build step before SigV4 signing", async () => {
+test("R2 publish uses unique per-attempt immutable keys and stale cleanup without beta cf-copy-destination-if-none-match dependency", async () => {
   const storageSource = await readFile("src/server/storage/index.ts", "utf8");
-  assert.equal(storageSource.includes('req.headers["cf-copy-destination-if-none-match"] = "*"'), true);
-  assert.equal(storageSource.includes('step: "build"'), true);
+  assert.equal(storageSource.includes("cf-copy-destination-if-none-match"), false);
+  assert.equal(storageSource.includes("export async function listPrivateObjectKeysByPrefix"), true);
 
   const streamSource = await readFile("src/server/media/cloudflare-stream.ts", "utf8");
-  assert.equal(streamSource.includes("destinationIfNoneMatch: true"), true);
+  assert.equal(streamSource.includes("cf-copy-destination-if-none-match"), false);
+  assert.equal(streamSource.includes("pub-${crypto.randomUUID()}.mp4"), true);
+  assert.equal(streamSource.includes("cleanupStaleAssetPublishObjects"), true);
+  assert.equal(streamSource.includes("export async function sweepStaleR2PublishObjects"), true);
   assert.equal(streamSource.includes("verifyFinalObjectMetadataAndDuration"), true);
   assert.equal(streamSource.includes('throw new MediaProviderError("STAGING_OBJECT_MODIFIED")'), true);
 });

@@ -95,7 +95,7 @@ test("a bilingual course goes from draft and real video upload to practice and a
     await lessonForm.locator('input[type=file][accept^="video/"]').setInputFiles({
       name: "lesson.mp4", mimeType: "video/mp4", buffer: video,
     });
-    await expect(lessonForm.locator('[name="videoUrl"]')).toHaveValue(/^(?:\/api\/storage\/files\/video\/|course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\.mp4)/);
+    await expect(lessonForm.locator('[name="videoUrl"]')).toHaveValue(/^(?:\/api\/storage\/files\/video\/|course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\/(?:pub-[0-9a-f-]+\.mp4)|course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\.mp4)/);
     videoPath = await lessonForm.locator('[name="videoUrl"]').inputValue();
     if (videoPath.startsWith("/api/storage/files/")) {
       const videoFile = await api.get(videoPath);

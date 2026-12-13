@@ -5,6 +5,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -385,11 +386,11 @@ export async function getPrivateObjectRange(
   }
 }
 
-/** Copies a staged object to a server-controlled immutable final key inside the private bucket. */
+/** Copies a staged object to a unique per-attempt immutable key inside the private bucket. */
 export async function copyPrivateObject(
   sourceKey: string,
   destinationKey: string,
-  options?: { sourceIfMatch?: string; destinationIfNoneMatch?: boolean },
+  options?: { sourceIfMatch?: string },
 ): Promise<void> {
   assertPrivateObjectKey(sourceKey);
   assertPrivateObjectKey(destinationKey);
@@ -401,19 +402,37 @@ export async function copyPrivateObject(
     Key: destinationKey,
     ...(options?.sourceIfMatch ? { CopySourceIfMatch: options.sourceIfMatch } : {}),
   });
-  if (options?.destinationIfNoneMatch !== false) {
-    cmd.middlewareStack.add(
-      (next) => async (args) => {
-        const req = args.request as { headers?: Record<string, string> } | undefined;
-        if (req?.headers) {
-          req.headers["cf-copy-destination-if-none-match"] = "*";
-        }
-        return next(args);
-      },
-      { step: "build", name: "addCfCopyDestinationIfNoneMatch", override: true },
-    );
-  }
   await withStorageTimeout("COPY", copyTimeoutMs, (abortSignal, s3) => s3.send(cmd, { abortSignal }));
+}
+
+/** Lists private object keys under a validated prefix for stale-attempt cleanup sweeps. */
+export async function listPrivateObjectKeysByPrefix(prefix: string): Promise<string[]> {
+  const normalizedPrefix = prefix.replace(/\/+$/, "");
+  assertPrivateObjectKey(normalizedPrefix);
+  const { requestTimeoutMs } = getStorageTimeouts();
+  const keys: string[] = [];
+  let continuationToken: string | undefined;
+
+  for (let page = 0; page < 10; page += 1) {
+    const res = await withStorageTimeout("LIST", requestTimeoutMs, (abortSignal, s3) =>
+      s3.send(
+        new ListObjectsV2Command({
+          Bucket: env.STORAGE_BUCKET!,
+          Prefix: `${normalizedPrefix}/`,
+          ContinuationToken: continuationToken,
+          MaxKeys: 1000,
+        }),
+        { abortSignal },
+      ),
+    );
+    for (const item of res.Contents ?? []) {
+      if (item.Key) keys.push(item.Key);
+    }
+    if (!res.IsTruncated || !res.NextContinuationToken) break;
+    continuationToken = res.NextContinuationToken;
+  }
+
+  return keys;
 }
 
 /** Deletes a staged or superseded object key from the private bucket, ignoring already-absent keys. */

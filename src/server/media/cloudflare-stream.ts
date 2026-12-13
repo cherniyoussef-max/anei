@@ -10,6 +10,7 @@ import {
   deletePrivateObject,
   getPrivateObjectRange,
   headPrivateObjectMetadata,
+  listPrivateObjectKeysByPrefix,
   signedMediaUrl,
   signedPutUploadUrl,
   StorageTimeoutError,
@@ -223,6 +224,7 @@ export type R2CompletionStorageOps = {
   headPrivateObjectMetadata: typeof headPrivateObjectMetadata;
   getPrivateObjectRange: typeof getPrivateObjectRange;
   copyPrivateObject: typeof copyPrivateObject;
+  listPrivateObjectKeysByPrefix: typeof listPrivateObjectKeysByPrefix;
   deletePrivateObject: typeof deletePrivateObject;
   signedMediaUrl: typeof signedMediaUrl;
 };
@@ -231,6 +233,7 @@ const defaultR2CompletionStorageOps: R2CompletionStorageOps = {
   headPrivateObjectMetadata,
   getPrivateObjectRange,
   copyPrivateObject,
+  listPrivateObjectKeysByPrefix,
   deletePrivateObject,
   signedMediaUrl,
 };
@@ -240,13 +243,30 @@ function isPreconditionFailedError(err: unknown): boolean {
     ?.httpStatusCode;
   const name = (err as { name?: string })?.name;
   const code = (err as { Code?: string })?.Code;
-  return (
-    status === 412 ||
-    name === "PreconditionFailed" ||
-    code === "PreconditionFailed" ||
-    name === "DestinationObjectAlreadyExists" ||
-    code === "DestinationObjectAlreadyExists"
-  );
+  return status === 412 || name === "PreconditionFailed" || code === "PreconditionFailed";
+}
+
+function derivePublishPrefix(stagingKey: string, cloudflareUid: string): string {
+  const withoutStaging = stagingKey.startsWith("staging/") ? stagingKey.slice("staging/".length) : stagingKey;
+  const base = withoutStaging.replace(/\.mp4$/i, "");
+  return base ? `${base}/` : `course/published/${cloudflareUid}/`;
+}
+
+function resolvePublishCleanupContext(
+  objectKey: string,
+  cloudflareUid: string,
+): { stagingCleanupKey: string; publishPrefix: string | null } {
+  const attemptMatch = /^(.*)\/pub-[0-9a-f-]+\.mp4$/i.exec(objectKey);
+  if (attemptMatch) {
+    const base = attemptMatch[1];
+    const stagingKey = base.startsWith("staging/") ? `${base}.mp4` : `staging/${base}.mp4`;
+    return { stagingCleanupKey: stagingKey, publishPrefix: `${base}/` };
+  }
+  const stagingCleanupKey = objectKey.startsWith("staging/") ? objectKey : `staging/${objectKey}`;
+  return {
+    stagingCleanupKey,
+    publishPrefix: stagingCleanupKey.startsWith("staging/") ? derivePublishPrefix(stagingCleanupKey, cloudflareUid) : null,
+  };
 }
 
 async function verifyFinalObjectMetadataAndDuration(
@@ -272,11 +292,84 @@ async function verifyFinalObjectMetadataAndDuration(
   return { contentLength: finalMeta.contentLength, durationSeconds };
 }
 
+async function cleanupStaleAssetPublishObjects(input: {
+  assetId: string;
+  storage: R2CompletionStorageOps;
+  winningObjectKey: string;
+  stagingCleanupKey: string | null;
+  publishPrefix: string | null;
+}): Promise<{ deletedKeys: string[] }> {
+  const targets = new Set<string>();
+  if (input.stagingCleanupKey && input.stagingCleanupKey !== input.winningObjectKey) {
+    targets.add(input.stagingCleanupKey);
+  }
+  if (input.publishPrefix) {
+    const siblings = await input.storage
+      .listPrivateObjectKeysByPrefix(input.publishPrefix)
+      .catch((err) => {
+        logger.warn("r2_stale_prefix_list.failed", {
+          assetId: input.assetId,
+          prefix: input.publishPrefix,
+          error: String(err),
+        });
+        return [] as string[];
+      });
+    for (const key of siblings) {
+      if (key !== input.winningObjectKey) {
+        targets.add(key);
+      }
+    }
+  }
+
+  const deletedKeys: string[] = [];
+  for (const key of targets) {
+    try {
+      await input.storage.deletePrivateObject(key);
+      deletedKeys.push(key);
+    } catch (err) {
+      logger.warn("r2_staging_cleanup.failed", { assetId: input.assetId, key, error: String(err) });
+    }
+  }
+  return { deletedKeys };
+}
+
+/**
+ * Sweeps any orphaned publish-attempt or staging objects left behind by
+ * timed-out remote CopyObject commits after a READY asset has committed its
+ * winning immutable object key in PostgreSQL.
+ */
+export async function sweepStaleR2PublishObjects(input: {
+  assetId: string;
+  storageOps?: Partial<R2CompletionStorageOps>;
+}): Promise<{ deletedKeys: string[] }> {
+  const storage: R2CompletionStorageOps = {
+    ...defaultR2CompletionStorageOps,
+    ...input.storageOps,
+  };
+  const [asset] = await db
+    .select()
+    .from(videoAssets)
+    .where(and(eq(videoAssets.id, input.assetId), eq(videoAssets.provider, "CLOUDFLARE_R2")))
+    .limit(1);
+  if (!asset || asset.status !== "READY" || !asset.playbackHlsUrl) {
+    return { deletedKeys: [] };
+  }
+  const cleanup = resolvePublishCleanupContext(asset.playbackHlsUrl, asset.cloudflareUid);
+  return cleanupStaleAssetPublishObjects({
+    assetId: asset.id,
+    storage,
+    winningObjectKey: asset.playbackHlsUrl,
+    stagingCleanupKey: cleanup.stagingCleanupKey,
+    publishPrefix: cleanup.publishPrefix,
+  });
+}
+
 /**
  * Verifies a direct-to-R2 video upload in staging storage while holding a
  * per-asset PostgreSQL FOR UPDATE row lock before any storage inspection or
- * publish copy, guaranteeing an atomic first-publish invariant across concurrent
- * completion attempts and interrupted DB-transaction retries.
+ * publish copy. Each publish attempt copies to a fresh unique immutable key so
+ * delayed remote CopyObject commits cannot overwrite a winning object on retry
+ * and only the PostgreSQL-committed key is ever served to learners.
  */
 export async function completeR2VideoUpload(input: {
   assetId: string;
@@ -289,11 +382,13 @@ export async function completeR2VideoUpload(input: {
     ...input.storageOps,
   };
 
+  let attemptedFinalKey: string | null = null;
   let txResult: {
     objectKey: string;
     uid: string;
     durationSeconds: number;
     stagingCleanupKey: string;
+    publishPrefix: string | null;
     idempotentReplay: boolean;
   };
   try {
@@ -314,116 +409,67 @@ export async function completeR2VideoUpload(input: {
 
       if (locked.status === "READY") {
         const immutableKey = locked.playbackHlsUrl;
-        const stagingCopy = immutableKey.startsWith("staging/") ? immutableKey : `staging/${immutableKey}`;
+        const cleanup = resolvePublishCleanupContext(immutableKey, locked.cloudflareUid);
         return {
           objectKey: immutableKey,
           uid: locked.cloudflareUid,
           durationSeconds: locked.durationSeconds,
-          stagingCleanupKey: stagingCopy,
+          stagingCleanupKey: cleanup.stagingCleanupKey,
+          publishPrefix: cleanup.publishPrefix,
           idempotentReplay: true,
         };
       }
 
       const stagingKey = locked.playbackHlsUrl;
-      const finalKey = stagingKey.startsWith("staging/")
-        ? stagingKey.slice("staging/".length)
-        : `course/published/${locked.cloudflareUid}.mp4`;
+      const publishPrefix = derivePublishPrefix(stagingKey, locked.cloudflareUid);
+      const finalKey = `${publishPrefix}pub-${crypto.randomUUID()}.mp4`;
+      attemptedFinalKey = finalKey;
 
-      // First-write-only under the per-asset FOR UPDATE lock: if finalKey already exists
-      // (for instance, CopyObject succeeded on an earlier call whose DB tx failed or timed out),
-      // verify finalKey directly and never overwrite it from a replayed staging object.
-      let verifiedSize = 0;
-      let verifiedDuration: number | null = null;
-      const existingFinalMeta = await storage.headPrivateObjectMetadata(finalKey);
-
-      if (existingFinalMeta.exists) {
-        const verified = await verifyFinalObjectMetadataAndDuration(
-          storage,
-          finalKey,
-          existingFinalMeta,
-          locked.fileSizeBytes,
-        );
-        verifiedSize = verified.contentLength;
-        verifiedDuration = verified.durationSeconds;
-      } else {
-        const stagingMeta = await storage.headPrivateObjectMetadata(stagingKey);
-        if (!stagingMeta.exists) {
-          throw new MediaProviderError("R2_OBJECT_NOT_FOUND");
-        }
-        if (
-          stagingMeta.contentLength <= 0 ||
-          (locked.fileSizeBytes > 0 && stagingMeta.contentLength !== locked.fileSizeBytes)
-        ) {
-          throw new MediaProviderError("UPLOAD_SIZE_MISMATCH");
-        }
-
-        const stagingDuration = await inspectRemoteMp4DurationSeconds({
-          contentLength: stagingMeta.contentLength,
-          readRange: (start, end) => storage.getPrivateObjectRange(stagingKey, start, end),
-        });
-        if (stagingDuration === null || stagingDuration <= 0) {
-          throw new MediaProviderError("INVALID_VIDEO_METADATA");
-        }
-
-        let destinationAlreadyExists = false;
-        let destinationMeta: { exists: boolean; contentLength: number } | null = null;
-        try {
-          await storage.copyPrivateObject(stagingKey, finalKey, {
-            sourceIfMatch: stagingMeta.etag,
-            destinationIfNoneMatch: true,
-          });
-        } catch (err) {
-          if (isPreconditionFailedError(err)) {
-            const headAfterConflict = await storage.headPrivateObjectMetadata(finalKey);
-            if (headAfterConflict.exists) {
-              destinationAlreadyExists = true;
-              destinationMeta = headAfterConflict;
-            } else {
-              throw new MediaProviderError("STAGING_OBJECT_MODIFIED");
-            }
-          } else {
-            throw err;
-          }
-        }
-
-        if (destinationAlreadyExists && destinationMeta) {
-          const verified = await verifyFinalObjectMetadataAndDuration(
-            storage,
-            finalKey,
-            destinationMeta,
-            locked.fileSizeBytes,
-          );
-          verifiedSize = verified.contentLength;
-          verifiedDuration = verified.durationSeconds;
-        } else {
-          const publishedMeta = await storage.headPrivateObjectMetadata(finalKey);
-          try {
-            const verified = await verifyFinalObjectMetadataAndDuration(
-              storage,
-              finalKey,
-              publishedMeta,
-              locked.fileSizeBytes,
-            );
-            verifiedSize = verified.contentLength;
-            verifiedDuration = verified.durationSeconds;
-          } catch (err) {
-            if (err instanceof MediaProviderError && err.message === "INVALID_VIDEO_METADATA") {
-              await storage.deletePrivateObject(finalKey).catch(() => undefined);
-            }
-            throw err;
-          }
-        }
+      const stagingMeta = await storage.headPrivateObjectMetadata(stagingKey);
+      if (!stagingMeta.exists) {
+        throw new MediaProviderError("R2_OBJECT_NOT_FOUND");
+      }
+      if (
+        stagingMeta.contentLength <= 0 ||
+        (locked.fileSizeBytes > 0 && stagingMeta.contentLength !== locked.fileSizeBytes)
+      ) {
+        throw new MediaProviderError("UPLOAD_SIZE_MISMATCH");
       }
 
-      const finalDuration = verifiedDuration;
+      const stagingDuration = await inspectRemoteMp4DurationSeconds({
+        contentLength: stagingMeta.contentLength,
+        readRange: (start, end) => storage.getPrivateObjectRange(stagingKey, start, end),
+      });
+      if (stagingDuration === null || stagingDuration <= 0) {
+        throw new MediaProviderError("INVALID_VIDEO_METADATA");
+      }
+
+      try {
+        await storage.copyPrivateObject(stagingKey, finalKey, {
+          sourceIfMatch: stagingMeta.etag,
+        });
+      } catch (err) {
+        if (isPreconditionFailedError(err)) {
+          throw new MediaProviderError("STAGING_OBJECT_MODIFIED");
+        }
+        throw err;
+      }
+
+      const publishedMeta = await storage.headPrivateObjectMetadata(finalKey);
+      const verified = await verifyFinalObjectMetadataAndDuration(
+        storage,
+        finalKey,
+        publishedMeta,
+        locked.fileSizeBytes,
+      );
 
       await tx
         .update(videoAssets)
         .set({
           status: "READY",
           encodingProgressPercent: 100,
-          durationSeconds: finalDuration,
-          fileSizeBytes: verifiedSize,
+          durationSeconds: verified.durationSeconds,
+          fileSizeBytes: verified.contentLength,
           playbackHlsUrl: finalKey,
           updatedAt: new Date(),
         })
@@ -441,29 +487,37 @@ export async function completeR2VideoUpload(input: {
             mediaProvider: "internal",
             videoUrl: finalKey,
             mediaRef: locked.cloudflareUid,
-            durationSeconds: finalDuration,
+            durationSeconds: verified.durationSeconds,
           })
           .where(eq(lessons.id, locked.lessonId));
       }
 
       return {
         objectKey: finalKey,
-        durationSeconds: finalDuration,
+        durationSeconds: verified.durationSeconds,
         uid: locked.cloudflareUid,
         stagingCleanupKey: stagingKey,
+        publishPrefix,
         idempotentReplay: false,
       };
     });
   } catch (err) {
+    if (attemptedFinalKey) {
+      await storage.deletePrivateObject(attemptedFinalKey).catch(() => undefined);
+    }
     if (err instanceof StorageTimeoutError) {
       throw new MediaProviderError("STORAGE_TIMEOUT", { cause: err });
     }
     throw err;
   }
 
-  await storage.deletePrivateObject(txResult.stagingCleanupKey).catch((err) =>
-    logger.warn("r2_staging_cleanup.failed", { assetId: input.assetId, error: String(err) }),
-  );
+  await cleanupStaleAssetPublishObjects({
+    assetId: input.assetId,
+    storage,
+    winningObjectKey: txResult.objectKey,
+    stagingCleanupKey: txResult.stagingCleanupKey,
+    publishPrefix: txResult.publishPrefix,
+  });
 
   const previewUrl = await storage.signedMediaUrl(txResult.objectKey).catch(() => null);
   return {

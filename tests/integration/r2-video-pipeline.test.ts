@@ -92,11 +92,6 @@ function startS3CompatibleStub() {
           res.end("<Error><Code>PreconditionFailed</Code></Error>");
           return;
         }
-        if (req.headers["cf-copy-destination-if-none-match"] === "*" && objects.has(key)) {
-          res.writeHead(412, { "Content-Type": "application/xml" });
-          res.end("<Error><Code>PreconditionFailed</Code></Error>");
-          return;
-        }
         const copied = Buffer.from(sourceObj.body);
         objects.set(key, { body: copied, contentType: sourceObj.contentType });
         const etag = `"${crypto.createHash("md5").update(copied).digest("hex")}"`;
@@ -118,6 +113,25 @@ function startS3CompatibleStub() {
       objects.delete(key);
       res.writeHead(204);
       res.end();
+      return;
+    }
+
+    if (req.method === "GET" && reqUrl.searchParams.get("list-type") === "2") {
+      const bucketName = key.replace(/\/+$/, "");
+      const bucketPrefix = bucketName ? `${bucketName}/` : "";
+      const listPrefix = reqUrl.searchParams.get("prefix") || "";
+      const fullPrefix = `${bucketPrefix}${listPrefix}`;
+      const matchedKeys = [...objects.keys()]
+        .filter((fullKey) => fullKey.startsWith(fullPrefix))
+        .map((fullKey) => (bucketPrefix && fullKey.startsWith(bucketPrefix) ? fullKey.slice(bucketPrefix.length) : fullKey))
+        .sort();
+      const contentsXml = matchedKeys
+        .map((itemKey) => `<Contents><Key>${itemKey}</Key></Contents>`)
+        .join("");
+      res.writeHead(200, { "Content-Type": "application/xml" });
+      res.end(
+        `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>${bucketName}</Name><Prefix>${listPrefix}</Prefix><KeyCount>${matchedKeys.length}</KeyCount><IsTruncated>false</IsTruncated>${contentsXml}</ListBucketResult>`,
+      );
       return;
     }
 
@@ -217,7 +231,11 @@ test(
         findReadyVideoAssetInTx,
         linkLessonVideoAssetInTx,
       } = await import("@/server/media/cloudflare-stream");
-      const { copyPrivateObject, headPrivateObjectMetadata } = await import("@/server/storage");
+      const {
+        copyPrivateObject,
+        headPrivateObjectMetadata,
+        listPrivateObjectKeysByPrefix,
+      } = await import("@/server/storage");
       const { getPublishedCourse } = await import("@/server/queries/catalog");
       const { getLearningCourse, getLessonForPlayback } = await import("@/server/queries/account");
       const { updateLessonProgress } = await import("@/server/services/progress");
@@ -272,7 +290,7 @@ test(
       assert.equal(session1.provider, "CLOUDFLARE_R2");
       assert.equal(session1.method, "PUT");
       assert.ok(session1.objectKey?.startsWith("staging/course/"), "Presigned PUT must target staging/");
-      const expectedFinalKey = session1.objectKey!.slice("staging/".length);
+      const publishPrefix1 = `${session1.objectKey!.slice("staging/".length).replace(/\.mp4$/i, "")}/`;
       const putUrl1 = new URL(session1.uploadUrl);
       assert.equal(putUrl1.searchParams.has("x-amz-checksum-crc32"), false);
 
@@ -318,7 +336,7 @@ test(
         /INVALID_VIDEO_METADATA/,
       );
       assert.equal((await db.query(`SELECT status FROM video_assets WHERE id = $1`, [session1.assetId])).rows[0].status, "UPLOADING");
-      assert.equal((await headPrivateObjectMetadata(expectedFinalKey)).exists, false);
+      assert.deepEqual(await listPrivateObjectKeysByPrefix(publishPrefix1), []);
 
       const zeroTimescaleMp4 = makeSyntheticMp4(42, { timescale: 0, middleGapLayout: true });
       assert.equal(zeroTimescaleMp4.length, mp4_42s.length);
@@ -328,9 +346,9 @@ test(
         /INVALID_VIDEO_METADATA/,
       );
       assert.equal((await db.query(`SELECT status FROM video_assets WHERE id = $1`, [session1.assetId])).rows[0].status, "UPLOADING");
-      assert.equal((await headPrivateObjectMetadata(expectedFinalKey)).exists, false);
+      assert.deepEqual(await listPrivateObjectKeysByPrefix(publishPrefix1), []);
 
-      // 5. Retry upload with valid middle-gap 42s MP4 -> cross-admin 403 -> immutable publish to final key
+      // 5. Retry upload with valid middle-gap 42s MP4 -> cross-admin 403 -> immutable publish to per-attempt final key
       const fullPut = await fetch(session1.uploadUrl, {
         method: "PUT",
         headers: { "Content-Type": "video/mp4" },
@@ -348,13 +366,14 @@ test(
         adminId: adminAId,
         durationSeconds: 1, // forged client claim must be ignored
       });
-      assert.equal(completed1.objectKey, expectedFinalKey);
-      assert.equal(completed1.objectKey.startsWith("course/"), true);
+      assert.equal(completed1.objectKey.startsWith(publishPrefix1), true);
+      assert.match(completed1.objectKey, /\/pub-[0-9a-f-]+\.mp4$/);
       assert.equal(completed1.durationSeconds, 42);
       assert.equal(completed1.idempotentReplay, undefined);
       assert.ok(completed1.previewUrl && completed1.previewUrl.includes("X-Amz-Signature="));
       assert.equal((await headPrivateObjectMetadata(session1.objectKey!)).exists, false, "Staging object must be deleted after publish");
       assert.equal((await headPrivateObjectMetadata(completed1.objectKey)).exists, true, "Immutable final key must exist");
+      assert.deepEqual(await listPrivateObjectKeysByPrefix(publishPrefix1), [completed1.objectKey]);
 
       // 6. Attach immutable final asset to lesson with forged duration 1s -> overridden to 42s
       await drizzleDb.transaction(async (tx) => {
@@ -529,7 +548,7 @@ test(
         lessonId: null,
         adminId: adminAId,
       });
-      const concurrentFinalKey = concurrentSession.objectKey!.slice("staging/".length);
+      const concurrentPrefix = `${concurrentSession.objectKey!.slice("staging/".length).replace(/\.mp4$/i, "")}/`;
       const putConcurrentV1 = await fetch(concurrentSession.uploadUrl, {
         method: "PUT",
         headers: { "Content-Type": "video/mp4" },
@@ -598,10 +617,11 @@ test(
       releaseCopyBarrier();
       const [res1, res2] = await Promise.all([completion1Promise, completion2Promise]);
 
-      assert.equal(res1.objectKey, concurrentFinalKey);
+      assert.equal(res1.objectKey.startsWith(concurrentPrefix), true);
+      assert.match(res1.objectKey, /\/pub-[0-9a-f-]+\.mp4$/);
       assert.equal(res1.durationSeconds, 19);
       assert.equal(res1.idempotentReplay, undefined);
-      assert.equal(res2.objectKey, concurrentFinalKey);
+      assert.equal(res2.objectKey, res1.objectKey);
       assert.equal(res2.durationSeconds, 19);
       assert.equal(res2.idempotentReplay, true);
       assert.equal(c2CopyCalls, 0, "Losing concurrent completion must not call CopyObject");
@@ -624,8 +644,10 @@ test(
         },
       });
       assert.equal(retry3.idempotentReplay, true);
+      assert.equal(retry3.objectKey, res1.objectKey);
       assert.equal(retry3.durationSeconds, 19);
       assert.equal((await headPrivateObjectMetadata(concurrentSession.objectKey!)).exists, false);
+      assert.deepEqual(await listPrivateObjectKeysByPrefix(concurrentPrefix), [res1.objectKey]);
 
       const concurrentDbRow = await db.query(
         `SELECT status, duration_seconds, playback_hls_url FROM video_assets WHERE id = $1`,
@@ -633,7 +655,7 @@ test(
       );
       assert.equal(concurrentDbRow.rows[0].status, "READY");
       assert.equal(concurrentDbRow.rows[0].duration_seconds, 19);
-      assert.equal(concurrentDbRow.rows[0].playback_hls_url, concurrentFinalKey);
+      assert.equal(concurrentDbRow.rows[0].playback_hls_url, res1.objectKey);
 
       // Attach published asset to a new lesson and confirm entitled playback serves exact original 19s bytes
       const concurrentLessonId = crypto.randomUUID();
@@ -641,7 +663,7 @@ test(
         const matched = await findReadyVideoAssetInTx(tx, {
           adminId: adminAId,
           mediaProvider: "internal",
-          videoUrl: concurrentFinalKey,
+          videoUrl: res1.objectKey,
         });
         assert.ok(matched);
         await tx.insert(lessons).values({
@@ -652,7 +674,7 @@ test(
           titleAr: "درس متزامن",
           durationSeconds: matched.durationSeconds,
           mediaProvider: "internal",
-          videoUrl: concurrentFinalKey,
+          videoUrl: res1.objectKey,
           preview: false,
         });
         await linkLessonVideoAssetInTx(tx, {
@@ -674,8 +696,9 @@ test(
         "Entitled playback must return the exact winning 19s video bytes",
       );
 
-      // 13. Object storage CopyObject succeeds, DB transaction fails before commit,
-      //     PUT replay writes competing same-length 11s payload, and retry recovers safely.
+      // 13. Object storage CopyObject succeeds, DB transaction fails before commit:
+      //     catch deletes orphaned attempt object while DB remains UPLOADING; retry publishes
+      //     a fresh unique key and sweeps any stale sibling objects on replay.
       const mp4_29s = makeSyntheticMp4(29, { markerByte: 0x44, middleGapLayout: true });
       const mp4_11s = makeSyntheticMp4(11, { markerByte: 0x88, middleGapLayout: true });
       assert.equal(mp4_11s.length, mp4_29s.length);
@@ -689,7 +712,7 @@ test(
         lessonId: null,
         adminId: adminAId,
       });
-      const txFailFinalKey = txFailSession.objectKey!.slice("staging/".length);
+      const txFailPrefix = `${txFailSession.objectKey!.slice("staging/".length).replace(/\.mp4$/i, "")}/`;
       assert.equal(
         (
           await fetch(txFailSession.uploadUrl, {
@@ -731,14 +754,14 @@ test(
         await db.query(`DROP FUNCTION IF EXISTS ${fnName}()`);
       }
 
-      // CopyObject wrote finalKey before DB rolled back -> DB remains UPLOADING, finalKey exists
-      assert.equal((await headPrivateObjectMetadata(txFailFinalKey)).exists, true);
+      // Failed DB TX rolls back to UPLOADING and immediate catch cleanup removes orphaned attempt object
+      assert.deepEqual(await listPrivateObjectKeysByPrefix(txFailPrefix), []);
       assert.equal(
         (await db.query(`SELECT status FROM video_assets WHERE id = $1`, [txFailSession.assetId])).rows[0].status,
         "UPLOADING",
       );
 
-      // Replay PUT with competing 11s payload before retry runs
+      // Competing PUT writes 11s payload before retry runs -> retry publishes fresh unique key with 11s bytes
       assert.equal(
         (
           await fetch(txFailSession.uploadUrl, {
@@ -750,30 +773,32 @@ test(
         true,
       );
 
-      let retryAfterFailCopyCalls = 0;
       const recovered = await completeR2VideoUpload({
         assetId: txFailSession.assetId,
         adminId: adminAId,
-        durationSeconds: 11,
-        storageOps: {
-          copyPrivateObject: async () => {
-            retryAfterFailCopyCalls += 1;
-            throw new Error("RETRY_MUST_NOT_OVERWRITE_PUBLISHED_FINAL_OBJECT");
-          },
-        },
+        durationSeconds: 29, // forged/stale client claim ignored; reflects verified final 11s bytes
       });
-      assert.equal(retryAfterFailCopyCalls, 0);
-      assert.equal(recovered.objectKey, txFailFinalKey);
-      assert.equal(recovered.durationSeconds, 29);
+      assert.equal(recovered.objectKey.startsWith(txFailPrefix), true);
+      assert.equal(recovered.durationSeconds, 11);
       assert.equal((await headPrivateObjectMetadata(txFailSession.objectKey!)).exists, false);
+      assert.deepEqual(await listPrivateObjectKeysByPrefix(txFailPrefix), [recovered.objectKey]);
       const recoveredSigned = recovered.previewUrl!;
       const recoveredPlayRes = await fetch(recoveredSigned);
       assert.equal(recoveredPlayRes.status, 200);
       assert.deepEqual(
         Buffer.from(await recoveredPlayRes.arrayBuffer()),
-        mp4_29s,
-        "Retry after DB transaction rollback must preserve already-published 29s bytes",
+        mp4_11s,
+        "Retry after DB transaction rollback must serve exact committed 11s bytes",
       );
+
+      // Seed a simulated stale sibling inside txFailPrefix and confirm idempotent replay sweeps it
+      const staleSiblingKey = `${txFailPrefix}pub-${crypto.randomUUID()}.mp4`;
+      await copyPrivateObject(recovered.objectKey, staleSiblingKey);
+      assert.equal((await listPrivateObjectKeysByPrefix(txFailPrefix)).length, 2);
+      const replaySwept = await completeR2VideoUpload({ assetId: txFailSession.assetId, adminId: adminAId });
+      assert.equal(replaySwept.idempotentReplay, true);
+      assert.equal(replaySwept.objectKey, recovered.objectKey);
+      assert.deepEqual(await listPrivateObjectKeysByPrefix(txFailPrefix), [recovered.objectKey]);
 
       // 14. Pre-copy TOCTOU barrier: if staging object changes via PUT replay AFTER inspection
       //     and BEFORE CopyObject reads stagingKey, CopySourceIfMatch aborts cleanly (409)

@@ -56,8 +56,9 @@ function makeSyntheticMp4(
 async function saveScreenshotCopy(fileName: string, buffer: Buffer) {
   const outDir = process.env.ANEI_P09_SCREENSHOT_DIR?.trim();
   if (!outDir) return;
-  await mkdir(outDir, { recursive: true });
-  await writeFile(path.join(outDir, fileName), buffer);
+  const target = path.join(outDir, fileName);
+  await mkdir(path.dirname(target), { recursive: true });
+  await writeFile(target, buffer);
 }
 
 test("Phase 09 R2 staging->immutable publish, PUT replay immutability, strict MP4 metadata, staged replacement cancel/save, and FR/AR flip recall", async ({
@@ -235,7 +236,7 @@ test("Phase 09 R2 staging->immutable publish, PUT replay immutability, strict MP
       durationSeconds: 1,
     });
     expect(completedMetaAsset.durationSeconds).toBe(42);
-    expect(completedMetaAsset.objectKey).toMatch(/^course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\.mp4$/);
+    expect(completedMetaAsset.objectKey).toMatch(/^course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\/pub-[0-9a-f-]+\.mp4$/);
     uploadedObjectKeys.push(completedMetaAsset.objectKey);
 
     // 2. Upload real playable MP4 (inclusion-intro.mp4, 5s) -> complete -> test PUT URL replay immutability
@@ -270,7 +271,9 @@ test("Phase 09 R2 staging->immutable publish, PUT replay immutability, strict MP
       durationSeconds: 1,
     });
     expect(completed1.durationSeconds).toBe(5);
-    expect(completed1.objectKey).toBe(session1.objectKey.slice("staging/".length));
+    const session1PublishPrefix = `${session1.objectKey.slice("staging/".length).replace(/\.mp4$/, "")}/`;
+    expect(completed1.objectKey.startsWith(session1PublishPrefix)).toBe(true);
+    expect(completed1.objectKey).toMatch(/\/pub-[0-9a-f-]+\.mp4$/);
     expect(completed1.idempotentReplay).toBeUndefined();
     uploadedObjectKeys.push(completed1.objectKey);
 
@@ -428,7 +431,9 @@ test("Phase 09 R2 staging->immutable publish, PUT replay immutability, strict MP
       mimeType: "video/mp4",
       buffer: replacementMp4,
     });
-    await expect(editForm.locator('[name="videoUrl"]')).toHaveValue(/^course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\.mp4$/);
+    await expect(editForm.locator('[name="videoUrl"]')).toHaveValue(
+      /^course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\/pub-[0-9a-f-]+\.mp4$/,
+    );
     const canceledStagedKey = await editForm.locator('[name="videoUrl"]').inputValue();
     expect(canceledStagedKey).not.toBe(completed1.objectKey);
     uploadedObjectKeys.push(canceledStagedKey);
@@ -468,7 +473,9 @@ test("Phase 09 R2 staging->immutable publish, PUT replay immutability, strict MP
       mimeType: "video/mp4",
       buffer: replacementMp4,
     });
-    await expect(editForm2.locator('[name="videoUrl"]')).toHaveValue(/^course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\.mp4$/);
+    await expect(editForm2.locator('[name="videoUrl"]')).toHaveValue(
+      /^course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\/pub-[0-9a-f-]+\.mp4$/,
+    );
     const replacedKey = await editForm2.locator('[name="videoUrl"]').inputValue();
     expect(replacedKey).not.toBe(completed1.objectKey);
     uploadedObjectKeys.push(replacedKey);
@@ -616,6 +623,389 @@ test("Phase 09 R2 staging->immutable publish, PUT replay immutability, strict MP
     }
     if (uploadedObjectKeys.length > 0) {
       await db.query(`DELETE FROM video_assets WHERE playback_hls_url = ANY($1)`, [uploadedObjectKeys]);
+    }
+    for (const user of usersToCleanup) {
+      await user.cleanup();
+    }
+    await db.end();
+  }
+});
+
+test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matrix (375, 768, 1024, 1280, 1440px)", async ({
+  page,
+  browser,
+  baseURL,
+}, testInfo) => {
+  test.skip(!baseURL || !hasIsolatedEnv, "Requires isolated E2E runner with MinIO, Redis, and disposable PostgreSQL");
+  test.setTimeout(180_000);
+
+  const origin = new URL(baseURL!).origin;
+  const db = new Client({ connectionString: getTestDbUrl() });
+  await db.connect();
+  await verifyIsolatedRunDatabaseOwnership(db);
+
+  const usersToCleanup: IsolatedUser[] = [];
+  const slug = `phase09-matrix-${randomUUID().slice(0, 8)}`;
+  let courseId: string | undefined;
+  const createdAssetIds: string[] = [];
+
+  async function mutate(api: APIRequestContext, method: string, reqPath: string, expectedStatus: number, data: object) {
+    const response = await api.fetch(reqPath, { method, headers: { origin }, data });
+    expect(response.status(), `${method} ${reqPath}: ${await response.text()}`).toBe(expectedStatus);
+    return response.json();
+  }
+
+  async function assertViewportIntegrity(
+    targetPage: import("@playwright/test").Page,
+    requiredSelectors: string[],
+    contextLabel: string,
+  ) {
+    const report = await targetPage.evaluate((selectors) => {
+      const vw = window.innerWidth;
+      const scrollWidth = document.documentElement.scrollWidth;
+      const clipped: string[] = [];
+      const missingOrZero: string[] = [];
+      for (const selector of selectors) {
+        const nodes = Array.from(document.querySelectorAll(selector));
+        if (nodes.length === 0) {
+          missingOrZero.push(`${selector} (0 elements)`);
+          continue;
+        }
+        for (let idx = 0; idx < nodes.length; idx += 1) {
+          const el = nodes[idx] as HTMLElement;
+          const style = getComputedStyle(el);
+          if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+            missingOrZero.push(`${selector}[${idx}] hidden (${style.display}/${style.visibility}/${style.opacity})`);
+            continue;
+          }
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) {
+            missingOrZero.push(`${selector}[${idx}] zero rect (${rect.width}x${rect.height})`);
+            continue;
+          }
+          if (rect.left < -2 || rect.right > vw + 2) {
+            clipped.push(
+              `${selector}[${idx}] bounds=[${rect.left.toFixed(1)}, ${rect.right.toFixed(1)}] vw=${vw}`,
+            );
+          }
+        }
+      }
+      return { vw, scrollWidth, overflow: scrollWidth > vw, clipped, missingOrZero };
+    }, requiredSelectors);
+
+    expect(report.overflow, `${contextLabel} horizontal overflow: scrollWidth=${report.scrollWidth} > vw=${report.vw}`).toBe(false);
+    expect(report.missingOrZero, `${contextLabel} hidden/missing controls`).toEqual([]);
+    expect(report.clipped, `${contextLabel} clipped controls`).toEqual([]);
+  }
+
+  try {
+    const admin = await createIsolatedUser({
+      templateEmail: "admin@anei.local",
+      prefix: "p09-mx-admin",
+    });
+    const learnerUser = await createIsolatedUser({
+      templateEmail: "learner@anei.local",
+      prefix: "p09-mx-learner",
+      personaOverride: { persona: "STUDENT", status: "ACTIVE" },
+    });
+    usersToCleanup.push(admin, learnerUser);
+
+    await signInWithIsolatedUser(page, admin, "DemoAdmin!!2026");
+    const api = page.request;
+
+    const course = (
+      await mutate(api, "POST", "/api/admin/courses", 201, {
+        titleFr: `Parcours Responsive ${slug}`,
+        titleAr: "مسار الاستجابة الكامل",
+        summaryFr: "Vérification multi-écrans du lecteur, des cartes et du quiz.",
+        summaryAr: "التحقق من توافق المشغل والبطاقات والاختبار عبر المقاسات.",
+        descriptionFr: "Validation complète FR et AR aux résolutions 375 à 1440px.",
+        descriptionAr: "اختبار شامل باللغتين العربية والفرنسية عبر جميع المقاسات.",
+        trainerName: "Équipe ANEI",
+        category: "Pédagogie inclusive",
+        durationMinutes: 5,
+        priceMillimes: 0,
+        mode: "online",
+        objectives: {
+          fr: ["Lire la vidéo", "Activer le rappel", "Valider le quiz"],
+          ar: ["مشاهدة الفيديو", "تفعيل التذكر", "إتمام الاختبار"],
+        },
+        slug,
+      })
+    ).course;
+    courseId = course.id;
+
+    const sampleMp4 = await readFile("public/demo/inclusion-intro.mp4");
+    const session = await mutate(api, "POST", "/api/admin/media/video/upload-url", 201, {
+      filename: "responsive-matrix.mp4",
+      fileSizeBytes: sampleMp4.length,
+      mimeType: "video/mp4",
+      durationSeconds: 5,
+      courseId,
+    });
+    createdAssetIds.push(session.assetId);
+
+    expect(
+      (
+        await page.request.fetch(session.uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": "video/mp4" },
+          data: sampleMp4,
+        })
+      ).ok(),
+    ).toBe(true);
+    const completed = await mutate(api, "POST", `/api/admin/media/video/${session.assetId}/complete`, 200, {
+      durationSeconds: 5,
+    });
+
+    const lesson = (
+      await mutate(api, "POST", "/api/admin/lessons", 201, {
+        courseId,
+        position: 1,
+        titleFr: "Posture inclusive et rappel actif",
+        titleAr: "المقاربة الدامجة والاسترجاع النشط",
+        durationSeconds: completed.durationSeconds,
+        mediaProvider: "internal",
+        videoUrl: completed.objectKey,
+      })
+    ).lesson;
+
+    for (const card of [
+      {
+        conceptFr: "Observation neutre",
+        conceptAr: "الملاحظة المحايدة",
+        definitionFr: "Décrire les faits observables avant toute interprétation.",
+        definitionAr: "وصف الوقائع القابلة للملاحظة قبل أي تفسير.",
+        contextScenarioFr: "Noter le contexte et l'horaire avant l'intervention.",
+        contextScenarioAr: "تدوين السياق والتوقيت قبل التدخل.",
+      },
+      {
+        conceptFr: "Adaptation ciblée",
+        conceptAr: "التكييف الموجّه",
+        definitionFr: "Adapter la consigne visuelle selon le profil d'apprentissage.",
+        definitionAr: "تكييف التعليمة البصرية وفق حاجات المتعلم.",
+        contextScenarioFr: "Segmenter l'activité en deux consignes courtes.",
+        contextScenarioAr: "تقسيم النشاط إلى خطوتين قصيرتين.",
+      },
+    ]) {
+      await mutate(api, "PATCH", `/api/admin/lessons/${lesson.id}/learning-material`, 200, {
+        kind: "flashcard",
+        ...card,
+      });
+    }
+
+    await mutate(api, "PATCH", `/api/admin/lessons/${lesson.id}/learning-material`, 200, {
+      kind: "question",
+      promptFr: "Quel principe guide l’adaptation ?",
+      promptAr: "ما المبدأ الموجّه للتكييف؟",
+      explanationFr: "L'observation factuelle guide l'adaptation.",
+      explanationAr: "الملاحظة الموضوعية توجّه التكييف.",
+      options: [
+        { textFr: "Observer les faits", textAr: "ملاحظة الوقائع" },
+        { textFr: "Agir au hasard", textAr: "التصرف عشوائياً" },
+      ],
+      correctIndex: 0,
+    });
+
+    const assessment = (
+      await mutate(api, "POST", "/api/admin/learning-assessments", 201, {
+        courseId,
+        titleFr: "Évaluation finale responsive",
+        titleAr: "التقييم النهائي التفاعلي",
+        timeLimitSeconds: 600,
+        passingScore: 60,
+        maxAttempts: 5,
+      })
+    ).assessment;
+    await mutate(api, "POST", `/api/admin/learning-assessments/${assessment.id}/questions`, 201, {
+      promptFr: "Quelle pratique favorise l'autonomie ?",
+      promptAr: "أي ممارسة تدعم الاستقلالية؟",
+      type: "SINGLE_CHOICE",
+      position: 1,
+      points: 1,
+      options: [
+        { textFr: "Un étayage progressif", textAr: "الدعم المتدرج", position: 1, isCorrect: true },
+        { textFr: "L'absence de repères", textAr: "غياب المعالم", position: 2, isCorrect: false },
+        { textFr: "Une consigne ambiguë", textAr: "تعليمة غامضة", position: 3, isCorrect: false },
+      ],
+    });
+    await mutate(api, "POST", `/api/admin/learning-assessments/${assessment.id}/publication`, 200, { published: true });
+    await mutate(api, "PATCH", `/api/admin/courses/${courseId}`, 200, { published: true });
+
+    await db.query(
+      `INSERT INTO enrollments (id, user_id, course_id, source, enrolled_at) VALUES ($1, $2, $3, 'MANUAL', now())`,
+      [randomUUID(), learnerUser.userId, courseId],
+    );
+
+    const isMobileProject = testInfo.project.name === "mobile-chromium";
+    const widths = isMobileProject ? [375] : [375, 768, 1024, 1280, 1440];
+    const consoleErrors: string[] = [];
+
+    const learnerCtx = await browser.newContext({
+      baseURL,
+      viewport: { width: widths[0], height: widths[0] === 375 ? 812 : 900 },
+      hasTouch: isMobileProject,
+      isMobile: isMobileProject,
+    });
+    const learner = await learnerCtx.newPage();
+    learner.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    await signInWithIsolatedUser(learner, learnerUser, "DemoLearner!2026");
+
+    for (const locale of ["fr", "ar"] as const) {
+      await learner.emulateMedia({ reducedMotion: "reduce" });
+      await learner.goto(`/${locale}/apprendre/${slug}`, { waitUntil: "networkidle" });
+      await expect(learner.locator("html")).toHaveAttribute("dir", locale === "ar" ? "rtl" : "ltr");
+      await expect.poll(() => learner.locator("video").evaluate((el) => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
+
+      for (const width of widths) {
+        const height = width <= 375 ? 812 : 900;
+        await learner.setViewportSize({ width, height });
+        await learner.evaluate(() => window.scrollTo(0, 0));
+
+        // 1. Top check: header nav, video controls, focus ring, syllabus placement
+        await assertViewportIntegrity(
+          learner,
+          [
+            ".course-top-back-btn",
+            ".course-focus-toggle",
+            ".course-top-progress-bar",
+            ".course-lesson-flow a",
+            "#lesson-video video",
+            ".lesson-playback-toolbar button",
+            ".lesson-playback-toolbar select",
+            ".course-room-tabs",
+          ],
+          `${locale} course-room top @ ${width}px`,
+        );
+
+        const layoutGeometry = await learner.evaluate((isRtl) => {
+          const main = document.querySelector(".course-main-stage")?.getBoundingClientRect();
+          const drawer = document.querySelector(".course-syllabus-drawer")?.getBoundingClientRect();
+          const stripLeft = document.querySelector(".course-top-strip-left")?.getBoundingClientRect();
+          const stripRight = document.querySelector(".course-top-strip-right")?.getBoundingClientRect();
+          const topStripNoOverlap =
+            Boolean(stripLeft && stripRight) &&
+            (stripLeft!.bottom <= stripRight!.top + 2 ||
+              stripRight!.bottom <= stripLeft!.top + 2 ||
+              (isRtl ? stripRight!.right <= stripLeft!.left + 2 : stripLeft!.right <= stripRight!.left + 2));
+          return main && drawer
+            ? {
+                isRtl,
+                topStripNoOverlap,
+                mainLeft: main.left,
+                mainRight: main.right,
+                mainBottom: main.bottom,
+                drawerTop: drawer.top,
+                drawerLeft: drawer.left,
+                drawerRight: drawer.right,
+              }
+            : null;
+        }, locale === "ar");
+        expect(layoutGeometry).not.toBeNull();
+        expect(layoutGeometry!.topStripNoOverlap, `${locale} @ ${width}px course-top-strip elements overlap`).toBe(true);
+        if (width <= 900) {
+          expect(
+            layoutGeometry!.drawerTop,
+            `${locale} @ ${width}px drawer must stack below main stage`,
+          ).toBeGreaterThanOrEqual(layoutGeometry!.mainBottom - 4);
+        } else {
+          if (locale === "ar") {
+            expect(layoutGeometry!.mainLeft).toBeGreaterThanOrEqual(layoutGeometry!.drawerRight - 4);
+          } else {
+            expect(layoutGeometry!.drawerLeft).toBeGreaterThanOrEqual(layoutGeometry!.mainRight - 4);
+          }
+        }
+
+        // Keyboard focus verification at top
+        const firstPlayControl = learner.locator(".lesson-playback-toolbar button").first();
+        await firstPlayControl.focus();
+        await expect(firstPlayControl).toBeFocused();
+        const topShot = await learner.screenshot({ path: testInfo.outputPath(`p09-matrix-room-${locale}-${width}-top-${testInfo.project.name}.png`), fullPage: false });
+        await saveScreenshotCopy(`matrix/p09-room-${locale}-${width}-top-${testInfo.project.name}.png`, topShot);
+
+        // 2. Scrolled check: recall cards (flip + reduced motion), mini-quiz, evaluations
+        await learner.locator("#lesson-recall").scrollIntoViewIfNeeded();
+        const flipBtn = learner.locator("#lesson-recall [data-recall-flip]").first();
+        await flipBtn.focus();
+        await expect(flipBtn).toBeFocused();
+        const reducedDuration = await learner
+          .locator("#lesson-recall .lesson-recall-flipcard-inner")
+          .evaluate((el) => Number.parseFloat(getComputedStyle(el).transitionDuration));
+        expect(reducedDuration).toBeLessThanOrEqual(0.001);
+
+        await flipBtn.press("Enter");
+        await expect(flipBtn).toHaveAttribute("aria-pressed", "true");
+        await assertViewportIntegrity(
+          learner,
+          [
+            "#lesson-recall [data-recall-flip]",
+            "#lesson-recall .lesson-recall-mode-btn",
+            "#lesson-recall .lesson-recall-check-btn",
+            "#lesson-recall .lesson-recall-quiz-link",
+            "#validation-quiz input[type=radio]",
+            "#validation-quiz button[type=submit]",
+          ],
+          `${locale} course-room scrolled @ ${width}px`,
+        );
+        await flipBtn.press("Space");
+        await expect(flipBtn).toHaveAttribute("aria-pressed", "false");
+
+        await learner.locator("#validation-quiz").scrollIntoViewIfNeeded();
+        const scrolledShot = await learner.screenshot({ path: testInfo.outputPath(`p09-matrix-room-${locale}-${width}-scrolled-${testInfo.project.name}.png`), fullPage: false });
+        await saveScreenshotCopy(`matrix/p09-room-${locale}-${width}-scrolled-${testInfo.project.name}.png`, scrolledShot);
+
+        await learner.locator(".course-room-assessments").scrollIntoViewIfNeeded();
+        await assertViewportIntegrity(
+          learner,
+          [".course-room-assessments .course-assessment-card", ".course-room-assessments .course-btn-primary"],
+          `${locale} assessments section @ ${width}px`,
+        );
+      }
+
+      // 3. Final evaluation page across all widths (top + scrolled)
+      await learner.goto(`/${locale}/apprendre/${slug}/quiz/${assessment.id}`, { waitUntil: "networkidle" });
+      await expect(learner.locator(".assessment-player-shell")).toBeVisible();
+      for (const width of widths) {
+        const height = width <= 375 ? 812 : 900;
+        await learner.setViewportSize({ width, height });
+        await learner.evaluate(() => window.scrollTo(0, 0));
+        await assertViewportIntegrity(
+          learner,
+          [
+            ".course-room-back",
+            ".assessment-player-header",
+            ".assessment-timer",
+            ".assessment-question-navigator",
+            ".assessment-choice",
+            ".assessment-player-footer button",
+          ],
+          `${locale} final-quiz top @ ${width}px`,
+        );
+        const firstChoice = learner.locator(".assessment-choice input[type=radio]").first();
+        await firstChoice.focus();
+        await expect(firstChoice).toBeFocused();
+        const quizTopShot = await learner.screenshot({ path: testInfo.outputPath(`p09-matrix-quiz-${locale}-${width}-top-${testInfo.project.name}.png`), fullPage: false });
+        await saveScreenshotCopy(`matrix/p09-quiz-${locale}-${width}-top-${testInfo.project.name}.png`, quizTopShot);
+
+        await learner.locator(".assessment-player-footer").scrollIntoViewIfNeeded();
+        await assertViewportIntegrity(
+          learner,
+          [".assessment-choice", ".assessment-player-footer button"],
+          `${locale} final-quiz scrolled @ ${width}px`,
+        );
+        const quizScrolledShot = await learner.screenshot({ path: testInfo.outputPath(`p09-matrix-quiz-${locale}-${width}-scrolled-${testInfo.project.name}.png`), fullPage: false });
+        await saveScreenshotCopy(`matrix/p09-quiz-${locale}-${width}-scrolled-${testInfo.project.name}.png`, quizScrolledShot);
+      }
+    }
+
+    expect(consoleErrors).toEqual([]);
+    await learnerCtx.close();
+  } finally {
+    if (courseId) await db.query(`DELETE FROM courses WHERE id = $1`, [courseId]);
+    if (createdAssetIds.length > 0) {
+      await db.query(`DELETE FROM video_assets WHERE id = ANY($1)`, [createdAssetIds]);
     }
     for (const user of usersToCleanup) {
       await user.cleanup();

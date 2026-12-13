@@ -24,12 +24,10 @@ type StubStallMode =
 
 type CopyRequestRecord = {
   key: string;
-  cfDestIfNoneMatch: string | undefined;
   copySourceIfMatch: string | undefined;
-  signedHeaders: string | undefined;
 };
 
-type DelayedCommitTask = () => { status: number; overwritten: boolean; finalBytesLength: number };
+type DelayedCommitTask = () => { key: string; bytesLength: number };
 
 function makeBox(type: string, payload: Uint8Array): Uint8Array {
   const out = new Uint8Array(8 + payload.length);
@@ -82,14 +80,10 @@ function startStallingS3Stub() {
       const copySource = req.headers["x-amz-copy-source"];
       if (typeof copySource === "string" && copySource.length > 0) {
         copyRequestCount += 1;
-        const cfHeader = req.headers["cf-copy-destination-if-none-match"];
         const ifMatch = req.headers["x-amz-copy-source-if-match"];
-        const signedHeadersMatch = /SignedHeaders=([^,\s]+)/.exec(authHeader);
         copyRecords.push({
           key,
-          cfDestIfNoneMatch: typeof cfHeader === "string" ? cfHeader : undefined,
           copySourceIfMatch: typeof ifMatch === "string" ? ifMatch : undefined,
-          signedHeaders: signedHeadersMatch?.[1],
         });
         if (onCopyEnterHook) {
           const hook = onCopyEnterHook;
@@ -118,23 +112,13 @@ function startStallingS3Stub() {
         if (stallMode === "copy_delayed_commit") {
           const snapshotBody = Buffer.from(sourceObj.body);
           const snapshotContentType = sourceObj.contentType;
-          const snapshotCfDest = typeof cfHeader === "string" ? cfHeader : undefined;
           delayedCommits.push(() => {
-            if (snapshotCfDest === "*" && objects.has(key)) {
-              const existing = objects.get(key)!;
-              return { status: 412, overwritten: false, finalBytesLength: existing.body.length };
-            }
             objects.set(key, { body: snapshotBody, contentType: snapshotContentType });
-            return { status: 200, overwritten: true, finalBytesLength: snapshotBody.length };
+            return { key, bytesLength: snapshotBody.length };
           });
           res.on("close", () => {
             if (!res.writableEnded) abortedCounts.copy += 1;
           });
-          return;
-        }
-        if (cfHeader === "*" && objects.has(key)) {
-          res.writeHead(412, { "Content-Type": "application/xml" });
-          res.end("<Error><Code>PreconditionFailed</Code></Error>");
           return;
         }
         const copied = Buffer.from(sourceObj.body);
@@ -171,6 +155,23 @@ function startStallingS3Stub() {
       res.on("close", () => {
         if (!res.writableEnded) abortedCounts.head += 1;
       });
+      return;
+    }
+
+    if (req.method === "GET" && reqUrl.searchParams.get("list-type") === "2") {
+      const bucketName = key.replace(/\/+$/, "");
+      const bucketPrefix = bucketName ? `${bucketName}/` : "";
+      const listPrefix = reqUrl.searchParams.get("prefix") || "";
+      const fullPrefix = `${bucketPrefix}${listPrefix}`;
+      const matchedKeys = [...objects.keys()]
+        .filter((fullKey) => fullKey.startsWith(fullPrefix))
+        .map((fullKey) => (bucketPrefix && fullKey.startsWith(bucketPrefix) ? fullKey.slice(bucketPrefix.length) : fullKey))
+        .sort();
+      const contentsXml = matchedKeys.map((itemKey) => `<Contents><Key>${itemKey}</Key></Contents>`).join("");
+      res.writeHead(200, { "Content-Type": "application/xml" });
+      res.end(
+        `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>${bucketName}</Name><Prefix>${listPrefix}</Prefix><KeyCount>${matchedKeys.length}</KeyCount><IsTruncated>false</IsTruncated>${contentsXml}</ListBucketResult>`,
+      );
       return;
     }
 
@@ -302,8 +303,16 @@ test(
     const courseId = crypto.randomUUID();
 
     try {
-      const { createDirectUploadSession, completeR2VideoUpload } = await import("@/server/media/cloudflare-stream");
-      const { getStorageTimeouts, headPrivateObjectMetadata } = await import("@/server/storage");
+      const {
+        createDirectUploadSession,
+        completeR2VideoUpload,
+        sweepStaleR2PublishObjects,
+      } = await import("@/server/media/cloudflare-stream");
+      const {
+        getStorageTimeouts,
+        headPrivateObjectMetadata,
+        listPrivateObjectKeysByPrefix,
+      } = await import("@/server/storage");
 
       // Verify finite explicit default timeouts before applying short deterministic test deadlines.
       const defaults = getStorageTimeouts();
@@ -349,7 +358,8 @@ test(
           body: new Uint8Array(bytes),
         });
         assert.equal(putRes.ok, true);
-        return { session, bytes, finalKey: session.objectKey!.slice("staging/".length) };
+        const publishPrefix = `${session.objectKey!.slice("staging/".length).replace(/\.mp4$/i, "")}/`;
+        return { session, bytes, publishPrefix };
       }
 
       async function assertLockReleasedAndUploading(assetId: string) {
@@ -385,7 +395,8 @@ test(
 
       assert.equal(headSecondOutcome.status, "fulfilled");
       assert.equal(headSecondOutcome.value.durationSeconds, 17);
-      assert.equal(headSecondOutcome.value.objectKey, headCase.finalKey);
+      assert.equal(headSecondOutcome.value.objectKey.startsWith(headCase.publishPrefix), true);
+      assert.deepEqual(await listPrivateObjectKeysByPrefix(headCase.publishPrefix), [headSecondOutcome.value.objectKey]);
 
       // 2. Stalled Range GET (both header stall & 206 stream body stall): aborts, releases lock, retry succeeds
       const rangeCase = await createStagedAsset(21, 0x24);
@@ -414,7 +425,7 @@ test(
       const rangeRecovered = await completeR2VideoUpload({ assetId: rangeCase.session.assetId, adminId });
       assert.equal(rangeRecovered.durationSeconds, 21);
 
-      // 3. Stalled CopyObject BEFORE remote copy writes finalKey -> aborts, finalKey absent, retry succeeds
+      // 3. Stalled CopyObject BEFORE remote copy writes attempt key -> aborts, prefix empty, retry succeeds
       const copyPreCase = await createStagedAsset(37, 0x36);
       stub.setStallMode("copy_before_write");
       const copyPreStart = performance.now();
@@ -426,13 +437,14 @@ test(
       assert.ok(stub.getAbortedCounts().copy >= 1);
       await assertLockReleasedAndUploading(copyPreCase.session.assetId);
       stub.setStallMode(null);
-      assert.equal((await headPrivateObjectMetadata(copyPreCase.finalKey)).exists, false);
+      assert.deepEqual(await listPrivateObjectKeysByPrefix(copyPreCase.publishPrefix), []);
 
       const copyPreRecovered = await completeR2VideoUpload({ assetId: copyPreCase.session.assetId, adminId });
       assert.equal(copyPreRecovered.durationSeconds, 37);
 
-      // 4. Stalled CopyObject AFTER remote copy succeeded (response timed out):
-      //    retry detects already-published 29s finalKey without copying replayed 11s staging payload.
+      // 4. Stalled CopyObject AFTER remote copy wrote attempt1 (response timed out):
+      //    DB rolls back to UPLOADING and immediate catch cleanup removes failed attempt1 object;
+      //    retry stages & publishes a fresh unique attempt2 key and playback serves verified bytes.
       const copyPostCase = await createStagedAsset(29, 0x48);
       const abortsBeforePostCopy = stub.getAbortedCounts().copy;
       stub.setStallMode("copy_after_write_timeout");
@@ -446,42 +458,32 @@ test(
       await assertLockReleasedAndUploading(copyPostCase.session.assetId);
 
       stub.setStallMode(null);
-      assert.equal((await headPrivateObjectMetadata(copyPostCase.finalKey)).exists, true);
-
-      const tampered11s = makeMiddleGapMp4(11, 0x7a);
-      assert.equal(tampered11s.length, copyPostCase.bytes.length);
-      assert.equal(
-        (
-          await fetch(copyPostCase.session.uploadUrl, {
-            method: "PUT",
-            headers: { "Content-Type": "video/mp4" },
-            body: new Uint8Array(tampered11s),
-          })
-        ).ok,
-        true,
+      assert.deepEqual(
+        await listPrivateObjectKeysByPrefix(copyPostCase.publishPrefix),
+        [],
+        "Failed attempt object must be cleaned up when response times out after rollback",
       );
 
-      stub.resetCopyRequestCount();
       const postCopyRecovered = await completeR2VideoUpload({
         assetId: copyPostCase.session.assetId,
         adminId,
-        durationSeconds: 11,
+        durationSeconds: 11, // forged claim must be ignored
       });
-      assert.equal(stub.getCopyRequestCount(), 0, "Retry must verify existing finalKey instead of re-copying");
-      assert.equal(postCopyRecovered.objectKey, copyPostCase.finalKey);
+      assert.equal(postCopyRecovered.objectKey.startsWith(copyPostCase.publishPrefix), true);
       assert.equal(postCopyRecovered.durationSeconds, 29);
       assert.equal((await headPrivateObjectMetadata(copyPostCase.session.objectKey!)).exists, false);
+      assert.deepEqual(await listPrivateObjectKeysByPrefix(copyPostCase.publishPrefix), [postCopyRecovered.objectKey]);
 
       const finalRes = await fetch(postCopyRecovered.previewUrl!);
       assert.equal(finalRes.status, 200);
-      assert.deepEqual(
-        Buffer.from(await finalRes.arrayBuffer()),
-        copyPostCase.bytes,
-        "Recovered playback after timed-out CopyObject response must serve exact originally copied 29s bytes",
-      );
+      assert.deepEqual(Buffer.from(await finalRes.arrayBuffer()), copyPostCase.bytes);
 
-      // 5. Ambiguous CopyObject timeout -> late remote commit after retry publishes different same-length staged bytes:
-      //    CopyObject keeps cf-copy-destination-if-none-match: * (signed), so late commit gets 412 and cannot overwrite.
+      // 5. Ambiguous CopyObject timeout -> late remote commit with TWO DIFFERENT same-length MP4 payloads (23s vs 47s),
+      //    ZERO dependency on beta Cloudflare destination headers:
+      //    Attempt 1 copies toward attempt1Key (delayed remotely after client AbortSignal fires).
+      //    Retry copies 47s bytes to a distinct immutable attempt2Key, commits READY in DB, and serves 47s bytes.
+      //    When delayed 23s remote CopyObject commits later, it lands only on attempt1Key without ever modifying
+      //    attempt2Key or DB state, and stale cleanup sweep removes attempt1Key afterward.
       const lateCommitCase = await createStagedAsset(23, 0x51);
       const mp4_47s = makeMiddleGapMp4(47, 0x62);
       assert.equal(mp4_47s.length, lateCommitCase.bytes.length);
@@ -495,17 +497,8 @@ test(
       assert.ok(performance.now() - lateCopyStart < 1_500);
       await assertLockReleasedAndUploading(lateCommitCase.session.assetId);
 
-      // Verify destination does not yet exist remotely while original delayed CopyObject is still pending
       stub.setStallMode(null);
-      assert.equal((await headPrivateObjectMetadata(lateCommitCase.finalKey)).exists, false);
-
-      // Verify outgoing CopyObject wire request carried signed cf-copy-destination-if-none-match: * + source ETag
-      const copyRecords = stub.getCopyRecords();
-      const lateWireRecord = copyRecords.find((r) => r.key.endsWith(lateCommitCase.finalKey));
-      assert.ok(lateWireRecord, "Expected recorded wire CopyObject request");
-      assert.equal(lateWireRecord.cfDestIfNoneMatch, "*");
-      assert.ok(lateWireRecord.copySourceIfMatch, "CopySourceIfMatch ETag header must be sent");
-      assert.match(lateWireRecord.signedHeaders ?? "", /\bcf-copy-destination-if-none-match\b/);
+      assert.deepEqual(await listPrivateObjectKeysByPrefix(lateCommitCase.publishPrefix), []);
 
       // Retry overwrites staging with different same-length valid 47s video and completes cleanly
       assert.equal(
@@ -523,14 +516,18 @@ test(
         adminId,
         durationSeconds: 23, // ignored client claim
       });
-      assert.equal(retryWinner.objectKey, lateCommitCase.finalKey);
+      assert.equal(retryWinner.objectKey.startsWith(lateCommitCase.publishPrefix), true);
       assert.equal(retryWinner.durationSeconds, 47);
 
-      // Now release the original delayed 23s remote CopyObject commit: must reject with 412 and never overwrite 47s!
+      // Now release the original delayed 23s remote CopyObject commit:
       const delayedOutcomes = stub.flushDelayedCommits();
       assert.equal(delayedOutcomes.length, 1);
-      assert.equal(delayedOutcomes[0].status, 412);
-      assert.equal(delayedOutcomes[0].overwritten, false);
+      const lateOrphanKey = delayedOutcomes[0].key.replace(`${bucket}/`, "");
+      assert.notEqual(
+        lateOrphanKey,
+        retryWinner.objectKey,
+        "Per-attempt immutable keys guarantee late remote commit lands on a separate key and cannot overwrite winner",
+      );
 
       const dbAfterLateCommit = await db.query(
         `SELECT status, duration_seconds, playback_hls_url FROM video_assets WHERE id = $1`,
@@ -538,53 +535,25 @@ test(
       );
       assert.equal(dbAfterLateCommit.rows[0].status, "READY");
       assert.equal(dbAfterLateCommit.rows[0].duration_seconds, 47);
-      assert.equal(dbAfterLateCommit.rows[0].playback_hls_url, lateCommitCase.finalKey);
+      assert.equal(dbAfterLateCommit.rows[0].playback_hls_url, retryWinner.objectKey);
 
       const latePlayRes = await fetch(retryWinner.previewUrl!);
       assert.equal(latePlayRes.status, 200);
       assert.deepEqual(
         Buffer.from(await latePlayRes.arrayBuffer()),
         mp4_47s,
-        "Late delayed 23s CopyObject must never overwrite retry-published 47s final bytes",
+        "Learner playback must serve exact 47s bytes despite delayed 23s remote commit",
       );
 
-      // 6a. Destination-precondition 412 with VALID pre-existing destination right before CopyObject:
-      //     HEADs destination, verifies exact size + 41s MP4 duration, commits READY with 41s bytes.
-      const validConflictCase = await createStagedAsset(19, 0x31);
-      const existing41s = makeMiddleGapMp4(41, 0x39);
-      assert.equal(existing41s.length, validConflictCase.bytes.length);
-      stub.setOnNextCopyEnter((destKey) => {
-        stub.seedDirectObject(destKey, existing41s);
-      });
-      const conflictValidRes = await completeR2VideoUpload({
-        assetId: validConflictCase.session.assetId,
-        adminId,
-      });
-      assert.equal(conflictValidRes.objectKey, validConflictCase.finalKey);
-      assert.equal(conflictValidRes.durationSeconds, 41);
-      const conflictValidPlay = await fetch(conflictValidRes.previewUrl!);
-      assert.deepEqual(Buffer.from(await conflictValidPlay.arrayBuffer()), existing41s);
+      // Sweep removes the late-arriving orphaned attempt1Key while preserving winning attempt2Key
+      const beforeSweep = await listPrivateObjectKeysByPrefix(lateCommitCase.publishPrefix);
+      assert.equal(beforeSweep.length, 2);
+      const swept = await sweepStaleR2PublishObjects({ assetId: lateCommitCase.session.assetId });
+      assert.equal(swept.deletedKeys.includes(lateOrphanKey), true);
+      assert.equal((await headPrivateObjectMetadata(lateOrphanKey)).exists, false);
+      assert.deepEqual(await listPrivateObjectKeysByPrefix(lateCommitCase.publishPrefix), [retryWinner.objectKey]);
 
-      // 6b. Destination-precondition 412 with UNVERIFIED (malformed) pre-existing destination:
-      //     rejects cleanly without marking READY, leaving asset UPLOADING and recoverable.
-      const corruptConflictCase = await createStagedAsset(19, 0x41);
-      const corruptSameLen = Buffer.alloc(corruptConflictCase.bytes.length, 0x58);
-      stub.setOnNextCopyEnter((destKey) => {
-        stub.seedDirectObject(destKey, corruptSameLen);
-      });
-      await assert.rejects(
-        () => completeR2VideoUpload({ assetId: corruptConflictCase.session.assetId, adminId }),
-        /INVALID_VIDEO_METADATA/,
-      );
-      await assertLockReleasedAndUploading(corruptConflictCase.session.assetId);
-      const corruptRow = await db.query(
-        `SELECT status, playback_hls_url FROM video_assets WHERE id = $1`,
-        [corruptConflictCase.session.assetId],
-      );
-      assert.equal(corruptRow.rows[0].status, "UPLOADING");
-      assert.equal(corruptRow.rows[0].playback_hls_url, corruptConflictCase.session.objectKey);
-
-      // 7. Source ETag mismatch (destination still absent -> 412 maps to STAGING_OBJECT_MODIFIED, not destination conflict)
+      // 6. Source ETag mismatch (412 on CopySourceIfMatch -> maps to STAGING_OBJECT_MODIFIED, leaves DB UPLOADING, retry succeeds)
       const sourceMismatchCase = await createStagedAsset(19, 0x52);
       const replacement7s = makeMiddleGapMp4(7, 0x59);
       assert.equal(replacement7s.length, sourceMismatchCase.bytes.length);
@@ -596,12 +565,16 @@ test(
         /STAGING_OBJECT_MODIFIED/,
       );
       await assertLockReleasedAndUploading(sourceMismatchCase.session.assetId);
-      assert.equal((await headPrivateObjectMetadata(sourceMismatchCase.finalKey)).exists, false);
+      assert.deepEqual(await listPrivateObjectKeysByPrefix(sourceMismatchCase.publishPrefix), []);
       const recoveredAfterSourceMismatch = await completeR2VideoUpload({
         assetId: sourceMismatchCase.session.assetId,
         adminId,
       });
       assert.equal(recoveredAfterSourceMismatch.durationSeconds, 7);
+      assert.deepEqual(
+        await listPrivateObjectKeysByPrefix(sourceMismatchCase.publishPrefix),
+        [recoveredAfterSourceMismatch.objectKey],
+      );
     } finally {
       stub.setStallMode(null);
       stub.setOnNextCopyEnter(null);

@@ -337,7 +337,7 @@ export function LessonValidationQuiz({
 
         {/* Submit Action */}
         {!result && (
-          <div className="flex items-center justify-between gap-3 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <span className="text-xs text-slate-500">
               {Object.keys(selectedAnswers).length}/{questions.length}{" "}
               {isAr ? "أسئلة تمت الإجابة عنها" : "questions renseignées"}
@@ -346,7 +346,7 @@ export function LessonValidationQuiz({
             <button
               type="submit"
               disabled={!allAnswered || submitting}
-              className="h-10 px-5 rounded-xl bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
+              className="min-h-11 py-2.5 px-5 rounded-xl bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer shadow-2xs"
             >
               <span>{submitting ? (isAr ? "جارٍ التحقق..." : "Vérification...") : (isAr ? "تأكيد إجاباتي" : "Valider mes réponses")}</span>
               <ArrowRight size={15} className="rtl:rotate-180" />
