@@ -30,14 +30,115 @@ const EXTENSIONS: Record<string, string> = {
   "text/vtt": "vtt",
 };
 
+const DEFAULT_S3_CONNECTION_TIMEOUT_MS = 3_000;
+const DEFAULT_S3_SOCKET_TIMEOUT_MS = 5_000;
+const DEFAULT_S3_REQUEST_TIMEOUT_MS = 5_000;
+const DEFAULT_S3_COPY_TIMEOUT_MS = 15_000;
+const DEFAULT_S3_MAX_ATTEMPTS = 2;
+
+export class StorageTimeoutError extends Error {
+  readonly operation: string;
+  readonly timeoutMs: number;
+
+  constructor(operation: string, timeoutMs: number, options?: { cause?: unknown }) {
+    super(`STORAGE_TIMEOUT:${operation}:${timeoutMs}ms`, options);
+    this.name = "StorageTimeoutError";
+    this.operation = operation;
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+function resolveTimeoutMs(raw: string | undefined, fallbackMs: number, minMs = 50, maxMs = 60_000): number {
+  if (!raw) return fallbackMs;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallbackMs;
+  return Math.min(maxMs, Math.max(minMs, Math.trunc(parsed)));
+}
+
+/** Returns bounded, finite timeout settings for S3/R2 operations and HTTP sockets. */
+export function getStorageTimeouts() {
+  return {
+    connectionTimeoutMs: resolveTimeoutMs(process.env.STORAGE_CONNECTION_TIMEOUT_MS, DEFAULT_S3_CONNECTION_TIMEOUT_MS),
+    socketTimeoutMs: resolveTimeoutMs(process.env.STORAGE_SOCKET_TIMEOUT_MS, DEFAULT_S3_SOCKET_TIMEOUT_MS),
+    requestTimeoutMs: resolveTimeoutMs(process.env.STORAGE_REQUEST_TIMEOUT_MS, DEFAULT_S3_REQUEST_TIMEOUT_MS),
+    copyTimeoutMs: resolveTimeoutMs(process.env.STORAGE_COPY_TIMEOUT_MS, DEFAULT_S3_COPY_TIMEOUT_MS),
+    maxAttempts: DEFAULT_S3_MAX_ATTEMPTS,
+  };
+}
+
+function isTimeoutOrAbortError(err: unknown): boolean {
+  if (err instanceof StorageTimeoutError) return true;
+  const e = err as { name?: string; code?: string; Code?: string } | null;
+  const name = e?.name;
+  const code = e?.code ?? e?.Code;
+  return (
+    name === "AbortError" ||
+    name === "TimeoutError" ||
+    code === "ABORT_ERR" ||
+    code === "ETIMEDOUT" ||
+    code === "ESOCKETTIMEDOUT" ||
+    code === "ECONNABORTED"
+  );
+}
+
+function abortStreamOnSignal(body: unknown, signal: AbortSignal): () => void {
+  const destroy = (body as { destroy?: (err?: Error) => void } | null)?.destroy;
+  if (typeof destroy !== "function") return () => undefined;
+  const onAbort = () => {
+    try {
+      destroy.call(body, signal.reason instanceof Error ? signal.reason : new Error("STORAGE_TIMEOUT"));
+    } catch {
+      // ignore stream destroy errors during timeout cleanup
+    }
+  };
+  if (signal.aborted) {
+    onAbort();
+    return () => undefined;
+  }
+  signal.addEventListener("abort", onAbort, { once: true });
+  return () => signal.removeEventListener("abort", onAbort);
+}
+
+async function withStorageTimeout<T>(
+  operation: string,
+  timeoutMs: number,
+  run: (abortSignal: AbortSignal, s3: S3Client) => Promise<T>,
+): Promise<T> {
+  const s3 = client();
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new StorageTimeoutError(operation, timeoutMs));
+  }, timeoutMs);
+  try {
+    return await run(controller.signal, s3);
+  } catch (err) {
+    if (controller.signal.aborted || isTimeoutOrAbortError(err)) {
+      if (err instanceof StorageTimeoutError) throw err;
+      throw new StorageTimeoutError(operation, timeoutMs, { cause: err });
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    s3.destroy();
+  }
+}
+
 function client() {
   if (env.STORAGE_PROVIDER !== "s3-compatible") throw new Error("OBJECT_STORAGE_NOT_CONFIGURED");
+  const timeouts = getStorageTimeouts();
   return new S3Client({
     region: env.STORAGE_REGION!,
     endpoint: env.STORAGE_ENDPOINT || undefined,
     forcePathStyle: env.STORAGE_FORCE_PATH_STYLE,
     requestChecksumCalculation: "WHEN_REQUIRED",
     responseChecksumValidation: "WHEN_REQUIRED",
+    maxAttempts: timeouts.maxAttempts,
+    requestHandler: {
+      connectionTimeout: timeouts.connectionTimeoutMs,
+      socketTimeout: timeouts.socketTimeoutMs,
+      requestTimeout: Math.max(timeouts.requestTimeoutMs, timeouts.copyTimeoutMs),
+      throwOnRequestTimeout: true,
+    },
     credentials: {
       accessKeyId: env.STORAGE_ACCESS_KEY_ID!,
       secretAccessKey: env.STORAGE_SECRET_ACCESS_KEY!,
@@ -89,20 +190,34 @@ export async function getPrivateObjectBytes(
   objectKey: string,
 ): Promise<{ bytes: Uint8Array; contentType?: string } | null> {
   assertPrivateObjectKey(objectKey);
+  const timeouts = getStorageTimeouts();
+  const timeoutMs = Math.max(timeouts.requestTimeoutMs, timeouts.copyTimeoutMs);
   try {
-    const res = await client().send(
-      new GetObjectCommand({
-        Bucket: env.STORAGE_BUCKET!,
-        Key: objectKey,
-      }),
-    );
-    if (!res.Body) return null;
-    const bytes = await res.Body.transformToByteArray();
-    return {
-      bytes,
-      contentType: res.ContentType,
-    };
+    return await withStorageTimeout("GET", timeoutMs, async (abortSignal, s3) => {
+      const res = await s3.send(
+        new GetObjectCommand({
+          Bucket: env.STORAGE_BUCKET!,
+          Key: objectKey,
+        }),
+        { abortSignal },
+      );
+      if (!res.Body) return null;
+      const detach = abortStreamOnSignal(res.Body, abortSignal);
+      try {
+        const bytes = await res.Body.transformToByteArray();
+        if (abortSignal.aborted) {
+          throw new StorageTimeoutError("GET", timeoutMs);
+        }
+        return {
+          bytes,
+          contentType: res.ContentType,
+        };
+      } finally {
+        detach();
+      }
+    });
   } catch (err: unknown) {
+    if (err instanceof StorageTimeoutError) throw err;
     const status = (err as { $metadata?: { httpStatusCode?: number }; name?: string })?.$metadata?.httpStatusCode;
     const name = (err as { name?: string })?.name;
     if (status === 404 || name === "NoSuchKey" || name === "NotFound") {
@@ -195,15 +310,22 @@ export async function headPrivateObjectMetadata(objectKey: string): Promise<{
   etag?: string;
 }> {
   assertPrivateObjectKey(objectKey);
+  const { requestTimeoutMs } = getStorageTimeouts();
   try {
-    const res = await client().send(new HeadObjectCommand({ Bucket: env.STORAGE_BUCKET!, Key: objectKey }));
-    return {
-      exists: true,
-      contentLength: typeof res.ContentLength === "number" ? res.ContentLength : 0,
-      contentType: res.ContentType,
-      etag: typeof res.ETag === "string" ? res.ETag : undefined,
-    };
+    return await withStorageTimeout("HEAD", requestTimeoutMs, async (abortSignal, s3) => {
+      const res = await s3.send(
+        new HeadObjectCommand({ Bucket: env.STORAGE_BUCKET!, Key: objectKey }),
+        { abortSignal },
+      );
+      return {
+        exists: true,
+        contentLength: typeof res.ContentLength === "number" ? res.ContentLength : 0,
+        contentType: res.ContentType,
+        etag: typeof res.ETag === "string" ? res.ETag : undefined,
+      };
+    });
   } catch (err: unknown) {
+    if (err instanceof StorageTimeoutError) throw err;
     const status = (err as { $metadata?: { httpStatusCode?: number }; name?: string })?.$metadata?.httpStatusCode;
     const name = (err as { name?: string })?.name;
     if (status === 404 || name === "NoSuchKey" || name === "NotFound") {
@@ -229,17 +351,31 @@ export async function getPrivateObjectRange(
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start) {
     throw new Error("INVALID_BYTE_RANGE");
   }
+  const { requestTimeoutMs } = getStorageTimeouts();
   try {
-    const res = await client().send(
-      new GetObjectCommand({
-        Bucket: env.STORAGE_BUCKET!,
-        Key: objectKey,
-        Range: `bytes=${start}-${end}`,
-      }),
-    );
-    if (!res.Body) return null;
-    return await res.Body.transformToByteArray();
+    return await withStorageTimeout("RANGE_GET", requestTimeoutMs, async (abortSignal, s3) => {
+      const res = await s3.send(
+        new GetObjectCommand({
+          Bucket: env.STORAGE_BUCKET!,
+          Key: objectKey,
+          Range: `bytes=${start}-${end}`,
+        }),
+        { abortSignal },
+      );
+      if (!res.Body) return null;
+      const detach = abortStreamOnSignal(res.Body, abortSignal);
+      try {
+        const bytes = await res.Body.transformToByteArray();
+        if (abortSignal.aborted) {
+          throw new StorageTimeoutError("RANGE_GET", requestTimeoutMs);
+        }
+        return bytes;
+      } finally {
+        detach();
+      }
+    });
   } catch (err: unknown) {
+    if (err instanceof StorageTimeoutError) throw err;
     const status = (err as { $metadata?: { httpStatusCode?: number }; name?: string })?.$metadata?.httpStatusCode;
     const name = (err as { name?: string })?.name;
     if (status === 404 || status === 416 || name === "NoSuchKey" || name === "NotFound") {
@@ -258,27 +394,36 @@ export async function copyPrivateObject(
   assertPrivateObjectKey(sourceKey);
   assertPrivateObjectKey(destinationKey);
   const encodedSource = sourceKey.split("/").map(encodeURIComponent).join("/");
-  await client().send(
-    new CopyObjectCommand({
-      Bucket: env.STORAGE_BUCKET!,
-      CopySource: `${env.STORAGE_BUCKET!}/${encodedSource}`,
-      Key: destinationKey,
-      ...(options?.sourceIfMatch ? { CopySourceIfMatch: options.sourceIfMatch } : {}),
-    }),
+  const { copyTimeoutMs } = getStorageTimeouts();
+  await withStorageTimeout("COPY", copyTimeoutMs, (abortSignal, s3) =>
+    s3.send(
+      new CopyObjectCommand({
+        Bucket: env.STORAGE_BUCKET!,
+        CopySource: `${env.STORAGE_BUCKET!}/${encodedSource}`,
+        Key: destinationKey,
+        ...(options?.sourceIfMatch ? { CopySourceIfMatch: options.sourceIfMatch } : {}),
+      }),
+      { abortSignal },
+    ),
   );
 }
 
 /** Deletes a staged or superseded object key from the private bucket, ignoring already-absent keys. */
 export async function deletePrivateObject(objectKey: string): Promise<void> {
   assertPrivateObjectKey(objectKey);
+  const { requestTimeoutMs } = getStorageTimeouts();
   try {
-    await client().send(
-      new DeleteObjectCommand({
-        Bucket: env.STORAGE_BUCKET!,
-        Key: objectKey,
-      }),
+    await withStorageTimeout("DELETE", requestTimeoutMs, (abortSignal, s3) =>
+      s3.send(
+        new DeleteObjectCommand({
+          Bucket: env.STORAGE_BUCKET!,
+          Key: objectKey,
+        }),
+        { abortSignal },
+      ),
     );
   } catch (err: unknown) {
+    if (err instanceof StorageTimeoutError) throw err;
     const status = (err as { $metadata?: { httpStatusCode?: number }; name?: string })?.$metadata?.httpStatusCode;
     const name = (err as { name?: string })?.name;
     if (status === 404 || name === "NoSuchKey" || name === "NotFound") {

@@ -12,6 +12,7 @@ import {
   headPrivateObjectMetadata,
   signedMediaUrl,
   signedPutUploadUrl,
+  StorageTimeoutError,
 } from "@/server/storage";
 import { inspectRemoteMp4DurationSeconds } from "@/server/media/mp4-duration";
 
@@ -259,149 +260,163 @@ export async function completeR2VideoUpload(input: {
     ...input.storageOps,
   };
 
-  const txResult = await db.transaction(async (tx) => {
-    const [locked] = await tx
-      .select()
-      .from(videoAssets)
-      .where(and(eq(videoAssets.id, input.assetId), eq(videoAssets.provider, "CLOUDFLARE_R2")))
-      .limit(1)
-      .for("update");
+  let txResult: {
+    objectKey: string;
+    uid: string;
+    durationSeconds: number;
+    stagingCleanupKey: string;
+    idempotentReplay: boolean;
+  };
+  try {
+    txResult = await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select()
+        .from(videoAssets)
+        .where(and(eq(videoAssets.id, input.assetId), eq(videoAssets.provider, "CLOUDFLARE_R2")))
+        .limit(1)
+        .for("update");
 
-    if (!locked || !locked.playbackHlsUrl) {
-      throw new MediaProviderError("ASSET_NOT_FOUND");
-    }
-    if (locked.uploadedByAdminId && input.adminId && locked.uploadedByAdminId !== input.adminId) {
-      throw new MediaProviderError("FORBIDDEN");
-    }
-
-    if (locked.status === "READY") {
-      const immutableKey = locked.playbackHlsUrl;
-      const stagingCopy = immutableKey.startsWith("staging/") ? immutableKey : `staging/${immutableKey}`;
-      return {
-        objectKey: immutableKey,
-        uid: locked.cloudflareUid,
-        durationSeconds: locked.durationSeconds,
-        stagingCleanupKey: stagingCopy,
-        idempotentReplay: true,
-      };
-    }
-
-    const stagingKey = locked.playbackHlsUrl;
-    const finalKey = stagingKey.startsWith("staging/")
-      ? stagingKey.slice("staging/".length)
-      : `course/published/${locked.cloudflareUid}.mp4`;
-
-    // First-write-only under the per-asset FOR UPDATE lock: if finalKey already exists
-    // (for instance, CopyObject succeeded on an earlier call whose DB tx later failed),
-    // verify finalKey directly and never overwrite it from a replayed staging object.
-    let verifiedSize = 0;
-    let verifiedDuration: number | null = null;
-    const existingFinalMeta = await storage.headPrivateObjectMetadata(finalKey);
-
-    if (existingFinalMeta.exists) {
-      if (
-        existingFinalMeta.contentLength <= 0 ||
-        (locked.fileSizeBytes > 0 && existingFinalMeta.contentLength !== locked.fileSizeBytes)
-      ) {
-        throw new MediaProviderError("UPLOAD_SIZE_MISMATCH");
+      if (!locked || !locked.playbackHlsUrl) {
+        throw new MediaProviderError("ASSET_NOT_FOUND");
       }
-      verifiedSize = existingFinalMeta.contentLength;
-      verifiedDuration = await inspectRemoteMp4DurationSeconds({
-        contentLength: existingFinalMeta.contentLength,
-        readRange: (start, end) => storage.getPrivateObjectRange(finalKey, start, end),
-      });
-      if (verifiedDuration === null || verifiedDuration <= 0) {
-        throw new MediaProviderError("INVALID_VIDEO_METADATA");
-      }
-    } else {
-      const stagingMeta = await storage.headPrivateObjectMetadata(stagingKey);
-      if (!stagingMeta.exists) {
-        throw new MediaProviderError("R2_OBJECT_NOT_FOUND");
-      }
-      if (
-        stagingMeta.contentLength <= 0 ||
-        (locked.fileSizeBytes > 0 && stagingMeta.contentLength !== locked.fileSizeBytes)
-      ) {
-        throw new MediaProviderError("UPLOAD_SIZE_MISMATCH");
+      if (locked.uploadedByAdminId && input.adminId && locked.uploadedByAdminId !== input.adminId) {
+        throw new MediaProviderError("FORBIDDEN");
       }
 
-      const stagingDuration = await inspectRemoteMp4DurationSeconds({
-        contentLength: stagingMeta.contentLength,
-        readRange: (start, end) => storage.getPrivateObjectRange(stagingKey, start, end),
-      });
-      if (stagingDuration === null || stagingDuration <= 0) {
-        throw new MediaProviderError("INVALID_VIDEO_METADATA");
+      if (locked.status === "READY") {
+        const immutableKey = locked.playbackHlsUrl;
+        const stagingCopy = immutableKey.startsWith("staging/") ? immutableKey : `staging/${immutableKey}`;
+        return {
+          objectKey: immutableKey,
+          uid: locked.cloudflareUid,
+          durationSeconds: locked.durationSeconds,
+          stagingCleanupKey: stagingCopy,
+          idempotentReplay: true,
+        };
       }
 
-      try {
-        await storage.copyPrivateObject(stagingKey, finalKey, {
-          sourceIfMatch: stagingMeta.etag,
-        });
-      } catch (err) {
-        if (isPreconditionFailedError(err)) {
-          throw new MediaProviderError("STAGING_OBJECT_MODIFIED");
+      const stagingKey = locked.playbackHlsUrl;
+      const finalKey = stagingKey.startsWith("staging/")
+        ? stagingKey.slice("staging/".length)
+        : `course/published/${locked.cloudflareUid}.mp4`;
+
+      // First-write-only under the per-asset FOR UPDATE lock: if finalKey already exists
+      // (for instance, CopyObject succeeded on an earlier call whose DB tx later failed),
+      // verify finalKey directly and never overwrite it from a replayed staging object.
+      let verifiedSize = 0;
+      let verifiedDuration: number | null = null;
+      const existingFinalMeta = await storage.headPrivateObjectMetadata(finalKey);
+
+      if (existingFinalMeta.exists) {
+        if (
+          existingFinalMeta.contentLength <= 0 ||
+          (locked.fileSizeBytes > 0 && existingFinalMeta.contentLength !== locked.fileSizeBytes)
+        ) {
+          throw new MediaProviderError("UPLOAD_SIZE_MISMATCH");
         }
-        throw err;
+        verifiedSize = existingFinalMeta.contentLength;
+        verifiedDuration = await inspectRemoteMp4DurationSeconds({
+          contentLength: existingFinalMeta.contentLength,
+          readRange: (start, end) => storage.getPrivateObjectRange(finalKey, start, end),
+        });
+        if (verifiedDuration === null || verifiedDuration <= 0) {
+          throw new MediaProviderError("INVALID_VIDEO_METADATA");
+        }
+      } else {
+        const stagingMeta = await storage.headPrivateObjectMetadata(stagingKey);
+        if (!stagingMeta.exists) {
+          throw new MediaProviderError("R2_OBJECT_NOT_FOUND");
+        }
+        if (
+          stagingMeta.contentLength <= 0 ||
+          (locked.fileSizeBytes > 0 && stagingMeta.contentLength !== locked.fileSizeBytes)
+        ) {
+          throw new MediaProviderError("UPLOAD_SIZE_MISMATCH");
+        }
+
+        const stagingDuration = await inspectRemoteMp4DurationSeconds({
+          contentLength: stagingMeta.contentLength,
+          readRange: (start, end) => storage.getPrivateObjectRange(stagingKey, start, end),
+        });
+        if (stagingDuration === null || stagingDuration <= 0) {
+          throw new MediaProviderError("INVALID_VIDEO_METADATA");
+        }
+
+        try {
+          await storage.copyPrivateObject(stagingKey, finalKey, {
+            sourceIfMatch: stagingMeta.etag,
+          });
+        } catch (err) {
+          if (isPreconditionFailedError(err)) {
+            throw new MediaProviderError("STAGING_OBJECT_MODIFIED");
+          }
+          throw err;
+        }
+
+        const publishedMeta = await storage.headPrivateObjectMetadata(finalKey);
+        if (
+          !publishedMeta.exists ||
+          publishedMeta.contentLength <= 0 ||
+          (locked.fileSizeBytes > 0 && publishedMeta.contentLength !== locked.fileSizeBytes)
+        ) {
+          throw new MediaProviderError("UPLOAD_SIZE_MISMATCH");
+        }
+        verifiedSize = publishedMeta.contentLength;
+        verifiedDuration = await inspectRemoteMp4DurationSeconds({
+          contentLength: publishedMeta.contentLength,
+          readRange: (start, end) => storage.getPrivateObjectRange(finalKey, start, end),
+        });
+        if (verifiedDuration === null || verifiedDuration <= 0) {
+          await storage.deletePrivateObject(finalKey).catch(() => undefined);
+          throw new MediaProviderError("INVALID_VIDEO_METADATA");
+        }
       }
 
-      const publishedMeta = await storage.headPrivateObjectMetadata(finalKey);
-      if (
-        !publishedMeta.exists ||
-        publishedMeta.contentLength <= 0 ||
-        (locked.fileSizeBytes > 0 && publishedMeta.contentLength !== locked.fileSizeBytes)
-      ) {
-        throw new MediaProviderError("UPLOAD_SIZE_MISMATCH");
-      }
-      verifiedSize = publishedMeta.contentLength;
-      verifiedDuration = await inspectRemoteMp4DurationSeconds({
-        contentLength: publishedMeta.contentLength,
-        readRange: (start, end) => storage.getPrivateObjectRange(finalKey, start, end),
-      });
-      if (verifiedDuration === null || verifiedDuration <= 0) {
-        await storage.deletePrivateObject(finalKey).catch(() => undefined);
-        throw new MediaProviderError("INVALID_VIDEO_METADATA");
-      }
-    }
+      const finalDuration = verifiedDuration;
 
-    const finalDuration = verifiedDuration;
-
-    await tx
-      .update(videoAssets)
-      .set({
-        status: "READY",
-        encodingProgressPercent: 100,
-        durationSeconds: finalDuration,
-        fileSizeBytes: verifiedSize,
-        playbackHlsUrl: finalKey,
-        updatedAt: new Date(),
-      })
-      .where(eq(videoAssets.id, locked.id));
-
-    if (locked.lessonId) {
       await tx
         .update(videoAssets)
-        .set({ lessonId: null, updatedAt: new Date() })
-        .where(and(eq(videoAssets.lessonId, locked.lessonId), ne(videoAssets.id, locked.id)));
-
-      await tx
-        .update(lessons)
         .set({
-          mediaProvider: "internal",
-          videoUrl: finalKey,
-          mediaRef: locked.cloudflareUid,
+          status: "READY",
+          encodingProgressPercent: 100,
           durationSeconds: finalDuration,
+          fileSizeBytes: verifiedSize,
+          playbackHlsUrl: finalKey,
+          updatedAt: new Date(),
         })
-        .where(eq(lessons.id, locked.lessonId));
-    }
+        .where(eq(videoAssets.id, locked.id));
 
-    return {
-      objectKey: finalKey,
-      durationSeconds: finalDuration,
-      uid: locked.cloudflareUid,
-      stagingCleanupKey: stagingKey,
-      idempotentReplay: false,
-    };
-  });
+      if (locked.lessonId) {
+        await tx
+          .update(videoAssets)
+          .set({ lessonId: null, updatedAt: new Date() })
+          .where(and(eq(videoAssets.lessonId, locked.lessonId), ne(videoAssets.id, locked.id)));
+
+        await tx
+          .update(lessons)
+          .set({
+            mediaProvider: "internal",
+            videoUrl: finalKey,
+            mediaRef: locked.cloudflareUid,
+            durationSeconds: finalDuration,
+          })
+          .where(eq(lessons.id, locked.lessonId));
+      }
+
+      return {
+        objectKey: finalKey,
+        durationSeconds: finalDuration,
+        uid: locked.cloudflareUid,
+        stagingCleanupKey: stagingKey,
+        idempotentReplay: false,
+      };
+    });
+  } catch (err) {
+    if (err instanceof StorageTimeoutError) {
+      throw new MediaProviderError("STORAGE_TIMEOUT", { cause: err });
+    }
+    throw err;
+  }
 
   await storage.deletePrivateObject(txResult.stagingCleanupKey).catch((err) =>
     logger.warn("r2_staging_cleanup.failed", { assetId: input.assetId, error: String(err) }),

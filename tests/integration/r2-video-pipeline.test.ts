@@ -171,6 +171,7 @@ function startS3CompatibleStub() {
       return `http://127.0.0.1:${address.port}`;
     },
     async close() {
+      server.closeAllConnections?.();
       await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
     },
   };

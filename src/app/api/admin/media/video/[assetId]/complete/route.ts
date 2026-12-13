@@ -60,6 +60,8 @@ export async function POST(
         ? 409
         : error.message === "INVALID_VIDEO_METADATA"
         ? 422
+        : error.message === "STORAGE_TIMEOUT"
+        ? 504
         : 400;
       return NextResponse.json({ error: error.message }, { status, headers: noStore });
     }
