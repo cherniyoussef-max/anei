@@ -1,10 +1,10 @@
-# Phase 09 Report — R2 Media Lifecycle, Finite Timeouts, Destination Guard & Course Verification
+# Phase 09 Report — Provider-Independent R2 Publish, Responsive QA Matrix & Course Verification
 
 - **Branch:** `feat/r2-quiz-course-experience`
 - **Accepted Phase 08 Baseline:**
   - Implementation SHA: `11432707f8cf0d06805851ada60f381aa5584796` (`test(integration): isolate full-e2e-runner regression in temporary fixture workspace without .next build`)
   - Report SHA: `88a27f2349cdb17cf46d7b1489b251e0be6270c0` (`docs(reports): record clean-checkout pre-build integration proof and Phase 08 verification`)
-- **Prior Feature Branch History Audited (`1143270` → `ed962d5`):**
+- **Prior Feature Branch History Audited (`1143270` → `74ff346`):**
   1. `6c62381` (`feat(learning,storage): add R2 presigned PUT media pipeline and interactive flip revision cards`)
   2. `1bbffc0b3789b115e04389b03a6d2b12e92a1ab9` (`fix(storage): disable AWS SDK flexible CRC32 checksums for R2 presigned PUT`)
   3. `a11c7f6159ae04f889bd2542021eebab6231aac0` (`feat(media,learning): harden R2 video lifecycle, trusted duration, and FR/AR flip recall verification`)
@@ -14,46 +14,50 @@
   7. `06f87da22840ef5e551cb60b062799e9945947d3` (`fix(media): hold per-asset FOR UPDATE lock before R2 final publish and test concurrent completions`)
   8. `9c44891f17f43347f03d3dcd90855842d3139418` (`docs(reports): update Phase 09 report with atomic FOR UPDATE lock fix, MinIO proof, and E2E results` — superseded)
   9. `df08ac5213c50737309ed19bb7f079365f80a486` (`fix(storage,media): enforce finite S3 timeouts and AbortSignal cancellation under FOR UPDATE lock`)
-  10. `ed962d5f6af7c1f11d360ec2fd54e90561acf89b` (`docs(reports): update Phase 09 report with finite S3 timeouts and lock-release proof` — superseded; lacked destination no-overwrite guard for delayed remote CopyObject commits)
-- **Current Phase 09 Tested Implementation SHA:** `0922441e4758674c19f15a35e7ee51fe714daeaf` (`fix(r2): add destination-if-none-match guard and delayed-commit timeout regression`)
-- **Report Commit:** Committed in a dedicated commit on `feat/r2-quiz-course-experience` immediately after `0922441e4758674c19f15a35e7ee51fe714daeaf` (the `HEAD` commit touching only this report).
-- **Phase Boundary:** Stopped before Phase 10 for independent review. Preserved `main` and `redesign-v4` untouched.
-- **Live Cloudflare R2 / Stream Staging Status:** **NOT RUN** (no live Cloudflare R2/Stream credentials authorized in this environment; all checks ran against disposable local PostgreSQL, disposable Docker MinIO, disposable Docker Redis, local SMTP capture, and in-process S3-compatible stubs).
+  10. `ed962d5f6af7c1f11d360ec2fd54e90561acf89b` (`docs(reports): update Phase 09 report with finite S3 timeouts and lock-release proof` — superseded)
+  11. `0922441e4758674c19f15a35e7ee51fe714daeaf` (`fix(r2): add destination-if-none-match guard and delayed-commit timeout regression`)
+  12. `74ff346a797d81e2b753051b065410168672103d` (`docs(reports): record R2 destination-if-none-match guard and delayed-commit timeout verification` — superseded; depended on Cloudflare beta `cf-copy-destination-if-none-match: *`)
+- **Current Phase 09 Tested Implementation SHA:** `59449c613ecf90ee3bdfebf12049e22f02c5531e` (`fix(r2,learning): remove beta R2 header via per-attempt publish keys and fix 768px/quiz responsive QA`)
+- **Report Commit:** Committed in a dedicated commit on `feat/r2-quiz-course-experience` immediately after `59449c613ecf90ee3bdfebf12049e22f02c5531e` (the `HEAD` commit touching only this report).
+- **Phase Boundary:** Stopped before Phase 10 for independent review. Preserved `main` and `redesign-v4` untouched. No deployment was performed.
+- **Live Cloudflare R2 / Stream Staging Status:** **NOT RUN** (no live Cloudflare R2/Stream credentials configured in this environment).
 
 ---
 
-## 1. Phase 09 Findings Addressed (Including Delayed-Commit `CopyObject` Destination Guard atop `df08ac5`)
+## 1. Acceptance Gaps Resolved on `59449c6`
 
-1. **R2 Destination No-Overwrite Condition (`cf-copy-destination-if-none-match: *`) & Request Signing Contract (`src/server/storage/index.ts`, `tests/unit/storage-route-contracts.test.ts`):**
-   - `copyPrivateObject(sourceKey, destinationKey, options?)` now accepts `{ sourceIfMatch?: string; destinationIfNoneMatch?: boolean }` and by default (`destinationIfNoneMatch !== false`) attaches a middleware (`addCfCopyDestinationIfNoneMatch`) on `CopyObjectCommand.middlewareStack` at `step: "build"`.
-   - Because `build` runs before `@smithy/middleware-retry` / `awsAuthMiddleware` (`finalizeRequest`), `cf-copy-destination-if-none-match: *` is injected on outgoing HTTP `CopyObject` requests and included in AWS SigV4 `SignedHeaders` alongside `x-amz-copy-source` and `x-amz-copy-source-if-match`.
-   - Wire signature check against Docker MinIO `RELEASE.2025-09-07T16-13-09Z` confirmed the outgoing header appears in `SignedHeaders` (`amz-sdk-invocation-id;amz-sdk-request;cf-copy-destination-if-none-match;host;x-amz-content-sha256;x-amz-copy-source;x-amz-date;x-amz-user-agent`) and succeeds `200 OK` without signature mismatch. Unit contract test (`tests/unit/storage-route-contracts.test.ts`) verifies `addCfCopyDestinationIfNoneMatch` at `step: "build"` and completion/error contracts.
+### 1.1 Provider-Independent Immutable Publish Keys & Stale-Object Cleanup (Removes Beta `cf-copy-destination-if-none-match: *` Dependency)
 
-2. **Safe Destination-Conflict Handling Separate from Source ETag Mismatch (`src/server/media/cloudflare-stream.ts`):**
-   - `isPreconditionFailedError` matches HTTP `412`, `PreconditionFailed`, and `DestinationObjectAlreadyExists`.
-   - Extracted `verifyFinalObjectMetadataAndDuration` to validate exact expected `fileSizeBytes` and container-trusted MP4 duration via `inspectRemoteMp4DurationSeconds`.
-   - When `copyPrivateObject` fails with precondition failed (`412`), `completeR2VideoUpload` inspects `finalKey` with `storage.headPrivateObjectMetadata(finalKey)`:
-     - **If `finalKey` exists (`headAfterConflict.exists`):** Validates `headAfterConflict` against expected size and trusted MP4 duration via `verifyFinalObjectMetadataAndDuration`, only marking the asset `READY` if verified; if size or MP4 duration cannot be verified (`UPLOAD_SIZE_MISMATCH` / `INVALID_VIDEO_METADATA`), the DB transaction rolls back so the asset remains recoverable (`UPLOADING`) and the server does **not** publish or delete the unknown destination object.
-     - **If `finalKey` does not exist (`!headAfterConflict.exists`):** Maps cleanly to source-precondition mismatch (`STAGING_OBJECT_MODIFIED`, HTTP `409`), distinct from destination conflict.
+- **Why changed:** Authorized Cloudflare R2 staging credentials were not available in this environment, so Cloudflare's beta `cf-copy-destination-if-none-match: *` copy precondition could not be verified on live R2. Rather than depending on unverified beta header behavior (which MinIO does not enforce), `completeR2VideoUpload` no longer sends or relies on `cf-copy-destination-if-none-match: *`.
+- **Implemented architecture (`src/server/storage/index.ts`, `src/server/media/cloudflare-stream.ts`):**
+  - `copyPrivateObject` uses only standard S3 `CopySourceIfMatch` (source ETag verification), with all beta Cloudflare header middleware removed.
+  - Added bounded `listPrivateObjectKeysByPrefix(prefix)` (`ListObjectsV2Command` under `withStorageTimeout("LIST", requestTimeoutMs, ...)` capped at 10 pages / 1000 keys per page).
+  - Under the per-asset PostgreSQL `FOR UPDATE` row lock, `completeR2VideoUpload` derives `publishPrefix` from the staging key (`course/YYYY-MM-DD/<uploadUuid>/`) and publishes each attempt to a fresh, unique immutable destination key: `${publishPrefix}pub-${crypto.randomUUID()}.mp4`.
+  - Because each publish attempt targets a distinct UUID key, a delayed remote `CopyObject` commit from an aborted/timed-out attempt can **never** overwrite a retry's winning published object key, nor alter `video_assets.playback_hls_url` or `lessons.video_url` committed in PostgreSQL. Learner playback resolves strictly from PostgreSQL's committed `READY` key.
+  - Pre-publish validation checks `HEAD` file size and resolves container-trusted MP4 duration via `inspectRemoteMp4DurationSeconds` without client duration fallback; post-copy `HEAD` + `verifyFinalObjectMetadataAndDuration` verify the final object before committing `READY`.
+  - **Stale-object cleanup accounted for across three paths:**
+    1. *Failed attempt / timeout / DB rollback (`catch`):* best-effort `deletePrivateObject(attemptedFinalKey)` immediately cleans up orphaned failed-attempt objects.
+    2. *Post-commit & idempotent-replay sweep (`cleanupStaleAssetPublishObjects`):* deletes `stagingCleanupKey` and lists `publishPrefix` to delete every sibling `key !== winningObjectKey`, cleaning up late-arriving orphaned `pub-*.mp4` objects on retry/replay.
+    3. *On-demand / operator sweep (`sweepStaleR2PublishObjects({ assetId })`):* lists `publishPrefix` for any `READY` asset and removes leftover staging or late-committed orphan objects while preserving the committed `READY` key.
+- **Deterministic Tests Updated & Verified (`tests/unit/storage-route-contracts.test.ts`, `tests/integration/r2-video-pipeline.test.ts`, `tests/integration/r2-storage-timeouts.test.ts`):**
+  - Unit contract verifies zero `cf-copy-destination-if-none-match` references remain in `src/server/storage/index.ts` or `src/server/media/cloudflare-stream.ts`, and verifies per-attempt `pub-*.mp4` keys and cleanup exports.
+  - Timeout/delayed-commit regression (`r2-storage-timeouts.test.ts` Case 5) tests two different same-length middle-gap MP4 payloads (`23s` vs `47s`) with `copy_delayed_commit`: Attempt 1 (`23s`) times out and releases `FOR UPDATE`; retry stages & publishes `47s` to a distinct `pub-*.mp4` key (`READY`); releasing Attempt 1's delayed `23s` remote `CopyObject` writes only to Attempt 1's orphaned key (`!= winningKey`), proving winning `47s` object bytes, DB `READY` row, and learner playback agree on `47s`, followed by `sweepStaleR2PublishObjects` removing the late orphan key while preserving the winner.
 
-3. **Delayed Remote `CopyObject` Commit & Timeout Integration Regressions (`tests/integration/r2-storage-timeouts.test.ts`, `tests/integration/r2-video-pipeline.test.ts`):**
-   - `tests/integration/r2-storage-timeouts.test.ts` upgrades `startStallingS3Stub` to capture signed `CopyObject` wire headers (`cf-copy-destination-if-none-match: *`, `x-amz-copy-source-if-match`, `SignedHeaders`) and enforce `412 PreconditionFailed` on `cf-copy-destination-if-none-match: *` when `finalKey` exists, plus `copy_delayed_commit` mode where `CopyObject` blocks after client `AbortSignal` fires without writing `finalKey` yet:
-     - **Case 5 (`copy_delayed_commit`):** Initial completion times out cleanly (`STORAGE_TIMEOUT`), releasing `FOR UPDATE`; retry stages & publishes different same-length `47s` bytes cleanly (`READY`); delayed original `23s` `CopyObject` is then released and rejected by the `cf-copy-destination-if-none-match: *` guard (`412 PreconditionFailed`, `rejectedDestinationPrecondition: true`), proving `finalKey`, DB `READY` metadata (`durationSeconds === 47`), and learner playback stay identically at the retry's `47s` bytes.
-     - **Cases 6a & 6b:** Verifies direct destination-conflict resolution (valid `41s` destination -> verified `READY` without overwrite; corrupt same-length destination -> `INVALID_VIDEO_METADATA` while leaving DB `UPLOADING`).
-     - **Case 7:** Verifies source ETag mismatch (`!headAfterConflict.exists`) still raises `STAGING_OBJECT_MODIFIED` cleanly.
-     - Preserves Cases 1–4 (stalled `HEAD`, stalled `Range GET` headers and `206` stream body, pre-write `CopyObject` timeout, and post-write `CopyObject` response timeout).
-   - `tests/integration/r2-video-pipeline.test.ts` enforces `cf-copy-destination-if-none-match: *` -> `412 PreconditionFailed` in its in-process S3 stub as well.
+### 1.2 Learner Course-Room & Final Evaluation FR/AR Responsive QA Matrix (`375, 768, 1024, 1280, 1440px`)
 
-4. **Finite Storage Timeouts, Atomic `FOR UPDATE` Lock, Strict MP4 Duration, Staged Replacement & Diff Hygiene (Preserved from `df08ac5`):**
-   - `src/server/storage/index.ts`: `connectionTimeoutMs = 3000`, `socketTimeoutMs = 5000`, `requestTimeoutMs = 5000`, `copyTimeoutMs = 15000`, `throwOnRequestTimeout: true`, `maxAttempts: 2`, per-operation `AbortController` + stream destruction + `s3.destroy()`.
-   - `src/server/media/mp4-duration.ts`: Structural ISO BMFF walker resolving `moov` -> `mvhd` without falling back to client duration (`HTTP 422 INVALID_VIDEO_METADATA`).
-   - `src/components/admin/AdminLessonRow.tsx`: Staged replacement via `deferLessonAttachment` (`lessonId: null` until explicit admin save).
+- **Defects found and fixed via Playwright screenshot inspection:**
+  1. **`src/app/[locale]/(learner)/apprendre/[slug]/course-room.css` (`@media (max-width: 900px)` & `.course-top-strip`):** At `768px` in both FR and AR/RTL, `.course-top-strip` previously did not wrap cleanly above `640px` and `.course-top-strip-right` used invalid CSS `flex-none: 0`, causing `.course-top-strip-left` course titles to collide with the Focus Mode button. Fixed `.course-top-strip` (`flex-wrap: wrap`), `.course-top-strip-left` (`flex: 1 1 220px; min-width: 0; overflow: hidden`), `.course-top-strip-right` (`flex: 0 1 auto; flex-wrap: wrap`), `.course-syllabus-item-status` (`flex: none`), and stacked `.course-top-strip` cleanly under `@media (max-width: 900px)`.
+  2. **`src/components/learning/LessonValidationQuiz.tsx`:** Fixed `h-10` on the mini-quiz submit button (`Valider mes réponses ->`) clipped two-line wrapped button text vertically on `375px`, `768px`, and `1024px` viewports. Replaced with `min-h-11 py-2.5 px-5 whitespace-nowrap` and `flex-wrap` action row.
+- **Deterministic Playwright 5-Viewport Matrix Added (`tests/e2e/r2-quiz-course-experience.spec.ts`):**
+  - Verifies **FR (`dir="ltr"`) and AR/RTL (`dir="rtl"`)** at **375, 768, 1024, 1280, and 1440px** across both `/${locale}/apprendre/${slug}` and `/${locale}/apprendre/${slug}/quiz/${assessment.id}` (top and scrolled views, `0` skipped on both `chromium` 5-width matrix and `mobile-chromium` `375px` touch profile).
+  - Checks zero horizontal overflow (`scrollWidth <= innerWidth`), zero hidden or clipped controls across top navigation, `.course-top-strip` non-overlap, video player + playback toolbar controls, `#lesson-recall` flip cards (keyboard focus + `Enter`/`Space` + `prefers-reduced-motion: reduce`), `#validation-quiz` mini-quiz controls, assessments section, stacked vs side-by-side `.course-syllabus-drawer` layout (`<=900px` vs `>=1024px`), and final evaluation header/timer/navigator/choices/footer controls with keyboard focus and `0` console errors.
+  - Updated `tests/e2e/course-authoring-pipeline.spec.ts` video URL regex to accept `course/.../pub-<uuid>.mp4`.
 
 ---
 
-## 2. Files Changed vs Accepted Phase 08 Baseline (`11432707..0922441`, excluding report)
+## 2. Files Changed vs Accepted Phase 08 Baseline (`11432707..59449c6`, excluding report)
 
-27 files changed (`3990` insertions, `98` deletions):
+27 files changed (`4482` insertions, `113` deletions):
 - `scripts/run-full-e2e.sh`
 - `src/app/[locale]/(learner)/apprendre/[slug]/course-room.css`
 - `src/app/[locale]/(learner)/apprendre/[slug]/page.tsx`
@@ -84,41 +88,47 @@
 
 ---
 
-## 3. Reproducible Verification Results (All Run Against `0922441` Tree)
+## 3. Reproducible Verification Results (All Run Against `59449c6` Tree)
 
 | Check | Exact Command / Environment | Result & Exact Counts |
 | --- | --- | --- |
 | Diff hygiene | `git diff --check 11432707f8cf0d06805851ada60f381aa5584796` | PASS (exit `0`, clean) |
-| Unit storage & R2 header contract | `./node_modules/.bin/tsx --conditions=react-server --test tests/unit/storage-route-contracts.test.ts` | PASS (`10` passed, `0` failed, `0` skipped, `167.53ms`) |
-| Focused R2 Pipeline (Disposable PG + MinIO) | Ephemeral migrated PostgreSQL (`anei_p09_focus_*`) + `minio/minio:RELEASE.2025-09-07T16-13-09Z` (`--tmpfs /data:size=128m`, `TEST_S3_ENDPOINT=http://127.0.0.1:19010`): `tsx --conditions=react-server --test tests/integration/r2-video-pipeline.test.ts` | PASS (`1` passed, `0` failed, `0` skipped, `2076.12ms`) *(note: initial attempt failed before setting `DATABASE_URL` alongside `TEST_DATABASE_URL` so Drizzle targeted `anei` instead of the disposable DB; rerun with both vars set passed)* |
-| Focused R2 Pipeline + Delayed-Commit Timeouts (Disposable PG + Wire Stub) | Same ephemeral migrated PG + wire stub (`cf-copy-destination-if-none-match: *` `412` & `copy_delayed_commit`): `tsx --conditions=react-server --test tests/integration/r2-video-pipeline.test.ts tests/integration/r2-storage-timeouts.test.ts` | PASS (`2` passed, `0` failed, `0` skipped: timeouts `2560.29ms`, pipeline `1822.26ms`) |
-| Dependencies | `npm run deps:check` | PASS (`next: 16.5.0`, `react: 19.2.8`, `sharp: 0.35.6`, `postcss: 8.5.26`, `drizzle-kit: 0.31.10`, `eslint: 9.39.5`) |
+| Focused R2 Pipeline (Disposable PG + MinIO) | Isolated migrated PG (`anei_p09_focus_*`) + `minio/minio:RELEASE.2025-09-07T16-13-09Z` (`--tmpfs /data:size=128m`, `TEST_S3_ENDPOINT=http://127.0.0.1:19020`): `./node_modules/.bin/tsx --conditions=react-server --test tests/integration/r2-video-pipeline.test.ts` | PASS (`1` passed, `0` failed, `0` skipped, `32178.44ms` total runner) |
+| Focused R2 Pipeline + Delayed-Commit Timeouts (Disposable PG + Wire Stub) | Same isolated migrated PG + stalling wire stub: `./node_modules/.bin/tsx --conditions=react-server --test tests/integration/r2-video-pipeline.test.ts tests/integration/r2-storage-timeouts.test.ts` | PASS (`2` passed, `0` failed, `0` skipped, `32733.24ms` total runner) |
+| Dependencies | `npm run deps:check` | PASS (`Dependency baseline is consistent.`) |
 | Typecheck | `npm run typecheck` | PASS (`tsc --noEmit`, exit `0`) |
 | Lint | `npm run lint` | PASS (`0` errors, `4` pre-existing unused-var warnings) |
 | Unit & Security | `npm run test` | PASS (`test:unit`: `408` passed across `7` suites, `0` failed, `0` skipped; `test:security`: `77` passed, `0` failed, `0` skipped) |
-| Full Integration (Disposable PG) | Ephemeral migrated PostgreSQL (`anei_p09_integ_*`) with `DATABASE_URL` + `TEST_DATABASE_URL`: `npm run test:integration` | PASS (`366` passed, `0` failed, `0` skipped, `128492.08ms`) |
-| Security Audit | `npm run security:audit` | PASS (`837` source files, `190` mutating routes) |
+| Full Integration (Isolated PG) | Isolated migrated PG (`anei_p09_integ_*`) with `DATABASE_URL` + `TEST_DATABASE_URL`: `npm run test:integration` | PASS (`366` passed, `0` failed, `0` skipped, `128828.20ms`) |
+| Security Audit | `npm run security:audit` | PASS (`837` source files and `190` mutating routes) |
 | Build | `npm run build` | PASS (`418/418` static pages, standalone prepared, exit `0`) |
 | Combined Check | `npm run check` | PASS (`typecheck`, `lint` `0` errors / `4` warnings, `test:unit` `408/408`, `test:security` `77/77`, `security:audit`, `build` `418/418`) |
-| Full E2E (`chromium` & `mobile-chromium`) | `ANEI_P09_SCREENSHOT_DIR=/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09 ANEI_E2E_JSON_DIR=/tmp/anei-p09-e2e-json npm run test:e2e:full` | Run 2 (final): **`chromium` PASS** (`passed=103`, `failed=0`, `skipped=0`, `flaky=0`, `didNotRun=0`, `total=103`, `durationMs=201756`), **`mobile-chromium` PASS** (`passed=103`, `failed=0`, `skipped=0`, `flaky=0`, `didNotRun=0`, `total=103`, `durationMs=205467`). *(Prior Run 1 had `chromium` `102/103` with `1` transient `read ECONNRESET` on `specialist-booking-pipeline.spec.ts:39 POST /api/avs/bookings` and `mobile-chromium` `103/103` before clean Run 2 passed all `103/103` on both projects.)* |
-| Degraded Reporting E2E | `npm run test:e2e:reporting-degraded` | PASS (`1` passed in `9.3s`, `0` skipped) |
-| Live Cloudflare R2 / Stream Staging | — | **NOT RUN** (requires authorized Cloudflare R2/Stream staging credentials) |
+| Full E2E (`chromium` & `mobile-chromium`) | `ANEI_P09_SCREENSHOT_DIR=/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09 ANEI_E2E_JSON_DIR=/tmp/anei-p09-e2e-json npm run test:e2e:full` | **`chromium` PASS** (`passed=104`, `failed=0`, `skipped=0`, `flaky=0`, `didNotRun=0`, `total=104`, `durationMs=221697`); **`mobile-chromium` PASS** (`passed=104`, `failed=0`, `skipped=0`, `flaky=0`, `didNotRun=0`, `total=104`, `durationMs=204443`) |
+| Degraded Reporting E2E | `npm run test:e2e:reporting-degraded` | PASS (`1` passed in `10.1s`, `0` skipped) |
+| Live Cloudflare R2 / Stream Staging | — | **NOT RUN** (no authorized Cloudflare R2/Stream staging credentials configured in this environment) |
+
+*(Prior intermediate E2E failure history before the final clean `104/104` run on `59449c6`: initial pre-fix runs hit `course-authoring-pipeline.spec.ts` outdated flat regex, a missing 3rd choice on `SINGLE_CHOICE`, one transient `assessment-experience.spec.ts` submit error leaving `1` serial skip, and one transient `read ECONNRESET` on `family-link-verification.spec.ts`. After updating `course-room.css`, `LessonValidationQuiz.tsx`, and the test fixtures, all `104/104` tests on both `chromium` and `mobile-chromium` and `1/1` degraded reporting passed cleanly with zero skips.)*
 
 ---
 
-## 4. Visual Verification Evidence (FR/AR Desktop & Mobile Screenshots)
+## 4. Visual Verification Evidence (Desktop, Mobile, and 5-Viewport Matrix)
 
-Captured during the final verified Phase 09 E2E run on `0922441` and visually inspected via `view_file`:
+Captured during the final verified `59449c6` E2E run and inspected with `view_file`:
 
-- `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09/p09-fr-chromium.png` (Desktop `1440px`, FR `dir="ltr"`): Video player (`0:00 / 0:05`), `#lesson-recall` flip-card deck (`Carte 2 sur 2`, `1 / 2 comprises`, `Recto · Question`), post-video mini-quiz, personal timestamped notes, Q&A, and assessments sidebar render cleanly with zero horizontal overflow.
-- `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09/p09-ar-rtl-chromium.png` (Desktop `1440px`, AR `dir="rtl"`): Full RTL layout mirroring (right-side nav rail, left outline panel), Arabic typography, `#lesson-recall` flip card (`0 / 2 مفهومة`, `الوجه الأمامي · سؤال`, `التكييف الموجّه`), Arabic mini-quiz, and `prefers-reduced-motion: reduce`.
-- `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09/p09-fr-mobile-chromium.png` (Mobile `375px`, FR `dir="ltr"`): Clean stacked mobile layout, readable controls, tabs, and zero horizontal overflow.
-- `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09/p09-ar-rtl-mobile-chromium.png` (Mobile `375px`, AR `dir="rtl"`): Clean RTL mobile stacking and Arabic typography with zero horizontal overflow.
+- **Full-page course-room captures:**
+  - `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09/p09-fr-chromium.png`
+  - `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09/p09-ar-rtl-chromium.png`
+  - `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09/p09-fr-mobile-chromium.png`
+  - `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09/p09-ar-rtl-mobile-chromium.png`
+- **5-Viewport FR & AR/RTL top + scrolled viewport matrix (`375, 768, 1024, 1280, 1440px`):**
+  - Directory: `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-09/matrix/`
+  - Course room (`fr` & `ar` across `375`, `768`, `1024`, `1280`, `1440px` `chromium`, plus `375px` `mobile-chromium`): `p09-room-{fr,ar}-{375,768,1024,1280,1440}-{top,scrolled}-{chromium,mobile-chromium}.png` — verified clean `.course-top-strip` stacking at `<=900px` (`768px` and `375px`) with zero focus-toggle overlap, crisp playback controls, reduced-motion flip cards, and non-clipped `"Valider mes réponses ->"` submit button.
+  - Final evaluation (`fr` & `ar` across `375`, `768`, `1024`, `1280`, `1440px` `chromium`, plus `375px` `mobile-chromium`): `p09-quiz-{fr,ar}-{375,768,1024,1280,1440}-{top,scrolled}-{chromium,mobile-chromium}.png` — verified timer, question navigator, radio choices, focus indicator, and action footer fit cleanly with zero horizontal overflow or clipping.
 
 ---
 
-## 5. Remaining Limitations
+## 5. Provider & Operational Limits
 
-- **Live Cloudflare R2 / Cloudflare Stream Staging (`NOT RUN`):** MinIO `RELEASE.2025-09-07T16-13-09Z` accepted the signed `cf-copy-destination-if-none-match: *` header without SigV4 mismatch, but MinIO ignores unknown `cf-*` destination conditions rather than rejecting an existing destination with `412`. Therefore, actual `412 PreconditionFailed` rejection for `cf-copy-destination-if-none-match: *` and delayed-commit recovery are proven against our HTTP wire stub and unit request-contract test; live Cloudflare R2 enforcement and Cloudflare Stream webhooks remain **NOT RUN** pending authorized Cloudflare staging credentials.
-- **Aggregate `FOR UPDATE` Lock Window Across Sequential Ops:** Each individual `HEAD` / `Range GET` (`5s`) and `CopyObject` (`15s`) operation is bounded by an explicit `AbortController`, `maxAttempts: 2`, and `connectionTimeout = 3s` / `socketTimeout = 5s`. Multiple `Range` hops during remote `moov`/`mvhd` inspection plus `CopyObject` sum across sequential steps if every hop stalls to its deadline (~25–35s for a single-hop worst case).
-- **Unattached / Aborted Staged Objects:** Canceled replacements and aborted staging uploads leave `UPLOADING` / unattached objects only in `staging/` (unreachable via learner playback) until removed by an R2 bucket lifecycle expiration rule or cleanup sweep.
+- **Live Cloudflare R2 / Cloudflare Stream Staging (`NOT RUN`):** Disposable Docker MinIO (`RELEASE.2025-09-07T16-13-09Z`) and in-process stalling S3 stubs verify SigV4 presigned PUT uploads, `CopySourceIfMatch`, `ListObjectsV2` stale sweeps, per-asset `FOR UPDATE` serialization, finite timeouts, and isolated per-attempt `pub-*.mp4` publishing. Neither MinIO nor the wire stub constitutes proof of Cloudflare-proprietary R2 runtime behavior, edge latency, CORS propagation, Cloudflare Stream encoding/webhooks (`ENABLE_CLOUDFLARE_STREAM=true`), or R2 bucket lifecycle policies.
+- **Unclaimed / Late Abandoned Objects:** Failed/aborted attempts clean up `attemptedFinalKey` on catch, retries/replays sweep siblings via `listPrivateObjectKeysByPrefix`, and `sweepStaleR2PublishObjects` cleans late commits on demand. An orphaned `staging/` or delayed `CopyObject` key for an asset whose upload is permanently abandoned without retry remains in object storage until removed by `sweepStaleR2PublishObjects` or an R2 bucket lifecycle expiration rule.
+- **Aggregate `FOR UPDATE` Lock Window:** Individual `HEAD` / `Range GET` / `LIST` (`5s`) and `CopyObject` (`15s`) calls are bounded with `AbortController`, `maxAttempts: 2`, `connectionTimeout = 3s`, and `socketTimeout = 5s`; total lock hold scales with the bounded sequential operations for that asset (~25–35s worst case for single-hop `moov` inspection plus copy).
