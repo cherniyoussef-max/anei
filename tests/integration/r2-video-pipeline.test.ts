@@ -92,6 +92,11 @@ function startS3CompatibleStub() {
           res.end("<Error><Code>PreconditionFailed</Code></Error>");
           return;
         }
+        if (req.headers["cf-copy-destination-if-none-match"] === "*" && objects.has(key)) {
+          res.writeHead(412, { "Content-Type": "application/xml" });
+          res.end("<Error><Code>PreconditionFailed</Code></Error>");
+          return;
+        }
         const copied = Buffer.from(sourceObj.body);
         objects.set(key, { body: copied, contentType: sourceObj.contentType });
         const etag = `"${crypto.createHash("md5").update(copied).digest("hex")}"`;

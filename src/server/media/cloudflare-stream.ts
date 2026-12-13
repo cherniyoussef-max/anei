@@ -240,7 +240,36 @@ function isPreconditionFailedError(err: unknown): boolean {
     ?.httpStatusCode;
   const name = (err as { name?: string })?.name;
   const code = (err as { Code?: string })?.Code;
-  return status === 412 || name === "PreconditionFailed" || code === "PreconditionFailed";
+  return (
+    status === 412 ||
+    name === "PreconditionFailed" ||
+    code === "PreconditionFailed" ||
+    name === "DestinationObjectAlreadyExists" ||
+    code === "DestinationObjectAlreadyExists"
+  );
+}
+
+async function verifyFinalObjectMetadataAndDuration(
+  storage: Pick<R2CompletionStorageOps, "getPrivateObjectRange">,
+  finalKey: string,
+  finalMeta: { exists: boolean; contentLength: number },
+  expectedFileSizeBytes: number,
+): Promise<{ contentLength: number; durationSeconds: number }> {
+  if (
+    !finalMeta.exists ||
+    finalMeta.contentLength <= 0 ||
+    (expectedFileSizeBytes > 0 && finalMeta.contentLength !== expectedFileSizeBytes)
+  ) {
+    throw new MediaProviderError("UPLOAD_SIZE_MISMATCH");
+  }
+  const durationSeconds = await inspectRemoteMp4DurationSeconds({
+    contentLength: finalMeta.contentLength,
+    readRange: (start, end) => storage.getPrivateObjectRange(finalKey, start, end),
+  });
+  if (durationSeconds === null || durationSeconds <= 0) {
+    throw new MediaProviderError("INVALID_VIDEO_METADATA");
+  }
+  return { contentLength: finalMeta.contentLength, durationSeconds };
 }
 
 /**
@@ -301,27 +330,21 @@ export async function completeR2VideoUpload(input: {
         : `course/published/${locked.cloudflareUid}.mp4`;
 
       // First-write-only under the per-asset FOR UPDATE lock: if finalKey already exists
-      // (for instance, CopyObject succeeded on an earlier call whose DB tx later failed),
+      // (for instance, CopyObject succeeded on an earlier call whose DB tx failed or timed out),
       // verify finalKey directly and never overwrite it from a replayed staging object.
       let verifiedSize = 0;
       let verifiedDuration: number | null = null;
       const existingFinalMeta = await storage.headPrivateObjectMetadata(finalKey);
 
       if (existingFinalMeta.exists) {
-        if (
-          existingFinalMeta.contentLength <= 0 ||
-          (locked.fileSizeBytes > 0 && existingFinalMeta.contentLength !== locked.fileSizeBytes)
-        ) {
-          throw new MediaProviderError("UPLOAD_SIZE_MISMATCH");
-        }
-        verifiedSize = existingFinalMeta.contentLength;
-        verifiedDuration = await inspectRemoteMp4DurationSeconds({
-          contentLength: existingFinalMeta.contentLength,
-          readRange: (start, end) => storage.getPrivateObjectRange(finalKey, start, end),
-        });
-        if (verifiedDuration === null || verifiedDuration <= 0) {
-          throw new MediaProviderError("INVALID_VIDEO_METADATA");
-        }
+        const verified = await verifyFinalObjectMetadataAndDuration(
+          storage,
+          finalKey,
+          existingFinalMeta,
+          locked.fileSizeBytes,
+        );
+        verifiedSize = verified.contentLength;
+        verifiedDuration = verified.durationSeconds;
       } else {
         const stagingMeta = await storage.headPrivateObjectMetadata(stagingKey);
         if (!stagingMeta.exists) {
@@ -342,33 +365,53 @@ export async function completeR2VideoUpload(input: {
           throw new MediaProviderError("INVALID_VIDEO_METADATA");
         }
 
+        let destinationAlreadyExists = false;
+        let destinationMeta: { exists: boolean; contentLength: number } | null = null;
         try {
           await storage.copyPrivateObject(stagingKey, finalKey, {
             sourceIfMatch: stagingMeta.etag,
+            destinationIfNoneMatch: true,
           });
         } catch (err) {
           if (isPreconditionFailedError(err)) {
-            throw new MediaProviderError("STAGING_OBJECT_MODIFIED");
+            const headAfterConflict = await storage.headPrivateObjectMetadata(finalKey);
+            if (headAfterConflict.exists) {
+              destinationAlreadyExists = true;
+              destinationMeta = headAfterConflict;
+            } else {
+              throw new MediaProviderError("STAGING_OBJECT_MODIFIED");
+            }
+          } else {
+            throw err;
           }
-          throw err;
         }
 
-        const publishedMeta = await storage.headPrivateObjectMetadata(finalKey);
-        if (
-          !publishedMeta.exists ||
-          publishedMeta.contentLength <= 0 ||
-          (locked.fileSizeBytes > 0 && publishedMeta.contentLength !== locked.fileSizeBytes)
-        ) {
-          throw new MediaProviderError("UPLOAD_SIZE_MISMATCH");
-        }
-        verifiedSize = publishedMeta.contentLength;
-        verifiedDuration = await inspectRemoteMp4DurationSeconds({
-          contentLength: publishedMeta.contentLength,
-          readRange: (start, end) => storage.getPrivateObjectRange(finalKey, start, end),
-        });
-        if (verifiedDuration === null || verifiedDuration <= 0) {
-          await storage.deletePrivateObject(finalKey).catch(() => undefined);
-          throw new MediaProviderError("INVALID_VIDEO_METADATA");
+        if (destinationAlreadyExists && destinationMeta) {
+          const verified = await verifyFinalObjectMetadataAndDuration(
+            storage,
+            finalKey,
+            destinationMeta,
+            locked.fileSizeBytes,
+          );
+          verifiedSize = verified.contentLength;
+          verifiedDuration = verified.durationSeconds;
+        } else {
+          const publishedMeta = await storage.headPrivateObjectMetadata(finalKey);
+          try {
+            const verified = await verifyFinalObjectMetadataAndDuration(
+              storage,
+              finalKey,
+              publishedMeta,
+              locked.fileSizeBytes,
+            );
+            verifiedSize = verified.contentLength;
+            verifiedDuration = verified.durationSeconds;
+          } catch (err) {
+            if (err instanceof MediaProviderError && err.message === "INVALID_VIDEO_METADATA") {
+              await storage.deletePrivateObject(finalKey).catch(() => undefined);
+            }
+            throw err;
+          }
         }
       }
 

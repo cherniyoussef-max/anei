@@ -95,3 +95,14 @@ test("R2 video complete endpoint enforces origin, admin permission, rate limit, 
   assert.ok(originIndex < sessionIndex && sessionIndex < rateIndex && rateIndex < completeIndex);
   assert.equal(source.includes("objectKey"), false, "complete endpoint must never accept client-supplied objectKey");
 });
+
+test("copyPrivateObject attaches cf-copy-destination-if-none-match: * in build step before SigV4 signing", async () => {
+  const storageSource = await readFile("src/server/storage/index.ts", "utf8");
+  assert.equal(storageSource.includes('req.headers["cf-copy-destination-if-none-match"] = "*"'), true);
+  assert.equal(storageSource.includes('step: "build"'), true);
+
+  const streamSource = await readFile("src/server/media/cloudflare-stream.ts", "utf8");
+  assert.equal(streamSource.includes("destinationIfNoneMatch: true"), true);
+  assert.equal(streamSource.includes("verifyFinalObjectMetadataAndDuration"), true);
+  assert.equal(streamSource.includes('throw new MediaProviderError("STAGING_OBJECT_MODIFIED")'), true);
+});

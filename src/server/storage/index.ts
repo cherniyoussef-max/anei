@@ -389,23 +389,31 @@ export async function getPrivateObjectRange(
 export async function copyPrivateObject(
   sourceKey: string,
   destinationKey: string,
-  options?: { sourceIfMatch?: string },
+  options?: { sourceIfMatch?: string; destinationIfNoneMatch?: boolean },
 ): Promise<void> {
   assertPrivateObjectKey(sourceKey);
   assertPrivateObjectKey(destinationKey);
   const encodedSource = sourceKey.split("/").map(encodeURIComponent).join("/");
   const { copyTimeoutMs } = getStorageTimeouts();
-  await withStorageTimeout("COPY", copyTimeoutMs, (abortSignal, s3) =>
-    s3.send(
-      new CopyObjectCommand({
-        Bucket: env.STORAGE_BUCKET!,
-        CopySource: `${env.STORAGE_BUCKET!}/${encodedSource}`,
-        Key: destinationKey,
-        ...(options?.sourceIfMatch ? { CopySourceIfMatch: options.sourceIfMatch } : {}),
-      }),
-      { abortSignal },
-    ),
-  );
+  const cmd = new CopyObjectCommand({
+    Bucket: env.STORAGE_BUCKET!,
+    CopySource: `${env.STORAGE_BUCKET!}/${encodedSource}`,
+    Key: destinationKey,
+    ...(options?.sourceIfMatch ? { CopySourceIfMatch: options.sourceIfMatch } : {}),
+  });
+  if (options?.destinationIfNoneMatch !== false) {
+    cmd.middlewareStack.add(
+      (next) => async (args) => {
+        const req = args.request as { headers?: Record<string, string> } | undefined;
+        if (req?.headers) {
+          req.headers["cf-copy-destination-if-none-match"] = "*";
+        }
+        return next(args);
+      },
+      { step: "build", name: "addCfCopyDestinationIfNoneMatch", override: true },
+    );
+  }
+  await withStorageTimeout("COPY", copyTimeoutMs, (abortSignal, s3) => s3.send(cmd, { abortSignal }));
 }
 
 /** Deletes a staged or superseded object key from the private bucket, ignoring already-absent keys. */
