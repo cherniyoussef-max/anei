@@ -12,6 +12,7 @@ export interface VectorStoreChunk {
   chunkIndex: number;
   text: string;
   embedding: number[];
+  organizationId?: string | null;
   visibility?: string;
   language?: string;
   metadata?: Record<string, unknown>;
@@ -307,11 +308,27 @@ export class InMemoryVectorStore implements VectorStore {
 
     if (input.filter?.visibility) {
       if (input.filter.visibility.length === 0) return [];
-      candidates = candidates.filter((c) => !c.visibility || input.filter!.visibility!.includes(c.visibility));
+      candidates = candidates.filter(
+        (c) => typeof c.visibility === "string" && input.filter!.visibility!.includes(c.visibility),
+      );
+    }
+
+    if (input.filter?.organizationId !== undefined) {
+      const targetOrgId = input.filter.organizationId;
+      candidates = candidates.filter((c) => {
+        if (c.visibility === "PUBLIC" || c.visibility === "TEACHER" || c.visibility === "PLATFORM") {
+          return true;
+        }
+        if (typeof targetOrgId === "string" && targetOrgId.length > 0 && c.visibility === "ORGANIZATION") {
+          const chunkOrg = c.organizationId ?? (c.metadata?.organizationId as string | undefined);
+          return chunkOrg === targetOrgId;
+        }
+        return false;
+      });
     }
 
     if (input.filter?.language) {
-      candidates = candidates.filter((c) => !c.language || c.language === input.filter!.language);
+      candidates = candidates.filter((c) => c.language === input.filter!.language);
     }
 
     if (input.filter?.courseId) {

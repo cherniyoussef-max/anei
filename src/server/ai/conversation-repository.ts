@@ -27,9 +27,10 @@ export class DrizzleConversationRepository implements ConversationRepository {
         throw new Error("Conversation not found or access denied");
       }
 
+      const dbRole = message.role.toUpperCase() as "USER" | "ASSISTANT" | "TOOL" | "SYSTEM";
       await tx.insert(aiMessage).values({
         conversationId,
-        role: message.role,
+        role: dbRole,
         content: message.content,
         createdAt: new Date(),
       });

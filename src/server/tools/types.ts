@@ -50,13 +50,18 @@ export interface ToolExecutionRecord {
   id: string;
   conversationId: string;
   userId: string;
+  organizationId?: string | null;
+  approvedByUserId?: string | null;
   toolName: string;
   riskLevel: ToolRiskLevel;
   inputHash: string;
   safeInputPreview: Record<string, unknown>;
   status: "PROPOSED" | "CONFIRMED" | "EXECUTED" | "REJECTED" | "FAILED" | "EXPIRED";
   requestedAt: Date;
+  expiresAt?: Date;
   confirmedAt?: Date;
+  rejectedAt?: Date;
+  expiredAt?: Date;
   executedAt?: Date;
   resultCode?: string;
   errorMessage?: string;

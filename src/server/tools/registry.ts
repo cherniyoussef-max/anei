@@ -19,9 +19,10 @@ import {
 } from "./definitions/read-expansion";
 import { createCrmNoteTool, addCrmTagTool } from "./definitions/low-risk-tools";
 import { enrollStudentTool } from "./definitions/business-expansion";
+import { assignTeacherTool, endTeacherAssignmentTool } from "./definitions/sensitive-tools";
 import { authorizeAndPropose, executeReadTool, executeLowRiskWriteTool, confirmAndExecute, rejectExecution } from "./execution";
 import { db } from "@/server/db";
-import { organizationMembership, personaMembership } from "@/server/db/schema";
+import { organizationMembership, personaMembership, user } from "@/server/db/schema";
 import { and, eq } from "drizzle-orm";
 
 const ALL_TOOLS: AnyToolDefinition[] = [
@@ -38,6 +39,8 @@ const ALL_TOOLS: AnyToolDefinition[] = [
   rescheduleAppointmentTool,
   sendWhatsAppTemplateTool,
   enrollStudentTool,
+  assignTeacherTool,
+  endTeacherAssignmentTool,
 ];
 
 const TOOL_MAP = new Map(ALL_TOOLS.map((t) => [t.name, t]));
@@ -73,13 +76,26 @@ export async function buildToolContext(aiContext: AiToolContext): Promise<{
   activePersona?: string;
   organizationRole?: "OWNER" | "MANAGER" | "STAFF" | "VIEWER";
 }> {
-  let organizationId: string | null = null;
-  let organizationRole: "OWNER" | "MANAGER" | "STAFF" | "VIEWER" | undefined;
+  const organizationId: string | null = aiContext.organizationId ?? null;
+  const [userRow] = await db
+    .select({ role: user.role })
+    .from(user)
+    .where(eq(user.id, aiContext.userId))
+    .limit(1);
 
-  if (aiContext.organizationId) {
-    organizationId = aiContext.organizationId;
+  if (!userRow) {
+    return {
+      userId: aiContext.userId,
+      locale: aiContext.locale,
+      requestId: aiContext.requestId,
+      organizationId,
+      platformRole: "USER",
+      activePersona: undefined,
+      organizationRole: undefined,
+    };
   }
 
+  let organizationRole: "OWNER" | "MANAGER" | "STAFF" | "VIEWER" | undefined;
   if (organizationId) {
     const [membership] = await db
       .select({ role: organizationMembership.role })
@@ -113,7 +129,7 @@ export async function buildToolContext(aiContext: AiToolContext): Promise<{
     locale: aiContext.locale,
     requestId: aiContext.requestId,
     organizationId,
-    platformRole: mapPlatformRole("USER"),
+    platformRole: mapPlatformRole(userRow.role),
     activePersona,
     organizationRole,
   };
@@ -182,7 +198,8 @@ export class ControlledToolRegistry implements ToolRegistry {
     }
 
     const toolContext = await buildToolContext(aiContext);
-    const authResult = await toolDef.authorize(toolContext, toolDef.inputSchema.parse(input));
+    const parsedInput = toolDef.inputSchema.parse(input);
+    const authResult = await toolDef.authorize(toolContext, parsedInput);
     if (!authResult.allowed) {
       throw new Error(`Authorization failed: ${authResult.reason}`);
     }
@@ -190,7 +207,7 @@ export class ControlledToolRegistry implements ToolRegistry {
     const previewKeys = toolDef.inputSchema instanceof z.ZodObject
       ? Object.keys(toolDef.inputSchema.shape)
       : [];
-    return authorizeAndPropose(toolDef, toolContext, input, conversationId, previewKeys);
+    return authorizeAndPropose(toolDef, toolContext, parsedInput, conversationId, previewKeys);
   }
 
   async confirmAndExecuteTool(
@@ -209,7 +226,7 @@ export class ControlledToolRegistry implements ToolRegistry {
   }
 
   async rejectTool(aiContext: AiToolContext, executionId: string): Promise<void> {
-    await rejectExecution(executionId, aiContext.userId);
+    await rejectExecution(executionId, aiContext.userId, aiContext.organizationId);
   }
 }
 

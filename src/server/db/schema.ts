@@ -3065,13 +3065,18 @@ export const aiToolExecution = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id").references(() => organization.id, { onDelete: "set null" }),
+    approvedByUserId: text("approved_by_user_id").references(() => user.id, { onDelete: "set null" }),
     toolName: text("tool_name").notNull(),
     riskLevel: text("risk_level").notNull(),
     inputHash: text("input_hash").notNull(),
     safeInputPreview: jsonb("safe_input_preview"),
     status: text("status").notNull().default("PROPOSED"),
     requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().$defaultFn(now),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+    expiredAt: timestamp("expired_at", { withTimezone: true }),
     executedAt: timestamp("executed_at", { withTimezone: true }),
     resultCode: text("result_code"),
     errorMessage: text("error_message"),
@@ -3079,6 +3084,7 @@ export const aiToolExecution = pgTable(
   (table) => [
     index("ai_tool_execution_conversation_idx").on(table.conversationId, table.requestedAt),
     index("ai_tool_execution_user_status_idx").on(table.userId, table.status),
+    index("ai_tool_execution_org_status_idx").on(table.organizationId, table.status, table.requestedAt),
     check("ai_tool_execution_risk_check", sql`${table.riskLevel} in ('READ','LOW_RISK_WRITE','BUSINESS_WRITE','SENSITIVE')`),
     check("ai_tool_execution_status_check", sql`${table.status} in ('PROPOSED','CONFIRMED','EXECUTED','REJECTED','FAILED','EXPIRED')`),
   ],

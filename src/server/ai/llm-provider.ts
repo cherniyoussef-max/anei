@@ -44,12 +44,13 @@ const MAX_OUTPUT_TOKENS = 4_096;
 function buildOpenAIMessages(input: ChatInput): OpenAIChatMessage[] {
   const messages: OpenAIChatMessage[] = [];
   for (const msg of input.messages) {
-    if (msg.role === "system" || msg.role === "user" || msg.role === "assistant") {
-      const structuredCalls = msg.role === "assistant" && Array.isArray(msg.metadata?.toolCalls)
+    const normalizedRole = msg.role.toLowerCase() as OpenAIChatMessage["role"];
+    if (normalizedRole === "system" || normalizedRole === "user" || normalizedRole === "assistant") {
+      const structuredCalls = normalizedRole === "assistant" && Array.isArray(msg.metadata?.toolCalls)
         ? msg.metadata.toolCalls as OpenAIChatMessage["tool_calls"]
         : undefined;
-      messages.push({ role: msg.role, content: msg.content, tool_calls: structuredCalls });
-    } else if (msg.role === "tool") {
+      messages.push({ role: normalizedRole, content: msg.content, tool_calls: structuredCalls });
+    } else if (normalizedRole === "tool") {
       const toolCallId = typeof msg.metadata?.toolCallId === "string" ? msg.metadata.toolCallId : "compatibility-call";
       messages.push({ role: "tool", content: msg.content, tool_call_id: toolCallId });
     }
