@@ -1,5 +1,12 @@
 {
   "crons": [
-    { "path": "/api/cron/contact-email", "schedule": "0 7 * * *" }
+    {
+      "path": "/api/cron/contact-email",
+      "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/cron/media-cleanup",
+      "schedule": "0 3 * * *"
+    }
   ]
 }

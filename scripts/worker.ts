@@ -4,6 +4,7 @@ import { pool } from "../src/server/db";
 import { env } from "../src/server/env";
 import { N8NAutomationClient, setN8NClient } from "../src/server/automation/contracts";
 import { reconcileStaleAutomationExecutions } from "../src/server/automation/executions";
+import { cleanupR2AbandonedAndStaleAssets } from "../src/server/media/cloudflare-stream";
 
 /**
  * Phase 9 outbox worker — a separate process from the Next.js web server.
@@ -42,6 +43,7 @@ async function main() {
   let shuttingDown = false;
   let inFlight = false;
   let nextWatchdogAt = 0;
+  let nextR2CleanupAt = 0;
 
   const onSignal = () => {
     shuttingDown = true;
@@ -76,6 +78,20 @@ async function main() {
           console.warn(`[automation-watchdog] reconciled=${reconciled.length} retryable=${retryable} operator=${operator}`);
         }
         nextWatchdogAt = cycleStartedAt + env.AUTOMATION_WATCHDOG_INTERVAL_MS;
+      }
+      if (env.STORAGE_PROVIDER === "s3-compatible" && cycleStartedAt >= nextR2CleanupAt) {
+        try {
+          const cleanup = await cleanupR2AbandonedAndStaleAssets({ now: new Date(cycleStartedAt) });
+          if (cleanup.claimedCount > 0 || cleanup.failedCount > 0) {
+            console.log(
+              `[r2-cleanup-watchdog] claimed=${cleanup.claimedCount} expired=${cleanup.expiredCount} deleted=${cleanup.deletedObjectCount} cleaned=${cleanup.cleanedCount} retry=${cleanup.retryScheduledCount} failed=${cleanup.failedCount}`,
+            );
+          }
+        } catch (err) {
+          const code = err instanceof Error ? err.name : "R2_CLEANUP_FAILED";
+          console.warn(`[r2-cleanup-watchdog] error=${code}`);
+        }
+        nextR2CleanupAt = cycleStartedAt + env.R2_CLEANUP_WATCHDOG_INTERVAL_MS;
       }
     } catch (error) {
       // The cycle is built to swallow per-event failures; anything reaching

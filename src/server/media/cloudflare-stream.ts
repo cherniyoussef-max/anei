@@ -1,6 +1,6 @@
 import "server-only";
 import crypto from "node:crypto";
-import { and, desc, eq, isNull, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, ne, or } from "drizzle-orm";
 import { db } from "@/server/db";
 import { lessons, videoAssets, type VideoAssetRow } from "@/server/db/schema";
 import { env, cloudflareStreamConfigured } from "@/server/env";
@@ -11,6 +11,7 @@ import {
   getPrivateObjectRange,
   headPrivateObjectMetadata,
   listPrivateObjectKeysByPrefix,
+  listPrivateObjectKeysByPrefixBounded,
   signedMediaUrl,
   signedPutUploadUrl,
   StorageTimeoutError,
@@ -220,11 +221,21 @@ export async function createDirectUploadSession(
   };
 }
 
+export const R2_UPLOAD_EXPIRY_MS = env.R2_UPLOAD_EXPIRY_MS;
+export const R2_LATE_COMMIT_GRACE_MS = env.R2_LATE_COMMIT_GRACE_MS;
+export const R2_LATE_RESWEEP_DELAY_MS = 5 * 60 * 1000;
+export const R2_CLEANUP_LEASE_MS = 5 * 60 * 1000;
+export const R2_CLEANUP_DEFAULT_BATCH_SIZE = env.R2_CLEANUP_BATCH_SIZE;
+export const R2_CLEANUP_MAX_LIST_PAGES_PER_ASSET = 2;
+export const R2_CLEANUP_MAX_KEYS_PER_PAGE = 100;
+export const R2_CLEANUP_MAX_DELETES_PER_ASSET = 50;
+
 export type R2CompletionStorageOps = {
   headPrivateObjectMetadata: typeof headPrivateObjectMetadata;
   getPrivateObjectRange: typeof getPrivateObjectRange;
   copyPrivateObject: typeof copyPrivateObject;
   listPrivateObjectKeysByPrefix: typeof listPrivateObjectKeysByPrefix;
+  listPrivateObjectKeysByPrefixBounded: typeof listPrivateObjectKeysByPrefixBounded;
   deletePrivateObject: typeof deletePrivateObject;
   signedMediaUrl: typeof signedMediaUrl;
 };
@@ -234,9 +245,25 @@ const defaultR2CompletionStorageOps: R2CompletionStorageOps = {
   getPrivateObjectRange,
   copyPrivateObject,
   listPrivateObjectKeysByPrefix,
+  listPrivateObjectKeysByPrefixBounded,
   deletePrivateObject,
   signedMediaUrl,
 };
+
+function resolveR2StorageOps(overrides?: Partial<R2CompletionStorageOps>): R2CompletionStorageOps {
+  const merged: R2CompletionStorageOps = {
+    ...defaultR2CompletionStorageOps,
+    ...overrides,
+  };
+  if (overrides?.listPrivateObjectKeysByPrefix && !overrides.listPrivateObjectKeysByPrefixBounded) {
+    const customList = overrides.listPrivateObjectKeysByPrefix;
+    merged.listPrivateObjectKeysByPrefixBounded = async (prefix) => ({
+      keys: await customList(prefix),
+      truncated: false,
+    });
+  }
+  return merged;
+}
 
 function isPreconditionFailedError(err: unknown): boolean {
   const status = (err as { $metadata?: { httpStatusCode?: number }; name?: string; Code?: string })?.$metadata
@@ -244,6 +271,16 @@ function isPreconditionFailedError(err: unknown): boolean {
   const name = (err as { name?: string })?.name;
   const code = (err as { Code?: string })?.Code;
   return status === 412 || name === "PreconditionFailed" || code === "PreconditionFailed";
+}
+
+function sanitizeCleanupError(err: unknown): string {
+  if (err instanceof StorageTimeoutError) {
+    return `STORAGE_TIMEOUT:${err.operation}`;
+  }
+  const code = (err as { Code?: string; name?: string })?.Code ?? (err as { name?: string })?.name;
+  const raw = code || (err instanceof Error ? err.message : String(err));
+  const cleaned = raw.replace(/https?:\/\/\S+/gi, "[url]").replace(/\s+/g, " ").trim();
+  return cleaned.slice(0, 120) || "CLEANUP_FAILED";
 }
 
 function derivePublishPrefix(stagingKey: string, cloudflareUid: string): string {
@@ -295,73 +332,374 @@ async function verifyFinalObjectMetadataAndDuration(
 async function cleanupStaleAssetPublishObjects(input: {
   assetId: string;
   storage: R2CompletionStorageOps;
-  winningObjectKey: string;
+  winningObjectKey: string | null;
   stagingCleanupKey: string | null;
   publishPrefix: string | null;
-}): Promise<{ deletedKeys: string[] }> {
+  extraKeys?: string[];
+  maxListPages?: number;
+  maxKeysPerPage?: number;
+  maxDeletes?: number;
+}): Promise<{
+  deletedKeys: string[];
+  failedCount: number;
+  lastError: string | null;
+  truncated: boolean;
+}> {
+  const maxListPages = Math.min(20, Math.max(1, Math.trunc(input.maxListPages ?? R2_CLEANUP_MAX_LIST_PAGES_PER_ASSET)));
+  const maxKeysPerPage = Math.min(1000, Math.max(1, Math.trunc(input.maxKeysPerPage ?? R2_CLEANUP_MAX_KEYS_PER_PAGE)));
+  const maxDeletes = Math.min(200, Math.max(1, Math.trunc(input.maxDeletes ?? R2_CLEANUP_MAX_DELETES_PER_ASSET)));
+
   const targets = new Set<string>();
-  if (input.stagingCleanupKey && input.stagingCleanupKey !== input.winningObjectKey) {
-    targets.add(input.stagingCleanupKey);
+  const addTarget = (key: string | null | undefined) => {
+    if (!key) return;
+    if (input.winningObjectKey && key === input.winningObjectKey) return;
+    targets.add(key);
+  };
+
+  addTarget(input.stagingCleanupKey);
+  for (const key of input.extraKeys ?? []) {
+    addTarget(key);
   }
+
+  let listError: string | null = null;
+  let listTruncated = false;
   if (input.publishPrefix) {
-    const siblings = await input.storage
-      .listPrivateObjectKeysByPrefix(input.publishPrefix)
-      .catch((err) => {
-        logger.warn("r2_stale_prefix_list.failed", {
-          assetId: input.assetId,
-          prefix: input.publishPrefix,
-          error: String(err),
-        });
-        return [] as string[];
+    try {
+      const listed = await input.storage.listPrivateObjectKeysByPrefixBounded(input.publishPrefix, {
+        maxPages: maxListPages,
+        maxKeysPerPage,
       });
-    for (const key of siblings) {
-      if (key !== input.winningObjectKey) {
-        targets.add(key);
+      listTruncated = listed.truncated;
+      for (const key of listed.keys) {
+        addTarget(key);
       }
+    } catch (err) {
+      listError = sanitizeCleanupError(err);
+      logger.warn("r2_stale_prefix_list.failed", {
+        assetId: input.assetId,
+        prefix: input.publishPrefix,
+        error: listError,
+      });
     }
   }
 
+  const allTargets = Array.from(targets);
+  const deleteTruncated = allTargets.length > maxDeletes;
+  const boundedTargets = allTargets.slice(0, maxDeletes);
+
   const deletedKeys: string[] = [];
-  for (const key of targets) {
+  let failedCount = 0;
+  let lastDeleteError: string | null = null;
+  for (const key of boundedTargets) {
     try {
       await input.storage.deletePrivateObject(key);
       deletedKeys.push(key);
     } catch (err) {
-      logger.warn("r2_staging_cleanup.failed", { assetId: input.assetId, key, error: String(err) });
+      failedCount += 1;
+      lastDeleteError = sanitizeCleanupError(err);
+      logger.warn("r2_staging_cleanup.failed", {
+        assetId: input.assetId,
+        key,
+        error: lastDeleteError,
+      });
     }
   }
-  return { deletedKeys };
+
+  return {
+    deletedKeys,
+    failedCount: failedCount + (listError ? 1 : 0),
+    lastError: listError ?? lastDeleteError,
+    truncated: listTruncated || deleteTruncated,
+  };
+}
+
+export interface CleanupR2AssetsOptions {
+  now?: Date;
+  expiryMs?: number;
+  lateCommitGraceMs?: number;
+  lateResweepDelayMs?: number;
+  batchSize?: number;
+  maxListPagesPerAsset?: number;
+  maxKeysPerPage?: number;
+  maxDeletesPerAsset?: number;
+  storageOps?: Partial<R2CompletionStorageOps>;
+}
+
+export interface CleanupR2AssetsResult {
+  claimedCount: number;
+  expiredCount: number;
+  readyProcessedCount: number;
+  errorProcessedCount: number;
+  deletedObjectCount: number;
+  deletedKeys: string[];
+  cleanedCount: number;
+  retryScheduledCount: number;
+  failedCount: number;
+  truncatedAssetIds: string[];
 }
 
 /**
- * Sweeps any orphaned publish-attempt or staging objects left behind by
- * timed-out remote CopyObject commits after a READY asset has committed its
- * winning immutable object key in PostgreSQL.
+ * Bounded lifecycle sweep for Cloudflare R2 video assets:
+ * 1. Claims a bounded batch using PostgreSQL `FOR UPDATE SKIP LOCKED` so active
+ *    uploads/completions holding row locks are never interrupted.
+ * 2. Expires abandoned `UPLOADING` assets older than `expiryMs` to `'ERROR'`
+ *    (so late completion attempts fail with `UPLOAD_EXPIRED` / HTTP 410).
+ * 3. Sweeps staging + orphaned keys outside DB transactions, preserving each
+ *    `READY` asset's database-committed winning `playbackHlsUrl`.
+ * 4. Re-checks during the late-commit grace window (`lateCommitGraceMs`) and
+ *    records bounded failures/truncation for backoff retry before marking `'CLEANED'`.
+ */
+export async function cleanupR2AbandonedAndStaleAssets(
+  options: CleanupR2AssetsOptions = {},
+): Promise<CleanupR2AssetsResult> {
+  const storage = resolveR2StorageOps(options.storageOps);
+  const now = options.now ?? new Date();
+  const expiryMs = Math.min(7 * 86_400_000, Math.max(60_000, Math.trunc(options.expiryMs ?? env.R2_UPLOAD_EXPIRY_MS)));
+  const lateCommitGraceMs = Math.min(
+    86_400_000,
+    Math.max(0, Math.trunc(options.lateCommitGraceMs ?? env.R2_LATE_COMMIT_GRACE_MS)),
+  );
+  const lateResweepDelayMs = Math.min(
+    3_600_000,
+    Math.max(5_000, Math.trunc(options.lateResweepDelayMs ?? R2_LATE_RESWEEP_DELAY_MS)),
+  );
+  const batchSize = Math.min(50, Math.max(1, Math.trunc(options.batchSize ?? env.R2_CLEANUP_BATCH_SIZE)));
+  const maxListPagesPerAsset = Math.min(
+    20,
+    Math.max(1, Math.trunc(options.maxListPagesPerAsset ?? R2_CLEANUP_MAX_LIST_PAGES_PER_ASSET)),
+  );
+  const maxKeysPerPage = Math.min(
+    1000,
+    Math.max(1, Math.trunc(options.maxKeysPerPage ?? R2_CLEANUP_MAX_KEYS_PER_PAGE)),
+  );
+  const maxDeletesPerAsset = Math.min(
+    200,
+    Math.max(1, Math.trunc(options.maxDeletesPerAsset ?? R2_CLEANUP_MAX_DELETES_PER_ASSET)),
+  );
+
+  const staleBefore = new Date(now.getTime() - expiryMs);
+  const leaseUntil = new Date(now.getTime() + R2_CLEANUP_LEASE_MS);
+
+  const claimed = await db.transaction(async (tx) => {
+    const candidates = await tx
+      .select({
+        id: videoAssets.id,
+        cloudflareUid: videoAssets.cloudflareUid,
+        status: videoAssets.status,
+        playbackHlsUrl: videoAssets.playbackHlsUrl,
+        storageCleanupAttempts: videoAssets.storageCleanupAttempts,
+        storageCleanedAt: videoAssets.storageCleanedAt,
+        updatedAt: videoAssets.updatedAt,
+      })
+      .from(videoAssets)
+      .where(
+        and(
+          eq(videoAssets.provider, "CLOUDFLARE_R2"),
+          isNotNull(videoAssets.playbackHlsUrl),
+          or(
+            and(eq(videoAssets.status, "UPLOADING"), lt(videoAssets.updatedAt, staleBefore)),
+            and(
+              inArray(videoAssets.status, ["READY", "ERROR"]),
+              or(
+                eq(videoAssets.storageCleanupStatus, "PENDING"),
+                and(
+                  eq(videoAssets.storageCleanupStatus, "RETRY"),
+                  or(
+                    isNull(videoAssets.storageCleanupNextRetryAt),
+                    lte(videoAssets.storageCleanupNextRetryAt, now),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      )
+      .orderBy(asc(videoAssets.updatedAt), asc(videoAssets.id))
+      .limit(batchSize)
+      .for("update", { skipLocked: true });
+
+    const claimedItems: Array<{
+      id: string;
+      cloudflareUid: string;
+      status: "READY" | "ERROR";
+      wasExpired: boolean;
+      playbackHlsUrl: string;
+      storageCleanupAttempts: number;
+      storageCleanedAt: Date | null;
+      referenceTime: Date;
+    }> = [];
+
+    for (const row of candidates) {
+      if (!row.playbackHlsUrl) continue;
+      if (row.status === "UPLOADING") {
+        await tx
+          .update(videoAssets)
+          .set({
+            status: "ERROR",
+            encodingProgressPercent: 0,
+            storageCleanupStatus: "RETRY",
+            storageCleanupNextRetryAt: leaseUntil,
+            updatedAt: now,
+          })
+          .where(eq(videoAssets.id, row.id));
+        claimedItems.push({
+          id: row.id,
+          cloudflareUid: row.cloudflareUid,
+          status: "ERROR",
+          wasExpired: true,
+          playbackHlsUrl: row.playbackHlsUrl,
+          storageCleanupAttempts: row.storageCleanupAttempts,
+          storageCleanedAt: row.storageCleanedAt,
+          referenceTime: now,
+        });
+      } else if (row.status === "READY" || row.status === "ERROR") {
+        await tx
+          .update(videoAssets)
+          .set({
+            storageCleanupNextRetryAt: leaseUntil,
+          })
+          .where(eq(videoAssets.id, row.id));
+        claimedItems.push({
+          id: row.id,
+          cloudflareUid: row.cloudflareUid,
+          status: row.status,
+          wasExpired: false,
+          playbackHlsUrl: row.playbackHlsUrl,
+          storageCleanupAttempts: row.storageCleanupAttempts,
+          storageCleanedAt: row.storageCleanedAt,
+          referenceTime: row.updatedAt,
+        });
+      }
+    }
+
+    return claimedItems;
+  });
+
+  const result: CleanupR2AssetsResult = {
+    claimedCount: claimed.length,
+    expiredCount: claimed.filter((item) => item.wasExpired).length,
+    readyProcessedCount: claimed.filter((item) => item.status === "READY").length,
+    errorProcessedCount: claimed.filter((item) => item.status === "ERROR").length,
+    deletedObjectCount: 0,
+    deletedKeys: [],
+    cleanedCount: 0,
+    retryScheduledCount: 0,
+    failedCount: 0,
+    truncatedAssetIds: [],
+  };
+
+  for (const item of claimed) {
+    const cleanup = resolvePublishCleanupContext(item.playbackHlsUrl, item.cloudflareUid);
+    const winningObjectKey = item.status === "READY" ? item.playbackHlsUrl : null;
+    const sweep = await cleanupStaleAssetPublishObjects({
+      assetId: item.id,
+      storage,
+      winningObjectKey,
+      stagingCleanupKey: cleanup.stagingCleanupKey,
+      publishPrefix: cleanup.publishPrefix,
+      extraKeys: winningObjectKey === null ? [item.playbackHlsUrl] : undefined,
+      maxListPages: maxListPagesPerAsset,
+      maxKeysPerPage,
+      maxDeletes: maxDeletesPerAsset,
+    });
+
+    result.deletedObjectCount += sweep.deletedKeys.length;
+    result.deletedKeys.push(...sweep.deletedKeys);
+    if (sweep.truncated) {
+      result.truncatedAssetIds.push(item.id);
+    }
+
+    if (sweep.failedCount > 0) {
+      const nextAttempts = item.storageCleanupAttempts + 1;
+      const backoffMs = Math.min(60 * 60 * 1000, 60_000 * 2 ** Math.min(nextAttempts - 1, 6));
+      await db
+        .update(videoAssets)
+        .set({
+          storageCleanupStatus: "RETRY",
+          storageCleanupAttempts: nextAttempts,
+          storageCleanupLastError: sweep.lastError ?? "CLEANUP_FAILED",
+          storageCleanupNextRetryAt: new Date(now.getTime() + backoffMs),
+          ...(sweep.deletedKeys.length > 0 ? { storageCleanedAt: now } : {}),
+        })
+        .where(and(eq(videoAssets.id, item.id), eq(videoAssets.status, item.status)));
+      result.failedCount += 1;
+      result.retryScheduledCount += 1;
+      continue;
+    }
+
+    if (sweep.truncated) {
+      await db
+        .update(videoAssets)
+        .set({
+          storageCleanupStatus: "RETRY",
+          storageCleanupLastError: null,
+          storageCleanupNextRetryAt: now,
+          ...(sweep.deletedKeys.length > 0 ? { storageCleanedAt: now } : {}),
+        })
+        .where(and(eq(videoAssets.id, item.id), eq(videoAssets.status, item.status)));
+      result.retryScheduledCount += 1;
+      continue;
+    }
+
+    const ageMs = Math.max(0, now.getTime() - item.referenceTime.getTime());
+    if (ageMs < lateCommitGraceMs) {
+      await db
+        .update(videoAssets)
+        .set({
+          storageCleanupStatus: "RETRY",
+          storageCleanupLastError: null,
+          storageCleanupNextRetryAt: new Date(now.getTime() + lateResweepDelayMs),
+          ...(sweep.deletedKeys.length > 0 ? { storageCleanedAt: now } : {}),
+        })
+        .where(and(eq(videoAssets.id, item.id), eq(videoAssets.status, item.status)));
+      result.retryScheduledCount += 1;
+      continue;
+    }
+
+    await db
+      .update(videoAssets)
+      .set({
+        storageCleanupStatus: "CLEANED",
+        storageCleanupLastError: null,
+        storageCleanupNextRetryAt: null,
+        storageCleanedAt: now,
+      })
+      .where(and(eq(videoAssets.id, item.id), eq(videoAssets.status, item.status)));
+    result.cleanedCount += 1;
+  }
+
+  return result;
+}
+
+/**
+ * Sweeps orphaned publish-attempt or staging objects for a single READY or ERROR
+ * asset (for targeted cleanup calls and regression verification). Never modifies
+ * or deletes an active UPLOADING/PROCESSING asset or a READY winning key.
  */
 export async function sweepStaleR2PublishObjects(input: {
   assetId: string;
   storageOps?: Partial<R2CompletionStorageOps>;
 }): Promise<{ deletedKeys: string[] }> {
-  const storage: R2CompletionStorageOps = {
-    ...defaultR2CompletionStorageOps,
-    ...input.storageOps,
-  };
+  const storage = resolveR2StorageOps(input.storageOps);
   const [asset] = await db
     .select()
     .from(videoAssets)
     .where(and(eq(videoAssets.id, input.assetId), eq(videoAssets.provider, "CLOUDFLARE_R2")))
     .limit(1);
-  if (!asset || asset.status !== "READY" || !asset.playbackHlsUrl) {
+  if (!asset || !asset.playbackHlsUrl || (asset.status !== "READY" && asset.status !== "ERROR")) {
     return { deletedKeys: [] };
   }
+  const winningObjectKey = asset.status === "READY" ? asset.playbackHlsUrl : null;
   const cleanup = resolvePublishCleanupContext(asset.playbackHlsUrl, asset.cloudflareUid);
-  return cleanupStaleAssetPublishObjects({
+  const sweep = await cleanupStaleAssetPublishObjects({
     assetId: asset.id,
     storage,
-    winningObjectKey: asset.playbackHlsUrl,
+    winningObjectKey,
     stagingCleanupKey: cleanup.stagingCleanupKey,
     publishPrefix: cleanup.publishPrefix,
+    extraKeys: winningObjectKey === null ? [asset.playbackHlsUrl] : undefined,
   });
+  return { deletedKeys: sweep.deletedKeys };
 }
 
 /**
@@ -377,10 +715,7 @@ export async function completeR2VideoUpload(input: {
   durationSeconds?: number;
   storageOps?: Partial<R2CompletionStorageOps>;
 }) {
-  const storage: R2CompletionStorageOps = {
-    ...defaultR2CompletionStorageOps,
-    ...input.storageOps,
-  };
+  const storage = resolveR2StorageOps(input.storageOps);
 
   let attemptedFinalKey: string | null = null;
   let txResult: {
@@ -405,6 +740,13 @@ export async function completeR2VideoUpload(input: {
       }
       if (locked.uploadedByAdminId && input.adminId && locked.uploadedByAdminId !== input.adminId) {
         throw new MediaProviderError("FORBIDDEN");
+      }
+
+      if (locked.status === "ERROR") {
+        throw new MediaProviderError("UPLOAD_EXPIRED");
+      }
+      if (locked.status === "PROCESSING") {
+        throw new MediaProviderError("VIDEO_PROCESSING");
       }
 
       if (locked.status === "READY") {
@@ -463,6 +805,7 @@ export async function completeR2VideoUpload(input: {
         locked.fileSizeBytes,
       );
 
+      const completedAt = new Date();
       await tx
         .update(videoAssets)
         .set({
@@ -471,14 +814,19 @@ export async function completeR2VideoUpload(input: {
           durationSeconds: verified.durationSeconds,
           fileSizeBytes: verified.contentLength,
           playbackHlsUrl: finalKey,
-          updatedAt: new Date(),
+          storageCleanupStatus: "RETRY",
+          storageCleanupAttempts: 0,
+          storageCleanupLastError: null,
+          storageCleanupNextRetryAt: new Date(completedAt.getTime() + R2_LATE_RESWEEP_DELAY_MS),
+          storageCleanedAt: null,
+          updatedAt: completedAt,
         })
         .where(eq(videoAssets.id, locked.id));
 
       if (locked.lessonId) {
         await tx
           .update(videoAssets)
-          .set({ lessonId: null, updatedAt: new Date() })
+          .set({ lessonId: null, updatedAt: completedAt })
           .where(and(eq(videoAssets.lessonId, locked.lessonId), ne(videoAssets.id, locked.id)));
 
         await tx
@@ -511,13 +859,37 @@ export async function completeR2VideoUpload(input: {
     throw err;
   }
 
-  await cleanupStaleAssetPublishObjects({
+  const immediateSweep = await cleanupStaleAssetPublishObjects({
     assetId: input.assetId,
     storage,
     winningObjectKey: txResult.objectKey,
     stagingCleanupKey: txResult.stagingCleanupKey,
     publishPrefix: txResult.publishPrefix,
   });
+
+  if (!txResult.idempotentReplay) {
+    if (immediateSweep.failedCount > 0 || immediateSweep.truncated) {
+      await db
+        .update(videoAssets)
+        .set({
+          storageCleanupStatus: "RETRY",
+          storageCleanupAttempts: immediateSweep.failedCount > 0 ? 1 : 0,
+          storageCleanupLastError: immediateSweep.lastError,
+          storageCleanupNextRetryAt: new Date(Date.now() + 60_000),
+          ...(immediateSweep.deletedKeys.length > 0 ? { storageCleanedAt: new Date() } : {}),
+        })
+        .where(and(eq(videoAssets.id, input.assetId), eq(videoAssets.status, "READY")))
+        .catch(() => undefined);
+    } else if (immediateSweep.deletedKeys.length > 0) {
+      await db
+        .update(videoAssets)
+        .set({
+          storageCleanedAt: new Date(),
+        })
+        .where(and(eq(videoAssets.id, input.assetId), eq(videoAssets.status, "READY")))
+        .catch(() => undefined);
+    }
+  }
 
   const previewUrl = await storage.signedMediaUrl(txResult.objectKey).catch(() => null);
   return {

@@ -469,6 +469,11 @@ export const videoAssets = pgTable(
     thumbnailUrl: text("thumbnail_url"),
     requireSignedUrls: boolean("require_signed_urls").notNull().default(true),
     uploadedByAdminId: text("uploaded_by_admin_id").references(() => user.id, { onDelete: "set null" }),
+    storageCleanupStatus: text("storage_cleanup_status").notNull().default("PENDING"),
+    storageCleanupAttempts: integer("storage_cleanup_attempts").notNull().default(0),
+    storageCleanupLastError: text("storage_cleanup_last_error"),
+    storageCleanupNextRetryAt: timestamp("storage_cleanup_next_retry_at", { withTimezone: true }),
+    storageCleanedAt: timestamp("storage_cleaned_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
   },
@@ -478,8 +483,19 @@ export const videoAssets = pgTable(
     index("video_assets_course_idx").on(table.courseId),
     index("video_assets_status_idx").on(table.status),
     index("video_assets_created_at_idx").on(table.createdAt),
+    index("video_assets_r2_cleanup_idx").on(
+      table.provider,
+      table.status,
+      table.storageCleanupStatus,
+      table.storageCleanupNextRetryAt,
+      table.updatedAt,
+    ),
     check("video_assets_provider_check", sql`${table.provider} in ('CLOUDFLARE_STREAM','CLOUDFLARE_R2','LOCAL_DEV')`),
     check("video_assets_status_check", sql`${table.status} in ('UPLOADING','PROCESSING','READY','ERROR')`),
+    check(
+      "video_assets_storage_cleanup_status_check",
+      sql`${table.storageCleanupStatus} in ('PENDING','RETRY','CLEANED')`,
+    ),
   ],
 );
 

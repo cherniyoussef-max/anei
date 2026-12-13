@@ -405,22 +405,28 @@ export async function copyPrivateObject(
   await withStorageTimeout("COPY", copyTimeoutMs, (abortSignal, s3) => s3.send(cmd, { abortSignal }));
 }
 
-/** Lists private object keys under a validated prefix for stale-attempt cleanup sweeps. */
-export async function listPrivateObjectKeysByPrefix(prefix: string): Promise<string[]> {
+/** Lists private object keys under a validated prefix with bounded pagination. */
+export async function listPrivateObjectKeysByPrefixBounded(
+  prefix: string,
+  options?: { maxPages?: number; maxKeysPerPage?: number },
+): Promise<{ keys: string[]; truncated: boolean }> {
   const normalizedPrefix = prefix.replace(/\/+$/, "");
   assertPrivateObjectKey(normalizedPrefix);
   const { requestTimeoutMs } = getStorageTimeouts();
+  const maxPages = Math.min(20, Math.max(1, Math.trunc(options?.maxPages ?? 2)));
+  const maxKeysPerPage = Math.min(1000, Math.max(1, Math.trunc(options?.maxKeysPerPage ?? 100)));
   const keys: string[] = [];
   let continuationToken: string | undefined;
+  let truncated = false;
 
-  for (let page = 0; page < 10; page += 1) {
+  for (let page = 0; page < maxPages; page += 1) {
     const res = await withStorageTimeout("LIST", requestTimeoutMs, (abortSignal, s3) =>
       s3.send(
         new ListObjectsV2Command({
           Bucket: env.STORAGE_BUCKET!,
           Prefix: `${normalizedPrefix}/`,
           ContinuationToken: continuationToken,
-          MaxKeys: 1000,
+          MaxKeys: maxKeysPerPage,
         }),
         { abortSignal },
       ),
@@ -428,11 +434,30 @@ export async function listPrivateObjectKeysByPrefix(prefix: string): Promise<str
     for (const item of res.Contents ?? []) {
       if (item.Key) keys.push(item.Key);
     }
-    if (!res.IsTruncated || !res.NextContinuationToken) break;
+    if (!res.IsTruncated) {
+      truncated = false;
+      break;
+    }
+    if (!res.NextContinuationToken) {
+      truncated = true;
+      break;
+    }
     continuationToken = res.NextContinuationToken;
+    if (page === maxPages - 1) {
+      truncated = true;
+    }
   }
 
-  return keys;
+  return { keys, truncated };
+}
+
+/** Lists private object keys under a validated prefix for stale-attempt cleanup sweeps. */
+export async function listPrivateObjectKeysByPrefix(prefix: string): Promise<string[]> {
+  const result = await listPrivateObjectKeysByPrefixBounded(prefix, {
+    maxPages: 10,
+    maxKeysPerPage: 1000,
+  });
+  return result.keys;
 }
 
 /** Deletes a staged or superseded object key from the private bucket, ignoring already-absent keys. */
