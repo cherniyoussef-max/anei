@@ -85,6 +85,13 @@ function startS3CompatibleStub() {
           res.end("<Error><Code>NoSuchKey</Code></Error>");
           return;
         }
+        const sourceEtag = `"${crypto.createHash("md5").update(sourceObj.body).digest("hex")}"`;
+        const ifMatch = req.headers["x-amz-copy-source-if-match"];
+        if (typeof ifMatch === "string" && ifMatch !== sourceEtag) {
+          res.writeHead(412, { "Content-Type": "application/xml" });
+          res.end("<Error><Code>PreconditionFailed</Code></Error>");
+          return;
+        }
         const copied = Buffer.from(sourceObj.body);
         objects.set(key, { body: copied, contentType: sourceObj.contentType });
         const etag = `"${crypto.createHash("md5").update(copied).digest("hex")}"`;
@@ -117,9 +124,11 @@ function startS3CompatibleStub() {
     }
 
     if (req.method === "HEAD") {
+      const etag = `"${crypto.createHash("md5").update(stored.body).digest("hex")}"`;
       res.writeHead(200, {
         "Content-Length": String(stored.body.length),
         "Content-Type": stored.contentType,
+        ETag: etag,
         "Accept-Ranges": "bytes",
       });
       res.end();
@@ -202,7 +211,7 @@ test(
         findReadyVideoAssetInTx,
         linkLessonVideoAssetInTx,
       } = await import("@/server/media/cloudflare-stream");
-      const { headPrivateObjectMetadata } = await import("@/server/storage");
+      const { copyPrivateObject, headPrivateObjectMetadata } = await import("@/server/storage");
       const { getPublishedCourse } = await import("@/server/queries/catalog");
       const { getLearningCourse, getLessonForPlayback } = await import("@/server/queries/account");
       const { updateLessonProgress } = await import("@/server/services/progress");
@@ -267,13 +276,28 @@ test(
         /R2_OBJECT_NOT_FOUND/,
       );
 
-      // 3. Interrupted upload B: partial bytes -> UPLOAD_SIZE_MISMATCH, remains UPLOADING
-      const partialPut = await fetch(session1.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": "video/mp4" },
-        body: new Uint8Array(mp4_42s.subarray(0, 64)),
+      // 3. Interrupted upload B: wrong-sized PUT is rejected by signed Content-Length on S3/MinIO,
+      //    and a truncated object in staging triggers UPLOAD_SIZE_MISMATCH and remains UPLOADING
+      const { S3Client, PutObjectCommand } = await import("@aws-sdk/client-s3");
+      const s3Direct = new S3Client({
+        region: "us-east-1",
+        endpoint: s3Endpoint,
+        forcePathStyle: true,
+        requestChecksumCalculation: "WHEN_REQUIRED",
+        responseChecksumValidation: "WHEN_REQUIRED",
+        credentials: {
+          accessKeyId: process.env.STORAGE_ACCESS_KEY_ID!,
+          secretAccessKey: process.env.STORAGE_SECRET_ACCESS_KEY!,
+        },
       });
-      assert.equal(partialPut.ok, true);
+      await s3Direct.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: session1.objectKey!,
+          Body: new Uint8Array(mp4_42s.subarray(0, 64)),
+          ContentType: "video/mp4",
+        }),
+      );
       await assert.rejects(
         () => completeR2VideoUpload({ assetId: session1.assetId, adminId: adminAId, durationSeconds: 1 }),
         /UPLOAD_SIZE_MISMATCH/,
@@ -481,6 +505,340 @@ test(
         completed: true,
       });
       assert.equal(doneAfterReplace.lessonCompleted, true);
+
+      // 12. Concurrent completion race regression: delayed copy barrier + competing same-length
+      //     valid staged videos (19s vs 7s vs 31s) + still-valid presigned PUT replay.
+      const mp4_19s = makeSyntheticMp4(19, { markerByte: 0x55, middleGapLayout: true });
+      const mp4_7s = makeSyntheticMp4(7, { markerByte: 0x66, middleGapLayout: true });
+      const mp4_31s = makeSyntheticMp4(31, { markerByte: 0x99, middleGapLayout: true });
+      assert.equal(mp4_7s.length, mp4_19s.length);
+      assert.equal(mp4_31s.length, mp4_19s.length);
+
+      const concurrentSession = await createDirectUploadSession({
+        filename: "concurrent-19s.mp4",
+        fileSizeBytes: mp4_19s.length,
+        mimeType: "video/mp4",
+        durationSeconds: 3, // forged claim must be ignored
+        courseId,
+        lessonId: null,
+        adminId: adminAId,
+      });
+      const concurrentFinalKey = concurrentSession.objectKey!.slice("staging/".length);
+      const putConcurrentV1 = await fetch(concurrentSession.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "video/mp4" },
+        body: new Uint8Array(mp4_19s),
+      });
+      assert.equal(putConcurrentV1.ok, true);
+
+      let notifyCopyEntered!: () => void;
+      const copyEnteredPromise = new Promise<void>((resolve) => {
+        notifyCopyEntered = resolve;
+      });
+      let releaseCopyBarrier!: () => void;
+      const copyBarrierPromise = new Promise<void>((resolve) => {
+        releaseCopyBarrier = resolve;
+      });
+
+      let c1CopyCalls = 0;
+      let c2CopyCalls = 0;
+      let c2Settled = false;
+
+      const completion1Promise = completeR2VideoUpload({
+        assetId: concurrentSession.assetId,
+        adminId: adminAId,
+        durationSeconds: 3,
+        storageOps: {
+          copyPrivateObject: async (src, dst, opts) => {
+            c1CopyCalls += 1;
+            await copyPrivateObject(src, dst, opts);
+            notifyCopyEntered();
+            await copyBarrierPromise;
+          },
+        },
+      });
+
+      await copyEnteredPromise;
+      assert.equal(c1CopyCalls, 1, "Winner completion must hold lock and enter CopyObject once");
+
+      // While completion1 holds FOR UPDATE and pauses inside CopyObject:
+      // 1) Launch competing completion2 (claiming 7s)
+      // 2) Replay still-valid presigned PUT URL with competing same-length 7s MP4 bytes
+      const completion2Promise = completeR2VideoUpload({
+        assetId: concurrentSession.assetId,
+        adminId: adminAId,
+        durationSeconds: 7,
+        storageOps: {
+          copyPrivateObject: async () => {
+            c2CopyCalls += 1;
+            throw new Error("UNEXPECTED_CONCURRENT_COPY");
+          },
+        },
+      }).finally(() => {
+        c2Settled = true;
+      });
+
+      const concurrentPutReplayV2 = await fetch(concurrentSession.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "video/mp4" },
+        body: new Uint8Array(mp4_7s),
+      });
+      assert.equal(concurrentPutReplayV2.ok, true);
+
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      assert.equal(c2Settled, false, "Concurrent completion2 must block on FOR UPDATE while completion1 publishes");
+      assert.equal(c2CopyCalls, 0, "Blocked completion2 must never call CopyObject before acquiring lock");
+
+      releaseCopyBarrier();
+      const [res1, res2] = await Promise.all([completion1Promise, completion2Promise]);
+
+      assert.equal(res1.objectKey, concurrentFinalKey);
+      assert.equal(res1.durationSeconds, 19);
+      assert.equal(res1.idempotentReplay, undefined);
+      assert.equal(res2.objectKey, concurrentFinalKey);
+      assert.equal(res2.durationSeconds, 19);
+      assert.equal(res2.idempotentReplay, true);
+      assert.equal(c2CopyCalls, 0, "Losing concurrent completion must not call CopyObject");
+
+      // Replay still-valid PUT URL again AFTER completion with a 3rd same-length video (31s) + retry
+      const postCompleteReplayV3 = await fetch(concurrentSession.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "video/mp4" },
+        body: new Uint8Array(mp4_31s),
+      });
+      assert.equal(postCompleteReplayV3.ok, true);
+      const retry3 = await completeR2VideoUpload({
+        assetId: concurrentSession.assetId,
+        adminId: adminAId,
+        durationSeconds: 31,
+        storageOps: {
+          copyPrivateObject: async () => {
+            throw new Error("LOSING_RETRY_MUST_NOT_COPY");
+          },
+        },
+      });
+      assert.equal(retry3.idempotentReplay, true);
+      assert.equal(retry3.durationSeconds, 19);
+      assert.equal((await headPrivateObjectMetadata(concurrentSession.objectKey!)).exists, false);
+
+      const concurrentDbRow = await db.query(
+        `SELECT status, duration_seconds, playback_hls_url FROM video_assets WHERE id = $1`,
+        [concurrentSession.assetId],
+      );
+      assert.equal(concurrentDbRow.rows[0].status, "READY");
+      assert.equal(concurrentDbRow.rows[0].duration_seconds, 19);
+      assert.equal(concurrentDbRow.rows[0].playback_hls_url, concurrentFinalKey);
+
+      // Attach published asset to a new lesson and confirm entitled playback serves exact original 19s bytes
+      const concurrentLessonId = crypto.randomUUID();
+      await drizzleDb.transaction(async (tx) => {
+        const matched = await findReadyVideoAssetInTx(tx, {
+          adminId: adminAId,
+          mediaProvider: "internal",
+          videoUrl: concurrentFinalKey,
+        });
+        assert.ok(matched);
+        await tx.insert(lessons).values({
+          id: concurrentLessonId,
+          courseId,
+          position: 2,
+          titleFr: "Leçon R2 Concurrente",
+          titleAr: "درس متزامن",
+          durationSeconds: matched.durationSeconds,
+          mediaProvider: "internal",
+          videoUrl: concurrentFinalKey,
+          preview: false,
+        });
+        await linkLessonVideoAssetInTx(tx, {
+          lessonId: concurrentLessonId,
+          courseId,
+          matchedAssetId: matched.id,
+          unlinkPrevious: false,
+        });
+      });
+
+      const concurrentPlayback = await getLearningCourse(entitledLearnerId, slug);
+      const concurrentLessonUrl = concurrentPlayback?.lessons.find((l) => l.id === concurrentLessonId)?.videoUrl;
+      assert.ok(concurrentLessonUrl && concurrentLessonUrl.includes("X-Amz-Signature="));
+      const concurrentPlayRes = await fetch(concurrentLessonUrl);
+      assert.equal(concurrentPlayRes.status, 200);
+      assert.deepEqual(
+        Buffer.from(await concurrentPlayRes.arrayBuffer()),
+        mp4_19s,
+        "Entitled playback must return the exact winning 19s video bytes",
+      );
+
+      // 13. Object storage CopyObject succeeds, DB transaction fails before commit,
+      //     PUT replay writes competing same-length 11s payload, and retry recovers safely.
+      const mp4_29s = makeSyntheticMp4(29, { markerByte: 0x44, middleGapLayout: true });
+      const mp4_11s = makeSyntheticMp4(11, { markerByte: 0x88, middleGapLayout: true });
+      assert.equal(mp4_11s.length, mp4_29s.length);
+
+      const txFailSession = await createDirectUploadSession({
+        filename: "tx-fail-29s.mp4",
+        fileSizeBytes: mp4_29s.length,
+        mimeType: "video/mp4",
+        durationSeconds: 1,
+        courseId,
+        lessonId: null,
+        adminId: adminAId,
+      });
+      const txFailFinalKey = txFailSession.objectKey!.slice("staging/".length);
+      assert.equal(
+        (
+          await fetch(txFailSession.uploadUrl, {
+            method: "PUT",
+            headers: { "Content-Type": "video/mp4" },
+            body: new Uint8Array(mp4_29s),
+          })
+        ).ok,
+        true,
+      );
+
+      const triggerSuffix = suffix.replace(/[^a-zA-Z0-9_]/g, "");
+      const fnName = `fail_ready_once_${triggerSuffix}`;
+      const trigName = `trg_fail_ready_${triggerSuffix}`;
+      await db.query(`
+        CREATE OR REPLACE FUNCTION ${fnName}() RETURNS trigger AS $$
+        BEGIN
+          IF NEW.id = '${txFailSession.assetId}' AND NEW.status = 'READY' THEN
+            RAISE EXCEPTION 'SIMULATED_DB_TX_FAILURE';
+          END IF;
+          RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql;
+      `);
+      await db.query(
+        `CREATE TRIGGER ${trigName} BEFORE UPDATE ON video_assets FOR EACH ROW EXECUTE FUNCTION ${fnName}()`,
+      );
+
+      try {
+        await assert.rejects(
+          () => completeR2VideoUpload({ assetId: txFailSession.assetId, adminId: adminAId }),
+          (err: unknown) => {
+            const msg = String((err as { cause?: { message?: string }; message?: string })?.cause?.message ?? err);
+            return msg.includes("SIMULATED_DB_TX_FAILURE");
+          },
+        );
+      } finally {
+        await db.query(`DROP TRIGGER IF EXISTS ${trigName} ON video_assets`);
+        await db.query(`DROP FUNCTION IF EXISTS ${fnName}()`);
+      }
+
+      // CopyObject wrote finalKey before DB rolled back -> DB remains UPLOADING, finalKey exists
+      assert.equal((await headPrivateObjectMetadata(txFailFinalKey)).exists, true);
+      assert.equal(
+        (await db.query(`SELECT status FROM video_assets WHERE id = $1`, [txFailSession.assetId])).rows[0].status,
+        "UPLOADING",
+      );
+
+      // Replay PUT with competing 11s payload before retry runs
+      assert.equal(
+        (
+          await fetch(txFailSession.uploadUrl, {
+            method: "PUT",
+            headers: { "Content-Type": "video/mp4" },
+            body: new Uint8Array(mp4_11s),
+          })
+        ).ok,
+        true,
+      );
+
+      let retryAfterFailCopyCalls = 0;
+      const recovered = await completeR2VideoUpload({
+        assetId: txFailSession.assetId,
+        adminId: adminAId,
+        durationSeconds: 11,
+        storageOps: {
+          copyPrivateObject: async () => {
+            retryAfterFailCopyCalls += 1;
+            throw new Error("RETRY_MUST_NOT_OVERWRITE_PUBLISHED_FINAL_OBJECT");
+          },
+        },
+      });
+      assert.equal(retryAfterFailCopyCalls, 0);
+      assert.equal(recovered.objectKey, txFailFinalKey);
+      assert.equal(recovered.durationSeconds, 29);
+      assert.equal((await headPrivateObjectMetadata(txFailSession.objectKey!)).exists, false);
+      const recoveredSigned = recovered.previewUrl!;
+      const recoveredPlayRes = await fetch(recoveredSigned);
+      assert.equal(recoveredPlayRes.status, 200);
+      assert.deepEqual(
+        Buffer.from(await recoveredPlayRes.arrayBuffer()),
+        mp4_29s,
+        "Retry after DB transaction rollback must preserve already-published 29s bytes",
+      );
+
+      // 14. Pre-copy TOCTOU barrier: if staging object changes via PUT replay AFTER inspection
+      //     and BEFORE CopyObject reads stagingKey, CopySourceIfMatch aborts cleanly (409)
+      //     and queued concurrent completion publishes the mutated 7s video consistently.
+      const toctouSession = await createDirectUploadSession({
+        filename: "toctou-19s.mp4",
+        fileSizeBytes: mp4_19s.length,
+        mimeType: "video/mp4",
+        durationSeconds: 19,
+        courseId,
+        lessonId: null,
+        adminId: adminAId,
+      });
+      assert.equal(
+        (
+          await fetch(toctouSession.uploadUrl, {
+            method: "PUT",
+            headers: { "Content-Type": "video/mp4" },
+            body: new Uint8Array(mp4_19s),
+          })
+        ).ok,
+        true,
+      );
+
+      let notifyBeforeCopy!: () => void;
+      const beforeCopyPromise = new Promise<void>((resolve) => {
+        notifyBeforeCopy = resolve;
+      });
+      let releaseBeforeCopy!: () => void;
+      const waitBeforeCopy = new Promise<void>((resolve) => {
+        releaseBeforeCopy = resolve;
+      });
+
+      const toctouFirstPromise = completeR2VideoUpload({
+        assetId: toctouSession.assetId,
+        adminId: adminAId,
+        storageOps: {
+          copyPrivateObject: async (src, dst, opts) => {
+            notifyBeforeCopy();
+            await waitBeforeCopy;
+            return copyPrivateObject(src, dst, opts);
+          },
+        },
+      });
+
+      await beforeCopyPromise;
+      const toctouSecondPromise = completeR2VideoUpload({
+        assetId: toctouSession.assetId,
+        adminId: adminAId,
+      });
+      assert.equal(
+        (
+          await fetch(toctouSession.uploadUrl, {
+            method: "PUT",
+            headers: { "Content-Type": "video/mp4" },
+            body: new Uint8Array(mp4_7s),
+          })
+        ).ok,
+        true,
+      );
+      releaseBeforeCopy();
+
+      await assert.rejects(() => toctouFirstPromise, /STAGING_OBJECT_MODIFIED/);
+      const toctouSecondResult = await toctouSecondPromise;
+      assert.equal(toctouSecondResult.durationSeconds, 7);
+      const toctouPlayRes = await fetch(toctouSecondResult.previewUrl!);
+      assert.deepEqual(
+        Buffer.from(await toctouPlayRes.arrayBuffer()),
+        mp4_7s,
+        "Queued winner must consistently pair duration 7s with final 7s bytes",
+      );
     } finally {
       await db.query(`DELETE FROM lesson_progress_events WHERE enrollment_id = $1`, [enrollmentId]);
       await db.query(`DELETE FROM lesson_progress WHERE enrollment_id = $1`, [enrollmentId]);

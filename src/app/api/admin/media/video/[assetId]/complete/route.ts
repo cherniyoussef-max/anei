@@ -56,7 +56,7 @@ export async function POST(
         ? 403
         : error.message === "ASSET_NOT_FOUND" || error.message === "R2_OBJECT_NOT_FOUND"
         ? 404
-        : error.message === "UPLOAD_SIZE_MISMATCH"
+        : error.message === "UPLOAD_SIZE_MISMATCH" || error.message === "STAGING_OBJECT_MODIFIED"
         ? 409
         : error.message === "INVALID_VIDEO_METADATA"
         ? 422

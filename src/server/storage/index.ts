@@ -187,11 +187,12 @@ export async function signedPutUploadUrl(input: {
   };
 }
 
-/** Reads private object existence, byte length, and content type from S3-compatible storage. */
+/** Reads private object existence, byte length, content type, and ETag from S3-compatible storage. */
 export async function headPrivateObjectMetadata(objectKey: string): Promise<{
   exists: boolean;
   contentLength: number;
   contentType?: string;
+  etag?: string;
 }> {
   assertPrivateObjectKey(objectKey);
   try {
@@ -200,6 +201,7 @@ export async function headPrivateObjectMetadata(objectKey: string): Promise<{
       exists: true,
       contentLength: typeof res.ContentLength === "number" ? res.ContentLength : 0,
       contentType: res.ContentType,
+      etag: typeof res.ETag === "string" ? res.ETag : undefined,
     };
   } catch (err: unknown) {
     const status = (err as { $metadata?: { httpStatusCode?: number }; name?: string })?.$metadata?.httpStatusCode;
@@ -248,7 +250,11 @@ export async function getPrivateObjectRange(
 }
 
 /** Copies a staged object to a server-controlled immutable final key inside the private bucket. */
-export async function copyPrivateObject(sourceKey: string, destinationKey: string): Promise<void> {
+export async function copyPrivateObject(
+  sourceKey: string,
+  destinationKey: string,
+  options?: { sourceIfMatch?: string },
+): Promise<void> {
   assertPrivateObjectKey(sourceKey);
   assertPrivateObjectKey(destinationKey);
   const encodedSource = sourceKey.split("/").map(encodeURIComponent).join("/");
@@ -257,6 +263,7 @@ export async function copyPrivateObject(sourceKey: string, destinationKey: strin
       Bucket: env.STORAGE_BUCKET!,
       CopySource: `${env.STORAGE_BUCKET!}/${encodedSource}`,
       Key: destinationKey,
+      ...(options?.sourceIfMatch ? { CopySourceIfMatch: options.sourceIfMatch } : {}),
     }),
   );
 }
