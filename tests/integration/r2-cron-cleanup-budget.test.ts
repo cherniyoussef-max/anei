@@ -220,6 +220,7 @@ test(
       R2_CLEANUP_TIME_BUDGET_MS: process.env.R2_CLEANUP_TIME_BUDGET_MS,
       R2_CLEANUP_MAX_OPS_PER_RUN: process.env.R2_CLEANUP_MAX_OPS_PER_RUN,
       R2_CLEANUP_LEASE_MS: process.env.R2_CLEANUP_LEASE_MS,
+      R2_CLEANUP_DB_RESERVE_MS: process.env.R2_CLEANUP_DB_RESERVE_MS,
       CRON_SECRET: process.env.CRON_SECRET,
     };
 
@@ -234,6 +235,7 @@ test(
     process.env.R2_CLEANUP_TIME_BUDGET_MS = "750";
     process.env.R2_CLEANUP_MAX_OPS_PER_RUN = "40";
     process.env.R2_CLEANUP_LEASE_MS = "120000";
+    process.env.R2_CLEANUP_DB_RESERVE_MS = "250";
     process.env.CRON_SECRET = "cron-budget-test-secret-123456";
 
     const db = new Client({ connectionString: dbUrl });
@@ -254,6 +256,7 @@ test(
       } = await import("@/server/media/cloudflare-stream");
       const {
         copyPrivateObject,
+        deletePrivateObject,
         headPrivateObjectMetadata,
         listPrivateObjectKeysByPrefix,
       } = await import("@/server/storage");
@@ -477,16 +480,16 @@ test(
         await copyPrivateObject(readyResult.objectKey, `${multiPrefix}pub-${crypto.randomUUID()}.mp4`);
       }
 
-      const tenDaysAgo = new Date(tReal.getTime() - 240 * 60 * 60 * 1000);
+      const fifteenDaysAgo = new Date(tReal.getTime() - 360 * 60 * 60 * 1000);
       await db.query(`UPDATE video_assets SET updated_at = $1 WHERE id = ANY($2)`, [
-        tenDaysAgo,
+        fifteenDaysAgo,
         backlogSessions.map((s) => s.assetId),
       ]);
 
       let dailyRuns = 0;
       const dailyTrace: Array<{ day: number; claimed: number; cleaned: number; retry: number; ops: number; budgetExhausted: boolean }> = [];
-      for (let day = 0; day < 8; day++) {
-        const scheduledAt = new Date(tReal.getTime() - (7 - day) * 24 * 60 * 60 * 1000);
+      for (let day = 0; day < 12; day++) {
+        const scheduledAt = new Date(tReal.getTime() - (11 - day) * 24 * 60 * 60 * 1000);
         const pass = await cleanupR2AbandonedAndStaleAssets({
           now: scheduledAt,
           batchSize: 2,
@@ -525,6 +528,187 @@ test(
       assert.equal((await listPrivateObjectKeysByPrefix(multiPrefix)).length, 0);
       for (const s of backlogSessions) {
         assert.equal((await headPrivateObjectMetadata(s.objectKey!)).exists, false);
+      }
+
+      // -----------------------------------------------------------------------
+      // 4. Stalled PostgreSQL Claim query (real PG statement_timeout via row
+      //    BEFORE UPDATE trigger calling pg_sleep):
+      //    Cron aborts cleanly within budget, releases all row locks (FOR UPDATE
+      //    NOWAIT succeeds), keeps asset UPLOADING/PENDING, and recovers when clean.
+      // -----------------------------------------------------------------------
+      const claimStallSession = await createStagedUpload("pg-claim-stall.mp4");
+      await db.query(`UPDATE video_assets SET updated_at = $1 WHERE id = $2`, [
+        eightHoursAgo,
+        claimStallSession.assetId,
+      ]);
+
+      const trigSuffix = suffix.replace(/[^a-z0-9]/gi, "");
+      const claimSleepFn = `anei_p09_claim_sleep_${trigSuffix}`;
+      const claimSleepTrig = `anei_p09_claim_sleep_trg_${trigSuffix}`;
+      await db.query(`
+        CREATE OR REPLACE FUNCTION ${claimSleepFn}() RETURNS trigger AS $$
+        BEGIN
+          IF NEW.id = '${claimStallSession.assetId}' THEN
+            PERFORM pg_sleep(5);
+          END IF;
+          RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql;
+      `);
+      await db.query(`
+        CREATE TRIGGER ${claimSleepTrig}
+        BEFORE UPDATE ON video_assets
+        FOR EACH ROW EXECUTE FUNCTION ${claimSleepFn}();
+      `);
+
+      try {
+        const claimStart = Date.now();
+        const claimStallRes = await cronCleanupGet(
+          new Request("https://anei.test/api/cron/media-cleanup", {
+            headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+          }),
+        );
+        const claimElapsed = Date.now() - claimStart;
+        assert.equal(claimStallRes.status, 200);
+        const claimStallJson = (await claimStallRes.json()) as {
+          ok: boolean;
+          claimedCount: number;
+          cleanedCount: number;
+          dbTimeoutCount: number;
+          budgetExhausted: boolean;
+        };
+        assert.equal(claimStallJson.ok, true);
+        assert.equal(claimStallJson.claimedCount, 0);
+        assert.equal(claimStallJson.cleanedCount, 0);
+        assert.equal(claimStallJson.dbTimeoutCount, 1);
+        assert.equal(claimStallJson.budgetExhausted, true);
+        assert.equal(claimElapsed < 1200, true, `Stalled PG claim must abort within budget, took ${claimElapsed}ms`);
+
+        // Confirm PostgreSQL row locks are immediately released and row remained untouched
+        await db.query("BEGIN");
+        const nowaitClaimCheck = await db.query(
+          `SELECT id, status, storage_cleanup_status FROM video_assets WHERE id = $1 FOR UPDATE NOWAIT`,
+          [claimStallSession.assetId],
+        );
+        assert.equal(nowaitClaimCheck.rows[0].status, "UPLOADING");
+        assert.equal(nowaitClaimCheck.rows[0].storage_cleanup_status, "PENDING");
+        await db.query("ROLLBACK");
+        assert.equal((await headPrivateObjectMetadata(claimStallSession.objectKey!)).exists, true);
+      } finally {
+        await db.query(`DROP TRIGGER IF EXISTS ${claimSleepTrig} ON video_assets`).catch(() => undefined);
+        await db.query(`DROP FUNCTION IF EXISTS ${claimSleepFn}()`).catch(() => undefined);
+      }
+
+      // After DB clears, cron expires + deletes the asset cleanly (then finalize past grace)
+      const claimRecovered = await cronCleanupGet(
+        new Request("https://anei.test/api/cron/media-cleanup", {
+          headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+        }),
+      );
+      assert.equal(claimRecovered.status, 200);
+      assert.equal((await headPrivateObjectMetadata(claimStallSession.objectKey!)).exists, false);
+      await db.query(
+        `UPDATE video_assets SET updated_at = $1, storage_cleanup_next_retry_at = $2 WHERE id = $3`,
+        [new Date(tReal.getTime() - 25 * 60 * 60 * 1000), new Date(tReal.getTime() - 1000), claimStallSession.assetId],
+      );
+      await cronCleanupGet(
+        new Request("https://anei.test/api/cron/media-cleanup", {
+          headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+        }),
+      );
+      assert.equal(
+        (await db.query(`SELECT storage_cleanup_status FROM video_assets WHERE id = $1`, [claimStallSession.assetId])).rows[0]
+          .storage_cleanup_status,
+        "CLEANED",
+      );
+
+      // -----------------------------------------------------------------------
+      // 5. Blocked/stalled PostgreSQL Finalization query (FOR UPDATE row lock
+      //    held by another PG session during outcome persistence):
+      //    Storage finishes within reserved budget, blocked Outcome TX times out
+      //    inside dbReserveMs without marking CLEANED, row locks are absent after
+      //    return, and Claim TX RETRY lease recovers safely once lease expires.
+      // -----------------------------------------------------------------------
+      const finalizeBlockSession = await createStagedUpload("pg-finalize-block.mp4");
+      const tenDaysAgoFinalize = new Date(tReal.getTime() - 240 * 60 * 60 * 1000);
+      const tFinalizeStart = new Date();
+      // Pre-mark expired >grace so outcome TX would attempt transition to CLEANED
+      await db.query(
+        `UPDATE video_assets SET status = 'ERROR', updated_at = $1, storage_cleanup_status = 'PENDING' WHERE id = $2`,
+        [tenDaysAgoFinalize, finalizeBlockSession.assetId],
+      );
+
+      const blockerClient = new Client({ connectionString: dbUrl });
+      await blockerClient.connect();
+      try {
+        const finalizeStartMs = Date.now();
+        const finalizeResult = await cleanupR2AbandonedAndStaleAssets({
+          now: tFinalizeStart,
+          timeBudgetMs: 750,
+          dbReserveMs: 250,
+          leaseMs: 120_000,
+          storageOps: {
+            deletePrivateObject: async (key, opts) => {
+              await deletePrivateObject(key, opts);
+              // Hold real PG row lock on this asset before outcome persistence TX runs
+              await blockerClient.query("BEGIN");
+              await blockerClient.query(`SELECT id FROM video_assets WHERE id = $1 FOR UPDATE`, [
+                finalizeBlockSession.assetId,
+              ]);
+            },
+          },
+        });
+        const finalizeElapsed = Date.now() - finalizeStartMs;
+        assert.equal(finalizeResult.claimedCount, 1);
+        assert.equal(finalizeResult.deletedObjectCount >= 1, true);
+        assert.equal(finalizeResult.cleanedCount, 0, "Failed final persistence must never report CLEANED");
+        assert.equal(finalizeResult.failedCount, 1);
+        assert.equal(finalizeResult.dbTimeoutCount, 1);
+        assert.equal(finalizeResult.budgetExhausted, true);
+        assert.equal(finalizeElapsed < 1200, true, `Blocked finalization must return within budget, took ${finalizeElapsed}ms`);
+
+        await blockerClient.query("ROLLBACK");
+
+        // Confirm no lingering locks and row preserved Claim TX RETRY lease
+        await db.query("BEGIN");
+        const nowaitFinalizeCheck = await db.query(
+          `SELECT status, storage_cleanup_status, storage_cleanup_next_retry_at
+           FROM video_assets WHERE id = $1 FOR UPDATE NOWAIT`,
+          [finalizeBlockSession.assetId],
+        );
+        await db.query("ROLLBACK");
+        assert.equal(nowaitFinalizeCheck.rows[0].status, "ERROR");
+        assert.equal(nowaitFinalizeCheck.rows[0].storage_cleanup_status, "RETRY");
+        assert.equal(
+          new Date(nowaitFinalizeCheck.rows[0].storage_cleanup_next_retry_at).getTime() > tFinalizeStart.getTime(),
+          true,
+        );
+
+        // Inside lease window -> skipped cleanly; after lease expiry -> cron marks CLEANED
+        const insideLease = await cleanupR2AbandonedAndStaleAssets({ now: tFinalizeStart });
+        assert.equal(insideLease.claimedCount, 0);
+
+        await db.query(
+          `UPDATE video_assets SET storage_cleanup_next_retry_at = $1 WHERE id = $2`,
+          [new Date(tFinalizeStart.getTime() - 1000), finalizeBlockSession.assetId],
+        );
+        const recoveredFinalizeRes = await cronCleanupGet(
+          new Request("https://anei.test/api/cron/media-cleanup", {
+            headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+          }),
+        );
+        assert.equal(recoveredFinalizeRes.status, 200);
+        const recoveredRow = (
+          await db.query(
+            `SELECT storage_cleanup_status, storage_cleanup_next_retry_at FROM video_assets WHERE id = $1`,
+            [finalizeBlockSession.assetId],
+          )
+        ).rows[0];
+        assert.equal(recoveredRow.storage_cleanup_status, "CLEANED");
+        assert.equal(recoveredRow.storage_cleanup_next_retry_at, null);
+      } finally {
+        await blockerClient.query("ROLLBACK").catch(() => undefined);
+        await blockerClient.end().catch(() => undefined);
       }
     } finally {
       await db.query(`DELETE FROM video_assets WHERE course_id = $1`, [courseId]);

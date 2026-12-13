@@ -76,6 +76,7 @@ const schema = z.object({
   R2_CLEANUP_TIME_BUDGET_MS: z.coerce.number().int().min(200).max(120_000).default(45_000),
   R2_CLEANUP_MAX_OPS_PER_RUN: z.coerce.number().int().min(1).max(200).default(40),
   R2_CLEANUP_LEASE_MS: z.coerce.number().int().min(1_000).max(1_800_000).default(120_000),
+  R2_CLEANUP_DB_RESERVE_MS: z.coerce.number().int().min(50).max(15_000).default(5_000),
   STORAGE_ACCESS_KEY_ID: optionalTrimmed,
   STORAGE_SECRET_ACCESS_KEY: optionalTrimmed,
   WHATSAPP_ACCESS_TOKEN: optionalTrimmed,

@@ -18,6 +18,7 @@ test("cron/media-cleanup: .env.example and vercel.json wire cleanup schedule and
   assert.match(envExample, /^R2_CLEANUP_TIME_BUDGET_MS=/m);
   assert.match(envExample, /^R2_CLEANUP_MAX_OPS_PER_RUN=/m);
   assert.match(envExample, /^R2_CLEANUP_LEASE_MS=/m);
+  assert.match(envExample, /^R2_CLEANUP_DB_RESERVE_MS=/m);
 
   const vercel = JSON.parse(vercelRaw) as { crons?: Array<{ path: string; schedule: string }> };
   const cleanupCron = vercel.crons?.find((item) => item.path === "/api/cron/media-cleanup");
@@ -26,6 +27,8 @@ test("cron/media-cleanup: .env.example and vercel.json wire cleanup schedule and
 
   assert.match(cronSource, /maxDuration = 60/);
   assert.match(cronSource, /timeBudgetMs/);
+  assert.match(cronSource, /dbReserveMs/);
+  assert.match(cronSource, /dbTimeoutCount/);
   assert.match(cronSource, /maxStorageOperations/);
   assert.match(workerSource, /cleanupR2AbandonedAndStaleAssets/);
   assert.match(workerSource, /timeBudgetMs/);

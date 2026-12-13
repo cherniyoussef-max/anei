@@ -27,6 +27,7 @@ export async function GET(request: Request) {
   const timeBudgetMs = Math.min(50_000, env.R2_CLEANUP_TIME_BUDGET_MS);
   const summary = await cleanupR2AbandonedAndStaleAssets({
     timeBudgetMs,
+    dbReserveMs: env.R2_CLEANUP_DB_RESERVE_MS,
     maxStorageOperations: env.R2_CLEANUP_MAX_OPS_PER_RUN,
     batchSize: env.R2_CLEANUP_BATCH_SIZE,
     leaseMs: Math.max(env.R2_CLEANUP_LEASE_MS, timeBudgetMs * 2),
@@ -42,6 +43,7 @@ export async function GET(request: Request) {
       cleanedCount: summary.cleanedCount,
       retryScheduledCount: summary.retryScheduledCount,
       failedCount: summary.failedCount,
+      dbTimeoutCount: summary.dbTimeoutCount,
       truncatedCount: summary.truncatedAssetIds.length,
       storageOperationsCount: summary.storageOperationsCount,
       budgetExhausted: summary.budgetExhausted,
