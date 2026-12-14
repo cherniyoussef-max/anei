@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { normalizeWhatsAppPhone } from "@/server/whatsapp/phone";
 
 type Stage = { id: string; name: string };
 type Member = { userId: string; role: string };
@@ -17,7 +18,10 @@ export function AdminCrmContactActions({
   members,
   tags,
   contactTags,
+  phone = null,
   whatsappOptIn = false,
+  whatsappOptInPhone = null,
+  whatsappOptOutAt = null,
   whatsappSuppressed = false,
   locale,
 }: {
@@ -31,7 +35,10 @@ export function AdminCrmContactActions({
   members: Member[];
   tags: Tag[];
   contactTags: Tag[];
+  phone?: string | null;
   whatsappOptIn?: boolean;
+  whatsappOptInPhone?: string | null;
+  whatsappOptOutAt?: string | null;
   whatsappSuppressed?: boolean;
   locale: string;
 }) {
@@ -59,8 +66,52 @@ export function AdminCrmContactActions({
   const attachedTagIds = new Set(contactTags.map((t) => t.id));
   const availableTags = tags.filter((t) => !attachedTagIds.has(t.id));
 
+  const normalizedPhone = normalizeWhatsAppPhone(phone);
+  const consentedPhone = normalizeWhatsAppPhone(whatsappOptInPhone);
+  const isPhoneBound =
+    whatsappOptIn &&
+    !whatsappSuppressed &&
+    !whatsappOptOutAt &&
+    normalizedPhone !== null &&
+    consentedPhone !== null &&
+    normalizedPhone === consentedPhone;
+  const isConsentEligible = status === "ACTIVE" && isPhoneBound;
+  const isUnboundHistorical = whatsappOptIn && !whatsappSuppressed && !whatsappOptOutAt && !isPhoneBound;
+
+  const consentStatusText = whatsappSuppressed
+    ? ar
+      ? "محظور/موقوف يدويًا"
+      : "Supprimé / liste d’exclusion"
+    : whatsappOptOutAt
+      ? ar
+        ? "تم سحب الموافقة (Opt-out مسجّل)"
+        : "Désabonné (Opt-out enregistré)"
+      : isConsentEligible && consentedPhone
+        ? ar
+          ? `موافقة مؤهلة للإرسال مسجّلة للرقم ‎+${consentedPhone}`
+          : `Consentement éligible enregistré pour +${consentedPhone}`
+        : isPhoneBound && status !== "ACTIVE"
+          ? ar
+            ? "جهة الاتصال مؤرشفة — غير مؤهلة للإرسال"
+            : "Contact archivé — non éligible à l’envoi"
+          : isUnboundHistorical
+            ? normalizedPhone
+              ? ar
+                ? `موافقة تاريخية غير مرتبطة بالرقم الحالي ‎+${normalizedPhone} — غير مؤهلة للإرسال، يلزم تأكيد جديد`
+                : `Consentement historique non lié au numéro actuel (+${normalizedPhone}) — non éligible, confirmation requise`
+              : ar
+                ? "موافقة تاريخية غير مكتملة — رقم واتساب مفقود أو غير صالح"
+                : "Consentement historique incomplet — numéro WhatsApp manquant ou invalide"
+            : normalizedPhone
+              ? ar
+                ? `غير موافق (الرقم الحالي: ‎+${normalizedPhone})`
+                : `Non consenti (numéro actuel : +${normalizedPhone})`
+              : ar
+                ? "غير موافق (لا يوجد رقم واتساب صالح)"
+                : "Non consenti (aucun numéro WhatsApp valide)";
+
   return (
-    <div className="admin-list">
+    <div className="admin-list admin-contact-actions-list">
       <article>
         <div><strong>{ar ? "الحالة" : "Statut"}</strong><small>{status}</small></div>
         <button type="button" className="btn btn-ghost btn-sm" disabled={saving === "status"}
@@ -72,32 +123,54 @@ export function AdminCrmContactActions({
       <article>
         <div>
           <strong>{ar ? "موافقة واتساب التسويقية/الآلية" : "Consentement WhatsApp (diffusions & automatisations)"}</strong>
-          <small>
-            {whatsappSuppressed
-              ? ar ? "محظور/موقوف يدويًا" : "Supprimé / liste d’exclusion"
-              : whatsappOptIn
-                ? ar ? "موافق (Opt-in actif)" : "Consentement actif (Opt-in)"
-                : ar ? "غير موافق" : "Non consenti"}
+          <small>{consentStatusText}</small>
+          <small className="admin-muted-copy">
+            {ar
+              ? "تصريح المشغّل — التفعيل اليدوي يسجّل إفادة المسؤول للرقم الموحّد الحالي ولا يثبت وحده موافقة المستخدم."
+              : "Déclaration opérateur — l’activation manuelle enregistre l’attestation de l’administrateur pour le numéro normalisé actuel."}
           </small>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={saving === "wa-consent"}
-            onClick={() =>
-              call(
-                `/api/admin/crm/contacts/${contactId}`,
-                "PATCH",
-                { organizationId, whatsappOptIn: !whatsappOptIn },
-                "wa-consent",
-              )
-            }
-          >
-            {whatsappOptIn
-              ? ar ? "سحب الموافقة" : "Retirer le consentement"
-              : ar ? "تفعيل الموافقة" : "Activer le consentement"}
-          </button>
+          {!isPhoneBound ? (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={saving === "wa-consent" || normalizedPhone === null}
+              onClick={() =>
+                call(
+                  `/api/admin/crm/contacts/${contactId}`,
+                  "PATCH",
+                  { organizationId, whatsappOptIn: true },
+                  "wa-consent",
+                )
+              }
+            >
+              {isUnboundHistorical
+                ? ar
+                  ? "تأكيد الموافقة لهذا الرقم"
+                  : "Confirmer pour ce numéro"
+                : ar
+                  ? "تسجيل الموافقة"
+                  : "Enregistrer le consentement"}
+            </button>
+          ) : null}
+          {whatsappOptIn ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={saving === "wa-revoke"}
+              onClick={() =>
+                call(
+                  `/api/admin/crm/contacts/${contactId}`,
+                  "PATCH",
+                  { organizationId, whatsappOptIn: false },
+                  "wa-revoke",
+                )
+              }
+            >
+              {ar ? "سحب الموافقة" : "Retirer le consentement"}
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -145,8 +218,8 @@ export function AdminCrmContactActions({
           </button>
         ) : (
           <form onSubmit={(e) => { e.preventDefault(); call(`/api/admin/crm/contacts/${contactId}/link`, "POST", { organizationId, linkedUserId: linkUserId }, "link").then((ok) => ok && setLinkUserId("")); }}
-            style={{ display: "flex", gap: 8 }}>
-            <input required placeholder={ar ? "معرف المستخدم" : "ID utilisateur"} value={linkUserId} onChange={(e) => setLinkUserId(e.target.value)} />
+            style={{ display: "flex", gap: 8, flexWrap: "wrap", maxWidth: "100%" }}>
+            <input required placeholder={ar ? "معرف المستخدم" : "ID utilisateur"} value={linkUserId} onChange={(e) => setLinkUserId(e.target.value)} style={{ minWidth: 0, flex: "1 1 160px", maxWidth: "100%" }} />
             <button type="submit" className="btn btn-primary btn-sm" disabled={saving === "link"}>{ar ? "ربط" : "Lier"}</button>
           </form>
         )}
@@ -154,7 +227,7 @@ export function AdminCrmContactActions({
 
       <article>
         <div><strong>{ar ? "الوسوم" : "Tags"}</strong></div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", maxWidth: "100%" }}>
           {contactTags.map((t) => (
             <span key={t.id} className="admin-provider">
               {t.name}{" "}
@@ -166,8 +239,8 @@ export function AdminCrmContactActions({
           ))}
         </div>
         {availableTags.length ? (
-          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-            <select value={selectedTag} onChange={(e) => setSelectedTag(e.target.value)}>
+          <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap", maxWidth: "100%" }}>
+            <select value={selectedTag} onChange={(e) => setSelectedTag(e.target.value)} style={{ minWidth: 0, flex: "1 1 160px", maxWidth: "100%" }}>
               {availableTags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
             <button type="button" className="btn btn-primary btn-sm" disabled={saving === "tag" || !selectedTag}

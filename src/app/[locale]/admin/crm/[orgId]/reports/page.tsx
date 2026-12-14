@@ -133,12 +133,14 @@ export default async function AdminCrmReportsPage({
           </small>
         </article>
         <article className="admin-kpi-card">
-          <span className="admin-kpi-label">{ar ? "موافقة واتساب فعّالة" : "Consentement WhatsApp actif"}</span>
+          <span className="admin-kpi-label">
+            {ar ? "موافقة واتساب المؤهلة للإرسال" : "Consentement WhatsApp éligible"}
+          </span>
           <strong className="admin-kpi-value">{report.contacts.whatsappOptInActive}</strong>
           <small className="admin-muted-copy">
             {ar
-              ? `موقوف/منسحب: ${report.contacts.whatsappSuppressedOrOptOutActive}`
-              : `Supprimés / opt-out : ${report.contacts.whatsappSuppressedOrOptOutActive}`}
+              ? `موقوف/منسحب: ${report.contacts.whatsappSuppressedOrOptOutActive}${report.contacts.whatsappOptInUnbound > 0 ? ` · غير مربوطة برقم: ${report.contacts.whatsappOptInUnbound}` : ""}`
+              : `Supprimés / opt-out : ${report.contacts.whatsappSuppressedOrOptOutActive}${report.contacts.whatsappOptInUnbound > 0 ? ` · Historiques non liés : ${report.contacts.whatsappOptInUnbound}` : ""}`}
           </small>
         </article>
         <article className="admin-kpi-card">

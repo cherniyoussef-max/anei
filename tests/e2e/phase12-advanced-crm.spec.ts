@@ -28,6 +28,7 @@ async function capturePhase12Screenshot(
   page: Page,
   testInfo: TestInfo,
   name: string,
+  focusSelector?: string,
 ): Promise<void> {
   const dir = process.env.ANEI_P12_SCREENSHOT_DIR?.trim();
   const target = dir
@@ -36,15 +37,19 @@ async function capturePhase12Screenshot(
   if (dir) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  await page.evaluate(() => {
-    window.scrollTo(0, 0);
+  await page.evaluate((selector) => {
+    if (selector) {
+      document.querySelector(selector)?.scrollIntoView({ block: "start" });
+    } else {
+      window.scrollTo(0, 0);
+    }
     for (const el of document.querySelectorAll(".admin-table-scroll")) {
       el.scrollLeft = 0;
     }
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-  });
+  }, focusSelector ?? null);
   await page.screenshot({ path: target, fullPage: testInfo.project.name === "chromium" });
 }
 
@@ -53,26 +58,41 @@ async function assertNoHorizontalOverflowAcrossWidths(
   testInfo: TestInfo,
   widths: number[],
 ): Promise<void> {
+  const checkOverflow = async (label: string) => {
+    const metrics = await page.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      let clippedRight = 0;
+      for (const el of document.querySelectorAll(".admin-surface, .admin-list article")) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && rect.right > vw + 2) {
+          clippedRight = Math.max(clippedRight, Math.round(rect.right));
+        }
+      }
+      return {
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: vw,
+        clippedRight,
+      };
+    });
+    expect(
+      metrics.scrollWidth,
+      `horizontal overflow at ${label} (scrollWidth=${metrics.scrollWidth}, clientWidth=${metrics.clientWidth})`,
+    ).toBeLessThanOrEqual(metrics.clientWidth);
+    expect(
+      metrics.clippedRight,
+      `clipped content beyond viewport at ${label} (right=${metrics.clippedRight}, clientWidth=${metrics.clientWidth})`,
+    ).toBeLessThanOrEqual(metrics.clientWidth + 2);
+  };
+
   if (testInfo.project.name === "mobile-chromium") {
     await page.setViewportSize({ width: 375, height: 812 });
-    const metrics = await page.evaluate(() => ({
-      scrollWidth: document.documentElement.scrollWidth,
-      clientWidth: document.documentElement.clientWidth,
-    }));
-    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+    await checkOverflow("375px");
     return;
   }
 
   for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
-    const metrics = await page.evaluate(() => ({
-      scrollWidth: document.documentElement.scrollWidth,
-      clientWidth: document.documentElement.clientWidth,
-    }));
-    expect(
-      metrics.scrollWidth,
-      `horizontal overflow at ${width}px (scrollWidth=${metrics.scrollWidth}, clientWidth=${metrics.clientWidth})`,
-    ).toBeLessThanOrEqual(metrics.clientWidth);
+    await checkOverflow(`${width}px`);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 }
@@ -93,6 +113,7 @@ test.describe("Phase 12 Advanced CRM: automations, broadcasts, reporting, cross-
     const pipelineAId = randomUUID();
     const stageAId = randomUUID();
     const tagAId = randomUUID();
+    const legacyUnboundContactId = randomUUID();
 
     const adminA = await createIsolatedUser({
       templateEmail: "admin@anei.local",
@@ -159,17 +180,18 @@ test.describe("Phase 12 Advanced CRM: automations, broadcasts, reporting, cross-
         [tagAId, orgAId],
       );
 
-      // Contacts: 1 eligible (created earliest for deterministic dedup), 1 no-consent, 1 suppressed, 1 invalid phone, 1 duplicate phone, 1 archived, plus 1 in Org B
+      // Contacts: 1 eligible (created earliest for deterministic dedup), 1 no-consent, 1 suppressed, 1 invalid phone, 1 duplicate phone, 1 archived, 1 legacy unbound, plus 1 in Org B
       await db.query(
         `insert into crm_contact (id, organization_id, first_name, last_name, phone, status, current_stage_id, whatsapp_opt_in, whatsapp_opt_in_phone, whatsapp_suppressed, created_by_user_id, created_at, updated_at)
          values
-           ($1, $8, 'Salma', 'Eligible', '+216 21 888 001', 'ACTIVE', $9, true, '21621888001', false, $11, now() - interval '1 minute', now()),
-           ($2, $8, 'Karim', 'NoOptIn', '+216 21 888 002', 'ACTIVE', $9, false, null, false, $11, now(), now()),
-           ($3, $8, 'Rim', 'Suppressed', '+216 21 888 003', 'ACTIVE', $9, true, '21621888003', true, $11, now(), now()),
-           ($4, $8, 'Tarek', 'BadPhone', '123', 'ACTIVE', $9, false, null, false, $11, now(), now()),
-           ($5, $8, 'Ines', 'DupPhone', '+216 21 888 001', 'ACTIVE', $9, true, '21621888001', false, $11, now(), now()),
-           ($6, $8, 'Mourad', 'Archived', '+216 21 888 006', 'ARCHIVED', $9, true, '21621888006', false, $11, now(), now()),
-           ($7, $10, 'SecretOrgB', 'LeakedUser', '+216 55 777 999', 'ACTIVE', null, true, '21655777999', false, $11, now(), now())`,
+           ($1, $9, 'Salma', 'Eligible', '+216 21 888 001', 'ACTIVE', $10, true, '21621888001', false, $12, now() - interval '1 minute', now()),
+           ($2, $9, 'Karim', 'NoOptIn', '+216 21 888 002', 'ACTIVE', $10, false, null, false, $12, now(), now()),
+           ($3, $9, 'Rim', 'Suppressed', '+216 21 888 003', 'ACTIVE', $10, true, '21621888003', true, $12, now(), now()),
+           ($4, $9, 'Tarek', 'BadPhone', '123', 'ACTIVE', $10, false, null, false, $12, now(), now()),
+           ($5, $9, 'Ines', 'DupPhone', '+216 21 888 001', 'ACTIVE', $10, true, '21621888001', false, $12, now(), now()),
+           ($6, $9, 'Mourad', 'Archived', '+216 21 888 006', 'ARCHIVED', $10, true, '21621888006', false, $12, now(), now()),
+           ($7, $9, 'Youssef', 'LegacyUnbound', '+216 21 888 009', 'ACTIVE', $10, true, null, false, $12, now(), now()),
+           ($8, $11, 'SecretOrgB', 'LeakedUser', '+216 55 777 999', 'ACTIVE', null, true, '21655777999', false, $12, now(), now())`,
         [
           randomUUID(),
           randomUUID(),
@@ -177,6 +199,7 @@ test.describe("Phase 12 Advanced CRM: automations, broadcasts, reporting, cross-
           randomUUID(),
           randomUUID(),
           randomUUID(),
+          legacyUnboundContactId,
           randomUUID(),
           orgAId,
           stageAId,
@@ -327,10 +350,40 @@ test.describe("Phase 12 Advanced CRM: automations, broadcasts, reporting, cross-
       await page.goto(`/fr/admin/crm/${orgAId}/reports?window=30d`);
       await expect(page.getByRole("heading", { name: "Rapports pipeline & canaux" })).toBeVisible();
       await expect(page.locator(".admin-kpi-label", { hasText: /^Contacts actifs$/ })).toBeVisible();
+      const waReportCardFr = page.locator(".admin-kpi-card", { hasText: "Consentement WhatsApp éligible" });
+      await expect(waReportCardFr).toBeVisible();
+      await expect(waReportCardFr.locator(".admin-kpi-value")).toHaveText("2");
+      await expect(waReportCardFr).toContainText("Historiques non liés : 1");
       await page.getByRole("link", { name: "7 derniers jours" }).click();
       await expect(page).toHaveURL(/window=7d/);
       await assertNoHorizontalOverflowAcrossWidths(page, testInfo, [1440, 1280, 1024, 768, 375]);
       await capturePhase12Screenshot(page, testInfo, "crm-reports-fr");
+
+      // 5b. Browser UI: Contact detail legacy unbound state, FR/AR RTL, responsive overflow, and fresh consent confirmation
+      await page.goto(`/fr/admin/crm/${orgAId}/contacts/${legacyUnboundContactId}`);
+      await expect(page.getByText(/Consentement historique non lié au numéro actuel \(\+21621888009\)/)).toBeVisible();
+      await expect(page.getByText(/Déclaration opérateur/)).toBeVisible();
+      await expect(page.getByText(/Consentement actif/i)).toHaveCount(0);
+      await assertNoHorizontalOverflowAcrossWidths(page, testInfo, [1440, 1280, 1024, 768, 375]);
+      await capturePhase12Screenshot(page, testInfo, "crm-contact-consent-fr", "#crm");
+
+      await page.goto(`/ar/admin/crm/${orgAId}/contacts/${legacyUnboundContactId}`);
+      expect(await page.evaluate(() => document.documentElement.dir)).toBe("rtl");
+      await expect(page.getByText(/موافقة تاريخية غير مرتبطة بالرقم الحالي/)).toBeVisible();
+      await expect(page.getByText(/تصريح المشغّل/)).toBeVisible();
+      await expect(page.getByText(/Opt-in actif/i)).toHaveCount(0);
+      await assertNoHorizontalOverflowAcrossWidths(page, testInfo, [1440, 1280, 1024, 768, 375]);
+      await capturePhase12Screenshot(page, testInfo, "crm-contact-consent-ar-rtl", "#crm");
+
+      // Confirm fresh consent for the current normalized number and verify UI + Report KPI update
+      await page.goto(`/fr/admin/crm/${orgAId}/contacts/${legacyUnboundContactId}`);
+      await page.getByRole("button", { name: "Confirmer pour ce numéro" }).click();
+      await expect(page.getByText("Consentement éligible enregistré pour +21621888009")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Retirer le consentement" })).toBeVisible();
+
+      await page.goto(`/fr/admin/crm/${orgAId}/reports?window=30d`);
+      await expect(waReportCardFr.locator(".admin-kpi-value")).toHaveText("3");
+      await expect(waReportCardFr).not.toContainText("Historiques non liés");
 
       // 6. Arabic RTL, keyboard navigation, and reduced motion checks
       await page.emulateMedia({ reducedMotion: "reduce" });
@@ -351,6 +404,7 @@ test.describe("Phase 12 Advanced CRM: automations, broadcasts, reporting, cross-
 
       await page.goto(`/ar/admin/crm/${orgAId}/reports?window=30d`);
       await expect(page.getByRole("heading", { name: "تقارير المسار والقنوات" })).toBeVisible();
+      await expect(page.locator(".admin-kpi-label", { hasText: "موافقة واتساب المؤهلة للإرسال" })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.dir)).toBe("rtl");
       await assertNoHorizontalOverflowAcrossWidths(page, testInfo, [1440, 1280, 1024, 768, 375]);
       await capturePhase12Screenshot(page, testInfo, "crm-reports-ar-rtl");

@@ -18,6 +18,7 @@ import {
   whatsappTemplate,
 } from "@/server/db/schema";
 import { computeDailyBroadcastWindowKey, type CrmReportWindow } from "@/modules/crm/domain/permissions";
+import { normalizeWhatsAppPhoneSql } from "@/modules/crm/domain/phone-sql";
 
 export type CrmAutomationRuleListItem = {
   id: string;
@@ -260,6 +261,7 @@ export type CrmPipelineReport = {
     activeTotal: number;
     archivedTotal: number;
     whatsappOptInActive: number;
+    whatsappOptInUnbound: number;
     whatsappSuppressedOrOptOutActive: number;
     activeWithoutStage: number;
     createdInWindow: number;
@@ -322,6 +324,8 @@ export async function getCrmPipelineReport(
   now = new Date(),
 ): Promise<CrmPipelineReport> {
   const { start, end } = computeWindowBounds(window, now);
+  const normPhoneSql = normalizeWhatsAppPhoneSql(crmContact.phone);
+  const phoneBoundConsentSql = sql`(${crmContact.whatsappOptInPhone} is not null and (${normPhoneSql}) is not null and ${crmContact.whatsappOptInPhone} = (${normPhoneSql}))`;
 
   const [
     contactRows,
@@ -338,7 +342,8 @@ export async function getCrmPipelineReport(
       .select({
         activeTotal: sql<number>`count(*) filter (where ${crmContact.status} = 'ACTIVE')::int`,
         archivedTotal: sql<number>`count(*) filter (where ${crmContact.status} = 'ARCHIVED')::int`,
-        whatsappOptInActive: sql<number>`count(*) filter (where ${crmContact.status} = 'ACTIVE' and ${crmContact.whatsappOptIn} = true and ${crmContact.whatsappSuppressed} = false and ${crmContact.whatsappOptOutAt} is null)::int`,
+        whatsappOptInActive: sql<number>`count(*) filter (where ${crmContact.status} = 'ACTIVE' and ${crmContact.whatsappOptIn} = true and ${crmContact.whatsappSuppressed} = false and ${crmContact.whatsappOptOutAt} is null and ${phoneBoundConsentSql})::int`,
+        whatsappOptInUnbound: sql<number>`count(*) filter (where ${crmContact.status} = 'ACTIVE' and ${crmContact.whatsappOptIn} = true and ${crmContact.whatsappSuppressed} = false and ${crmContact.whatsappOptOutAt} is null and not (${phoneBoundConsentSql}))::int`,
         whatsappSuppressedOrOptOutActive: sql<number>`count(*) filter (where ${crmContact.status} = 'ACTIVE' and (${crmContact.whatsappSuppressed} = true or ${crmContact.whatsappOptOutAt} is not null))::int`,
         activeWithoutStage: sql<number>`count(*) filter (where ${crmContact.status} = 'ACTIVE' and ${crmContact.currentStageId} is null)::int`,
         createdInWindow: start
@@ -485,6 +490,7 @@ export async function getCrmPipelineReport(
       activeTotal: Number(c?.activeTotal ?? 0),
       archivedTotal: Number(c?.archivedTotal ?? 0),
       whatsappOptInActive: Number(c?.whatsappOptInActive ?? 0),
+      whatsappOptInUnbound: Number(c?.whatsappOptInUnbound ?? 0),
       whatsappSuppressedOrOptOutActive: Number(c?.whatsappSuppressedOrOptOutActive ?? 0),
       activeWithoutStage: Number(c?.activeWithoutStage ?? 0),
       createdInWindow: Number(c?.createdInWindow ?? 0),
