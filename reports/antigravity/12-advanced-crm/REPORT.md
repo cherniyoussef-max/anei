@@ -2,10 +2,11 @@
 
 - **Branch:** `feat/r2-quiz-course-experience`
 - **Starting SHA (Phase 11 Report Commit):** `8023ee822a9694c2fdc1f1ff9c5b910d333c14d1` (Phase 11 implementation: `2891c54b0a8880c3e61a1e4df1d933b5ccb1efa5`)
-- **Tested Implementation Commit SHA:** `4f72ac8b454f66f35f962b418b36dcdd367deea8` (`feat(phase12): add org-scoped CRM automations, WhatsApp broadcasts, and PG reporting` — `38 files changed, 5920 insertions(+), 17 deletions(-)`)
-- **Report Commit:** Committed separately on `feat/r2-quiz-course-experience` immediately after `4f72ac8b454f66f35f962b418b36dcdd367deea8` (touching only this report).
-- **Protected Branch Boundaries:** `main` (`258c3ad2b0949c41d4c0d993c0273874b8d17d1f`) and `redesign-v4` (`3fb47774402219d2f667a665938286c81f4ab39e`) remain completely untouched.
-- **Deployment & Feature Flags:** Stopped before Phase 13. No deployment, merge, live WhatsApp send, or AI/MCP flag change (`ENABLE_AI` and `ENABLE_MCP` remain disabled by default).
+- **Prior Phase 12 Implementation / Report Base:** Implementation `4f72ac8b454f66f35f962b418b36dcdd367deea8`, Report HEAD `45707c671b5bc6cbb6bdab75ddd5002dc7eebc80`
+- **Current Tested Implementation Commit SHA:** `e9e72c581698f6b2f1a0150604112ef4d9ecda70` (`fix(crm): address phase 12 review findings on learner automations, broadcast preflight/idempotency, and E2E isolation` — `6 files changed, 394 insertions(+), 34 deletions(-)`)
+- **Report Commit:** Committed separately on `feat/r2-quiz-course-experience` immediately after `e9e72c581698f6b2f1a0150604112ef4d9ecda70` (touching only `reports/antigravity/12-advanced-crm/REPORT.md`).
+- **Protected Branch Boundaries:** `main` (`258c3ad2b0949c41d4c0d993c0273874b8d17d1f`) and `redesign-v4` (`3fb47774402219d2f667a665938286c81f4ab39e`) remain untouched.
+- **Deployment & Feature Flags:** Stopped before Phase 13. No deployment, merge, live WhatsApp send, production data use, or AI/MCP flag change (`ENABLE_AI` and `ENABLE_MCP` remain disabled by default).
 
 ---
 
@@ -32,16 +33,20 @@ Existing CRM models (`crm_contact`, `whatsapp_template`, `crm_pipeline`, `crm_co
   - Actions: `SEND_WHATSAPP_TEMPLATE` (`APPROVED` WhatsApp templates with `0` or `1` body variable mapped to `NONE`, `CONTACT_FIRST_NAME`, or `CONTACT_FULL_NAME`), and `ATTACH_TAG`.
   - Rule states: `DRAFT`, `ACTIVE`, `PAUSED`.
 - **Transaction-Atomic Enqueue & Idempotent Execution:**
-  - Real CRM domain transactions (`crm.ts`, `appointments.ts`, `assessments.ts`, `admissions.ts`) call `enqueueMatchingCrmAutomations(tx, ...)` inside the database transaction.
+  - Real CRM domain transactions ([`crm.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/crm.ts), [`appointments.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/appointments.ts), [`learner-appointments.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/learner-appointments.ts), [`assessments.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/assessments.ts), [`admissions.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/admissions.ts)) call `enqueueMatchingCrmAutomations(tx, ...)` inside the database transaction.
+  - On `POST /api/account/appointments` (`bookLearnerAppointment`), `enqueueMatchingCrmAutomations` runs inside the booking transaction with `sourceEventKey: \`appointment-created:\${row.id}\``, ensuring transaction atomicity and single-delivery idempotency.
   - Only `ACTIVE` rules enqueue a `crm_automation_run` + outbox `CRM_AUTOMATION_EXECUTE` job; no Meta API call ever occurs synchronously inside any HTTP handler or domain service.
   - `UNIQUE (rule_id, trigger_event_key)` plus `outbox_event.idempotency_key` guarantee duplicate trigger deliveries or outbox retries execute at most once.
-  - **Loop Prevention:** When `executeCrmAutomationRun` runs `ATTACH_TAG`, it writes directly to `crm_contact_tag` and logs `TAG_ATTACHED` metadata `{ originAutomationRunId }` without calling `enqueueMatchingCrmAutomations` (also avoided any circular import between `crm.ts` and `crm-automations.ts`). Any caller passing `originAutomationRunId` returns `[]` immediately.
+  - **Loop Prevention:** When `executeCrmAutomationRun` runs `ATTACH_TAG`, it writes directly to `crm_contact_tag` and logs `TAG_ATTACHED` metadata `{ originAutomationRunId }` without calling `enqueueMatchingCrmAutomations`. Any caller passing `originAutomationRunId` returns `[]` immediately.
   - **Dispatch-Time Re-Verification:** [`crm-automations.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/crm-automations.ts) and [`whatsapp-template-send.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/queue/handlers/whatsapp-template-send.ts) recheck fresh DB contact consent (`ACTIVE`, `whatsappOptIn === true`, `whatsappOptOutAt === null`, `whatsappSuppressed === false`) AND fresh template `status === 'APPROVED'` at worker dispatch time, aborting non-retryably (`CONSENT_REVOKED` / `TEMPLATE_NOT_APPROVED`) before calling Meta.
 
 ### 1.3 Safe Organization-Scoped Broadcasts
-- **Server-Side Segment & Deduplication (`evaluateBroadcastAudience`):** Evaluates contacts strictly within `organizationId` using optional allowlisted `stageId` / `tagId` filters, skipping archived contacts, non-consented contacts (`!whatsappOptIn`), opted-out/suppressed contacts, invalid phone numbers (`normalizeWhatsAppPhone`), and normalized duplicate phone numbers. Cross-organization contacts cannot match.
-- **Dry-Run Preview + Confirmation:** `POST /api/admin/crm/broadcasts/preview` returns exact segment size, eligible count, skip counters, sample recipients, and quota remaining without mutating DB state or calling Meta.
-- **Concurrency-Safe Daily Rate Limit:** `CRM_BROADCAST_DAILY_ORG_LIMIT` (default `500`) and `CRM_BROADCAST_TIMEZONE` (default `"Africa/Tunis"`, validated IANA timezone in [`src/server/env.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/env.ts)). `createAndQueueCrmBroadcast` acquires `pg_advisory_xact_lock(hashtext('crm-broadcast:' || organizationId || ':' || dailyWindowKey))` inside `db.transaction` so concurrent requests cannot exceed the per-org daily limit. `dailyWindowKey` uses `Intl.DateTimeFormat("en-CA", { timeZone })` for midnight rollover in the configured timezone.
+- **Server-Side Segment, Parameter Preflight & Deduplication:**
+  - `evaluateBroadcastAudience` evaluates contacts strictly within `organizationId` using optional allowlisted `stageId` / `tagId` filters, skipping archived contacts, non-consented contacts (`!whatsappOptIn`), opted-out/suppressed contacts, invalid phone numbers (`normalizeWhatsAppPhone`), and normalized duplicate phone numbers. Cross-organization contacts cannot match.
+  - `prepareBroadcastRecipients` validates and resolves template parameters for **every** eligible recipient **before** any DB insert (`crm_broadcast`, `whatsapp_message`, `crm_broadcast_recipient`, `outbox_event`, `audit_logs`) or quota consumption, ensuring `previewCrmBroadcast` and `createAndQueueCrmBroadcast` agree identically on personalization eligibility (`422 INVALID_PARAMETERS` leaves zero side effects).
+- **Concurrency-Safe Request Idempotency & Daily Rate Limit:**
+  - `CRM_BROADCAST_DAILY_ORG_LIMIT` (default `500`) and `CRM_BROADCAST_TIMEZONE` (default `"Africa/Tunis"`, validated IANA timezone in [`src/server/env.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/env.ts)).
+  - Inside `createAndQueueCrmBroadcast`, when `localRequestId` is provided, PostgreSQL transaction-scoped advisory lock `hashtext('crm-broadcast-req:' || organizationId || ':' || localRequestId)` is acquired **before** the idempotency lookup and before the daily-quota advisory lock (`hashtext('crm-broadcast:' || organizationId || ':' || dailyWindowKey)`), preventing `23505` races, duplicate campaigns, and double quota charges on concurrent identical `requestId` requests.
 - **Real Persisted Delivery Tracking:** `whatsappTemplateSendHandler`, `whatsapp.ts`, and `whatsapp-webhook.ts` monotonically sync `crm_broadcast_recipient` (`QUEUED -> SENT -> DELIVERED -> READ` or terminal `FAILED` / `SKIPPED`) and recompute parent `crm_broadcast.status` (`QUEUED`, `PROCESSING`, `COMPLETED`, `PARTIAL_FAILURE`).
 
 ### 1.4 PostgreSQL-Aggregated Pipeline Reporting
@@ -60,8 +65,9 @@ Existing CRM models (`crm_contact`, `whatsapp_template`, `crm_pipeline`, `crm_co
 
 ---
 
-## 3. Changed Files (`8023ee82..4f72ac8b`)
+## 3. Changed Files
 
+### 3.1 Initial Phase 12 Implementation (`8023ee82..4f72ac8b`)
 `38` files changed (`18` modified, `20` added; `5920 insertions(+), 17 deletions(-)`):
 
 - [`drizzle/0073_advanced_crm_automations_broadcasts.sql`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/drizzle/0073_advanced_crm_automations_broadcasts.sql) — Forward schema migration (`crm_contact` consent fields, composite FKs, 4 new tables, outbox type check).
@@ -93,41 +99,53 @@ Existing CRM models (`crm_contact`, `whatsapp_template`, `crm_pipeline`, `crm_co
 - [`src/app/[locale]/admin/crm/[orgId]/automations/page.tsx`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/app/%5Blocale%5D/admin/crm/%5BorgId%5D/automations/page.tsx), [`broadcasts/page.tsx`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/app/%5Blocale%5D/admin/crm/%5BorgId%5D/broadcasts/page.tsx), [`reports/page.tsx`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/app/%5Blocale%5D/admin/crm/%5BorgId%5D/reports/page.tsx), [`page.tsx`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/app/%5Blocale%5D/admin/crm/%5BorgId%5D/page.tsx), [`whatsapp/page.tsx`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/app/%5Blocale%5D/admin/crm/%5BorgId%5D/whatsapp/page.tsx), [`contacts/[contactId]/page.tsx`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/app/%5Blocale%5D/admin/crm/%5BorgId%5D/contacts/%5BcontactId%5D/page.tsx) — Admin Console App Router screens and navigation links.
 - [`tests/unit/phase12-advanced-crm.test.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/unit/phase12-advanced-crm.test.ts), [`tests/integration/phase12-advanced-crm.test.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/integration/phase12-advanced-crm.test.ts), [`tests/e2e/phase12-advanced-crm.spec.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/e2e/phase12-advanced-crm.spec.ts) — Unit, PostgreSQL integration, and Playwright E2E coverage.
 
+### 3.2 Remediation Files (`45707c67..e9e72c58`)
+`6` files modified (`394 insertions(+), 34 deletions(-)`):
+
+- [`src/server/services/learner-appointments.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/learner-appointments.ts) — Enqueues `APPOINTMENT_CREATED` CRM automations atomically inside `bookLearnerAppointment` (`sourceEventKey: \`appointment-created:\${row.id}\``).
+- [`src/server/services/crm-broadcasts.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/crm-broadcasts.ts) — Adds `prepareBroadcastRecipients` preflight before any DB write/quota consumption across both `previewCrmBroadcast` and `createAndQueueCrmBroadcast`, and serializes `localRequestId` lookup behind `pg_advisory_xact_lock(hashtext('crm-broadcast-req:' || org || ':' || req))` prior to acquiring the daily quota advisory lock.
+- [`tests/integration/phase12-advanced-crm.test.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/integration/phase12-advanced-crm.test.ts) — Adds PostgreSQL regressions for `bookLearnerAppointment` automation trigger + rollback atomicity, blank/whitespace personalization preflight across preview and enqueue, concurrent identical `requestId` idempotency (`Promise.all`), and per-run unique `wamid` prefixes to prevent cross-run webhook dedup collisions on shared test DBs.
+- [`tests/e2e/phase12-advanced-crm.spec.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/e2e/phase12-advanced-crm.spec.ts) — Adds real-HTTP `Promise.all` `POST /api/admin/crm/broadcasts` idempotency regression asserting identical broadcast ID and single creation (`[c1.created, c2.created]` has exactly one `true`).
+- [`tests/e2e/admin-connectivity-audit.spec.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/e2e/admin-connectivity-audit.spec.ts) — Scopes `/fr/admin/users` navigation via `?q=${encodeURIComponent(admin.email)}` and `a[href*="/admin/users/${admin.userId}"]`.
+- [`tests/e2e/admin-support-and-creation.spec.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/e2e/admin-support-and-creation.spec.ts) — Scopes both `/fr/admin/users` (line 19) and `/ar/admin/users` (line 171) lookups via `?q=${encodeURIComponent(admin.email)}` and `a[href*="/admin/users/${admin.userId}"]`.
+
 ---
 
-## 4. Verification Results (All Run Against `4f72ac8b454f66f35f962b418b36dcdd367deea8`)
+## 4. Verification Results
 
-All checks ran against disposable loopback services (`127.0.0.1`) with verified database ownership before DDL. Temporary test databases, containers, and capture files were torn down cleanly on exit.
+All database-backed checks ran on disposable loopback infrastructure (`127.0.0.1`) with verified database identity prior to DDL, clean teardown on exit, and zero printed credentials.
 
-### 4.1 Static, Unit, Security, Audit & Build (`task-9067`)
-| Command | Outcome | Exact Counts / Notes |
-| --- | --- | --- |
-| `git diff --check` | PASS (exit 0) | Clean formatting, no trailing blank lines or conflict markers |
-| `npm run deps:check` | PASS (exit 0) | Consistent package lockfile baseline |
-| `npm run typecheck` | PASS (exit 0) | `tsc --noEmit` — 0 errors |
-| `npm run lint` | PASS (exit 0) | 0 errors, 4 pre-existing unused-var warnings (`lesson-media.ts`, `brand-logo.spec.ts`, `admin-analytics-integrity.test.ts`) |
-| `npm run test:unit` | PASS (exit 0) | **423 / 423** passing across 7 suites (0 failed, 0 skipped), including Phase 12 unit tests |
-| `npm run test:security` | PASS (exit 0) | **83 / 83** passing (0 failed, 0 skipped) |
-| `npm run security:audit` | PASS (exit 0) | Passed across **882 source files** and **199 mutating routes** |
-| `npm run build` | PASS (exit 0) | Production Next.js build + standalone runtime compiled |
+### 4.1 Post-Remediation Checks (`e9e72c581698f6b2f1a0150604112ef4d9ecda70`)
 
-### 4.2 Disposable PostgreSQL Migration Drill & Full Integration Suite (`task-9039`)
-- **Ownership & Loopback Verification:** Confirmed `127.0.0.1:5432` loopback host, created ephemeral DB `anei_p12_final_integ_*`, verified `current_database() = anei_p12_final_integ_*` and `current_user = anei`.
-- **Migration 0073 Drill:** Applied `0000`–`0073` via `npm run db:migrate` (PASS); executed `drizzle/rollbacks/0073_advanced_crm_automations_broadcasts.down.sql` and verified `to_regclass('public.crm_automation_rule')` returned NULL; re-applied `0073` via `npm run db:migrate` (PASS).
-- **Full Integration Suite (`npm run test:integration`):** **383 / 383** passing (`0 failed`, `0 skipped`, `duration: 157443ms`), including `whatsapp.test.ts`, `outbox-worker.test.ts`, `crm.test.ts`, and `phase12-advanced-crm.test.ts`. Zero live Meta API requests occurred (`globalThis.fetch` double verified).
+| Check / Command | Scope | Outcome | Exact Counts / Identity / Evidence |
+| --- | --- | --- | --- |
+| `git diff --check` | All tracked edits | PASS (exit 0) | Clean formatting, zero conflict markers |
+| `npm run deps:check` | Dependency versions | PASS (exit 0) | Lockfile & Next/React/Drizzle/Sharp baseline consistent |
+| `npm run verify` | Repo invariants | PASS (exit 0) | `Repository verification passed. 75 migrations found.` |
+| `npm run check` (`task-9243`) | Typecheck, lint, unit, security, audit, build | PASS (exit 0) | `tsc --noEmit`: 0 errors; `eslint .`: 0 errors (4 pre-existing warnings); `test:unit`: **423 / 423** across 7 suites (0 failed, 0 skipped); `test:security`: **83 / 83** (0 failed, 0 skipped); `security:audit`: **882 source files**, **199 mutating routes**; `next build`: **455 / 455** pages + standalone prepared |
+| `npm run db:migrate` + focused `phase12-advanced-crm.test.ts` + full `npm run test:integration` (`task-9217`) | Disposable loopback PostgreSQL (`127.0.0.1:5432`) | PASS (exit 0) | DB: `anei_p12_rem_integ_1797265567_3136551`, user `anei`, `inet_server_addr` `172.24.0.4` (container bridge behind loopback); migrations `0000`–`0073` applied cleanly; focused Phase 12 integration: **6 / 6** pass (0 failed, 0 skipped); full `test:integration`: **386 / 386** pass (0 failed, 0 skipped, `158056ms`); post-exit `CLEANUP_DB_CHECK=0` |
+| `npm run test:e2e:full` (`task-9247`) | Isolated PG + Redis + MinIO + SMTP across desktop & mobile (6 workers) | PASS (exit 0) | `chromium`: **110 / 110** pass (0 failed, 0 skipped, 0 flaky, `216178ms`); `mobile-chromium`: **110 / 110** pass (0 failed, 0 skipped, 0 flaky, `220450ms`); `phase12-advanced-crm.spec.ts` expected on both projects |
 
-### 4.3 Full Playwright E2E Runs (`task-9071` & `task-9082`)
-1. **Combined Full Run (`npm run test:e2e:full`, `task-9071`):**
-   - `chromium`: **110 / 110 passed** (`0 failed`, `0 skipped`, `duration: 209110ms`) — includes `tests/e2e/phase12-advanced-crm.spec.ts`.
-   - `mobile-chromium`: **108 / 110 passed**, **2 failed** (`tests/e2e/admin-connectivity-audit.spec.ts:5` and `tests/e2e/admin-support-and-creation.spec.ts:8`). Both `mobile-chromium` failures opened row #1 on `/fr/admin/users` concurrently while a parallel E2E worker deleted its ephemeral test user (`test-failed-1.png` confirmed `ERREUR 404 Page introuvable`). `phase12-advanced-crm.spec.ts` passed on `mobile-chromium`.
-2. **Reproducible Mobile Rerun (`npm run test:e2e:full -- --project=mobile-chromium`, `task-9082`):**
-   - `mobile-chromium`: **110 / 110 passed** (`0 failed`, `0 skipped`, `duration: 215241ms`).
+> **Note on intermediate failed runs preserved for honesty:**
+> - **PG Integration `task-9171` (failed 1/6 focused):** Failed at `tests/integration/phase12-advanced-crm.test.ts:682` (`trigger_event_key` expected prefix) and `task-9171`/`task-9179` (`phase12-advanced-crm.test.ts:717` Drizzle wrapped `cause.message`, and `:547` cross-run collision in `whatsapp_webhook_event` when `wamid.bc.1` was hardcoded across two consecutive runs on one DB). Fixed and re-verified cleanly in `task-9217` (**6/6** focused, **386/386** full).
+> - **PG Migration Rollback Drill (`task-9039` on `4f72ac8b`):** Applied `0073`, executed `drizzle/rollbacks/0073_advanced_crm_automations_broadcasts.down.sql` (`to_regclass('public.crm_automation_rule')` = NULL), and re-applied `0073` cleanly; no schema files changed in `45707c67..e9e72c58`.
+
+### 4.2 Historical & Reproduced Mobile E2E Failure Attribution (Finding 4)
+1. **Original Combined Run (`task-9071` on `4f72ac8b`):**
+   - `chromium`: **110 / 110 passed**.
+   - `mobile-chromium`: **108 / 110 passed**, **2 failed** (`tests/e2e/admin-connectivity-audit.spec.ts:5` and `tests/e2e/admin-support-and-creation.spec.ts:8`), both showing `ERREUR 404 Page introuvable` in `test-failed-1.png`.
+   - Prior rerun (`task-9082`, `mobile-chromium` standalone): **110 / 110 passed**.
+2. **Evidence & Cause Analysis:**
+   - The `task-9071` failure screenshot proved a `404 Page introuvable` after clicking row `#1` on `/fr/admin/users`, **not** by itself which worker owned/deleted that row.
+   - Code inspection ([`src/modules/admin/queries/admin-users.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/modules/admin/queries/admin-users.ts)) showed `getAdminUsers` defaults to `sort="joined"` (`u.created_at DESC`) with 60s cache TTL, so parallel Playwright workers creating and deleting ephemeral users share row `#1`.
+   - **Live Reproduction During Remediation (`task-9228`):** After scoping `/fr/admin/users` via `?q=` in `admin-connectivity-audit.spec.ts` and Step 1 of `admin-support-and-creation.spec.ts`, Step 5 at line 171 of `admin-support-and-creation.spec.ts` had initially been left unfiltered (`page.goto("/ar/admin/users")` + `.first()`). Under parallel `mobile-chromium` execution (`task-9228`, `109 / 110`), Step 1 (filtered) passed while Step 5 (unfiltered) reproduced the exact `Erreur 404 Page introuvable` (`test-failed-1.png` + `error-context.md`).
+   - Scoping Step 5 to `/ar/admin/users?q=${encodeURIComponent(admin.email)}` and `a[href*="/admin/users/${admin.userId}"]` removed the last shared-row collision, yielding **110 / 110** on both `chromium` and `mobile-chromium` in the combined parallel `task-9247` rerun.
 
 ---
 
 ## 5. Visual & Accessibility Verification (FR & AR RTL, Desktop & Mobile)
 
-Fresh screenshots saved under `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-12/` and visually inspected via `view_file`:
+Fresh screenshots regenerated during `task-9247` (`e9e72c58`) under `/home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-12/` and visually inspected via `view_file`:
 
 - Desktop (`1440px`) French:
   - `crm-automations-fr-chromium.png`
@@ -146,25 +164,26 @@ Fresh screenshots saved under `/home/youssef/.gemini/antigravity/brain/e2f6faa8-
   - `crm-broadcasts-ar-rtl-mobile-chromium.png`
   - `crm-reports-ar-rtl-mobile-chromium.png`
 
-Verified across `[1440, 1280, 1024, 768, 375]`px: `scrollWidth <= clientWidth` on all pages, true RTL layout and `<span dir="ltr">` date ranges on reports, visible focus on `Tab` navigation, and `prefers-reduced-motion: reduce` media emulation.
+Verified programmatically across `[1440, 1280, 1024, 768, 375]`px in `tests/e2e/phase12-advanced-crm.spec.ts`: `scrollWidth <= clientWidth` (no horizontal overflow), true `dir="rtl"` mirrored Admin Console shell & `<span dir="ltr">` date ranges on reports, visible focus ring on `Tab` navigation, and `prefers-reduced-motion: reduce` media emulation.
 
 ---
 
-## 6. Acceptance Criteria Traceability
+## 6. Findings & Acceptance Criteria Traceability
 
-| Requirement | Code Enforcement | Automated Verification |
+| Finding / Requirement | Code Enforcement | Reproducible Test & Result |
 | --- | --- | --- |
-| Bounded automation triggers, actions & statuses (no arbitrary SQL/rules) | [`permissions.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/modules/crm/domain/permissions.ts), [`automations/route.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/app/api/admin/crm/automations/route.ts) | `phase12-advanced-crm.test.ts` (unit & integration), `phase12-advanced-crm.spec.ts` |
-| Idempotent outbox dispatch, retry dedup & anti-loop guard | [`crm-automations.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/crm-automations.ts), [`crm-automation-execute.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/queue/handlers/crm-automation-execute.ts) | `phase12-advanced-crm.test.ts` (duplicate `sourceEventKey` & `TAG_ATTACHED` loop check) |
-| Broadcasts reject non-approved templates & exclude non-consented/suppressed/invalid/duplicate/archived/cross-org contacts | [`crm-broadcasts.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/crm-broadcasts.ts), [`broadcasts/route.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/app/api/admin/crm/broadcasts/route.ts) | `phase12-advanced-crm.test.ts`, `phase12-advanced-crm.spec.ts` (`422` on `PENDING` template + UI preview checks) |
-| Consent & template revocation after enqueue blocks dispatch | [`whatsapp-template-send.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/queue/handlers/whatsapp-template-send.ts) | `phase12-advanced-crm.test.ts` (`CONSENT_REVOKED`, `TEMPLATE_NOT_APPROVED`, zero `fetch` calls) |
-| Concurrency-safe per-org daily limit & timezone rollover | `pg_advisory_xact_lock` + `computeDailyBroadcastWindowKey` in [`crm-broadcasts.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/crm-broadcasts.ts) | `phase12-advanced-crm.test.ts` (`Promise.all` contention + `Africa/Tunis` midnight rollover) |
-| Cross-org & `VIEWER` denial without data leakage or mutation | [`crm-advanced-auth.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/crm-advanced-auth.ts) | `phase12-advanced-crm.test.ts`, `phase12-advanced-crm.spec.ts` (`403` HTTP assertions) |
-| PostgreSQL-aggregated org-scoped reporting | [`crm-advanced.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/queries/crm-advanced.ts), [`reports/page.tsx`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/app/%5Blocale%5D/admin/crm/%5BorgId%5D/reports/page.tsx) | `phase12-advanced-crm.test.ts` (Org A vs Org B), `phase12-advanced-crm.spec.ts` |
-| Zero live provider sends during tests | Stubbed `globalThis.fetch` in integration; `ENABLE_WHATSAPP=false` in E2E | `phase12-advanced-crm.test.ts` (`fetchCalls` assertions), `phase12-advanced-crm.spec.ts` |
+| **Finding 1:** Learner appointment booking triggers `APPOINTMENT_CREATED` automation atomically | `bookLearnerAppointment` calls `enqueueMatchingCrmAutomations` (`sourceEventKey: \`appointment-created:\${row.id}\``) inside `db.transaction` in [`learner-appointments.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/learner-appointments.ts) | `tests/integration/phase12-advanced-crm.test.ts` (`bookLearnerAppointment atomically triggers APPOINTMENT_CREATED automation once and rolls back booking if outbox persistence fails`): `task-9217` PASS (single run, `fetchCalls=0` sync, `fetchCalls=1` after retry/drain, full rollback on PG `outbox_event` trigger exception) |
+| **Finding 2:** Broadcast parameter preflight & preview/enqueue atomicity | `prepareBroadcastRecipients` validates every eligible recipient before DB/quota mutation in [`crm-broadcasts.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/crm-broadcasts.ts) | `tests/integration/phase12-advanced-crm.test.ts` (`Broadcast preview and enqueue agree on blank/whitespace personalization eligibility and leave zero partial rows on failure`): `task-9217` PASS (both return `invalid_parameters`, zero campaign/message/recipient/outbox/quota rows persisted) |
+| **Finding 3:** Concurrent broadcast `requestId` idempotency serialized safely | Per-request advisory lock `pg_advisory_xact_lock(hashtext('crm-broadcast-req:...'))` acquired prior to lookup & daily quota lock in [`crm-broadcasts.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/services/crm-broadcasts.ts) | `tests/integration/phase12-advanced-crm.test.ts` (`Promise.all` identical `requestId`: PASS in `task-9217`) + real-HTTP `Promise.all` `POST /api/admin/crm/broadcasts` in [`tests/e2e/phase12-advanced-crm.spec.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/e2e/phase12-advanced-crm.spec.ts) (`task-9247` PASS on desktop & mobile) |
+| **Finding 4:** Shared `/admin/users` parallel E2E race diagnosis & removal | Unique per-test user query `?q=${encodeURIComponent(admin.email)}` & user-ID link selector in [`admin-connectivity-audit.spec.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/e2e/admin-connectivity-audit.spec.ts) and [`admin-support-and-creation.spec.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/e2e/admin-support-and-creation.spec.ts) | Reproduced 404 in `task-9228` (`109/110` on unfiltered Step 5), eliminated in `task-9247` (`110/110` `chromium`, `110/110` `mobile-chromium`) |
+| Bounded automation triggers, actions, statuses, loop guard, dispatch consent/template rechecks, daily quota, TZ rollover, PG reporting, & cross-org/VIEWER denial | `permissions.ts`, `crm-automations.ts`, `crm-broadcasts.ts`, `whatsapp-template-send.ts`, `crm-advanced-auth.ts`, `crm-advanced.ts` | `tests/unit/phase12-advanced-crm.test.ts` + `tests/integration/phase12-advanced-crm.test.ts` (**6/6**) + `tests/e2e/phase12-advanced-crm.spec.ts` (desktop & mobile) |
 
 ---
 
-## 7. Known Limits & Checks Not Run
-- **Live Meta Cloud API Delivery:** Meta Graph API sends were exercised via `globalThis.fetch` test doubles and webhook payload simulation (`ingestWebhookEvents`). Live delivery using production Meta credentials and real customer phone numbers was intentionally not run per Phase 12 boundaries.
-- **Production Load Testing (`npm run test:load`):** Not run against production infrastructure (no production deployment or sustained throughput test environment attached).
+## 7. Known Limits & Checks Explicitly NOT RUN
+
+The following checks were **NOT RUN** in this local verification environment:
+- **Live Meta Cloud API Delivery:** Live Meta Graph API sends using production credentials or external customer phone numbers were **NOT RUN** (integration tests stub `globalThis.fetch`; E2E runs with `ENABLE_WHATSAPP=false`).
+- **Production Load Testing (`npm run test:load`):** **NOT RUN** (no production cluster or sustained k6 load target attached).
+- **Remote CI Workflows:** **NOT RUN** (all runs executed locally on isolated loopback services).
+- **Database Backup / Restore Drills:** **NOT RUN** (schema safety verified only via clean forward/rollback/reapply migration scripts on disposable local PostgreSQL).
