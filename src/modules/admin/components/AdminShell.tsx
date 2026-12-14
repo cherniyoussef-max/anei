@@ -71,6 +71,7 @@ export function AdminShell({
       ar: "القيادة والتنفيذ",
       items: [
         { href: base, icon: LayoutDashboard, fr: "Vue d’ensemble", ar: "نظرة عامة" },
+        { href: `${base}/analytics`, icon: BarChart3, fr: "Analytics", ar: "التحليلات" },
         { href: `${base}/marketing`, icon: TrendingUp, fr: "Marketing & Audience", ar: "التسويق والجمهور" },
         { href: `${base}/users`, icon: Users, fr: "Utilisateurs", ar: "المستخدمون" },
       ],

@@ -71,6 +71,9 @@ export default async function AdminCrmReportsPage({
             <Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/broadcasts`}>
               {ar ? "الحملات" : "Diffusions"}
             </Link>
+            <Link className="admin-row-link" href={`/${locale}/admin/analytics?organizationId=${orgId}`}>
+              {ar ? "التحليلات الشاملة" : "Analytics"}
+            </Link>
           </>
         }
       />
