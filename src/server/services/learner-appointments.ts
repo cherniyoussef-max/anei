@@ -4,6 +4,7 @@ import { and, asc, count, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import { appointment, appointmentAvailabilityRule, appointmentEvent, auditLogs, crmContact, crmContactActivity, organizationMembership, user } from "@/server/db/schema";
 import { appointmentSlotConsumingStatuses } from "@/modules/admission/domain/permissions";
+import { enqueueMatchingCrmAutomations } from "@/server/services/crm-automations";
 
 const TIMEZONE = "Africa/Tunis";
 const MAX_WINDOW_DAYS = 42;
@@ -126,6 +127,12 @@ export async function bookLearnerAppointment(userId: string, ruleId: string, sta
     await tx.insert(appointmentEvent).values({ appointmentId: row.id, actorUserId: userId, eventType: "CREATED", newStatus: "SCHEDULED", newStartAt: startAt, newEndAt: endAt });
     await tx.insert(crmContactActivity).values({ contactId: contact.id, actorUserId: userId, type: "APPOINTMENT_CREATED", metadata: { appointmentId: row.id, source: "learner_workspace" } });
     await tx.insert(auditLogs).values({ actorUserId: userId, action: "learner.appointment.create", entityType: "appointment", entityId: row.id, metadata: { organizationId: rule.organizationId } });
+    await enqueueMatchingCrmAutomations(tx, {
+      organizationId: rule.organizationId,
+      triggerEventType: "APPOINTMENT_CREATED",
+      contactId: contact.id,
+      sourceEventKey: `appointment-created:${row.id}`,
+    });
     return { kind: "ok" as const, id: row.id, meetingUrl };
   });
 }

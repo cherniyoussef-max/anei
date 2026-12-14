@@ -67,9 +67,9 @@ test("admin console comprehensive route and feature connectivity test", async ({
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
-    // 8. Test User Detail Page drilldown & Audit link
-    await page.goto("/fr/admin/users");
-    const firstUserLink = page.locator(".admin-data-table tbody tr a").first();
+    // 8. Test User Detail Page drilldown & Audit link (scoped to this test's isolated admin row)
+    await page.goto(`/fr/admin/users?q=${encodeURIComponent(admin.email)}`);
+    const firstUserLink = page.locator(`a[href*="/admin/users/${admin.userId}"]`).first();
     await expect(firstUserLink).toBeVisible();
     await firstUserLink.click();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

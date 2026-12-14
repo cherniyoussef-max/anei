@@ -225,10 +225,30 @@ async function getUsedTodayInWindow(
   return Number(row?.used ?? 0);
 }
 
+type PreparedBroadcastRecipient = BroadcastEligibleRecipient & {
+  bodyParameters: string[];
+};
+
+function prepareBroadcastRecipients(
+  eligible: BroadcastEligibleRecipient[],
+  parameterMode: CrmTemplateParameterMode,
+  parameterCount: number,
+): { kind: "ok"; prepared: PreparedBroadcastRecipient[] } | { kind: "invalid_parameters" } {
+  const prepared: PreparedBroadcastRecipient[] = [];
+  for (const recipient of eligible) {
+    const bodyParameters = resolveContactTemplateParameters(parameterMode, parameterCount, recipient);
+    if (!bodyParameters) {
+      return { kind: "invalid_parameters" };
+    }
+    prepared.push({ ...recipient, bodyParameters });
+  }
+  return { kind: "ok", prepared };
+}
+
 /**
  * Dry-run broadcast preview: evaluates eligible contacts, skip breakdown,
- * template approval + parameter compatibility, and remaining daily quota.
- * Makes zero mutations and zero provider calls.
+ * template approval + parameter compatibility (including per-recipient values),
+ * and remaining daily quota. Makes zero mutations and zero provider calls.
  */
 export async function previewCrmBroadcast(
   actorRole: OrganizationRole,
@@ -267,13 +287,16 @@ export async function previewCrmBroadcast(
   const audience = await evaluateBroadcastAudience(db, organizationId, input.segmentFilter);
   if (audience.kind !== "ok") return audience;
 
+  const prep = prepareBroadcastRecipients(audience.eligible, input.parameterMode, template.parameterCount);
+  if (prep.kind !== "ok") return { kind: "invalid_parameters" };
+
   const { dailyLimit, timeZone, dailyWindowKey } = getBroadcastConfig(overrides);
   const usedToday = await getUsedTodayInWindow(db, organizationId, dailyWindowKey);
 
   return {
     kind: "ok",
     totalInSegment: audience.totalInSegment,
-    eligibleCount: audience.eligible.length,
+    eligibleCount: prep.prepared.length,
     skippedNoConsent: audience.skippedNoConsent,
     skippedSuppressedOrOptOut: audience.skippedSuppressedOrOptOut,
     skippedInvalidPhone: audience.skippedInvalidPhone,
@@ -283,7 +306,7 @@ export async function previewCrmBroadcast(
     remainingToday: Math.max(0, dailyLimit - usedToday),
     dailyWindowKey,
     timeZone,
-    sampleRecipients: audience.eligible.slice(0, 20).map((item) => ({
+    sampleRecipients: prep.prepared.slice(0, 20).map((item) => ({
       contactId: item.contactId,
       firstName: item.firstName,
       lastName: item.lastName,
@@ -294,10 +317,11 @@ export async function previewCrmBroadcast(
 
 /**
  * Concurrency-safe, idempotent broadcast creation + outbox queuing.
- * Acquires a transaction-scoped PostgreSQL advisory lock per (organizationId,
- * dailyWindowKey) before counting today's volume and inserting recipients, so
- * parallel broadcast requests cannot exceed the daily quota.
- * Never invokes Meta synchronously — all sends run later in `whatsappTemplateSendHandler`.
+ * Acquires a transaction-scoped advisory lock per (organizationId, localRequestId)
+ * before checking idempotency, then acquires the per (organizationId, dailyWindowKey)
+ * advisory lock (strict order: req -> day) before counting today's volume,
+ * preflight-resolving every recipient's parameters, and inserting records.
+ * Never inserts partial rows on invalid parameters and never invokes Meta synchronously.
  */
 export async function createAndQueueCrmBroadcast(
   actorUserId: string,
@@ -320,6 +344,9 @@ export async function createAndQueueCrmBroadcast(
 
   return db.transaction(async (tx) => {
     if (localRequestId) {
+      const reqLockKey = `crm-broadcast-req:${organizationId}:${localRequestId}`;
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${reqLockKey}))`);
+
       const [existing] = await tx
         .select({
           id: crmBroadcast.id,
@@ -369,13 +396,19 @@ export async function createAndQueueCrmBroadcast(
     if (audience.kind !== "ok") return audience;
     if (audience.eligible.length === 0) return { kind: "empty_audience" };
 
+    // Preflight all recipient parameters BEFORE inserting any campaign, message, recipient, or outbox row.
+    const prep = prepareBroadcastRecipients(audience.eligible, input.parameterMode, template.parameterCount);
+    if (prep.kind !== "ok") {
+      return { kind: "invalid_parameters" };
+    }
+
     const usedToday = await getUsedTodayInWindow(tx, organizationId, cfg.dailyWindowKey);
-    if (usedToday + audience.eligible.length > cfg.dailyLimit) {
+    if (usedToday + prep.prepared.length > cfg.dailyLimit) {
       return {
         kind: "daily_limit_exceeded",
         limit: cfg.dailyLimit,
         usedToday,
-        requested: audience.eligible.length,
+        requested: prep.prepared.length,
         remaining: Math.max(0, cfg.dailyLimit - usedToday),
         dailyWindowKey: cfg.dailyWindowKey,
       };
@@ -392,7 +425,7 @@ export async function createAndQueueCrmBroadcast(
       parameterMode: input.parameterMode,
       segmentFilter: input.segmentFilter,
       status: "QUEUED",
-      totalTargeted: audience.eligible.length,
+      totalTargeted: prep.prepared.length,
       skippedNoConsent: audience.skippedNoConsent,
       skippedSuppressedOrOptOut: audience.skippedSuppressedOrOptOut,
       skippedInvalidPhone: audience.skippedInvalidPhone,
@@ -403,16 +436,7 @@ export async function createAndQueueCrmBroadcast(
       queuedAt: cfg.now,
     });
 
-    for (const recipient of audience.eligible) {
-      const bodyParameters = resolveContactTemplateParameters(
-        input.parameterMode,
-        template.parameterCount,
-        recipient,
-      );
-      if (!bodyParameters) {
-        return { kind: "invalid_parameters" };
-      }
-
+    for (const recipient of prep.prepared) {
       const messageId = crypto.randomUUID();
       await tx.insert(whatsappMessage).values({
         id: messageId,
@@ -426,7 +450,7 @@ export async function createAndQueueCrmBroadcast(
         toPhone: recipient.normalizedPhone,
         templateName: template.name,
         templateLanguage: template.language,
-        bodyParameters,
+        bodyParameters: recipient.bodyParameters,
         bodyParametersEncrypted: null,
         createdByUserId: actorUserId,
       });
@@ -458,7 +482,7 @@ export async function createAndQueueCrmBroadcast(
       metadata: {
         organizationId,
         templateId: template.id,
-        totalTargeted: audience.eligible.length,
+        totalTargeted: prep.prepared.length,
         dailyWindowKey: cfg.dailyWindowKey,
       },
     });
@@ -467,7 +491,7 @@ export async function createAndQueueCrmBroadcast(
       kind: "ok",
       id: broadcastId,
       created: true,
-      totalTargeted: audience.eligible.length,
+      totalTargeted: prep.prepared.length,
       dailyWindowKey: cfg.dailyWindowKey,
     };
   });

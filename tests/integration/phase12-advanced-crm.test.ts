@@ -83,6 +83,7 @@ async function cleanupOrgsAndUsers(client: Client, orgIds: string[], userIds: st
     await client.query("delete from admission where organization_id = any($1)", [orgIds]);
     await client.query("delete from assessment where organization_id = any($1)", [orgIds]);
     await client.query("delete from appointment where organization_id = any($1)", [orgIds]);
+    await client.query("delete from appointment_availability_rule where organization_id = any($1)", [orgIds]);
     await client.query(
       "delete from crm_contact_activity where contact_id in (select id from crm_contact where organization_id = any($1))",
       [orgIds],
@@ -214,10 +215,11 @@ test(
       const { approvedId, pendingId, rejectedId } = await seedWhatsAppAndTemplates(client, org.id);
 
       let fetchCalls = 0;
+      const wamidRunPrefix = crypto.randomUUID().slice(0, 8);
       const originalFetch = globalThis.fetch;
       globalThis.fetch = (async () => {
         fetchCalls += 1;
-        return providerSendOk(`wamid.auto.${fetchCalls}`);
+        return providerSendOk(`wamid.auto.${wamidRunPrefix}.${fetchCalls}`);
       }) as typeof fetch;
 
       try {
@@ -394,10 +396,11 @@ test(
 
       let fetchCalls = 0;
       let nextWamid = 1;
+      const wamidRunPrefix = crypto.randomUUID().slice(0, 8);
       const originalFetch = globalThis.fetch;
       globalThis.fetch = (async () => {
         fetchCalls += 1;
-        return providerSendOk(`wamid.bc.${nextWamid++}`);
+        return providerSendOk(`wamid.bc.${wamidRunPrefix}.${nextWamid++}`);
       }) as typeof fetch;
 
       try {
@@ -534,7 +537,7 @@ test(
         await ingestWebhookEvents([
           {
             kind: "status_update",
-            messageId: "wamid.bc.1",
+            messageId: `wamid.bc.${wamidRunPrefix}.1`,
             status: "DELIVERED",
             timestamp: 1780000000,
             providerErrorCode: null,
@@ -589,6 +592,298 @@ test(
       } finally {
         globalThis.fetch = originalFetch;
         await cleanupOrgsAndUsers(client, [orgA.id, orgB.id], [adminId]);
+      }
+    });
+  },
+);
+
+test(
+  "bookLearnerAppointment atomically triggers APPOINTMENT_CREATED automation once and rolls back booking if outbox persistence fails",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      process.env.TEST_DATABASE_URL = url;
+      const { createCrmContact } = await import("../../src/server/services/crm");
+      const { createCrmAutomationRule } = await import("../../src/server/services/crm-automations");
+      const { createAvailabilityRules, listAdminAvailabilityRules, bookLearnerAppointment } = await import(
+        "../../src/server/services/learner-appointments"
+      );
+      const { runOutboxCycle } = await import("../../src/server/queue/worker-engine");
+
+      const adminId = await seedUser(client, "ADMIN");
+      const learnerId = await seedUser(client, "USER");
+      const org = await seedOrg(adminId, "Learner Booking Org");
+      const { approvedId } = await seedWhatsAppAndTemplates(client, org.id);
+
+      const triggerSuffix = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+      const fnName = `fn_p12_fail_outbox_${triggerSuffix}`;
+      const trgName = `trg_p12_fail_outbox_${triggerSuffix}`;
+
+      let fetchCalls = 0;
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async () => {
+        fetchCalls += 1;
+        return providerSendOk(`wamid.learner.${triggerSuffix}.${fetchCalls}`);
+      }) as typeof fetch;
+
+      try {
+        const contactRes = await createCrmContact(adminId, org.id, {
+          firstName: "Lina",
+          lastName: "Apprenante",
+          phone: "+216 24 111 222",
+          linkedUserId: learnerId,
+          whatsappOptIn: true,
+        });
+        assert.equal(contactRes.kind, "ok");
+
+        const ruleRes = await createCrmAutomationRule(adminId, "OWNER", org.id, {
+          name: "Booking confirmation WA",
+          triggerEventType: "APPOINTMENT_CREATED",
+          actionType: "SEND_WHATSAPP_TEMPLATE",
+          templateId: approvedId,
+          templateLanguage: "fr",
+          parameterMode: "CONTACT_FIRST_NAME",
+          status: "ACTIVE",
+        });
+        assert.equal(ruleRes.kind, "ok");
+
+        const futureDate = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Africa/Tunis",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date(Date.now() + 3 * 86_400_000));
+
+        const avail = await createAvailabilityRules(adminId, {
+          specificDate: futureDate,
+          startMinute: 600,
+          endMinute: 720,
+          durationMinutes: 30,
+          type: "ASSESSMENT",
+          sessionType: "INDIVIDUAL",
+          capacity: 1,
+        });
+        assert.equal(avail.kind, "ok");
+
+        const adminRules = await listAdminAvailabilityRules(adminId);
+        assert.equal(adminRules.length, 1);
+        assert.ok(adminRules[0]!.instances.length >= 2);
+
+        const slot1 = adminRules[0]!.instances[0]!;
+        const slot2 = adminRules[0]!.instances[1]!;
+
+        const booking = await bookLearnerAppointment(learnerId, adminRules[0]!.id, new Date(slot1.startAt));
+        assert.equal(booking.kind, "ok");
+        assert.equal(fetchCalls, 0, "Booking handler must never invoke Meta synchronously");
+
+        const runRows = await client.query(
+          `select id, status, trigger_event_key from crm_automation_run where organization_id = $1`,
+          [org.id],
+        );
+        assert.equal(runRows.rowCount, 1);
+        assert.equal(runRows.rows[0].trigger_event_key, `appointment-created:${booking.id}`);
+
+        const outboxRows = await client.query(
+          `select id, event_type from outbox_event where organization_id = $1 and event_type = 'CRM_AUTOMATION_EXECUTE'`,
+          [org.id],
+        );
+        assert.equal(outboxRows.rowCount, 1);
+
+        await drainOutboxForOrg(org.id);
+        await runOutboxCycle({ organizationId: org.id });
+        assert.equal(fetchCalls, 1, "Draining and retrying outbox must produce exactly one Meta send");
+
+        const doneRuns = await client.query(
+          `select status from crm_automation_run where organization_id = $1`,
+          [org.id],
+        );
+        assert.equal(doneRuns.rows[0].status, "SUCCEEDED");
+
+        // Atomicity check: an outbox persistence failure must roll back the entire learner booking transaction.
+        await client.query(`
+          create function ${fnName}() returns trigger as $$
+          begin
+            if NEW.event_type = 'CRM_AUTOMATION_EXECUTE' and NEW.organization_id = '${org.id}' then
+              raise exception 'simulated outbox persistence failure';
+            end if;
+            return NEW;
+          end;
+          $$ language plpgsql;
+        `);
+        await client.query(`
+          create trigger ${trgName}
+          before insert on outbox_event
+          for each row execute function ${fnName}();
+        `);
+
+        await assert.rejects(
+          () => bookLearnerAppointment(learnerId, adminRules[0]!.id, new Date(slot2.startAt)),
+          (err: unknown) => {
+            const e = err as { message?: string; cause?: { message?: string } };
+            return Boolean(
+              e?.message?.includes("simulated outbox persistence failure") ||
+                e?.cause?.message?.includes("simulated outbox persistence failure"),
+            );
+          },
+        );
+
+        const apptsAfterRollback = await client.query(
+          `select count(*)::int as cnt from appointment where organization_id = $1`,
+          [org.id],
+        );
+        assert.equal(apptsAfterRollback.rows[0].cnt, 1, "Failed outbox persist must roll back the new booking cleanly");
+      } finally {
+        globalThis.fetch = originalFetch;
+        await client.query(`drop trigger if exists ${trgName} on outbox_event`).catch(() => {});
+        await client.query(`drop function if exists ${fnName}()`).catch(() => {});
+        await cleanupOrgsAndUsers(client, [org.id], [adminId, learnerId]);
+      }
+    });
+  },
+);
+
+test(
+  "Broadcast preview and enqueue agree on blank/whitespace personalization eligibility and leave zero partial rows on failure",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      process.env.TEST_DATABASE_URL = url;
+      const { createCrmContact } = await import("../../src/server/services/crm");
+      const { previewCrmBroadcast, createAndQueueCrmBroadcast } = await import(
+        "../../src/server/services/crm-broadcasts"
+      );
+      const { listCrmBroadcasts } = await import("../../src/server/queries/crm-advanced");
+
+      const adminId = await seedUser(client, "ADMIN");
+      const org = await seedOrg(adminId, "Broadcast Preflight Org");
+      const { approvedId } = await seedWhatsAppAndTemplates(client, org.id);
+
+      try {
+        // 1 valid recipient followed by 1 legacy/fixture contact with whitespace-only firstName
+        const valid = await createCrmContact(adminId, org.id, {
+          firstName: "Amine",
+          lastName: "Ben Salem",
+          phone: "+216 20 777 001",
+          whatsappOptIn: true,
+        });
+        assert.equal(valid.kind, "ok");
+
+        await client.query(
+          `insert into crm_contact (id, organization_id, first_name, last_name, phone, status, whatsapp_opt_in, whatsapp_suppressed, created_by_user_id, created_at, updated_at)
+           values ($1, $2, '   ', 'LegacyContact', '+216 20 777 002', 'ACTIVE', true, false, $3, now() + interval '1 second', now())`,
+          [crypto.randomUUID(), org.id, adminId],
+        );
+
+        const previewRes = await previewCrmBroadcast("OWNER", org.id, {
+          templateId: approvedId,
+          language: "fr",
+          parameterMode: "CONTACT_FIRST_NAME",
+          segmentFilter: {},
+        });
+        assert.equal(previewRes.kind, "invalid_parameters");
+
+        const enqueueRes = await createAndQueueCrmBroadcast(adminId, "OWNER", org.id, {
+          name: "Must Abort Before Any Write",
+          templateId: approvedId,
+          language: "fr",
+          parameterMode: "CONTACT_FIRST_NAME",
+          segmentFilter: {},
+        });
+        assert.equal(enqueueRes.kind, "invalid_parameters");
+
+        const [bcCount, recCount, msgCount, outboxCount, auditCount, listed] = await Promise.all([
+          client.query("select count(*)::int as cnt from crm_broadcast where organization_id = $1", [org.id]),
+          client.query("select count(*)::int as cnt from crm_broadcast_recipient where organization_id = $1", [org.id]),
+          client.query("select count(*)::int as cnt from whatsapp_message where organization_id = $1", [org.id]),
+          client.query("select count(*)::int as cnt from outbox_event where organization_id = $1", [org.id]),
+          client.query("select count(*)::int as cnt from audit_logs where actor_user_id = $1 and action = 'crm.broadcast.queue'", [adminId]),
+          listCrmBroadcasts(org.id),
+        ]);
+
+        assert.equal(bcCount.rows[0].cnt, 0);
+        assert.equal(recCount.rows[0].cnt, 0);
+        assert.equal(msgCount.rows[0].cnt, 0);
+        assert.equal(outboxCount.rows[0].cnt, 0);
+        assert.equal(auditCount.rows[0].cnt, 0);
+        assert.equal(listed.quota.usedToday, 0);
+      } finally {
+        await cleanupOrgsAndUsers(client, [org.id], [adminId]);
+      }
+    });
+  },
+);
+
+test(
+  "Concurrent broadcast requests with identical requestId are serialized safely and create exactly one campaign and quota charge",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      process.env.TEST_DATABASE_URL = url;
+      const { createCrmContact } = await import("../../src/server/services/crm");
+      const { createAndQueueCrmBroadcast } = await import("../../src/server/services/crm-broadcasts");
+      const { listCrmBroadcasts } = await import("../../src/server/queries/crm-advanced");
+
+      const adminId = await seedUser(client, "ADMIN");
+      const org = await seedOrg(adminId, "Concurrent Idem Org");
+      const { approvedId } = await seedWhatsAppAndTemplates(client, org.id);
+
+      try {
+        const c1 = await createCrmContact(adminId, org.id, {
+          firstName: "Youssef",
+          lastName: "One",
+          phone: "+216 25 100 001",
+          whatsappOptIn: true,
+        });
+        const c2 = await createCrmContact(adminId, org.id, {
+          firstName: "Salma",
+          lastName: "Two",
+          phone: "+216 25 100 002",
+          whatsappOptIn: true,
+        });
+        assert.ok(c1.kind === "ok" && c2.kind === "ok");
+
+        const sharedRequestId = `idem-${crypto.randomUUID()}`;
+        const [r1, r2] = await Promise.all([
+          createAndQueueCrmBroadcast(adminId, "OWNER", org.id, {
+            name: "Concurrent Idempotent Broadcast",
+            templateId: approvedId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: {},
+            requestId: sharedRequestId,
+          }),
+          createAndQueueCrmBroadcast(adminId, "OWNER", org.id, {
+            name: "Concurrent Idempotent Broadcast",
+            templateId: approvedId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: {},
+            requestId: sharedRequestId,
+          }),
+        ]);
+
+        assert.equal(r1.kind, "ok");
+        assert.equal(r2.kind, "ok");
+        assert.equal(r1.id, r2.id);
+        assert.deepEqual([r1.created, r2.created].sort(), [false, true]);
+        assert.equal(r1.totalTargeted, 2);
+        assert.equal(r2.totalTargeted, 2);
+
+        const [bcCount, recCount, msgCount, outboxCount, listed] = await Promise.all([
+          client.query("select count(*)::int as cnt from crm_broadcast where organization_id = $1", [org.id]),
+          client.query("select count(*)::int as cnt from crm_broadcast_recipient where organization_id = $1", [org.id]),
+          client.query("select count(*)::int as cnt from whatsapp_message where organization_id = $1", [org.id]),
+          client.query("select count(*)::int as cnt from outbox_event where organization_id = $1", [org.id]),
+          listCrmBroadcasts(org.id),
+        ]);
+
+        assert.equal(bcCount.rows[0].cnt, 1);
+        assert.equal(recCount.rows[0].cnt, 2);
+        assert.equal(msgCount.rows[0].cnt, 2);
+        assert.equal(outboxCount.rows[0].cnt, 2);
+        assert.equal(listed.quota.usedToday, 2);
+      } finally {
+        await cleanupOrgsAndUsers(client, [org.id], [adminId]);
       }
     });
   },

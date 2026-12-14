@@ -246,6 +246,40 @@ test.describe("Phase 12 Advanced CRM: automations, broadcasts, reporting, cross-
       });
       expect(pendingBcast.status()).toBe(422);
 
+      // Concurrent identical requestId returns single campaign without 500 or double quota
+      const sharedReqId = `p12-e2e-req-${suffix}`;
+      const [c1Res, c2Res] = await Promise.all([
+        page.request.post(`/api/admin/crm/broadcasts`, {
+          data: {
+            organizationId: orgAId,
+            name: `Idem Concurrent ${suffix}`,
+            templateId: approvedTplId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: {},
+            requestId: sharedReqId,
+          },
+        }),
+        page.request.post(`/api/admin/crm/broadcasts`, {
+          data: {
+            organizationId: orgAId,
+            name: `Idem Concurrent ${suffix}`,
+            templateId: approvedTplId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: {},
+            requestId: sharedReqId,
+          },
+        }),
+      ]);
+      expect([200, 201]).toContain(c1Res.status());
+      expect([200, 201]).toContain(c2Res.status());
+      const c1Json = (await c1Res.json()) as { id: string; created: boolean; totalTargeted: number };
+      const c2Json = (await c2Res.json()) as { id: string; created: boolean; totalTargeted: number };
+      expect(c1Json.id).toBeTruthy();
+      expect(c1Json.id).toBe(c2Json.id);
+      expect([c1Json.created, c2Json.created].filter(Boolean).length).toBe(1);
+
       // 3. Browser UI: Automations (FR)
       await page.goto(`/fr/admin/crm/${orgAId}/automations`);
       await expect(page.getByRole("heading", { name: "Automatisations CRM" })).toBeVisible();

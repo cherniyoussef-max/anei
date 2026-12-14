@@ -16,10 +16,10 @@ test.describe("Admin Enterprise Support & Advanced Creation Studios", () => {
       await page.setViewportSize({ width: 1440, height: 900 });
 
       // 1. Admin Users list and Enterprise Support Console on user detail page
-      await page.goto("/fr/admin/users");
+      await page.goto(`/fr/admin/users?q=${encodeURIComponent(admin.email)}`);
       await expect(page.locator("h1")).toContainText(/Utilisateurs/i);
 
-      const userLink = page.locator("a[href*='/admin/users/']").first();
+      const userLink = page.locator(`a[href*="/admin/users/${admin.userId}"]`).first();
       await expect(userLink).toBeVisible();
       await userLink.click();
 
@@ -168,8 +168,8 @@ test.describe("Admin Enterprise Support & Advanced Creation Studios", () => {
       });
 
       // 5. Arabic RTL parity of Enterprise Support Console and Course Studio
-      await page.goto("/ar/admin/users");
-      const arUserLink = page.locator("a[href*='/admin/users/']").first();
+      await page.goto(`/ar/admin/users?q=${encodeURIComponent(admin.email)}`);
+      const arUserLink = page.locator(`a[href*="/admin/users/${admin.userId}"]`).first();
       await arUserLink.click();
 
       const arConsoleHeading = page.locator(".admin-support-console h3");
