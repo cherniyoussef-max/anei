@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
-import { requireActivePersona, requireOrgMembership } from "@/server/auth/session";
+import { requireOrgMembership } from "@/server/auth/session";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +13,6 @@ export default async function OrganizationTenantLayout({
 }) {
   const { locale, orgId } = await params;
   if (!isLocale(locale)) notFound();
-  await requireActivePersona(locale, "ORGANIZATION");
   await requireOrgMembership(locale, orgId, "VIEWER");
   return <>{children}</>;
 }

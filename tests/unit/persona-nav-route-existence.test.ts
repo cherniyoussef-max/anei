@@ -43,6 +43,14 @@ test("every persona portal nav item href resolves to a real page.tsx", async () 
 test("every persona portal's profileHref resolves to a real page.tsx", async () => {
   for (const file of portalLayoutFiles) {
     const source = await readFile(file, "utf8");
+    if (file.endsWith("organization/layout.tsx")) {
+      assert.equal(
+        source.includes("profileHref={profileHref}") && source.includes("requireOrganizationAccess(locale)"),
+        true,
+        `${file} must pass server-resolved reachable profileHref from requireOrganizationAccess(locale)`,
+      );
+      continue;
+    }
     const match = source.match(PROFILE_HREF_PATTERN);
     assert.ok(match, `${file} must pass a profileHref to PersonaShell`);
     const pageFile = routeToPageFile(match![1]);
@@ -50,8 +58,9 @@ test("every persona portal's profileHref resolves to a real page.tsx", async () 
   }
 });
 
-test("PersonaShell requires callers to pass profileHref (no implicit /dashboard/profil default)", async () => {
+test("PersonaShell never falls back implicitly to /dashboard/profil when profileHref is omitted", async () => {
   const source = await readFile("src/modules/personas/components/PersonaShell.tsx", "utf8");
-  assert.equal(source.includes("profileHref: string"), true);
+  assert.equal(source.includes("profileHref?: string"), true);
   assert.equal(source.includes("href={profileHref}"), true);
+  assert.equal(source.includes("/dashboard/profil"), false);
 });

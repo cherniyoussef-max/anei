@@ -25,11 +25,11 @@ const portalLayouts: Array<{ file: string; persona: string }> = [
   { file: "src/app/[locale]/(site)/teacher/layout.tsx", persona: "TEACHER" },
   { file: "src/app/[locale]/(site)/parent/layout.tsx", persona: "PARENT" },
   { file: "src/app/[locale]/(site)/specialist/layout.tsx", persona: "SPECIALIST" },
-  { file: "src/app/[locale]/(site)/organization/layout.tsx", persona: "ORGANIZATION" },
   { file: "src/app/[locale]/(site)/avs/espace/layout.tsx", persona: "AVS" },
 ];
+const ORG_LAYOUT_FILE = "src/app/[locale]/(site)/organization/layout.tsx";
 
-// The persona-specific "Profil & sécurité" pages every portal links to
+// The persona-specific "Profil & sécurité" pages every persona links to
 // (via PersonaPortalShell's profileHref) — each must gate on its own
 // persona, exactly like the portal pages, never fall back to the shared
 // learner-shell /dashboard/profil (which would leak student branding/nav
@@ -42,7 +42,7 @@ const portalProfilePages: Array<{ file: string; persona: string }> = [
   { file: "src/app/[locale]/(site)/avs/espace/profil/page.tsx", persona: "AVS" },
 ];
 
-test("every professional/parent portal layout gates on requireActivePersona with its own persona, server-side", async () => {
+test("every personal portal layout gates on requireActivePersona with its own persona, server-side", async () => {
   for (const { file, persona } of portalLayouts) {
     const source = await readFile(file, "utf8");
     assert.equal(source.includes("import { requireActivePersona } from \"@/server/auth/session\""), true, `${file} must import the server-side persona guard`);
@@ -50,8 +50,15 @@ test("every professional/parent portal layout gates on requireActivePersona with
   }
 });
 
+test("organization portal layout gates on active membership access (requireOrganizationAccess) without requiring ORGANIZATION persona", async () => {
+  const source = await readFile(ORG_LAYOUT_FILE, "utf8");
+  assert.equal(source.includes("requireOrganizationAccess(locale)"), true, "organization layout must enforce requireOrganizationAccess(locale)");
+  assert.equal(/requireActivePersona/.test(source), false, "organization layout must not require ORGANIZATION persona");
+  assert.equal(/hasOrganizationPersona\s*\?/.test(source), true, "organization layout must only show /organization/partenariat to ORGANIZATION persona holders");
+});
+
 test("portal layouts never authorize from client-suppliable state (profileType, searchParams, headers)", async () => {
-  for (const { file } of portalLayouts) {
+  for (const { file } of [...portalLayouts, { file: ORG_LAYOUT_FILE }]) {
     const source = await readFile(file, "utf8");
     assert.equal(/profileType/.test(source), false, `${file} must not branch on profileType`);
     assert.equal(/searchParams/.test(source), false, `${file} must not accept a client-supplied persona override`);

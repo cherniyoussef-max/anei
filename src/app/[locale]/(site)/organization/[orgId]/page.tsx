@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, BookOpen, Building2, Contact, GraduationCap, ShieldCheck, Users } from "lucide-react";
 import { isLocale } from "@/lib/i18n";
-import { requireActivePersona, requireOrgMembership } from "@/server/auth/session";
+import { requireOrgMembership } from "@/server/auth/session";
 import { organizationRoleAtLeast, type OrganizationRole } from "@/modules/relationships/domain/permissions";
 import { getOrganizationMembersWithUsers } from "@/server/queries/organizations";
 import { listCohorts } from "@/server/queries/cohorts";
@@ -21,7 +21,6 @@ export default async function OrganizationTenantPage({
   const { locale, orgId } = await params;
   if (!isLocale(locale)) notFound();
   const ar = locale === "ar";
-  await requireActivePersona(locale, "ORGANIZATION");
   const { membership, organization } = await requireOrgMembership(locale, orgId, "VIEWER");
 
   const role = membership.role as OrganizationRole;

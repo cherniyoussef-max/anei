@@ -2,8 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Users, BookOpen, ArrowUpRight } from "lucide-react";
 import { isLocale } from "@/lib/i18n";
-import { requireActivePersona } from "@/server/auth/session";
-import { getUserOrganizationMemberships, getOrganizationMembers } from "@/server/queries/organizations";
+import { requireOrganizationAccess } from "@/server/auth/session";
+import { getOrganizationMembers } from "@/server/queries/organizations";
 import { listCohorts } from "@/server/queries/cohorts";
 import { organizationRoleAtLeast } from "@/modules/relationships/domain/permissions";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
@@ -13,8 +13,7 @@ export default async function OrganizationPortalPage({ params }: { params: Promi
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const ar = locale === "ar";
-  const session = await requireActivePersona(locale, "ORGANIZATION");
-  const memberships = await getUserOrganizationMemberships(session.user.id);
+  const { session, memberships } = await requireOrganizationAccess(locale);
 
   const orgDetails = await Promise.all(
     memberships.map(async ({ membership, organization }) => {

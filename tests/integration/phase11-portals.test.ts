@@ -66,111 +66,224 @@ test(
 );
 
 test(
-  "Phase 11 integration: getAssignedCohortsWithRosterForTeacher isolates assigned courses within the same organization and excludes ENDED assignments",
+  "Phase 11 integration: shared course across two orgs isolates teacher rosters, cohort counts, learner counts, ENDED assignments, suspended orgs, and null-org fail-closed semantics",
   { skip: !url },
   async () => {
     await withClient(async (client) => {
       process.env.TEST_DATABASE_URL = url;
       const { createOrganization } = await import("../../src/server/services/organizations");
-      const { getAssignedCohortsWithRosterForTeacher } = await import(
-        "../../src/server/queries/teacher-assignments"
-      );
+      const {
+        getAssignedCohortsWithRosterForTeacher,
+        getAssignedLearnerCountForTeacher,
+        getCohortCountForTeacher,
+      } = await import("../../src/server/queries/teacher-assignments");
 
       const admin = await seedUser(client, "admin-tc");
-      const owner = await seedUser(client, "owner-tc");
+      const ownerA = await seedUser(client, "owner-a");
+      const ownerB = await seedUser(client, "owner-b");
       const teacherA = await seedUser(client, "teacher-a");
       const teacherB = await seedUser(client, "teacher-b");
+      const teacherNull = await seedUser(client, "teacher-null");
+      const teacherSusp = await seedUser(client, "teacher-susp");
       const learnerA = await seedUser(client, "learner-a");
-      const learnerB = await seedUser(client, "learner-b");
+      const learnerB1 = await seedUser(client, "learner-b1");
+      const learnerB2 = await seedUser(client, "learner-b2");
+      const learnerNull = await seedUser(client, "learner-null");
+      const learnerSusp = await seedUser(client, "learner-susp");
 
-      const org = await createOrganization(
+      const orgA = await createOrganization(
         admin.userId,
-        { name: "Shared Org Cohorts", slug: `p11-tc-${crypto.randomUUID()}` },
-        owner.userId,
+        { name: "Org Shared A", slug: `p11-tca-${crypto.randomUUID()}` },
+        ownerA.userId,
       );
+      const orgB = await createOrganization(
+        admin.userId,
+        { name: "Org Shared B", slug: `p11-tcb-${crypto.randomUUID()}` },
+        ownerB.userId,
+      );
+      const orgSuspended = await createOrganization(
+        admin.userId,
+        { name: "Org Suspended", slug: `p11-tcs-${crypto.randomUUID()}` },
+        ownerA.userId,
+      );
+      await client.query(`update organization set status = 'SUSPENDED', updated_at = now() where id = $1`, [
+        orgSuspended.id,
+      ]);
 
-      const courseAId = crypto.randomUUID();
-      const courseBId = crypto.randomUUID();
+      const sharedCourseId = crypto.randomUUID();
       const cohortAId = crypto.randomUUID();
       const cohortBId = crypto.randomUUID();
+      const cohortNullId = crypto.randomUUID();
+      const cohortSuspId = crypto.randomUUID();
       const enrAId = crypto.randomUUID();
-      const enrBId = crypto.randomUUID();
+      const enrB1Id = crypto.randomUUID();
+      const enrB2Id = crypto.randomUUID();
+      const enrNullId = crypto.randomUUID();
+      const enrSuspId = crypto.randomUUID();
 
       await client.query(
         `insert into courses (id, slug, title_fr, title_ar, summary_fr, summary_ar, description_fr, description_ar, category, level, mode, trainer_name, duration_minutes, price_millimes, published, objectives, created_at, updated_at)
          values
-           ($1, $2, 'Cours A', 'الدورة أ', 'Résumé', 'ملخص', 'Desc', 'وصف', 'inclusion', 'beginner', 'online', 'Formateur ANEI', 120, 0, true, '{"fr":[],"ar":[]}'::jsonb, now(), now()),
-           ($3, $4, 'Cours B', 'الدورة ب', 'Résumé', 'ملخص', 'Desc', 'وصف', 'inclusion', 'beginner', 'online', 'Formateur ANEI', 120, 0, true, '{"fr":[],"ar":[]}'::jsonb, now(), now())`,
-        [courseAId, `p11-ca-${courseAId.slice(0, 8)}`, courseBId, `p11-cb-${courseBId.slice(0, 8)}`],
+           ($1, $2, 'Cours Partagé', 'دورة مشتركة', 'Résumé', 'ملخص', 'Desc', 'وصف', 'inclusion', 'beginner', 'online', 'Formateur ANEI', 120, 0, true, '{"fr":[],"ar":[]}'::jsonb, now(), now())`,
+        [sharedCourseId, `p11-shared-${sharedCourseId.slice(0, 8)}`],
       );
 
+      // teacherA: ACTIVE on orgA + ENDED on orgB; teacherB: ACTIVE on orgB;
+      // teacherNull: ACTIVE with NULL organizationId; teacherSusp: ACTIVE on suspended org.
       await client.query(
         `insert into teacher_course_assignment (id, teacher_user_id, course_id, organization_id, status, created_by, created_at, updated_at)
          values
            ($1, $2, $3, $4, 'ACTIVE', $5, now(), now()),
-           ($6, $7, $8, $4, 'ACTIVE', $5, now(), now()),
-           ($9, $2, $8, $4, 'ENDED', $5, now(), now())`,
+           ($6, $2, $3, $7, 'ENDED', $5, now(), now()),
+           ($8, $9, $3, $7, 'ACTIVE', $5, now(), now()),
+           ($10, $11, $3, null, 'ACTIVE', $5, now(), now()),
+           ($12, $13, $3, $14, 'ACTIVE', $5, now(), now())`,
         [
           crypto.randomUUID(),
           teacherA.userId,
-          courseAId,
-          org.id,
+          sharedCourseId,
+          orgA.id,
           admin.userId,
           crypto.randomUUID(),
-          teacherB.userId,
-          courseBId,
+          orgB.id,
           crypto.randomUUID(),
+          teacherB.userId,
+          crypto.randomUUID(),
+          teacherNull.userId,
+          crypto.randomUUID(),
+          teacherSusp.userId,
+          orgSuspended.id,
         ],
       );
 
       await client.query(
         `insert into cohort (id, course_id, organization_id, name, status, capacity, created_by_user_id, created_at, updated_at)
          values
-           ($1, $2, $3, 'Cohorte A', 'ACTIVE', 20, $4, now(), now()),
-           ($5, $6, $3, 'Cohorte B', 'ACTIVE', 20, $4, now(), now())`,
-        [cohortAId, courseAId, org.id, admin.userId, cohortBId, courseBId],
+           ($1, $2, $3, 'Cohorte Org A', 'ACTIVE', 20, $4, now(), now()),
+           ($5, $2, $6, 'Cohorte Org B', 'ACTIVE', 20, $4, now(), now()),
+           ($7, $2, null, 'Cohorte Sans Org', 'ACTIVE', 20, $4, now(), now()),
+           ($8, $2, $9, 'Cohorte Suspendue', 'ACTIVE', 20, $4, now(), now())`,
+        [
+          cohortAId,
+          sharedCourseId,
+          orgA.id,
+          admin.userId,
+          cohortBId,
+          orgB.id,
+          cohortNullId,
+          cohortSuspId,
+          orgSuspended.id,
+        ],
       );
 
       await client.query(
         `insert into enrollments (id, user_id, course_id, status, progress_percent, enrolled_at)
          values
            ($1, $2, $3, 'active', 0, now()),
-           ($4, $5, $6, 'active', 0, now())`,
-        [enrAId, learnerA.userId, courseAId, enrBId, learnerB.userId, courseBId],
+           ($4, $5, $3, 'active', 0, now()),
+           ($6, $7, $3, 'active', 0, now()),
+           ($8, $9, $3, 'active', 0, now()),
+           ($10, $11, $3, 'active', 0, now())`,
+        [
+          enrAId,
+          learnerA.userId,
+          sharedCourseId,
+          enrB1Id,
+          learnerB1.userId,
+          enrB2Id,
+          learnerB2.userId,
+          enrNullId,
+          learnerNull.userId,
+          enrSuspId,
+          learnerSusp.userId,
+        ],
       );
 
       await client.query(
         `insert into cohort_membership (id, cohort_id, enrollment_id, created_at)
          values
            ($1, $2, $3, now()),
-           ($4, $5, $6, now())`,
-        [crypto.randomUUID(), cohortAId, enrAId, crypto.randomUUID(), cohortBId, enrBId],
+           ($4, $5, $6, now()),
+           ($7, $5, $8, now()),
+           ($9, $10, $11, now()),
+           ($12, $13, $14, now())`,
+        [
+          crypto.randomUUID(),
+          cohortAId,
+          enrAId,
+          crypto.randomUUID(),
+          cohortBId,
+          enrB1Id,
+          crypto.randomUUID(),
+          enrB2Id,
+          crypto.randomUUID(),
+          cohortNullId,
+          enrNullId,
+          crypto.randomUUID(),
+          cohortSuspId,
+          enrSuspId,
+        ],
       );
 
-      const teacherARoster = await getAssignedCohortsWithRosterForTeacher(teacherA.userId);
-      assert.equal(teacherARoster.length, 1);
-      assert.equal(teacherARoster[0]?.cohort.id, cohortAId);
+      // teacherA: ONLY Org A cohort & 1 learner
+      const rosterA = await getAssignedCohortsWithRosterForTeacher(teacherA.userId);
+      assert.equal(rosterA.length, 1);
+      assert.equal(rosterA[0]?.cohort.id, cohortAId);
       assert.deepEqual(
-        teacherARoster[0]?.learners.map((l) => l.studentId),
+        rosterA[0]?.learners.map((l) => l.studentId),
         [learnerA.userId],
       );
+      assert.equal(await getCohortCountForTeacher(teacherA.userId), 1);
+      assert.equal(await getAssignedLearnerCountForTeacher(teacherA.userId), 1);
 
-      const teacherBRoster = await getAssignedCohortsWithRosterForTeacher(teacherB.userId);
-      assert.equal(teacherBRoster.length, 1);
-      assert.equal(teacherBRoster[0]?.cohort.id, cohortBId);
+      // teacherB: ONLY Org B cohort & 2 learners
+      const rosterB = await getAssignedCohortsWithRosterForTeacher(teacherB.userId);
+      assert.equal(rosterB.length, 1);
+      assert.equal(rosterB[0]?.cohort.id, cohortBId);
       assert.deepEqual(
-        teacherBRoster[0]?.learners.map((l) => l.studentId),
-        [learnerB.userId],
+        rosterB[0]?.learners.map((l) => l.studentId).sort(),
+        [learnerB1.userId, learnerB2.userId].sort(),
       );
+      assert.equal(await getCohortCountForTeacher(teacherB.userId), 1);
+      assert.equal(await getAssignedLearnerCountForTeacher(teacherB.userId), 2);
 
-      await client.query(`delete from cohort_membership where cohort_id = any($1)`, [[cohortAId, cohortBId]]);
-      await client.query(`delete from enrollments where id = any($1)`, [[enrAId, enrBId]]);
-      await client.query(`delete from cohort where id = any($1)`, [[cohortAId, cohortBId]]);
-      await client.query(`delete from teacher_course_assignment where organization_id = $1`, [org.id]);
-      await client.query(`delete from courses where id = any($1)`, [[courseAId, courseBId]]);
-      await client.query(`delete from organization where id = $1`, [org.id]);
+      // teacherNull (organizationId IS NULL): fail closed — zero org-owned or null-org cohorts/learners
+      assert.deepEqual(await getAssignedCohortsWithRosterForTeacher(teacherNull.userId), []);
+      assert.equal(await getCohortCountForTeacher(teacherNull.userId), 0);
+      assert.equal(await getAssignedLearnerCountForTeacher(teacherNull.userId), 0);
+
+      // teacherSusp (SUSPENDED organization): fail closed — zero cohorts/learners
+      assert.deepEqual(await getAssignedCohortsWithRosterForTeacher(teacherSusp.userId), []);
+      assert.equal(await getCohortCountForTeacher(teacherSusp.userId), 0);
+      assert.equal(await getAssignedLearnerCountForTeacher(teacherSusp.userId), 0);
+
+      await client.query(`delete from cohort_membership where cohort_id = any($1)`, [
+        [cohortAId, cohortBId, cohortNullId, cohortSuspId],
+      ]);
+      await client.query(`delete from enrollments where id = any($1)`, [
+        [enrAId, enrB1Id, enrB2Id, enrNullId, enrSuspId],
+      ]);
+      await client.query(`delete from cohort where id = any($1)`, [
+        [cohortAId, cohortBId, cohortNullId, cohortSuspId],
+      ]);
+      await client.query(`delete from teacher_course_assignment where course_id = $1`, [sharedCourseId]);
+      await client.query(`delete from courses where id = $1`, [sharedCourseId]);
+      await client.query(`delete from organization where id = any($1)`, [[orgA.id, orgB.id, orgSuspended.id]]);
       await client.query(`delete from "user" where id = any($1)`, [
-        [admin.userId, owner.userId, teacherA.userId, teacherB.userId, learnerA.userId, learnerB.userId],
+        [
+          admin.userId,
+          ownerA.userId,
+          ownerB.userId,
+          teacherA.userId,
+          teacherB.userId,
+          teacherNull.userId,
+          teacherSusp.userId,
+          learnerA.userId,
+          learnerB1.userId,
+          learnerB2.userId,
+          learnerNull.userId,
+          learnerSusp.userId,
+        ],
       ]);
     });
   },

@@ -69,21 +69,24 @@ async function assertNoHorizontalOverflowAcrossWidths(
 }
 
 test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, FR/AR RTL & responsiveness", () => {
-  test("Student & Teacher portals enforce /portal entries, same-org course cohort isolation, pending-review & wrong-persona denial, profile non-escalation, FR/AR RTL and responsive breakpoints", async ({
+  test("Student & Teacher portals enforce /portal entries, shared-course cross-org cohort & KPI isolation, pending-review & wrong-persona denial, profile non-escalation, FR/AR RTL and responsive breakpoints", async ({
     page,
   }, testInfo) => {
     test.setTimeout(180_000);
     const suffix = randomUUID().replace(/-/g, "").slice(0, 10);
 
-    const orgId = randomUUID();
-    const courseAId = randomUUID();
-    const courseBId = randomUUID();
+    const orgAId = randomUUID();
+    const orgBId = randomUUID();
+    const sharedCourseId = randomUUID();
     const cohortAId = randomUUID();
     const cohortBId = randomUUID();
+    const cohortNullId = randomUUID();
     const enrAId = randomUUID();
     const enrBId = randomUUID();
+    const enrNullId = randomUUID();
     const cohortNameA = `Cohorte Alpha ${suffix}`;
     const cohortNameB = `Cohorte Beta ${suffix}`;
+    const cohortNameNull = `Cohorte SansOrg ${suffix}`;
 
     const admin = await createIsolatedUser({
       templateEmail: "admin@anei.local",
@@ -120,46 +123,52 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
       name: `Apprenant Deux ${suffix}`,
       personaOverride: { persona: "STUDENT", status: "ACTIVE" },
     });
+    const studentNull = await createIsolatedUser({
+      templateEmail: "learner@anei.local",
+      prefix: `p11-sn-${suffix}`,
+      name: `Apprenant NullOrg ${suffix}`,
+      personaOverride: { persona: "STUDENT", status: "ACTIVE" },
+    });
 
     try {
       await withIsolatedDb(async (db) => {
         await db.query(
           `INSERT INTO organization (id, name, slug, status, created_at, updated_at)
-           VALUES ($1, $2, $3, 'ACTIVE', now(), now())`,
-          [orgId, `Centre Formation ${suffix}`, `p11-tc-${suffix}`],
+           VALUES
+             ($1, $2, $3, 'ACTIVE', now(), now()),
+             ($4, $5, $6, 'ACTIVE', now(), now())`,
+          [orgAId, `Centre Formation A ${suffix}`, `p11-tca-${suffix}`, orgBId, `Centre Formation B ${suffix}`, `p11-tcb-${suffix}`],
         );
 
         await db.query(
           `INSERT INTO courses (id, slug, title_fr, title_ar, summary_fr, summary_ar, description_fr, description_ar, category, level, mode, trainer_name, duration_minutes, price_millimes, published, objectives, created_at, updated_at)
            VALUES
-             ($1, $2, $3, $4, 'Résumé', 'ملخص', 'Description', 'وصف', 'inclusion', 'beginner', 'online', 'Formateur ANEI', 120, 0, true, '{"fr":[],"ar":[]}'::jsonb, now(), now()),
-             ($5, $6, $7, $8, 'Résumé', 'ملخص', 'Description', 'وصف', 'inclusion', 'beginner', 'online', 'Formateur ANEI', 120, 0, true, '{"fr":[],"ar":[]}'::jsonb, now(), now())`,
+             ($1, $2, $3, $4, 'Résumé', 'ملخص', 'Description', 'وصف', 'inclusion', 'beginner', 'online', 'Formateur ANEI', 120, 0, true, '{"fr":[],"ar":[]}'::jsonb, now(), now())`,
           [
-            courseAId,
-            `p11-course-a-${suffix}`,
-            `Module Pédagogique A ${suffix}`,
-            `الوحدة أ ${suffix}`,
-            courseBId,
-            `p11-course-b-${suffix}`,
-            `Module Pédagogique B ${suffix}`,
-            `الوحدة ب ${suffix}`,
+            sharedCourseId,
+            `p11-shared-course-${suffix}`,
+            `Module Pédagogique Partagé ${suffix}`,
+            `الوحدة المشتركة ${suffix}`,
           ],
         );
 
+        // One shared course, assigned separately by organization (teacherA ACTIVE on orgA + ENDED on orgB; teacherB ACTIVE on orgB)
         await db.query(
           `INSERT INTO teacher_course_assignment (id, teacher_user_id, course_id, organization_id, status, created_by, created_at, updated_at)
            VALUES
              ($1, $2, $3, $4, 'ACTIVE', $5, now(), now()),
-             ($6, $7, $8, $4, 'ACTIVE', $5, now(), now())`,
+             ($6, $2, $3, $7, 'ENDED', $5, now(), now()),
+             ($8, $9, $3, $7, 'ACTIVE', $5, now(), now())`,
           [
             randomUUID(),
             teacherA.userId,
-            courseAId,
-            orgId,
+            sharedCourseId,
+            orgAId,
             admin.userId,
             randomUUID(),
+            orgBId,
+            randomUUID(),
             teacherB.userId,
-            courseBId,
           ],
         );
 
@@ -167,22 +176,35 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
           `INSERT INTO cohort (id, course_id, organization_id, name, status, capacity, created_by_user_id, created_at, updated_at)
            VALUES
              ($1, $2, $3, $4, 'ACTIVE', 15, $5, now(), now()),
-             ($6, $7, $3, $8, 'ACTIVE', 15, $5, now(), now())`,
-          [cohortAId, courseAId, orgId, cohortNameA, admin.userId, cohortBId, courseBId, cohortNameB],
+             ($6, $2, $7, $8, 'ACTIVE', 15, $5, now(), now()),
+             ($9, $2, null, $10, 'ACTIVE', 15, $5, now(), now())`,
+          [
+            cohortAId,
+            sharedCourseId,
+            orgAId,
+            cohortNameA,
+            admin.userId,
+            cohortBId,
+            orgBId,
+            cohortNameB,
+            cohortNullId,
+            cohortNameNull,
+          ],
         );
 
         await db.query(
           `INSERT INTO enrollments (id, user_id, course_id, status, progress_percent, enrolled_at)
            VALUES
              ($1, $2, $3, 'active', 0, now()),
-             ($4, $5, $6, 'active', 0, now())`,
-          [enrAId, studentA.userId, courseAId, enrBId, studentB.userId, courseBId],
+             ($4, $5, $3, 'active', 0, now()),
+             ($6, $7, $3, 'active', 0, now())`,
+          [enrAId, studentA.userId, sharedCourseId, enrBId, studentB.userId, enrNullId, studentNull.userId],
         );
 
         await db.query(
           `INSERT INTO cohort_membership (id, cohort_id, enrollment_id, created_at)
-           VALUES ($1, $2, $3, now()), ($4, $5, $6, now())`,
-          [randomUUID(), cohortAId, enrAId, randomUUID(), cohortBId, enrBId],
+           VALUES ($1, $2, $3, now()), ($4, $5, $6, now()), ($7, $8, $9, now())`,
+          [randomUUID(), cohortAId, enrAId, randomUUID(), cohortBId, enrBId, randomUUID(), cohortNullId, enrNullId],
         );
       });
 
@@ -231,12 +253,18 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
       await page.waitForURL(/\/fr\/pending-review/, { timeout: 20_000 });
       await expect(page.getByText(cohortNameA)).toHaveCount(0);
 
-      // 3. ACTIVE Teacher A: /portal/teacher -> /teacher, /teacher/cohortes isolation, responsive FR & AR RTL
+      // 3. ACTIVE Teacher A on shared course (orgA): tenant-scoped dashboard KPI counts (1, 1) + roster isolation
       await page.context().clearCookies();
       await signInWithIsolatedUser(page, teacherA, SEED_LEARNER_PASSWORD);
       await page.goto("/fr/portal/teacher");
       await page.waitForURL(/\/fr\/teacher$/, { timeout: 20_000 });
       await expect(page.locator("h1")).toContainText(teacherA.name);
+      await expect(
+        page.locator("main div").filter({ hasText: /^Cohortes\s*1$/ }).first(),
+      ).toBeVisible();
+      await expect(
+        page.locator("main div").filter({ hasText: /^Apprenants autorisés\s*1$/ }).first(),
+      ).toBeVisible();
 
       // Cross-persona denial for TEACHER -> /specialist
       await page.goto("/fr/specialist");
@@ -246,11 +274,17 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
       await expect(page.getByText(cohortNameA)).toBeVisible();
       if (testInfo.project.name === "chromium") {
         await expect(page.getByRole("cell", { name: studentA.name })).toBeVisible();
+        await expect(page.getByRole("cell", { name: studentA.email })).toBeVisible();
       } else {
         await expect(page.locator("ul.md\\:hidden").getByText(studentA.name)).toBeVisible();
+        await expect(page.locator("ul.md\\:hidden").getByText(studentA.email)).toBeVisible();
       }
       await expect(page.getByText(cohortNameB)).toHaveCount(0);
+      await expect(page.getByText(cohortNameNull)).toHaveCount(0);
       await expect(page.getByText(studentB.name)).toHaveCount(0);
+      await expect(page.getByText(studentB.email)).toHaveCount(0);
+      await expect(page.getByText(studentNull.name)).toHaveCount(0);
+      await expect(page.getByText(studentNull.email)).toHaveCount(0);
 
       await assertNoHorizontalOverflowAcrossWidths(page, testInfo, [1440, 1280, 1024, 768, 375]);
 
@@ -273,6 +307,8 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
       await expect(page.locator("html")).toHaveAttribute("lang", "ar");
       await expect(page.getByText(cohortNameA)).toBeVisible();
+      await expect(page.getByText(cohortNameB)).toHaveCount(0);
+      await expect(page.getByText(studentB.name)).toHaveCount(0);
       await assertNoHorizontalOverflowAcrossWidths(page, testInfo, [1440, 1280, 1024, 768, 375]);
 
       if (testInfo.project.name === "chromium") {
@@ -281,14 +317,26 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
       } else {
         await capturePhase11Screenshot(page, testInfo, "teacher-cohortes-ar-rtl-mobile");
       }
+
+      // 4. Reverse check: ACTIVE Teacher B on same shared course sees ONLY Org B cohort/student
+      await page.context().clearCookies();
+      await signInWithIsolatedUser(page, teacherB, SEED_LEARNER_PASSWORD);
+      await page.goto("/fr/teacher/cohortes");
+      await expect(page.getByText(cohortNameB)).toBeVisible();
+      await expect(page.getByText(cohortNameA)).toHaveCount(0);
+      await expect(page.getByText(cohortNameNull)).toHaveCount(0);
+      await expect(page.getByText(studentA.name)).toHaveCount(0);
+      await expect(page.getByText(studentA.email)).toHaveCount(0);
     } finally {
       await withIsolatedDb(async (db) => {
-        await db.query(`DELETE FROM cohort_membership WHERE cohort_id = ANY($1::text[])`, [[cohortAId, cohortBId]]);
-        await db.query(`DELETE FROM enrollments WHERE id = ANY($1::text[])`, [[enrAId, enrBId]]);
-        await db.query(`DELETE FROM cohort WHERE id = ANY($1::text[])`, [[cohortAId, cohortBId]]);
-        await db.query(`DELETE FROM teacher_course_assignment WHERE organization_id = $1`, [orgId]);
-        await db.query(`DELETE FROM courses WHERE id = ANY($1::text[])`, [[courseAId, courseBId]]);
-        await db.query(`DELETE FROM organization WHERE id = $1`, [orgId]);
+        await db.query(`DELETE FROM cohort_membership WHERE cohort_id = ANY($1::text[])`, [
+          [cohortAId, cohortBId, cohortNullId],
+        ]);
+        await db.query(`DELETE FROM enrollments WHERE id = ANY($1::text[])`, [[enrAId, enrBId, enrNullId]]);
+        await db.query(`DELETE FROM cohort WHERE id = ANY($1::text[])`, [[cohortAId, cohortBId, cohortNullId]]);
+        await db.query(`DELETE FROM teacher_course_assignment WHERE course_id = $1`, [sharedCourseId]);
+        await db.query(`DELETE FROM courses WHERE id = $1`, [sharedCourseId]);
+        await db.query(`DELETE FROM organization WHERE id = ANY($1::text[])`, [[orgAId, orgBId]]);
       });
       await Promise.all([
         admin.cleanup(),
@@ -297,6 +345,7 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
         pendingTeacher.cleanup(),
         studentA.cleanup(),
         studentB.cleanup(),
+        studentNull.cleanup(),
       ]);
     }
   });
@@ -458,7 +507,7 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
     }
   });
 
-  test("Organization portal enforces /organization/[orgId] & /portal/organization/[orgId] role scopes, cross-org 404, suspended-org 404, and FR/AR RTL", async ({
+  test("Organization portal authorizes active org members without ORGANIZATION persona, enforces role scopes, denies revoked/cross-org/suspended access, keeps shell links safe, and supports FR/AR RTL", async ({
     page,
   }, testInfo) => {
     test.setTimeout(180_000);
@@ -466,6 +515,7 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
     const orgAId = randomUUID();
     const orgBId = randomUUID();
     const orgSuspId = randomUUID();
+    const missingOrgId = randomUUID();
     const courseId = randomUUID();
     const cohortAId = randomUUID();
     const crmEmail = `crm-secret-${suffix}@example.test`;
@@ -476,27 +526,44 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
       prefix: `p11-o-adm-${suffix}`,
       name: `Admin Org ${suffix}`,
     });
+    // Membership-only users with STUDENT persona only (no ORGANIZATION persona)
     const ownerA = await createIsolatedUser({
       templateEmail: "learner@anei.local",
       prefix: `p11-oa-${suffix}`,
       name: `Directrice Org A ${suffix}`,
-      personaOverride: { persona: "ORGANIZATION", status: "ACTIVE" },
+      personaOverride: { persona: "STUDENT", status: "ACTIVE" },
+    });
+    // Staff member whose persona_membership row is deleted completely in PG
+    const staffA = await createIsolatedUser({
+      templateEmail: "learner@anei.local",
+      prefix: `p11-sa-${suffix}`,
+      name: `Collaboratrice Org A ${suffix}`,
+      personaOverride: { persona: "STUDENT", status: "ACTIVE" },
     });
     const viewerA = await createIsolatedUser({
       templateEmail: "learner@anei.local",
       prefix: `p11-va-${suffix}`,
       name: `Observateur Org A ${suffix}`,
-      personaOverride: { persona: "ORGANIZATION", status: "ACTIVE" },
+      personaOverride: { persona: "STUDENT", status: "ACTIVE" },
+    });
+    const revokedA = await createIsolatedUser({
+      templateEmail: "learner@anei.local",
+      prefix: `p11-ra-${suffix}`,
+      name: `Membre Revoque A ${suffix}`,
+      personaOverride: { persona: "STUDENT", status: "ACTIVE" },
     });
     const ownerB = await createIsolatedUser({
       templateEmail: "learner@anei.local",
       prefix: `p11-ob-${suffix}`,
       name: `Directrice Org B ${suffix}`,
-      personaOverride: { persona: "ORGANIZATION", status: "ACTIVE" },
+      personaOverride: { persona: "STUDENT", status: "ACTIVE" },
     });
 
     try {
       await withIsolatedDb(async (db) => {
+        // Ensure staffA has literally zero persona_membership rows (pure org membership access)
+        await db.query(`DELETE FROM persona_membership WHERE user_id = $1`, [staffA.userId]);
+
         await db.query(
           `INSERT INTO organization (id, name, slug, status, created_at, updated_at)
            VALUES
@@ -520,15 +587,21 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
           `INSERT INTO organization_membership (id, organization_id, user_id, role, status, created_at, updated_at)
            VALUES
              ($1, $2, $3, 'OWNER', 'ACTIVE', now(), now()),
-             ($4, $2, $5, 'VIEWER', 'ACTIVE', now(), now()),
-             ($6, $7, $8, 'OWNER', 'ACTIVE', now(), now()),
-             ($9, $10, $3, 'OWNER', 'ACTIVE', now(), now())`,
+             ($4, $2, $5, 'STAFF', 'ACTIVE', now(), now()),
+             ($6, $2, $7, 'VIEWER', 'ACTIVE', now(), now()),
+             ($8, $2, $9, 'STAFF', 'REVOKED', now(), now()),
+             ($10, $11, $12, 'OWNER', 'ACTIVE', now(), now()),
+             ($13, $14, $3, 'OWNER', 'ACTIVE', now(), now())`,
           [
             randomUUID(),
             orgAId,
             ownerA.userId,
             randomUUID(),
+            staffA.userId,
+            randomUUID(),
             viewerA.userId,
+            randomUUID(),
+            revokedA.userId,
             randomUUID(),
             orgBId,
             ownerB.userId,
@@ -556,7 +629,7 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
         );
       });
 
-      // 1. Cross-org denial: Owner B accessing Org A's portal & /portal/organization/[orgAId] gets Not Found (no tenant data leak)
+      // 1. Cross-org denial & unknown org ID: Owner B (without ORGANIZATION persona) cannot access Org A or missing org
       await signInWithIsolatedUser(page, ownerB, SEED_LEARNER_PASSWORD);
       const crossOrgRes = await page.goto(`/fr/organization/${orgAId}`);
       expect([200, 404]).toContain(crossOrgRes?.status() ?? 0);
@@ -570,7 +643,30 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
       await expect(page.getByRole("heading", { name: /Page introuvable|introuvable/i })).toBeVisible();
       await expect(page.getByText(crmEmail)).toHaveCount(0);
 
-      // 2. VIEWER A: can view Org A cohorts, NEVER sees CRM email or ownerA PII
+      const missingOrgRes = await page.goto(`/fr/organization/${missingOrgId}`);
+      expect([200, 404]).toContain(missingOrgRes?.status() ?? 0);
+      await expect(page.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
+
+      // 2. Revoked member: denied on org index, portal index, and tenant workspace without leakage
+      await page.context().clearCookies();
+      await signInWithIsolatedUser(page, revokedA, SEED_LEARNER_PASSWORD);
+      await page.goto("/fr/organization");
+      await page.waitForURL(/\/fr\/dashboard$/, { timeout: 20_000 });
+      await page.goto("/fr/portal/organization");
+      await page.waitForURL(/\/fr\/dashboard$/, { timeout: 20_000 });
+
+      await page.goto(`/fr/organization/${orgAId}`);
+      await page.waitForURL(/\/fr\/dashboard$/, { timeout: 20_000 });
+      await expect(page.getByText(`Institut Inclusif A ${suffix}`)).toHaveCount(0);
+      await expect(page.getByText(crmEmail)).toHaveCount(0);
+
+      const revokedPortalRes = await page.goto(`/fr/portal/organization/${orgAId}`);
+      expect([200, 404]).toContain(revokedPortalRes?.status() ?? 0);
+      await expect(page.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
+      await expect(page.getByText(`Institut Inclusif A ${suffix}`)).toHaveCount(0);
+      await expect(page.getByText(crmEmail)).toHaveCount(0);
+
+      // 3. VIEWER A (no ORGANIZATION persona): reaches Org A cohorts, NEVER sees CRM email or ownerA PII, shell has no persona-only links
       await page.context().clearCookies();
       await signInWithIsolatedUser(page, viewerA, SEED_LEARNER_PASSWORD);
       await page.goto(`/fr/organization/${orgAId}`);
@@ -579,19 +675,60 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
       await expect(page.getByRole("status")).toBeVisible();
       await expect(page.getByText(crmEmail)).toHaveCount(0);
       await expect(page.getByText(ownerA.email)).toHaveCount(0);
+      await expect(page.locator('a[href*="/organization/partenariat"]')).toHaveCount(0);
+      await expect(page.locator('a[href*="/organization/profil"]')).toHaveCount(0);
 
-      // 3. OWNER A: sees Org A workspace + CRM contact + members, cannot open suspended org
+      // 4. STAFF A (literally ZERO persona_membership rows): reaches /portal -> /organization & tenant workspace in FR & AR RTL,
+      // sees staff panels (members + CRM), does NOT see MANAGER-only teachers panel, and shell links never break
+      await page.context().clearCookies();
+      await signInWithIsolatedUser(page, staffA, SEED_LEARNER_PASSWORD);
+      await page.goto("/fr/portal");
+      await page.waitForURL(/\/fr\/organization$/, { timeout: 20_000 });
+      await expect(page.getByText(`Institut Inclusif A ${suffix}`)).toBeVisible();
+      await expect(page.locator('a[href*="/organization/partenariat"]')).toHaveCount(0);
+      await expect(page.locator('a[href*="/organization/profil"]')).toHaveCount(0);
+
+      const staffProfileLink = page.locator('a[href="/fr/dashboard/profil"]:visible').first();
+      await expect(staffProfileLink).toBeVisible();
+      await staffProfileLink.click();
+      await page.waitForURL(/\/fr\/dashboard\/profil$/, { timeout: 20_000 });
+
+      await page.goto(`/fr/organization/${orgAId}`);
+      await expect(page.getByRole("heading", { name: `Institut Inclusif A ${suffix}` })).toBeVisible();
+      await expect(page.getByText(cohortName)).toBeVisible();
+      await expect(page.getByText(crmEmail)).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Membres de l'organisation" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Formateurs affectés" })).toHaveCount(0);
+
+      await page.goto(`/ar/organization/${orgAId}`);
+      await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+      await expect(page.locator("html")).toHaveAttribute("lang", "ar");
+      await expect(page.getByText(crmEmail)).toBeVisible();
+
+      // 5. OWNER A (no ORGANIZATION persona): reaches /portal/organization -> /organization & /portal/organization/[orgAId],
+      // sees MANAGER-only Formateurs affectés panel, safe shell links, suspended org blocked, keyboard/reduced-motion + FR/AR RTL
       await page.context().clearCookies();
       await signInWithIsolatedUser(page, ownerA, SEED_LEARNER_PASSWORD);
       await page.goto("/fr/portal/organization");
       await page.waitForURL(/\/fr\/organization$/, { timeout: 20_000 });
       await expect(page.getByText(`Institut Suspendu ${suffix}`)).toHaveCount(0);
+      await expect(page.locator('a[href*="/organization/partenariat"]')).toHaveCount(0);
+      await expect(page.locator('a[href*="/organization/profil"]')).toHaveCount(0);
 
       await page.goto(`/fr/portal/organization/${orgAId}`);
       await page.waitForURL(new RegExp(`/fr/organization/${orgAId}$`), { timeout: 20_000 });
       await expect(page.getByText(cohortName)).toBeVisible();
       await expect(page.getByText(crmEmail)).toBeVisible();
       await expect(page.getByText(ownerA.email).first()).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Formateurs affectés" })).toBeVisible();
+
+      // Programmatic keyboard focus + reduced-motion verification
+      await page.keyboard.press("Tab");
+      const activeTag = await page.evaluate(() => document.activeElement?.tagName ?? "");
+      expect(["A", "BUTTON", "INPUT", "SELECT"]).toContain(activeTag);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect(page.getByRole("heading", { name: `Institut Inclusif A ${suffix}` })).toBeVisible();
+      await page.emulateMedia({ reducedMotion: "no-preference" });
 
       await assertNoHorizontalOverflowAcrossWidths(page, testInfo, [1440, 1280, 1024, 768, 375]);
       if (testInfo.project.name === "chromium") {
@@ -601,7 +738,8 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
         await capturePhase11Screenshot(page, testInfo, "organization-tenant-fr-mobile");
       }
 
-      await page.goto(`/ar/organization/${orgAId}`);
+      await page.goto(`/ar/portal/organization/${orgAId}`);
+      await page.waitForURL(new RegExp(`/ar/organization/${orgAId}$`), { timeout: 20_000 });
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
       await expect(page.locator("html")).toHaveAttribute("lang", "ar");
       await expect(page.getByText(crmEmail)).toBeVisible();
@@ -617,6 +755,10 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
       expect([200, 404]).toContain(suspendedRes?.status() ?? 0);
       await expect(page.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
       await expect(page.getByText(`Institut Suspendu ${suffix}`)).toHaveCount(0);
+
+      const suspendedPortalRes = await page.goto(`/fr/portal/organization/${orgSuspId}`);
+      expect([200, 404]).toContain(suspendedPortalRes?.status() ?? 0);
+      await expect(page.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
     } finally {
       await withIsolatedDb(async (db) => {
         await db.query(`DELETE FROM crm_contact WHERE organization_id = $1`, [orgAId]);
@@ -624,7 +766,14 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
         await db.query(`DELETE FROM courses WHERE id = $1`, [courseId]);
         await db.query(`DELETE FROM organization WHERE id = ANY($1::text[])`, [[orgAId, orgBId, orgSuspId]]);
       });
-      await Promise.all([admin.cleanup(), ownerA.cleanup(), viewerA.cleanup(), ownerB.cleanup()]);
+      await Promise.all([
+        admin.cleanup(),
+        ownerA.cleanup(),
+        staffA.cleanup(),
+        viewerA.cleanup(),
+        revokedA.cleanup(),
+        ownerB.cleanup(),
+      ]);
     }
   });
 });

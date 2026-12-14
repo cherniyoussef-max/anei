@@ -6,10 +6,19 @@ import { z } from "zod";
 import { auth } from "@/server/auth";
 import type { Locale } from "@/types";
 import { hasAdminPermission, type AdminPermission } from "@/modules/admin/domain/permissions";
-import { requirePersonaCheck, type Persona } from "@/modules/personas/domain/permissions";
+import {
+  requireOrganizationAccessCheck,
+  requirePersonaCheck,
+  resolveOrganizationShellProfileHref,
+  type Persona,
+} from "@/modules/personas/domain/permissions";
 import type { OrganizationRole } from "@/modules/relationships/domain/permissions";
 import { getUserPersonas } from "@/server/queries/personas";
-import { getOrganizationById, requireOrgMembership as checkOrgMembership } from "@/server/queries/organizations";
+import {
+  getOrganizationById,
+  getUserOrganizationMemberships,
+  requireOrgMembership as checkOrgMembership,
+} from "@/server/queries/organizations";
 import { getSessionAssurance } from "@/server/auth/assurance";
 import { getImpersonationSession, getImpersonatedTargetUser } from "@/server/auth/impersonation";
 
@@ -249,4 +258,29 @@ export async function requireOrgMembership(
     notFound();
   }
   return { session: current, membership, organization: org };
+}
+
+/**
+ * Server-side organization portal entry guard:
+ * Active organization membership authorizes portal access even when the user
+ * does not hold an `ORGANIZATION` persona row; active `ORGANIZATION` persona
+ * holders also retain access to legacy partnership routes. Users holding neither
+ * are redirected to `/pending-review` (if their `ORGANIZATION` persona is not
+ * active) or to their primary persona portal / learner dashboard.
+ */
+export async function requireOrganizationAccess(locale: Locale, targetPath?: string) {
+  const current = await requireUser(locale, targetPath ?? `/${locale}/organization`);
+  if (["ADMIN", "SUPER_ADMIN"].includes(String(current.user.role))) redirect(`/${locale}/admin`);
+  const [memberships, personaMemberships] = await Promise.all([
+    getUserOrganizationMemberships(current.user.id),
+    getUserPersonas(current.user.id),
+  ]);
+  const verdict = requireOrganizationAccessCheck(memberships.length, personaMemberships);
+  if (!verdict.allowed) redirect(`/${locale}${verdict.redirectPath}`);
+  return {
+    session: current,
+    memberships,
+    hasOrganizationPersona: verdict.hasOrganizationPersona,
+    profileHref: resolveOrganizationShellProfileHref(locale, personaMemberships),
+  };
 }

@@ -13,13 +13,25 @@ export function PersonaShell({ children, locale, roleLabel, user, items, profile
   roleLabel: string;
   user: { name: string; email: string };
   items: PersonaNavItem[];
-  profileHref: string;
+  profileHref?: string;
   base: string;
 }) {
   const ar = locale === "ar";
   const initial = user.name.trim().charAt(0).toUpperCase() || "A";
-  const profileItem: PersonaNavItem = { href: profileHref, icon: "UserCheck", fr: "Profil", ar: "الملف الشخصي" };
-  const mobileItems = [...items, profileItem];
+  const profileItem: PersonaNavItem | null = profileHref
+    ? { href: profileHref, icon: "UserCheck", fr: "Profil", ar: "الملف الشخصي" }
+    : null;
+  const mobileItems = profileItem ? [...items, profileItem] : items;
+
+  const identityBody = (
+    <>
+      <span className="grid h-9 w-9 flex-none place-items-center rounded-full bg-[#0056D2] text-sm font-bold text-white shadow-xs" aria-hidden="true">{initial}</span>
+      <span className="flex min-w-0 flex-col leading-tight">
+        <strong className="truncate text-xs font-semibold text-[#1F2937] group-hover:text-[#0056D2]">{user.name}</strong>
+        <small className="truncate text-[11px] font-medium text-[#64748B]">{roleLabel}</small>
+      </span>
+    </>
+  );
 
   return (
     <div className="student-app min-h-screen bg-[#F8FAFC] md:flex">
@@ -43,16 +55,18 @@ export function PersonaShell({ children, locale, roleLabel, user, items, profile
         </div>
 
         <div className="border-t border-[#E2E8F0] p-3 bg-[#F8FAFC]">
-          <Link
-            href={profileHref}
-            className="flex items-center gap-3 rounded-lg p-2 transition-colors hover:bg-white hover:shadow-xs group"
-          >
-            <span className="grid h-9 w-9 flex-none place-items-center rounded-full bg-[#0056D2] text-sm font-bold text-white shadow-xs" aria-hidden="true">{initial}</span>
-            <span className="flex min-w-0 flex-col leading-tight">
-              <strong className="truncate text-xs font-semibold text-[#1F2937] group-hover:text-[#0056D2]">{user.name}</strong>
-              <small className="truncate text-[11px] font-medium text-[#64748B]">{roleLabel}</small>
-            </span>
-          </Link>
+          {profileHref ? (
+            <Link
+              href={profileHref}
+              className="flex items-center gap-3 rounded-lg p-2 transition-colors hover:bg-white hover:shadow-xs group"
+            >
+              {identityBody}
+            </Link>
+          ) : (
+            <div className="flex items-center gap-3 rounded-lg p-2">
+              {identityBody}
+            </div>
+          )}
           <PersonaLocaleSwitch locale={locale} variant="sidebar" />
           <Link href={`/${locale}`} className="mt-1 flex min-h-[40px] items-center gap-2 rounded-lg px-2 text-xs font-semibold text-[#475569] transition-colors hover:bg-white hover:text-[#0056D2]">
             <Globe size={15} strokeWidth={1.75} aria-hidden="true" className="text-[#64748B]" />

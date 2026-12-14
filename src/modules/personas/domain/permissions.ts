@@ -140,3 +140,70 @@ export function requireOrgMembershipCheck(
   return rank >= orgRoleRank[minRole];
 }
 
+export type OrganizationAccessCheckResult =
+  | { allowed: true; hasOrganizationPersona: boolean }
+  | {
+      allowed: false;
+      reason: "missing_membership" | "pending_review" | "suspended" | "rejected";
+      redirectPath: string;
+    };
+
+/**
+ * Pure organization portal access check: active organization membership grants
+ * access even when the user does not hold an `ORGANIZATION` persona row; active
+ * `ORGANIZATION` persona holders also retain access to legacy partnership pages.
+ */
+export function requireOrganizationAccessCheck(
+  activeOrgMembershipCount: number,
+  personaMemberships: ReadonlyArray<{ persona: string; status: string; isPrimary?: boolean }>,
+): OrganizationAccessCheckResult {
+  const orgPersonaVerdict = requirePersonaCheck(personaMemberships, "ORGANIZATION");
+  if (activeOrgMembershipCount > 0 || orgPersonaVerdict.allowed) {
+    return { allowed: true, hasOrganizationPersona: orgPersonaVerdict.allowed };
+  }
+  if (
+    orgPersonaVerdict.reason === "pending_review" ||
+    orgPersonaVerdict.reason === "suspended" ||
+    orgPersonaVerdict.reason === "rejected"
+  ) {
+    return {
+      allowed: false,
+      reason: orgPersonaVerdict.reason,
+      redirectPath: orgPersonaVerdict.redirectPath,
+    };
+  }
+  return {
+    allowed: false,
+    reason: "missing_membership",
+    redirectPath: orgPersonaVerdict.redirectPath,
+  };
+}
+
+/**
+ * Resolves a profile href that a caller entering the organization shell is
+ * guaranteed to be authorized to open — never points membership-only users to
+ * `/organization/profil` (which requires the `ORGANIZATION` persona).
+ */
+export function resolveOrganizationShellProfileHref(
+  locale: string,
+  personaMemberships: ReadonlyArray<{ persona: string; status: string; isPrimary?: boolean }>,
+): string | undefined {
+  const hasActiveOrgPersona = personaMemberships.some(
+    (row) => row.persona === "ORGANIZATION" && row.status === "ACTIVE",
+  );
+  if (hasActiveOrgPersona) {
+    return `/${locale}/organization/profil`;
+  }
+  const primary = personaMemberships.find((row) => row.isPrimary);
+  if (!primary) {
+    return `/${locale}/dashboard/profil`;
+  }
+  if (primary.persona === "STUDENT") {
+    return primary.status === "ACTIVE" ? `/${locale}/dashboard/profil` : undefined;
+  }
+  if (primary.status === "ACTIVE" && primary.persona !== "ORGANIZATION") {
+    return `/${locale}${personaPortalPath[primary.persona as Persona]}/profil`;
+  }
+  return undefined;
+}
+

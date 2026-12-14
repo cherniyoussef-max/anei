@@ -1,6 +1,24 @@
-import { and, count, countDistinct, desc, eq, inArray } from "drizzle-orm";
+import { and, countDistinct, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/server/db";
-import { cohort, cohortMembership, courses, enrollments, teacherCourseAssignment, user } from "@/server/db/schema";
+import { cohort, cohortMembership, courses, enrollments, organization, teacherCourseAssignment, user } from "@/server/db/schema";
+
+/**
+ * Explicit tenant isolation predicate for teacher cohort & roster queries:
+ * - Requires an ACTIVE `teacher_course_assignment` owned by `teacherUserId`.
+ * - Requires BOTH `assignment.organizationId` and `cohort.organizationId` to be
+ *   non-null, identical, and backed by an ACTIVE `organization` row.
+ * - Fails closed when either `organizationId` is NULL so unscoped assignments
+ *   can never access organization-owned cohorts (or orphaned null-org cohorts).
+ */
+function authorizedTeacherCohortScope(teacherUserId: string) {
+  return and(
+    eq(teacherCourseAssignment.teacherUserId, teacherUserId),
+    eq(teacherCourseAssignment.status, "ACTIVE"),
+    isNotNull(teacherCourseAssignment.organizationId),
+    isNotNull(cohort.organizationId),
+    eq(organization.status, "ACTIVE"),
+  );
+}
 
 export async function listTeacherAssignments(organizationId: string) {
   return db
@@ -26,36 +44,42 @@ export async function getAssignedCoursesForTeacher(teacherUserId: string) {
 }
 
 /**
- * Count of distinct learners enrolled in this teacher's assigned courses -
- * a bounded aggregate, never a roster/PII listing (see the get_cohort_
- * information privacy note: teacher dashboard authorization must stay
- * anchored to teacherCourseAssignment, never a broad enrollment scan).
+ * Count of distinct learners enrolled in cohorts strictly scoped by both
+ * `courseId` AND active non-null `organizationId` matching `teacherUserId`'s
+ * active assignments (shared courses never aggregate learners from another org).
  */
 export async function getAssignedLearnerCountForTeacher(teacherUserId: string): Promise<number> {
-  const assignedCourses = await db
-    .select({ courseId: teacherCourseAssignment.courseId })
-    .from(teacherCourseAssignment)
-    .where(and(eq(teacherCourseAssignment.teacherUserId, teacherUserId), eq(teacherCourseAssignment.status, "ACTIVE")));
-  const courseIds = assignedCourses.map((row) => row.courseId);
-  if (courseIds.length === 0) return 0;
-
   const [row] = await db
     .select({ count: countDistinct(enrollments.userId) })
     .from(enrollments)
-    .where(inArray(enrollments.courseId, courseIds));
+    .innerJoin(cohortMembership, eq(cohortMembership.enrollmentId, enrollments.id))
+    .innerJoin(cohort, eq(cohort.id, cohortMembership.cohortId))
+    .innerJoin(organization, eq(organization.id, cohort.organizationId))
+    .innerJoin(
+      teacherCourseAssignment,
+      and(
+        eq(teacherCourseAssignment.courseId, cohort.courseId),
+        eq(teacherCourseAssignment.organizationId, cohort.organizationId),
+      ),
+    )
+    .where(and(authorizedTeacherCohortScope(teacherUserId), eq(enrollments.courseId, cohort.courseId)));
   return row?.count ?? 0;
 }
 
-/** Count of cohorts running on this teacher's assigned courses - bounded aggregate for the dashboard KPI row. */
+/** Count of cohorts matching active `(courseId, organizationId)` assignments for this teacher. */
 export async function getCohortCountForTeacher(teacherUserId: string): Promise<number> {
-  const assignedCourses = await db
-    .select({ courseId: teacherCourseAssignment.courseId })
-    .from(teacherCourseAssignment)
-    .where(and(eq(teacherCourseAssignment.teacherUserId, teacherUserId), eq(teacherCourseAssignment.status, "ACTIVE")));
-  const courseIds = assignedCourses.map((row) => row.courseId);
-  if (courseIds.length === 0) return 0;
-
-  const [row] = await db.select({ count: count() }).from(cohort).where(inArray(cohort.courseId, courseIds));
+  const [row] = await db
+    .select({ count: countDistinct(cohort.id) })
+    .from(cohort)
+    .innerJoin(organization, eq(organization.id, cohort.organizationId))
+    .innerJoin(
+      teacherCourseAssignment,
+      and(
+        eq(teacherCourseAssignment.courseId, cohort.courseId),
+        eq(teacherCourseAssignment.organizationId, cohort.organizationId),
+      ),
+    )
+    .where(authorizedTeacherCohortScope(teacherUserId));
   return row?.count ?? 0;
 }
 
@@ -89,22 +113,27 @@ export type TeacherAssignedCohort = {
 };
 
 /**
- * Returns cohorts and their enrolled learners strictly scoped to courses
- * actively assigned to `teacherUserId` via `teacher_course_assignment`.
- * Unassigned courses — even inside the same organization — are never exposed.
+ * Returns cohorts and their enrolled learners strictly scoped to cohorts
+ * whose `courseId` AND non-null active `organizationId` both match an ACTIVE
+ * `teacher_course_assignment` row for `teacherUserId`. Shared courses belonging
+ * to other organizations and unassigned/null-org cohorts fail closed.
  */
 export async function getAssignedCohortsWithRosterForTeacher(
   teacherUserId: string,
 ): Promise<TeacherAssignedCohort[]> {
-  const assignedCourses = await getAssignedCoursesForTeacher(teacherUserId);
-  const courseIds = Array.from(new Set(assignedCourses.map((row) => row.course.id)));
-  if (courseIds.length === 0) return [];
-
   const cohorts = await db
     .select({ cohort, course: courses })
     .from(cohort)
     .innerJoin(courses, eq(cohort.courseId, courses.id))
-    .where(inArray(cohort.courseId, courseIds))
+    .innerJoin(organization, eq(organization.id, cohort.organizationId))
+    .innerJoin(
+      teacherCourseAssignment,
+      and(
+        eq(teacherCourseAssignment.courseId, cohort.courseId),
+        eq(teacherCourseAssignment.organizationId, cohort.organizationId),
+      ),
+    )
+    .where(authorizedTeacherCohortScope(teacherUserId))
     .orderBy(desc(cohort.createdAt));
 
   if (cohorts.length === 0) return [];

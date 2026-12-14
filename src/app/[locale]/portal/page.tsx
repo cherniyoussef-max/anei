@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
 import { requireUser } from "@/server/auth/session";
 import { getUserPersonas } from "@/server/queries/personas";
+import { getUserOrganizationMemberships } from "@/server/queries/organizations";
 import { personaPortalPath, type Persona } from "@/modules/personas/domain/permissions";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,10 @@ export default async function PortalIndexPage({ params }: { params: Promise<{ lo
   if (["ADMIN", "SUPER_ADMIN"].includes(String(current.user.role))) {
     redirect(`/${locale}/admin`);
   }
-  const memberships = await getUserPersonas(current.user.id);
+  const [memberships, orgMemberships] = await Promise.all([
+    getUserPersonas(current.user.id),
+    getUserOrganizationMemberships(current.user.id),
+  ]);
   const primary = memberships.find((row) => row.isPrimary);
   if (primary && primary.status !== "ACTIVE") {
     redirect(`/${locale}/pending-review`);
@@ -24,6 +28,9 @@ export default async function PortalIndexPage({ params }: { params: Promise<{ lo
   const active = memberships.find((row) => row.status === "ACTIVE");
   if (active) {
     redirect(`/${locale}${personaPortalPath[active.persona as Persona]}`);
+  }
+  if (orgMemberships.length > 0) {
+    redirect(`/${locale}/organization`);
   }
   redirect(`/${locale}/dashboard`);
 }
