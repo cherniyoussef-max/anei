@@ -28,8 +28,10 @@ async function capturePhase12Screenshot(
   page: Page,
   testInfo: TestInfo,
   name: string,
-  focusSelector?: string,
+  options?: string | { focusSelector?: string; preserveFocus?: boolean },
 ): Promise<void> {
+  const focusSelector = typeof options === "string" ? options : options?.focusSelector;
+  const preserveFocus = typeof options === "string" ? false : Boolean(options?.preserveFocus);
   const dir = process.env.ANEI_P12_SCREENSHOT_DIR?.trim();
   const target = dir
     ? path.join(dir, `${name}-${testInfo.project.name}.png`)
@@ -37,19 +39,29 @@ async function capturePhase12Screenshot(
   if (dir) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  await page.evaluate((selector) => {
-    if (selector) {
-      document.querySelector(selector)?.scrollIntoView({ block: "start" });
-    } else {
-      window.scrollTo(0, 0);
-    }
-    for (const el of document.querySelectorAll(".admin-table-scroll")) {
-      el.scrollLeft = 0;
-    }
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-  }, focusSelector ?? null);
+  await page.evaluate(
+    ({ selector, keepFocus }) => {
+      if (selector) {
+        const el = document.querySelector(selector);
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          window.scrollTo({
+            top: Math.max(0, window.scrollY + rect.top - 76),
+            behavior: "instant",
+          });
+        }
+      } else {
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }
+      for (const el of document.querySelectorAll(".admin-table-scroll")) {
+        el.scrollLeft = 0;
+      }
+      if (!keepFocus && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    },
+    { selector: focusSelector ?? null, keepFocus: preserveFocus },
+  );
   await page.screenshot({ path: target, fullPage: testInfo.project.name === "chromium" });
 }
 
@@ -359,13 +371,50 @@ test.describe("Phase 12 Advanced CRM: automations, broadcasts, reporting, cross-
       await assertNoHorizontalOverflowAcrossWidths(page, testInfo, [1440, 1280, 1024, 768, 375]);
       await capturePhase12Screenshot(page, testInfo, "crm-reports-fr");
 
-      // 5b. Browser UI: Contact detail legacy unbound state, FR/AR RTL, responsive overflow, and fresh consent confirmation
+      // 5b. Browser UI: Contact detail legacy unbound state, FR/AR RTL, touch targets, focus treatment, and fresh consent confirmation
+      const verifyConsentSectionControls = async (confirmName: string, revokeName: string) => {
+        const confirmBtn = page.locator("#crm-whatsapp-consent").getByRole("button", { name: confirmName });
+        const revokeBtn = page.locator("#crm-whatsapp-consent").getByRole("button", { name: revokeName });
+        await expect(confirmBtn).toBeVisible();
+        await expect(revokeBtn).toBeVisible();
+
+        const statusBtn = page.locator("#crm article").first().getByRole("button");
+        await statusBtn.focus();
+        await page.keyboard.press("Tab");
+        await expect(confirmBtn).toBeFocused();
+
+        const a11yMetrics = await page.evaluate(() => {
+          const vw = document.documentElement.clientWidth;
+          const active = document.activeElement as HTMLElement | null;
+          const outlineStyle = active ? getComputedStyle(active).outlineStyle : "none";
+          const outlineWidth = active ? parseFloat(getComputedStyle(active).outlineWidth || "0") : 0;
+          const buttons = [...document.querySelectorAll("#crm-whatsapp-consent button")].map((b) => {
+            const r = b.getBoundingClientRect();
+            return { height: r.height, width: r.width, left: r.left, right: r.right };
+          });
+          return { vw, outlineStyle, outlineWidth, buttons };
+        });
+
+        expect(a11yMetrics.outlineStyle).not.toBe("none");
+        expect(a11yMetrics.outlineWidth).toBeGreaterThanOrEqual(2);
+        for (const box of a11yMetrics.buttons) {
+          expect(box.height).toBeGreaterThanOrEqual(42);
+          expect(box.width).toBeGreaterThanOrEqual(44);
+          expect(box.left).toBeGreaterThanOrEqual(0);
+          expect(box.right).toBeLessThanOrEqual(a11yMetrics.vw + 1);
+        }
+      };
+
       await page.goto(`/fr/admin/crm/${orgAId}/contacts/${legacyUnboundContactId}`);
       await expect(page.getByText(/Consentement historique non lié au numéro actuel \(\+21621888009\)/)).toBeVisible();
       await expect(page.getByText(/Déclaration opérateur/)).toBeVisible();
       await expect(page.getByText(/Consentement actif/i)).toHaveCount(0);
       await assertNoHorizontalOverflowAcrossWidths(page, testInfo, [1440, 1280, 1024, 768, 375]);
-      await capturePhase12Screenshot(page, testInfo, "crm-contact-consent-fr", "#crm");
+      await verifyConsentSectionControls("Confirmer pour ce numéro", "Retirer le consentement");
+      await capturePhase12Screenshot(page, testInfo, "crm-contact-consent-fr", {
+        focusSelector: "#crm-whatsapp-consent",
+        preserveFocus: true,
+      });
 
       await page.goto(`/ar/admin/crm/${orgAId}/contacts/${legacyUnboundContactId}`);
       expect(await page.evaluate(() => document.documentElement.dir)).toBe("rtl");
@@ -373,7 +422,11 @@ test.describe("Phase 12 Advanced CRM: automations, broadcasts, reporting, cross-
       await expect(page.getByText(/تصريح المشغّل/)).toBeVisible();
       await expect(page.getByText(/Opt-in actif/i)).toHaveCount(0);
       await assertNoHorizontalOverflowAcrossWidths(page, testInfo, [1440, 1280, 1024, 768, 375]);
-      await capturePhase12Screenshot(page, testInfo, "crm-contact-consent-ar-rtl", "#crm");
+      await verifyConsentSectionControls("تأكيد الموافقة لهذا الرقم", "سحب الموافقة");
+      await capturePhase12Screenshot(page, testInfo, "crm-contact-consent-ar-rtl", {
+        focusSelector: "#crm-whatsapp-consent",
+        preserveFocus: true,
+      });
 
       // Confirm fresh consent for the current normalized number and verify UI + Report KPI update
       await page.goto(`/fr/admin/crm/${orgAId}/contacts/${legacyUnboundContactId}`);

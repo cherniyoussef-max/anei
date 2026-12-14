@@ -725,6 +725,8 @@ body{background:var(--bg);color:var(--ink)}
 .admin-list article>select,.admin-list article>form,.admin-list article input,.admin-list article select{max-width:100%;min-width:0}
 .admin-list small,.admin-help{color:var(--admin-muted);font-size:.76rem}
 .admin-list b{font-size:.8rem;font-variant-numeric:tabular-nums;color:#0F172A}
+.admin-surface :is(.btn,button,a,input,select,textarea):focus-visible,.admin-contact-actions-list :is(.btn,button,a,input,select,textarea):focus-visible{outline:2px solid #0056D2;outline-offset:2px;box-shadow:0 0 0 4px rgba(0,86,210,.18)}
+.admin-contact-actions-list .btn,.admin-contact-actions-list button,.admin-contact-actions-list select,.admin-contact-actions-list input{min-height:44px}
 .admin-placeholder-workspace{min-height:220px}
 .admin-placeholder-workspace p{color:var(--admin-muted);max-width:72ch}
 .admin-system-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px}
@@ -749,7 +751,7 @@ body{background:var(--bg);color:var(--ink)}
 .is-collapsed .admin-app-nav a{justify-content:center}
 .is-collapsed .admin-app-profile{justify-content:center}
 .sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
-:focus-visible{outline:2px solid #0056D2;outline-offset:2px}
+:focus-visible,.admin-app :is(.btn,button,a,input,select,textarea):focus-visible{outline:2px solid #0056D2;outline-offset:2px}
 .admin-app button,.admin-app a,.admin-app input,.admin-app select{min-height:42px}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 @media (max-width:1180px){.admin-filter-panel{grid-template-columns:repeat(3,1fr)}.admin-user-summary{grid-template-columns:repeat(3,1fr)}}

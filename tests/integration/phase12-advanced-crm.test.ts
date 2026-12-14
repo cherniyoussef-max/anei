@@ -1964,21 +1964,29 @@ test(
         const orgId = crypto.randomUUID();
         const legacyUnboundId = crypto.randomUUID();
         const mismatchedId = crypto.randomUUID();
+        const boundInvalidPhoneId = crypto.randomUUID();
         const validBoundId = crypto.randomUUID();
         const optedOutId = crypto.randomUUID();
+        const optOutAtExpected = new Date("2026-12-12T10:00:00.000Z");
 
-        // Populate with legacy unbound, post-0074 mismatched phone, post-0074 valid bound (formatting diff), and explicit opt-out rows.
+        // Populate with:
+        // 1. legacy unbound row (opt_in=true, opt_in_phone=null)
+        // 2. post-0074 phone-mismatched row (phone edited manually in SQL)
+        // 3. bound active row whose current non-empty phone is invalid and normalizes to NULL
+        // 4. valid post-0074 bound row (formatting diff '25 400 002' <-> '21625400002')
+        // 5. explicit user opt-out row (opt_out_at set)
         await client.query(
           `insert into crm_contact (
              id, organization_id, first_name, last_name, phone, status,
              whatsapp_opt_in, whatsapp_opt_in_phone, whatsapp_opt_in_at, whatsapp_opt_out_at, whatsapp_suppressed, created_by_user_id
            )
            values
-             ($1, $5, 'Legacy', 'Unbound', '+216 25 400 001', 'ACTIVE', true, null, now() - interval '30 days', null, false, 'u1'),
-             ($2, $5, 'Mismatch', 'Edited', '+216 25 400 099', 'ACTIVE', true, '21625400001', now() - interval '10 days', null, false, 'u1'),
-             ($3, $5, 'Valid', 'Bound', '25 400 002', 'ACTIVE', true, '21625400002', now() - interval '5 days', null, false, 'u1'),
-             ($4, $5, 'User', 'OptOut', '+216 25 400 003', 'ACTIVE', false, null, null, now() - interval '2 days', false, 'u1')`,
-          [legacyUnboundId, mismatchedId, validBoundId, optedOutId, orgId],
+             ($1, $6, 'Legacy', 'Unbound', '+216 25 400 001', 'ACTIVE', true, null, now() - interval '30 days', null, false, 'u1'),
+             ($2, $6, 'Mismatch', 'Edited', '+216 25 400 099', 'ACTIVE', true, '21625400001', now() - interval '10 days', null, false, 'u1'),
+             ($3, $6, 'Bound', 'InvalidPhone', 'invalid-phone-123', 'ACTIVE', true, '21625400004', now() - interval '7 days', null, false, 'u1'),
+             ($4, $6, 'Valid', 'Bound', '25 400 002', 'ACTIVE', true, '21625400002', now() - interval '5 days', null, false, 'u1'),
+             ($5, $6, 'User', 'OptOut', '+216 25 400 003', 'ACTIVE', false, null, null, $7, false, 'u1')`,
+          [legacyUnboundId, mismatchedId, boundInvalidPhoneId, validBoundId, optedOutId, orgId, optOutAtExpected],
         );
 
         // Execute 0074 rollback SQL verbatim.
@@ -1991,42 +1999,65 @@ test(
         );
         assert.equal(colAfterDown.rows[0]?.cnt, 0);
 
-        // Verify OLD application's pre-0074 consent rule (ignores whatsapp_opt_in_phone):
-        // status='ACTIVE' AND whatsapp_opt_in=true AND whatsapp_suppressed=false AND whatsapp_opt_out_at IS NULL
+        // Verify OLD application's pre-0074 consent rule (ignores whatsapp_opt_in_phone)
+        // for EVERY formerly opted-in row AND verify no false explicit opt-outs were recorded.
+        const selectOldAppEligibility = `
+          select
+            id,
+            phone,
+            whatsapp_opt_in,
+            whatsapp_opt_in_at,
+            whatsapp_opt_out_at,
+            (status = 'ACTIVE' and whatsapp_opt_in = true and whatsapp_suppressed = false and whatsapp_opt_out_at is null) as old_app_send_eligible
+          from crm_contact`;
+
         const afterDownRows = await client.query<{
           id: string;
+          phone: string | null;
           whatsapp_opt_in: boolean;
           whatsapp_opt_in_at: Date | null;
           whatsapp_opt_out_at: Date | null;
           old_app_send_eligible: boolean;
-        }>(
-          `select
-             id,
-             whatsapp_opt_in,
-             whatsapp_opt_in_at,
-             whatsapp_opt_out_at,
-             (status = 'ACTIVE' and whatsapp_opt_in = true and whatsapp_suppressed = false and whatsapp_opt_out_at is null) as old_app_send_eligible
-           from crm_contact`,
-        );
+        }>(selectOldAppEligibility);
         const downMap = new Map(afterDownRows.rows.map((r) => [r.id, r]));
 
-        assert.equal(downMap.get(legacyUnboundId)?.whatsapp_opt_in, false);
-        assert.equal(downMap.get(legacyUnboundId)?.whatsapp_opt_in_at, null);
-        assert.equal(downMap.get(legacyUnboundId)?.whatsapp_opt_out_at, null);
-        assert.equal(downMap.get(legacyUnboundId)?.old_app_send_eligible, false);
-
-        assert.equal(downMap.get(mismatchedId)?.whatsapp_opt_in, false);
-        assert.equal(downMap.get(mismatchedId)?.whatsapp_opt_in_at, null);
-        assert.equal(downMap.get(mismatchedId)?.whatsapp_opt_out_at, null);
-        assert.equal(downMap.get(mismatchedId)?.old_app_send_eligible, false);
-
-        assert.equal(downMap.get(validBoundId)?.whatsapp_opt_in, true);
-        assert.equal(downMap.get(validBoundId)?.whatsapp_opt_out_at, null);
-        assert.equal(downMap.get(validBoundId)?.old_app_send_eligible, true);
+        for (const clearedId of [legacyUnboundId, mismatchedId, boundInvalidPhoneId, validBoundId]) {
+          assert.equal(downMap.get(clearedId)?.whatsapp_opt_in, false);
+          assert.equal(downMap.get(clearedId)?.whatsapp_opt_in_at, null);
+          assert.equal(downMap.get(clearedId)?.whatsapp_opt_out_at, null);
+          assert.equal(downMap.get(clearedId)?.old_app_send_eligible, false);
+        }
 
         assert.equal(downMap.get(optedOutId)?.whatsapp_opt_in, false);
-        assert.ok(downMap.get(optedOutId)?.whatsapp_opt_out_at !== null);
+        assert.equal(downMap.get(optedOutId)?.whatsapp_opt_out_at?.toISOString(), optOutAtExpected.toISOString());
         assert.equal(downMap.get(optedOutId)?.old_app_send_eligible, false);
+
+        // Simulate legacy pre-0074 code editing contact phones after rollback:
+        // must NEVER make any formerly consented contact eligible again.
+        await client.query(
+          `update crm_contact set phone = '+216 25 400 088', updated_at = now() where id = $1`,
+          [validBoundId],
+        );
+        await client.query(
+          `update crm_contact set phone = '+216 25 400 004', updated_at = now() where id = $1`,
+          [boundInvalidPhoneId],
+        );
+
+        const afterLegacyEdit = await client.query<{
+          id: string;
+          whatsapp_opt_in: boolean;
+          whatsapp_opt_out_at: Date | null;
+          old_app_send_eligible: boolean;
+        }>(selectOldAppEligibility);
+        for (const row of afterLegacyEdit.rows) {
+          assert.equal(row.whatsapp_opt_in, false);
+          assert.equal(row.old_app_send_eligible, false);
+          if (row.id !== optedOutId) {
+            assert.equal(row.whatsapp_opt_out_at, null);
+          } else {
+            assert.equal(row.whatsapp_opt_out_at?.toISOString(), optOutAtExpected.toISOString());
+          }
+        }
 
         // Reapply 0074 forward migration cleanly on populated schema.
         await client.query(upSql);
@@ -2038,12 +2069,55 @@ test(
         );
         assert.equal(colAfterReapply.rows[0]?.cnt, 1);
 
-        // Confirm cleared legacy/mismatched rows stay ineligible after reapply too.
-        const reapplyCheck = await client.query<{ id: string; whatsapp_opt_in: boolean; whatsapp_opt_in_phone: string | null }>(
-          "select id, whatsapp_opt_in, whatsapp_opt_in_phone from crm_contact where id = any($1)",
-          [[legacyUnboundId, mismatchedId]],
+        // Reapplying 0074 must NOT restore cleared consent; opt-out remains preserved.
+        const reapplyCheck = await client.query<{
+          id: string;
+          whatsapp_opt_in: boolean;
+          whatsapp_opt_in_phone: string | null;
+          whatsapp_opt_in_at: Date | null;
+          whatsapp_opt_out_at: Date | null;
+          post_0074_eligible: boolean;
+        }>(
+          `select
+             id,
+             whatsapp_opt_in,
+             whatsapp_opt_in_phone,
+             whatsapp_opt_in_at,
+             whatsapp_opt_out_at,
+             (status = 'ACTIVE' and whatsapp_opt_in = true and whatsapp_suppressed = false and whatsapp_opt_out_at is null and whatsapp_opt_in_phone is not null) as post_0074_eligible
+           from crm_contact`,
         );
-        assert.ok(reapplyCheck.rows.every((r) => r.whatsapp_opt_in === false && r.whatsapp_opt_in_phone === null));
+        for (const row of reapplyCheck.rows) {
+          assert.equal(row.whatsapp_opt_in, false);
+          assert.equal(row.whatsapp_opt_in_phone, null);
+          assert.equal(row.whatsapp_opt_in_at, null);
+          assert.equal(row.post_0074_eligible, false);
+          if (row.id === optedOutId) {
+            assert.equal(row.whatsapp_opt_out_at?.toISOString(), optOutAtExpected.toISOString());
+          } else {
+            assert.equal(row.whatsapp_opt_out_at, null);
+          }
+        }
+
+        // Only a new explicit phone-bound confirmation re-enables consent for the confirmed contact.
+        await client.query(
+          `update crm_contact
+           set whatsapp_opt_in = true, whatsapp_opt_in_phone = '21625400088', whatsapp_opt_in_at = now()
+           where id = $1`,
+          [validBoundId],
+        );
+        const afterConfirm = await client.query<{ id: string; eligible: boolean }>(
+          `select
+             id,
+             (status = 'ACTIVE' and whatsapp_opt_in = true and whatsapp_suppressed = false and whatsapp_opt_out_at is null and whatsapp_opt_in_phone = '21625400088') as eligible
+           from crm_contact`,
+        );
+        const confirmMap = new Map(afterConfirm.rows.map((r) => [r.id, r.eligible]));
+        assert.equal(confirmMap.get(validBoundId), true);
+        assert.equal(confirmMap.get(legacyUnboundId), false);
+        assert.equal(confirmMap.get(mismatchedId), false);
+        assert.equal(confirmMap.get(boundInvalidPhoneId), false);
+        assert.equal(confirmMap.get(optedOutId), false);
       } finally {
         await client.query("set search_path to public").catch(() => {});
         await client.query(`drop schema if exists ${schemaName} cascade`).catch(() => {});

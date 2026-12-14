@@ -120,7 +120,7 @@ export function AdminCrmContactActions({
         </button>
       </article>
 
-      <article>
+      <article id="crm-whatsapp-consent">
         <div>
           <strong>{ar ? "موافقة واتساب التسويقية/الآلية" : "Consentement WhatsApp (diffusions & automatisations)"}</strong>
           <small>{consentStatusText}</small>
