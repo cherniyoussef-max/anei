@@ -20,6 +20,25 @@ export type EnqueueOutboxEventInput = {
   maxAttempts?: number;
 };
 
+function buildOutboxRow(input: EnqueueOutboxEventInput) {
+  if (!isOutboxEventType(input.eventType)) throw new Error(`UNKNOWN_OUTBOX_EVENT_TYPE:${input.eventType}`);
+
+  const serialized = JSON.stringify(input.payload);
+  if (Buffer.byteLength(serialized, "utf8") > OUTBOX_MAX_PAYLOAD_BYTES) {
+    throw new Error("OUTBOX_PAYLOAD_TOO_LARGE");
+  }
+
+  return {
+    organizationId: input.organizationId ?? null,
+    aggregateType: input.aggregateType,
+    aggregateId: input.aggregateId,
+    eventType: input.eventType,
+    payload: input.payload,
+    idempotencyKey: input.idempotencyKey,
+    maxAttempts: input.maxAttempts ?? OUTBOX_DEFAULT_MAX_ATTEMPTS,
+  };
+}
+
 /**
  * Inserts one outbox_event row. MUST be called with the caller's own
  * in-flight transaction (`tx`) so the business mutation and the durable
@@ -30,24 +49,9 @@ export type EnqueueOutboxEventInput = {
  * just application logic).
  */
 export async function enqueueOutboxEvent(tx: DbClient, input: EnqueueOutboxEventInput): Promise<{ id: string; created: boolean }> {
-  if (!isOutboxEventType(input.eventType)) throw new Error(`UNKNOWN_OUTBOX_EVENT_TYPE:${input.eventType}`);
-
-  const serialized = JSON.stringify(input.payload);
-  if (Buffer.byteLength(serialized, "utf8") > OUTBOX_MAX_PAYLOAD_BYTES) {
-    throw new Error("OUTBOX_PAYLOAD_TOO_LARGE");
-  }
-
   const [inserted] = await tx
     .insert(outboxEvent)
-    .values({
-      organizationId: input.organizationId ?? null,
-      aggregateType: input.aggregateType,
-      aggregateId: input.aggregateId,
-      eventType: input.eventType,
-      payload: input.payload,
-      idempotencyKey: input.idempotencyKey,
-      maxAttempts: input.maxAttempts ?? OUTBOX_DEFAULT_MAX_ATTEMPTS,
-    })
+    .values(buildOutboxRow(input))
     .onConflictDoNothing({ target: outboxEvent.idempotencyKey })
     .returning({ id: outboxEvent.id });
 
@@ -56,6 +60,22 @@ export async function enqueueOutboxEvent(tx: DbClient, input: EnqueueOutboxEvent
   const [existing] = await tx.select({ id: outboxEvent.id }).from(outboxEvent).where(eq(outboxEvent.idempotencyKey, input.idempotencyKey)).limit(1);
   if (!existing) throw new Error("OUTBOX_ENQUEUE_RACE_UNRESOLVED");
   return { id: existing.id, created: false };
+}
+
+/**
+ * Inserts a bounded batch of `outbox_event` rows inside the caller's
+ * in-flight transaction (`tx`), preserving the exact type and payload-size
+ * invariants of `enqueueOutboxEvent` without per-row round-trips.
+ */
+export async function enqueueOutboxEventsBatch(
+  tx: DbClient,
+  inputs: EnqueueOutboxEventInput[],
+): Promise<void> {
+  if (!inputs.length) return;
+  await tx
+    .insert(outboxEvent)
+    .values(inputs.map(buildOutboxRow))
+    .onConflictDoNothing({ target: outboxEvent.idempotencyKey });
 }
 
 export type { DbClient, OutboxEventRow };

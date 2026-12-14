@@ -148,4 +148,8 @@ test("Phase 12 dispatch and loop guards are statically wired across handlers and
   const broadcastsSvc = readRepoFile("src/server/services/crm-broadcasts.ts");
   assert.match(broadcastsSvc, /pg_advisory_xact_lock/);
   assert.match(broadcastsSvc, /daily_limit_exceeded/);
+  assert.doesNotMatch(broadcastsSvc, /\binArray\b/);
+  assert.doesNotMatch(broadcastsSvc, /\btaggedRows\b/);
+  assert.match(broadcastsSvc, /crm_contact_tag/);
+  assert.match(broadcastsSvc, /enqueueOutboxEventsBatch/);
 });

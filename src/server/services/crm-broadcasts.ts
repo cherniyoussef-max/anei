@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, asc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, ne, or, gt, sql, type SQL } from "drizzle-orm";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import {
@@ -7,7 +7,6 @@ import {
   crmBroadcast,
   crmBroadcastRecipient,
   crmContact,
-  crmContactTag,
   crmPipelineStage,
   crmTag,
   whatsappAccount,
@@ -22,8 +21,13 @@ import {
   type CrmTemplateParameterMode,
 } from "@/modules/crm/domain/permissions";
 import type { OrganizationRole } from "@/modules/relationships/domain/permissions";
-import { enqueueOutboxEvent, type DbClient } from "@/server/queue/outbox";
+import { enqueueOutboxEventsBatch, type DbClient } from "@/server/queue/outbox";
 import { normalizeWhatsAppPhone } from "@/server/whatsapp/phone";
+
+export const CRM_BROADCAST_SAMPLE_LIMIT = 20;
+export const CRM_BROADCAST_INSERT_BATCH_SIZE = 250;
+export const CRM_BROADCAST_SCAN_BATCH_SIZE = 1000;
+export const CRM_BROADCAST_MAX_MATERIALIZED_AUDIENCE = 100_000;
 
 export type BroadcastSegmentFilter = {
   stageId?: string;
@@ -96,16 +100,11 @@ function getBroadcastConfig(overrides?: { now?: Date; dailyLimit?: number; timeZ
   return { now, timeZone, dailyLimit, dailyWindowKey };
 }
 
-/**
- * Evaluates a strict server-side segment filter inside `organizationId` and
- * returns deduplicated, consented, active, valid-phone contacts along with
- * exact skip counts. Cross-org stage/tag ids fail closed.
- */
-export async function evaluateBroadcastAudience(
+async function validateSegmentFilter(
   client: DbClient,
   organizationId: string,
   segmentFilter: BroadcastSegmentFilter,
-): Promise<BroadcastAudienceEvaluation> {
+): Promise<{ ok: true } | { kind: "invalid_filter"; field: "stageId" | "tagId" }> {
   if (segmentFilter.stageId) {
     const [stage] = await client
       .select({ id: crmPipelineStage.id })
@@ -124,81 +123,304 @@ export async function evaluateBroadcastAudience(
     if (!tag) return { kind: "invalid_filter", field: "tagId" };
   }
 
-  const conditions: SQL[] = [eq(crmContact.organizationId, organizationId), eq(crmContact.status, "ACTIVE")];
+  return { ok: true };
+}
+
+function buildOrgScopedTagExistsSql(
+  contactIdRef: typeof crmContact.id | null,
+  organizationId: string,
+  tagId: string,
+): SQL {
+  const joinCond = contactIdRef ? sql`ct.contact_id = ${contactIdRef}` : sql`ct.contact_id = c.id`;
+  return sql`exists (
+    select 1
+    from crm_contact_tag ct
+    inner join crm_tag t on t.id = ct.tag_id
+    where ${joinCond}
+      and ct.tag_id = ${tagId}
+      and t.organization_id = ${organizationId}
+  )`;
+}
+
+/**
+ * Shared PostgreSQL CTE classifying a strict organization-scoped broadcast
+ * segment identically for preview aggregation, sample fetching, and cursor-based
+ * batched enqueue. Zero contact arrays or tag-ID lists cross into Node.js.
+ */
+function buildClassifiedSegmentCte(
+  organizationId: string,
+  segmentFilter: BroadcastSegmentFilter,
+  parameterMode: CrmTemplateParameterMode,
+): SQL {
+  const whereClauses: SQL[] = [
+    sql`c.organization_id = ${organizationId}`,
+    sql`c.status = 'ACTIVE'`,
+  ];
   if (segmentFilter.stageId) {
-    conditions.push(eq(crmContact.currentStageId, segmentFilter.stageId));
+    whereClauses.push(sql`c.current_stage_id = ${segmentFilter.stageId}`);
   }
   if (segmentFilter.tagId) {
-    const taggedRows = await client
-      .select({ contactId: crmContactTag.contactId })
-      .from(crmContactTag)
-      .where(eq(crmContactTag.tagId, segmentFilter.tagId));
-    const taggedIds = taggedRows.map((row) => row.contactId);
-    if (!taggedIds.length) {
-      return {
-        kind: "ok",
-        totalInSegment: 0,
-        eligible: [],
-        skippedNoConsent: 0,
-        skippedSuppressedOrOptOut: 0,
-        skippedInvalidPhone: 0,
-        skippedDuplicatePhone: 0,
-      };
-    }
-    conditions.push(inArray(crmContact.id, taggedIds));
+    whereClauses.push(buildOrgScopedTagExistsSql(null, organizationId, segmentFilter.tagId));
   }
+  const whereSql = sql.join(whereClauses, sql` and `);
 
-  const contacts = await client
-    .select({
-      id: crmContact.id,
-      firstName: crmContact.firstName,
-      lastName: crmContact.lastName,
-      phone: crmContact.phone,
-      whatsappOptIn: crmContact.whatsappOptIn,
-      whatsappOptOutAt: crmContact.whatsappOptOutAt,
-      whatsappSuppressed: crmContact.whatsappSuppressed,
-    })
-    .from(crmContact)
-    .where(and(...conditions))
-    .orderBy(asc(crmContact.createdAt), asc(crmContact.id));
+  // Exact SQL equivalent of JS `.trim()` check for CONTACT_FIRST_NAME / CONTACT_FULL_NAME.
+  const blankFirstSql = sql`regexp_replace(c.first_name, E'[[:space:]\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', '', 'g') = ''`;
+  const blankLastSql = sql`regexp_replace(c.last_name, E'[[:space:]\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', '', 'g') = ''`;
+  const invalidParamExpr =
+    parameterMode === "CONTACT_FIRST_NAME"
+      ? blankFirstSql
+      : parameterMode === "CONTACT_FULL_NAME"
+        ? sql`(${blankFirstSql} and ${blankLastSql})`
+        : sql`false`;
+
+  // Exact SQL port of `normalizeWhatsAppPhone` (ASCII digits, 8-digit TN rule, 11..15 length).
+  const normPhoneExpr = sql`case
+    when c.whatsapp_suppressed = true or c.whatsapp_opt_out_at is not null or c.whatsapp_opt_in = false
+      or c.phone is null or c.phone = '' then null
+    else (
+      select case when length(v.norm) between 11 and 15 then v.norm else null end
+      from (
+        select case
+          when length(d.digits) = 8 and left(d.digits, 3) <> '216' and strpos(c.phone, '+') = 0
+            then '216' || d.digits
+          else d.digits
+        end as norm
+        from (select regexp_replace(c.phone, '[^0123456789]', '', 'g') as digits) d
+      ) v
+    )
+  end`;
+
+  return sql`with base as (
+    select
+      c.id,
+      c.first_name,
+      c.last_name,
+      c.created_at,
+      (c.whatsapp_suppressed = true or c.whatsapp_opt_out_at is not null) as is_suppressed_or_opt_out,
+      (not (c.whatsapp_suppressed = true or c.whatsapp_opt_out_at is not null) and not c.whatsapp_opt_in) as is_no_consent,
+      (${normPhoneExpr}) as norm_phone,
+      (${invalidParamExpr}) as raw_invalid_param
+    from crm_contact c
+    where ${whereSql}
+  ),
+  deduped as (
+    select
+      b.id,
+      b.first_name,
+      b.last_name,
+      b.created_at,
+      b.is_suppressed_or_opt_out,
+      b.is_no_consent,
+      b.norm_phone,
+      (not b.is_suppressed_or_opt_out and not b.is_no_consent and b.norm_phone is null) as is_invalid_phone,
+      case
+        when not b.is_suppressed_or_opt_out and not b.is_no_consent and b.norm_phone is not null
+          then row_number() over (partition by b.norm_phone order by b.created_at asc, b.id asc)
+        else null
+      end as phone_rn,
+      b.raw_invalid_param
+    from base b
+  ),
+  classified as (
+    select
+      d.id,
+      d.first_name,
+      d.last_name,
+      d.created_at,
+      d.norm_phone,
+      d.is_suppressed_or_opt_out,
+      d.is_no_consent,
+      d.is_invalid_phone,
+      (d.phone_rn is not null and d.phone_rn > 1) as is_duplicate_phone,
+      (d.phone_rn = 1) as is_eligible,
+      (d.phone_rn = 1 and d.raw_invalid_param) as is_invalid_param
+    from deduped d
+  )`;
+}
+
+type BroadcastSegmentSummary = {
+  totalInSegment: number;
+  eligibleCount: number;
+  invalidParamCount: number;
+  skippedNoConsent: number;
+  skippedSuppressedOrOptOut: number;
+  skippedInvalidPhone: number;
+  skippedDuplicatePhone: number;
+  sampleRecipients: Array<{ contactId: string; firstName: string; lastName: string; phone: string }>;
+};
+
+async function summarizeBroadcastSegment(
+  client: DbClient,
+  organizationId: string,
+  segmentFilter: BroadcastSegmentFilter,
+  parameterMode: CrmTemplateParameterMode,
+  options: { includeSample: boolean },
+): Promise<BroadcastSegmentSummary> {
+  const cteSql = buildClassifiedSegmentCte(organizationId, segmentFilter, parameterMode);
+  const sampleCteSql = options.includeSample
+    ? sql`sample as (
+        select coalesce(
+          json_agg(
+            json_build_object(
+              'contactId', s.id,
+              'firstName', s.first_name,
+              'lastName', s.last_name,
+              'phone', '+' || s.norm_phone
+            )
+            order by s.created_at asc, s.id asc
+          ),
+          '[]'::json
+        ) as sample_recipients
+        from (
+          select cl.id, cl.first_name, cl.last_name, cl.norm_phone, cl.created_at
+          from classified cl
+          where cl.is_eligible
+          order by cl.created_at asc, cl.id asc
+          limit ${CRM_BROADCAST_SAMPLE_LIMIT}
+        ) s
+      )`
+    : sql`sample as (select '[]'::json as sample_recipients)`;
+
+  const res = await client.execute(sql`
+    ${cteSql},
+    summary as (
+      select
+        count(*)::int as total_in_segment,
+        count(*) filter (where cl.is_eligible)::int as eligible_count,
+        count(*) filter (where cl.is_invalid_param)::int as invalid_param_count,
+        count(*) filter (where cl.is_no_consent)::int as skipped_no_consent,
+        count(*) filter (where cl.is_suppressed_or_opt_out)::int as skipped_suppressed_or_opt_out,
+        count(*) filter (where cl.is_invalid_phone)::int as skipped_invalid_phone,
+        count(*) filter (where cl.is_duplicate_phone)::int as skipped_duplicate_phone
+      from classified cl
+    ),
+    ${sampleCteSql}
+    select summary.*, sample.sample_recipients
+    from summary cross join sample
+  `);
+
+  const row = (res.rows[0] ?? {}) as Record<string, unknown>;
+  const rawSample = Array.isArray(row.sample_recipients)
+    ? (row.sample_recipients as Array<{ contactId: string; firstName: string; lastName: string; phone: string }>)
+    : [];
+
+  return {
+    totalInSegment: Number(row.total_in_segment ?? 0),
+    eligibleCount: Number(row.eligible_count ?? 0),
+    invalidParamCount: Number(row.invalid_param_count ?? 0),
+    skippedNoConsent: Number(row.skipped_no_consent ?? 0),
+    skippedSuppressedOrOptOut: Number(row.skipped_suppressed_or_opt_out ?? 0),
+    skippedInvalidPhone: Number(row.skipped_invalid_phone ?? 0),
+    skippedDuplicatePhone: Number(row.skipped_duplicate_phone ?? 0),
+    sampleRecipients: rawSample,
+  };
+}
+
+/**
+ * Evaluates a strict server-side segment filter inside `organizationId` using
+ * organization-scoped SQL `EXISTS` tag filtering and keyset-paginated scans,
+ * returning deduplicated, consented, active, valid-phone contacts along with
+ * exact skip counts. Cross-org stage/tag ids fail closed.
+ *
+ * Bounded by `CRM_BROADCAST_MAX_MATERIALIZED_AUDIENCE` (`100_000`) so Node
+ * heap cannot grow unboundedly. Preview and broadcast queueing use
+ * `summarizeBroadcastSegment` (server-side aggregation) + SQL cursor batching
+ * instead of materializing full segments in Node.
+ */
+export async function evaluateBroadcastAudience(
+  client: DbClient,
+  organizationId: string,
+  segmentFilter: BroadcastSegmentFilter,
+): Promise<BroadcastAudienceEvaluation> {
+  const filterValidity = await validateSegmentFilter(client, organizationId, segmentFilter);
+  if ("kind" in filterValidity) return filterValidity;
+
+  const baseConditions: SQL[] = [eq(crmContact.organizationId, organizationId), eq(crmContact.status, "ACTIVE")];
+  if (segmentFilter.stageId) {
+    baseConditions.push(eq(crmContact.currentStageId, segmentFilter.stageId));
+  }
+  if (segmentFilter.tagId) {
+    baseConditions.push(buildOrgScopedTagExistsSql(crmContact.id, organizationId, segmentFilter.tagId));
+  }
 
   const seenPhones = new Set<string>();
   const eligible: BroadcastEligibleRecipient[] = [];
+  let totalInSegment = 0;
   let skippedNoConsent = 0;
   let skippedSuppressedOrOptOut = 0;
   let skippedInvalidPhone = 0;
   let skippedDuplicatePhone = 0;
+  let cursor: { createdAt: Date; id: string } | null = null;
 
-  for (const contact of contacts) {
-    if (contact.whatsappSuppressed || contact.whatsappOptOutAt !== null) {
-      skippedSuppressedOrOptOut += 1;
-      continue;
+  while (true) {
+    const pageConditions = [...baseConditions];
+    if (cursor) {
+      pageConditions.push(
+        or(
+          gt(crmContact.createdAt, cursor.createdAt),
+          and(eq(crmContact.createdAt, cursor.createdAt), gt(crmContact.id, cursor.id)),
+        )!,
+      );
     }
-    if (!contact.whatsappOptIn) {
-      skippedNoConsent += 1;
-      continue;
+
+    const batch = await client
+      .select({
+        id: crmContact.id,
+        firstName: crmContact.firstName,
+        lastName: crmContact.lastName,
+        phone: crmContact.phone,
+        whatsappOptIn: crmContact.whatsappOptIn,
+        whatsappOptOutAt: crmContact.whatsappOptOutAt,
+        whatsappSuppressed: crmContact.whatsappSuppressed,
+        createdAt: crmContact.createdAt,
+      })
+      .from(crmContact)
+      .where(and(...pageConditions))
+      .orderBy(asc(crmContact.createdAt), asc(crmContact.id))
+      .limit(CRM_BROADCAST_SCAN_BATCH_SIZE);
+
+    if (!batch.length) break;
+
+    for (const contact of batch) {
+      totalInSegment += 1;
+      if (contact.whatsappSuppressed || contact.whatsappOptOutAt !== null) {
+        skippedSuppressedOrOptOut += 1;
+        continue;
+      }
+      if (!contact.whatsappOptIn) {
+        skippedNoConsent += 1;
+        continue;
+      }
+      const normalizedPhone = normalizeWhatsAppPhone(contact.phone);
+      if (!normalizedPhone) {
+        skippedInvalidPhone += 1;
+        continue;
+      }
+      if (seenPhones.has(normalizedPhone)) {
+        skippedDuplicatePhone += 1;
+        continue;
+      }
+      if (eligible.length >= CRM_BROADCAST_MAX_MATERIALIZED_AUDIENCE) {
+        throw new Error(`BROADCAST_AUDIENCE_EXCEEDS_MAX_MATERIALIZATION:${CRM_BROADCAST_MAX_MATERIALIZED_AUDIENCE}`);
+      }
+      seenPhones.add(normalizedPhone);
+      eligible.push({
+        contactId: contact.id,
+        firstName: contact.firstName,
+        lastName: contact.lastName,
+        normalizedPhone,
+      });
     }
-    const normalizedPhone = normalizeWhatsAppPhone(contact.phone);
-    if (!normalizedPhone) {
-      skippedInvalidPhone += 1;
-      continue;
-    }
-    if (seenPhones.has(normalizedPhone)) {
-      skippedDuplicatePhone += 1;
-      continue;
-    }
-    seenPhones.add(normalizedPhone);
-    eligible.push({
-      contactId: contact.id,
-      firstName: contact.firstName,
-      lastName: contact.lastName,
-      normalizedPhone,
-    });
+
+    const last = batch[batch.length - 1]!;
+    cursor = { createdAt: last.createdAt, id: last.id };
+    if (batch.length < CRM_BROADCAST_SCAN_BATCH_SIZE) break;
   }
 
   return {
     kind: "ok",
-    totalInSegment: contacts.length,
+    totalInSegment,
     eligible,
     skippedNoConsent,
     skippedSuppressedOrOptOut,
@@ -225,30 +447,10 @@ async function getUsedTodayInWindow(
   return Number(row?.used ?? 0);
 }
 
-type PreparedBroadcastRecipient = BroadcastEligibleRecipient & {
-  bodyParameters: string[];
-};
-
-function prepareBroadcastRecipients(
-  eligible: BroadcastEligibleRecipient[],
-  parameterMode: CrmTemplateParameterMode,
-  parameterCount: number,
-): { kind: "ok"; prepared: PreparedBroadcastRecipient[] } | { kind: "invalid_parameters" } {
-  const prepared: PreparedBroadcastRecipient[] = [];
-  for (const recipient of eligible) {
-    const bodyParameters = resolveContactTemplateParameters(parameterMode, parameterCount, recipient);
-    if (!bodyParameters) {
-      return { kind: "invalid_parameters" };
-    }
-    prepared.push({ ...recipient, bodyParameters });
-  }
-  return { kind: "ok", prepared };
-}
-
 /**
- * Dry-run broadcast preview: evaluates eligible contacts, skip breakdown,
- * template approval + parameter compatibility (including per-recipient values),
- * and remaining daily quota. Makes zero mutations and zero provider calls.
+ * Dry-run broadcast preview: computes segment counts and up to 20 sample
+ * recipients inside PostgreSQL without materializing full segments in Node.js,
+ * and checks template approval, parameter eligibility, and daily quota.
  */
 export async function previewCrmBroadcast(
   actorRole: OrganizationRole,
@@ -284,44 +486,41 @@ export async function previewCrmBroadcast(
     return { kind: "invalid_parameters" };
   }
 
-  const audience = await evaluateBroadcastAudience(db, organizationId, input.segmentFilter);
-  if (audience.kind !== "ok") return audience;
+  const filterValidity = await validateSegmentFilter(db, organizationId, input.segmentFilter);
+  if ("kind" in filterValidity) return filterValidity;
 
-  const prep = prepareBroadcastRecipients(audience.eligible, input.parameterMode, template.parameterCount);
-  if (prep.kind !== "ok") return { kind: "invalid_parameters" };
+  const summary = await summarizeBroadcastSegment(db, organizationId, input.segmentFilter, input.parameterMode, {
+    includeSample: true,
+  });
+  if (summary.invalidParamCount > 0) return { kind: "invalid_parameters" };
 
   const { dailyLimit, timeZone, dailyWindowKey } = getBroadcastConfig(overrides);
   const usedToday = await getUsedTodayInWindow(db, organizationId, dailyWindowKey);
 
   return {
     kind: "ok",
-    totalInSegment: audience.totalInSegment,
-    eligibleCount: prep.prepared.length,
-    skippedNoConsent: audience.skippedNoConsent,
-    skippedSuppressedOrOptOut: audience.skippedSuppressedOrOptOut,
-    skippedInvalidPhone: audience.skippedInvalidPhone,
-    skippedDuplicatePhone: audience.skippedDuplicatePhone,
+    totalInSegment: summary.totalInSegment,
+    eligibleCount: summary.eligibleCount,
+    skippedNoConsent: summary.skippedNoConsent,
+    skippedSuppressedOrOptOut: summary.skippedSuppressedOrOptOut,
+    skippedInvalidPhone: summary.skippedInvalidPhone,
+    skippedDuplicatePhone: summary.skippedDuplicatePhone,
     dailyLimit,
     usedToday,
     remainingToday: Math.max(0, dailyLimit - usedToday),
     dailyWindowKey,
     timeZone,
-    sampleRecipients: prep.prepared.slice(0, 20).map((item) => ({
-      contactId: item.contactId,
-      firstName: item.firstName,
-      lastName: item.lastName,
-      phone: `+${item.normalizedPhone}`,
-    })),
+    sampleRecipients: summary.sampleRecipients,
   };
 }
 
 /**
  * Concurrency-safe, idempotent broadcast creation + outbox queuing.
- * Acquires a transaction-scoped advisory lock per (organizationId, localRequestId)
- * before checking idempotency, then acquires the per (organizationId, dailyWindowKey)
- * advisory lock (strict order: req -> day) before counting today's volume,
- * preflight-resolving every recipient's parameters, and inserting records.
- * Never inserts partial rows on invalid parameters and never invokes Meta synchronously.
+ * Acquires per-(org, requestId) then per-(org, day) advisory locks, fails fast
+ * when daily quota is already exhausted before scanning contacts, evaluates
+ * segment counts and parameter validity server-side in PostgreSQL, verifies
+ * `eligibleCount <= remainingQuota`, and streams/inserts recipients in bounded
+ * batches via `NO SCROLL CURSOR` without N+1 queries or full-segment arrays.
  */
 export async function createAndQueueCrmBroadcast(
   actorUserId: string,
@@ -388,28 +587,40 @@ export async function createAndQueueCrmBroadcast(
       return { kind: "invalid_parameters" };
     }
 
+    const filterValidity = await validateSegmentFilter(tx, organizationId, input.segmentFilter);
+    if ("kind" in filterValidity) return filterValidity;
+
     // Serialize all broadcast quota checks & inserts per org + configured day window.
     const lockKey = `crm-broadcast:${organizationId}:${cfg.dailyWindowKey}`;
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`);
 
-    const audience = await evaluateBroadcastAudience(tx, organizationId, input.segmentFilter);
-    if (audience.kind !== "ok") return audience;
-    if (audience.eligible.length === 0) return { kind: "empty_audience" };
-
-    // Preflight all recipient parameters BEFORE inserting any campaign, message, recipient, or outbox row.
-    const prep = prepareBroadcastRecipients(audience.eligible, input.parameterMode, template.parameterCount);
-    if (prep.kind !== "ok") {
-      return { kind: "invalid_parameters" };
-    }
-
     const usedToday = await getUsedTodayInWindow(tx, organizationId, cfg.dailyWindowKey);
-    if (usedToday + prep.prepared.length > cfg.dailyLimit) {
+    const remainingQuota = Math.max(0, cfg.dailyLimit - usedToday);
+    if (remainingQuota <= 0) {
       return {
         kind: "daily_limit_exceeded",
         limit: cfg.dailyLimit,
         usedToday,
-        requested: prep.prepared.length,
-        remaining: Math.max(0, cfg.dailyLimit - usedToday),
+        requested: 0,
+        remaining: 0,
+        dailyWindowKey: cfg.dailyWindowKey,
+      };
+    }
+
+    // Server-side PostgreSQL summary check: O(1) Node memory, zero contact arrays loaded.
+    const summary = await summarizeBroadcastSegment(tx, organizationId, input.segmentFilter, input.parameterMode, {
+      includeSample: false,
+    });
+    if (summary.eligibleCount === 0) return { kind: "empty_audience" };
+    if (summary.invalidParamCount > 0) return { kind: "invalid_parameters" };
+
+    if (summary.eligibleCount > remainingQuota) {
+      return {
+        kind: "daily_limit_exceeded",
+        limit: cfg.dailyLimit,
+        usedToday,
+        requested: summary.eligibleCount,
+        remaining: remainingQuota,
         dailyWindowKey: cfg.dailyWindowKey,
       };
     }
@@ -425,54 +636,102 @@ export async function createAndQueueCrmBroadcast(
       parameterMode: input.parameterMode,
       segmentFilter: input.segmentFilter,
       status: "QUEUED",
-      totalTargeted: prep.prepared.length,
-      skippedNoConsent: audience.skippedNoConsent,
-      skippedSuppressedOrOptOut: audience.skippedSuppressedOrOptOut,
-      skippedInvalidPhone: audience.skippedInvalidPhone,
-      skippedDuplicatePhone: audience.skippedDuplicatePhone,
+      totalTargeted: summary.eligibleCount,
+      skippedNoConsent: summary.skippedNoConsent,
+      skippedSuppressedOrOptOut: summary.skippedSuppressedOrOptOut,
+      skippedInvalidPhone: summary.skippedInvalidPhone,
+      skippedDuplicatePhone: summary.skippedDuplicatePhone,
       dailyWindowKey: cfg.dailyWindowKey,
       localRequestId,
       createdByUserId: actorUserId,
       queuedAt: cfg.now,
     });
 
-    for (const recipient of prep.prepared) {
-      const messageId = crypto.randomUUID();
-      await tx.insert(whatsappMessage).values({
-        id: messageId,
-        organizationId,
-        accountId: account.id,
-        contactId: recipient.contactId,
-        direction: "OUTBOUND",
-        messageType: "TEMPLATE",
-        status: "QUEUED",
-        localRequestId: `crm-bcast:${broadcastId}:${recipient.contactId}`,
-        toPhone: recipient.normalizedPhone,
-        templateName: template.name,
-        templateLanguage: template.language,
-        bodyParameters: recipient.bodyParameters,
-        bodyParametersEncrypted: null,
-        createdByUserId: actorUserId,
-      });
+    const cteSql = buildClassifiedSegmentCte(organizationId, input.segmentFilter, input.parameterMode);
+    await tx.execute(sql`
+      declare crm_bcast_rec_cursor no scroll cursor for
+      ${cteSql}
+      select cl.id as "contactId", cl.first_name as "firstName", cl.last_name as "lastName", cl.norm_phone as "normalizedPhone"
+      from classified cl
+      where cl.is_eligible
+      order by cl.created_at asc, cl.id asc
+    `);
 
-      await tx.insert(crmBroadcastRecipient).values({
-        organizationId,
-        broadcastId,
-        contactId: recipient.contactId,
-        normalizedPhone: recipient.normalizedPhone,
-        whatsappMessageId: messageId,
-        status: "QUEUED",
-      });
+    let insertedTotal = 0;
+    const batchFetchSql = sql`fetch forward 250 from crm_bcast_rec_cursor`;
+    while (true) {
+      const batchRes = await tx.execute(batchFetchSql);
+      const batchRows = batchRes.rows as Array<{
+        contactId: string;
+        firstName: string;
+        lastName: string;
+        normalizedPhone: string;
+      }>;
+      if (!batchRows.length) break;
 
-      await enqueueOutboxEvent(tx, {
-        organizationId,
-        aggregateType: "whatsappMessage",
-        aggregateId: messageId,
-        eventType: "WHATSAPP_TEMPLATE_SEND",
-        payload: { messageId },
-        idempotencyKey: `whatsapp-message:${messageId}`,
-      });
+      if (insertedTotal + batchRows.length > remainingQuota) {
+        throw new Error("BROADCAST_QUOTA_INVARIANT_EXCEEDED");
+      }
+
+      const msgValues: Array<typeof whatsappMessage.$inferInsert> = [];
+      const recValues: Array<typeof crmBroadcastRecipient.$inferInsert> = [];
+      const outboxInputs: Array<Parameters<typeof enqueueOutboxEventsBatch>[1][number]> = [];
+
+      for (const recipient of batchRows) {
+        const bodyParameters = resolveContactTemplateParameters(input.parameterMode, template.parameterCount, {
+          firstName: recipient.firstName,
+          lastName: recipient.lastName,
+        });
+        if (!bodyParameters) {
+          throw new Error("BROADCAST_INVALID_PARAMETER_INVARIANT");
+        }
+
+        const messageId = crypto.randomUUID();
+        msgValues.push({
+          id: messageId,
+          organizationId,
+          accountId: account.id,
+          contactId: recipient.contactId,
+          direction: "OUTBOUND",
+          messageType: "TEMPLATE",
+          status: "QUEUED",
+          localRequestId: `crm-bcast:${broadcastId}:${recipient.contactId}`,
+          toPhone: recipient.normalizedPhone,
+          templateName: template.name,
+          templateLanguage: template.language,
+          bodyParameters,
+          bodyParametersEncrypted: null,
+          createdByUserId: actorUserId,
+        });
+
+        recValues.push({
+          organizationId,
+          broadcastId,
+          contactId: recipient.contactId,
+          normalizedPhone: recipient.normalizedPhone,
+          whatsappMessageId: messageId,
+          status: "QUEUED",
+        });
+
+        outboxInputs.push({
+          organizationId,
+          aggregateType: "whatsappMessage",
+          aggregateId: messageId,
+          eventType: "WHATSAPP_TEMPLATE_SEND",
+          payload: { messageId },
+          idempotencyKey: `whatsapp-message:${messageId}`,
+        });
+      }
+
+      await tx.insert(whatsappMessage).values(msgValues);
+      await tx.insert(crmBroadcastRecipient).values(recValues);
+      await enqueueOutboxEventsBatch(tx, outboxInputs);
+      insertedTotal += batchRows.length;
+
+      if (batchRows.length < CRM_BROADCAST_INSERT_BATCH_SIZE) break;
     }
+
+    await tx.execute(sql`close crm_bcast_rec_cursor`);
 
     await tx.insert(auditLogs).values({
       actorUserId,
@@ -482,7 +741,7 @@ export async function createAndQueueCrmBroadcast(
       metadata: {
         organizationId,
         templateId: template.id,
-        totalTargeted: prep.prepared.length,
+        totalTargeted: insertedTotal,
         dailyWindowKey: cfg.dailyWindowKey,
       },
     });
@@ -491,7 +750,7 @@ export async function createAndQueueCrmBroadcast(
       kind: "ok",
       id: broadcastId,
       created: true,
-      totalTargeted: prep.prepared.length,
+      totalTargeted: insertedTotal,
       dailyWindowKey: cfg.dailyWindowKey,
     };
   });

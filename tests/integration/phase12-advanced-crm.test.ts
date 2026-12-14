@@ -88,6 +88,10 @@ async function cleanupOrgsAndUsers(client: Client, orgIds: string[], userIds: st
       "delete from crm_contact_activity where contact_id in (select id from crm_contact where organization_id = any($1))",
       [orgIds],
     );
+    await client.query(
+      "delete from crm_contact_tag where tag_id in (select id from crm_tag where organization_id = any($1))",
+      [orgIds],
+    );
     await client.query("delete from crm_contact where organization_id = any($1)", [orgIds]);
     await client.query("delete from crm_pipeline_stage where organization_id = any($1)", [orgIds]);
     await client.query("delete from crm_pipeline where organization_id = any($1)", [orgIds]);
@@ -884,6 +888,388 @@ test(
         assert.equal(listed.quota.usedToday, 2);
       } finally {
         await cleanupOrgsAndUsers(client, [org.id], [adminId]);
+      }
+    });
+  },
+);
+
+test(
+  "Broadcast scalability: 50,000-contact tag segment matches reference counts, rejects quota fast without writes, and streams bounded batches without N+1 queries",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      const { createCrmTag } = await import("../../src/server/services/crm");
+      const { previewCrmBroadcast, createAndQueueCrmBroadcast } = await import(
+        "../../src/server/services/crm-broadcasts"
+      );
+      const { normalizeWhatsAppPhone } = await import("../../src/server/whatsapp/phone");
+      const { resolveContactTemplateParameters } = await import("../../src/modules/crm/domain/permissions");
+      const { Client: PgClient } = await import("pg");
+
+      const adminId = await seedUser(client, "ADMIN");
+      const org = await seedOrg(adminId, "Scale Org A");
+      const otherOrg = await seedOrg(adminId, "Scale Isolated Org B");
+      const { approvedId } = await seedWhatsAppAndTemplates(client, org.id);
+
+      const tagLarge = await createCrmTag(adminId, org.id, "Scale40k");
+      const tagBatch = await createCrmTag(adminId, org.id, "ScaleBatch");
+      const tagOther = await createCrmTag(adminId, otherOrg.id, "OtherOrgTag");
+      assert.ok(tagLarge.kind === "ok" && tagBatch.kind === "ok" && tagOther.kind === "ok");
+
+      // Wrap PgClient.prototype.query to measure real SQL statements across both non-tx and tx calls cleanly.
+      const originalProtoQuery = PgClient.prototype.query as (...args: unknown[]) => unknown;
+      let trackedQueries = 0;
+      let trackingEnabled = false;
+      (PgClient.prototype as unknown as { query: (...args: unknown[]) => unknown }).query = function (
+        this: unknown,
+        ...args: unknown[]
+      ) {
+        if (trackingEnabled) trackedQueries += 1;
+        return originalProtoQuery.apply(this, args);
+      };
+
+      try {
+        // Seed 50,000 synthetic contacts cleanly in PG with mixed consent, suppression, archive, legacy formatted & duplicate phones.
+        await client.query(
+          `insert into crm_contact (
+             id, organization_id, first_name, last_name, phone, status,
+             whatsapp_opt_in, whatsapp_opt_out_at, whatsapp_suppressed,
+             created_by_user_id, created_at, updated_at
+           )
+           select
+             'scale-' || gs::text,
+             $1,
+             'Learner' || gs::text,
+             'Test',
+             case
+               when (gs % 10) = 4 then
+                 case (gs % 3)
+                   when 0 then '123'
+                   when 1 then '+21 000 001'
+                   else '21600001'
+                 end
+               else
+                 case (gs % 4)
+                   when 0 then '+216 (22) ' || lpad(((gs % 10000) / 100)::text, 3, '0') || '-' || lpad(((gs % 10000) % 1000)::text, 3, '0')
+                   when 1 then '22 ' || lpad(((gs % 10000) / 1000)::text, 3, '0') || ' ' || lpad((gs % 1000)::text, 3, '0')
+                   when 2 then '00216 22.' || lpad((gs % 10000)::text, 6, '0')
+                   else '22-' || lpad((gs % 10000)::text, 6, '0')
+                 end
+             end,
+             case when (gs % 25) = 0 then 'ARCHIVED' else 'ACTIVE' end,
+             ((gs % 10) <> 3),
+             case when (gs % 20) = 2 then timestamp with time zone '2026-01-10T00:00:00Z' else null end,
+             ((gs % 10) = 1),
+             $2,
+             timestamp with time zone '2026-01-01T00:00:00Z' + (gs * interval '1 millisecond'),
+             timestamp with time zone '2026-01-01T00:00:00Z'
+           from generate_series(1, 50000) as gs`,
+          [org.id, adminId],
+        );
+
+        // Attach tagLarge to 40,000 contacts and tagBatch to the first 1,600 contacts (producing > 250 eligible).
+        await client.query(
+          `insert into crm_contact_tag (contact_id, tag_id, created_at)
+           select 'scale-' || gs::text, $1, now()
+           from generate_series(1, 40000) as gs`,
+          [tagLarge.id],
+        );
+        await client.query(
+          `insert into crm_contact_tag (contact_id, tag_id, created_at)
+           select 'scale-' || gs::text, $1, now()
+           from generate_series(1, 1600) as gs`,
+          [tagBatch.id],
+        );
+
+        // Cross-org isolation contacts in otherOrg (must never leak into Scale Org A counts).
+        await client.query(
+          `insert into crm_contact (
+             id, organization_id, first_name, last_name, phone, status,
+             whatsapp_opt_in, whatsapp_suppressed, created_by_user_id, created_at, updated_at
+           )
+           select
+             'other-scale-' || gs::text,
+             $1,
+             'Foreign',
+             'OrgB',
+             '+216 29 000 ' || lpad(gs::text, 3, '0'),
+             'ACTIVE',
+             true,
+             false,
+             $2,
+             now(),
+             now()
+           from generate_series(1, 200) as gs`,
+          [otherOrg.id, adminId],
+        );
+
+        // Independent JS reference evaluator on fetched test rows to verify 100% SQL/batch parity.
+        async function computeReferenceForTag(targetTagId: string) {
+          const { rows } = await client.query<{
+            id: string;
+            first_name: string;
+            last_name: string;
+            phone: string | null;
+            whatsapp_opt_in: boolean;
+            whatsapp_opt_out_at: Date | null;
+            whatsapp_suppressed: boolean;
+          }>(
+            `select c.id, c.first_name, c.last_name, c.phone, c.whatsapp_opt_in, c.whatsapp_opt_out_at, c.whatsapp_suppressed
+             from crm_contact c
+             where c.organization_id = $1
+               and c.status = 'ACTIVE'
+               and exists (select 1 from crm_contact_tag ct where ct.contact_id = c.id and ct.tag_id = $2)
+             order by c.created_at asc, c.id asc`,
+            [org.id, targetTagId],
+          );
+
+          const seen = new Set<string>();
+          const eligible: Array<{ contactId: string; firstName: string; lastName: string; normalizedPhone: string }> = [];
+          let skippedNoConsent = 0;
+          let skippedSuppressedOrOptOut = 0;
+          let skippedInvalidPhone = 0;
+          let skippedDuplicatePhone = 0;
+
+          for (const row of rows) {
+            if (row.whatsapp_suppressed || row.whatsapp_opt_out_at !== null) {
+              skippedSuppressedOrOptOut += 1;
+              continue;
+            }
+            if (!row.whatsapp_opt_in) {
+              skippedNoConsent += 1;
+              continue;
+            }
+            const norm = normalizeWhatsAppPhone(row.phone);
+            if (!norm) {
+              skippedInvalidPhone += 1;
+              continue;
+            }
+            if (seen.has(norm)) {
+              skippedDuplicatePhone += 1;
+              continue;
+            }
+            seen.add(norm);
+            eligible.push({
+              contactId: row.id,
+              firstName: row.first_name,
+              lastName: row.last_name,
+              normalizedPhone: norm,
+            });
+          }
+
+          return {
+            totalInSegment: rows.length,
+            eligible,
+            skippedNoConsent,
+            skippedSuppressedOrOptOut,
+            skippedInvalidPhone,
+            skippedDuplicatePhone,
+          };
+        }
+
+        const refLarge = await computeReferenceForTag(tagLarge.id);
+        assert.ok(refLarge.totalInSegment > 35000);
+        assert.ok(refLarge.eligible.length > 5000);
+        assert.ok(refLarge.skippedDuplicatePhone > 1000);
+        assert.ok(refLarge.skippedInvalidPhone > 1000);
+        assert.ok(refLarge.skippedNoConsent > 1000);
+        assert.ok(refLarge.skippedSuppressedOrOptOut > 1000);
+
+        // 1. Large 40k/50k preview: bounded SQL statements + O(1) Node heap delta.
+        const memBefore = process.memoryUsage();
+        const tPreview0 = performance.now();
+        trackedQueries = 0;
+        trackingEnabled = true;
+        const previewLarge = await previewCrmBroadcast(
+          "OWNER",
+          org.id,
+          {
+            templateId: approvedId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: { tagId: tagLarge.id },
+          },
+          { dailyLimit: 500, now: new Date("2026-07-01T10:00:00Z"), timeZone: "Africa/Tunis" },
+        );
+        trackingEnabled = false;
+        const previewMs = performance.now() - tPreview0;
+        const memAfterPreview = process.memoryUsage();
+        const previewQueries = trackedQueries;
+
+        assert.equal(previewLarge.kind, "ok");
+        assert.equal(previewLarge.totalInSegment, refLarge.totalInSegment);
+        assert.equal(previewLarge.eligibleCount, refLarge.eligible.length);
+        assert.equal(previewLarge.skippedNoConsent, refLarge.skippedNoConsent);
+        assert.equal(previewLarge.skippedSuppressedOrOptOut, refLarge.skippedSuppressedOrOptOut);
+        assert.equal(previewLarge.skippedInvalidPhone, refLarge.skippedInvalidPhone);
+        assert.equal(previewLarge.skippedDuplicatePhone, refLarge.skippedDuplicatePhone);
+        assert.equal(previewLarge.sampleRecipients.length, 20);
+        assert.deepEqual(
+          previewLarge.sampleRecipients.map((s) => ({
+            contactId: s.contactId,
+            firstName: s.firstName,
+            lastName: s.lastName,
+            phone: s.phone,
+          })),
+          refLarge.eligible.slice(0, 20).map((r) => ({
+            contactId: r.contactId,
+            firstName: r.firstName,
+            lastName: r.lastName,
+            phone: `+${r.normalizedPhone}`,
+          })),
+        );
+        assert.ok(previewQueries <= 8, `Expected bounded preview queries (got ${previewQueries})`);
+
+        // 2. Quota-exceeded on 40k/50k segment: rejects cleanly without creating rows or truncating.
+        const tQuota0 = performance.now();
+        trackedQueries = 0;
+        trackingEnabled = true;
+        const quotaRejectLarge = await createAndQueueCrmBroadcast(
+          adminId,
+          "OWNER",
+          org.id,
+          {
+            name: "Should Reject Quota 40k",
+            templateId: approvedId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: { tagId: tagLarge.id },
+          },
+          { dailyLimit: 500, now: new Date("2026-07-01T10:00:00Z"), timeZone: "Africa/Tunis" },
+        );
+        trackingEnabled = false;
+        const quotaRejectMs = performance.now() - tQuota0;
+        const quotaRejectQueries = trackedQueries;
+
+        assert.equal(quotaRejectLarge.kind, "daily_limit_exceeded");
+        assert.equal(quotaRejectLarge.limit, 500);
+        assert.equal(quotaRejectLarge.usedToday, 0);
+        assert.equal(quotaRejectLarge.requested, refLarge.eligible.length);
+        assert.equal(quotaRejectLarge.remaining, 500);
+        assert.ok(
+          quotaRejectQueries >= 5 && quotaRejectQueries <= 15,
+          `Expected bounded quota-check queries (got ${quotaRejectQueries})`,
+        );
+
+        const rowsAfterReject = await client.query(
+          `select
+             (select count(*)::int from crm_broadcast where organization_id = $1) as bc,
+             (select count(*)::int from crm_broadcast_recipient where organization_id = $1) as rec,
+             (select count(*)::int from whatsapp_message where organization_id = $1) as msg,
+             (select count(*)::int from outbox_event where organization_id = $1) as obx`,
+          [org.id],
+        );
+        assert.deepEqual(rowsAfterReject.rows[0], { bc: 0, rec: 0, msg: 0, obx: 0 });
+
+        // 3. Multi-batch enqueue (`tagBatch` -> > 250 eligible contacts) on clean day2 window, compared 1:1 with reference evaluator.
+        const refBatch = await computeReferenceForTag(tagBatch.id);
+        assert.ok(refBatch.eligible.length > 500, `Expected >500 eligible in batch segment, got ${refBatch.eligible.length}`);
+
+        const day2 = new Date("2026-07-02T10:00:00Z");
+        const tEnqueue0 = performance.now();
+        trackedQueries = 0;
+        trackingEnabled = true;
+        const batchEnqueue = await createAndQueueCrmBroadcast(
+          adminId,
+          "OWNER",
+          org.id,
+          {
+            name: "Multi-batch Scale Campaign",
+            templateId: approvedId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: { tagId: tagBatch.id },
+          },
+          { dailyLimit: refBatch.eligible.length, now: day2, timeZone: "Africa/Tunis" },
+        );
+        trackingEnabled = false;
+        const enqueueMs = performance.now() - tEnqueue0;
+        const memAfterEnqueue = process.memoryUsage();
+        const batchQueries = trackedQueries;
+
+        assert.equal(batchEnqueue.kind, "ok");
+        assert.equal(batchEnqueue.totalTargeted, refBatch.eligible.length);
+        // Bounded batch queries (not N+1): for ~976 recipients in 250-row batches, query count <= 40 (vs >2900 for N+1).
+        assert.ok(
+          batchQueries >= 15 && batchQueries <= 40,
+          `Expected batched SQL without N+1 (got ${batchQueries} queries for ${refBatch.eligible.length} recipients)`,
+        );
+
+        const persistedRecs = await client.query<{
+          contact_id: string;
+          normalized_phone: string;
+          body_parameters: string[];
+        }>(
+          `select r.contact_id, r.normalized_phone, m.body_parameters
+           from crm_broadcast_recipient r
+           join whatsapp_message m on m.id = r.whatsapp_message_id
+           where r.broadcast_id = $1`,
+          [batchEnqueue.id],
+        );
+        assert.equal(persistedRecs.rowCount, refBatch.eligible.length);
+
+        const persistedMap = new Map(persistedRecs.rows.map((r) => [r.contact_id, r]));
+        for (const exp of refBatch.eligible) {
+          const got = persistedMap.get(exp.contactId);
+          assert.ok(got, `Missing recipient ${exp.contactId}`);
+          assert.equal(got.normalized_phone, exp.normalizedPhone);
+          assert.deepEqual(
+            got.body_parameters,
+            resolveContactTemplateParameters("CONTACT_FIRST_NAME", 1, exp),
+          );
+        }
+
+        // 4. Already-exhausted quota (remaining = 0) short-circuits BEFORE touching crm_contact at all.
+        trackedQueries = 0;
+        trackingEnabled = true;
+        const zeroQuotaReject = await createAndQueueCrmBroadcast(
+          adminId,
+          "OWNER",
+          org.id,
+          {
+            name: "Zero Remaining Quota",
+            templateId: approvedId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: { tagId: tagLarge.id },
+          },
+          { dailyLimit: refBatch.eligible.length, now: day2, timeZone: "Africa/Tunis" },
+        );
+        trackingEnabled = false;
+        const zeroQuotaQueries = trackedQueries;
+
+        assert.equal(zeroQuotaReject.kind, "daily_limit_exceeded");
+        assert.equal(zeroQuotaReject.remaining, 0);
+        assert.equal(zeroQuotaReject.usedToday, refBatch.eligible.length);
+        assert.ok(
+          zeroQuotaQueries >= 4 && zeroQuotaQueries <= 12,
+          `Zero-remaining quota should short-circuit without contact scan (got ${zeroQuotaQueries} queries)`,
+        );
+
+        console.info(
+          JSON.stringify({
+            event: "phase12.scalability_measurement",
+            totalOrgContacts: 50000,
+            tagLargeSegment: refLarge.totalInSegment,
+            tagLargeEligible: refLarge.eligible.length,
+            batchEnqueued: refBatch.eligible.length,
+            previewQueries,
+            quotaRejectQueries,
+            batchQueries,
+            zeroQuotaQueries,
+            previewMs: Math.round(previewMs * 10) / 10,
+            quotaRejectMs: Math.round(quotaRejectMs * 10) / 10,
+            enqueueMs: Math.round(enqueueMs * 10) / 10,
+            heapUsedBeforeMB: Math.round((memBefore.heapUsed / (1024 * 1024)) * 10) / 10,
+            heapUsedAfterPreviewMB: Math.round((memAfterPreview.heapUsed / (1024 * 1024)) * 10) / 10,
+            heapUsedAfterEnqueueMB: Math.round((memAfterEnqueue.heapUsed / (1024 * 1024)) * 10) / 10,
+            rssAfterEnqueueMB: Math.round((memAfterEnqueue.rss / (1024 * 1024)) * 10) / 10,
+          }),
+        );
+      } finally {
+        trackingEnabled = false;
+        (PgClient.prototype as unknown as { query: (...args: unknown[]) => unknown }).query = originalProtoQuery;
+        await cleanupOrgsAndUsers(client, [org.id, otherOrg.id], [adminId]);
       }
     });
   },
