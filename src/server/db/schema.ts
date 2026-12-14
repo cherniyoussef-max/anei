@@ -2057,6 +2057,7 @@ export const crmContact = pgTable(
     currentStageId: text("current_stage_id"),
     assignedToUserId: text("assigned_to_user_id").references(() => user.id, { onDelete: "set null" }),
     whatsappOptIn: boolean("whatsapp_opt_in").notNull().default(false),
+    whatsappOptInPhone: text("whatsapp_opt_in_phone"),
     whatsappOptInAt: timestamp("whatsapp_opt_in_at", { withTimezone: true }),
     whatsappOptOutAt: timestamp("whatsapp_opt_out_at", { withTimezone: true }),
     whatsappSuppressed: boolean("whatsapp_suppressed").notNull().default(false),
@@ -2089,7 +2090,7 @@ export const crmContact = pgTable(
     index("crm_contact_org_wa_eligible_idx")
       .on(table.organizationId, table.status, table.whatsappOptIn, table.whatsappSuppressed)
       .where(
-        sql`${table.status} = 'ACTIVE' and ${table.whatsappOptIn} = true and ${table.whatsappSuppressed} = false and ${table.whatsappOptOutAt} is null`,
+        sql`${table.status} = 'ACTIVE' and ${table.whatsappOptIn} = true and ${table.whatsappSuppressed} = false and ${table.whatsappOptOutAt} is null and ${table.whatsappOptInPhone} is not null`,
       ),
     check("crm_contact_status_check", sql`${table.status} in ('ACTIVE','ARCHIVED')`),
   ],

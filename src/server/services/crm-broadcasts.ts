@@ -174,10 +174,11 @@ function buildClassifiedSegmentCte(
         ? sql`(${blankFirstSql} and ${blankLastSql})`
         : sql`false`;
 
-  // Exact SQL port of `normalizeWhatsAppPhone` (ASCII digits, 8-digit TN rule, 11..15 length).
-  const normPhoneExpr = sql`case
-    when c.whatsapp_suppressed = true or c.whatsapp_opt_out_at is not null or c.whatsapp_opt_in = false
-      or c.phone is null or c.phone = '' then null
+  // Exact SQL port of `normalizeWhatsAppPhone` (ASCII digits, 8-digit TN rule, 11..15 length),
+  // decoupled from consent so `whatsapp_opt_in_phone = raw_norm_phone` can fail closed on
+  // unbound legacy rows or unconsented phone changes.
+  const rawNormPhoneExpr = sql`case
+    when c.phone is null or c.phone = '' then null
     else (
       select case when length(v.norm) between 11 and 15 then v.norm else null end
       from (
@@ -191,18 +192,55 @@ function buildClassifiedSegmentCte(
     )
   end`;
 
-  return sql`with base as (
+  return sql`with normalized as (
     select
       c.id,
       c.first_name,
       c.last_name,
+      c.phone,
       c.created_at,
+      c.whatsapp_opt_in,
+      c.whatsapp_opt_in_phone,
       (c.whatsapp_suppressed = true or c.whatsapp_opt_out_at is not null) as is_suppressed_or_opt_out,
-      (not (c.whatsapp_suppressed = true or c.whatsapp_opt_out_at is not null) and not c.whatsapp_opt_in) as is_no_consent,
-      (${normPhoneExpr}) as norm_phone,
+      (${rawNormPhoneExpr}) as raw_norm_phone,
       (${invalidParamExpr}) as raw_invalid_param
     from crm_contact c
     where ${whereSql}
+  ),
+  base as (
+    select
+      n.id,
+      n.first_name,
+      n.last_name,
+      n.created_at,
+      n.is_suppressed_or_opt_out,
+      (
+        not n.is_suppressed_or_opt_out
+        and n.raw_norm_phone is null
+        and n.phone is not null
+        and btrim(n.phone) <> ''
+      ) as is_invalid_phone,
+      (
+        not n.is_suppressed_or_opt_out
+        and not (n.raw_norm_phone is null and n.phone is not null and btrim(n.phone) <> '')
+        and (
+          n.raw_norm_phone is null
+          or not n.whatsapp_opt_in
+          or n.whatsapp_opt_in_phone is null
+          or n.whatsapp_opt_in_phone <> n.raw_norm_phone
+        )
+      ) as is_no_consent,
+      case
+        when not n.is_suppressed_or_opt_out
+          and n.raw_norm_phone is not null
+          and n.whatsapp_opt_in = true
+          and n.whatsapp_opt_in_phone is not null
+          and n.whatsapp_opt_in_phone = n.raw_norm_phone
+        then n.raw_norm_phone
+        else null
+      end as norm_phone,
+      n.raw_invalid_param
+    from normalized n
   ),
   deduped as (
     select
@@ -213,9 +251,9 @@ function buildClassifiedSegmentCte(
       b.is_suppressed_or_opt_out,
       b.is_no_consent,
       b.norm_phone,
-      (not b.is_suppressed_or_opt_out and not b.is_no_consent and b.norm_phone is null) as is_invalid_phone,
+      b.is_invalid_phone,
       case
-        when not b.is_suppressed_or_opt_out and not b.is_no_consent and b.norm_phone is not null
+        when not b.is_suppressed_or_opt_out and not b.is_no_consent and not b.is_invalid_phone and b.norm_phone is not null
           then row_number() over (partition by b.norm_phone order by b.created_at asc, b.id asc)
         else null
       end as phone_rn,
@@ -449,6 +487,7 @@ export async function evaluateBroadcastAudience(
         lastName: crmContact.lastName,
         phone: crmContact.phone,
         whatsappOptIn: crmContact.whatsappOptIn,
+        whatsappOptInPhone: crmContact.whatsappOptInPhone,
         whatsappOptOutAt: crmContact.whatsappOptOutAt,
         whatsappSuppressed: crmContact.whatsappSuppressed,
         createdAt: crmContact.createdAt,
@@ -466,13 +505,18 @@ export async function evaluateBroadcastAudience(
         skippedSuppressedOrOptOut += 1;
         continue;
       }
-      if (!contact.whatsappOptIn) {
-        skippedNoConsent += 1;
+      const normalizedPhone = normalizeWhatsAppPhone(contact.phone);
+      if (!normalizedPhone && contact.phone && contact.phone.trim() !== "") {
+        skippedInvalidPhone += 1;
         continue;
       }
-      const normalizedPhone = normalizeWhatsAppPhone(contact.phone);
-      if (!normalizedPhone) {
-        skippedInvalidPhone += 1;
+      if (
+        !normalizedPhone ||
+        !contact.whatsappOptIn ||
+        !contact.whatsappOptInPhone ||
+        contact.whatsappOptInPhone !== normalizedPhone
+      ) {
+        skippedNoConsent += 1;
         continue;
       }
       if (seenPhones.has(normalizedPhone)) {

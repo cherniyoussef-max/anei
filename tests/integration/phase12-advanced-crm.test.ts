@@ -773,8 +773,8 @@ test(
         assert.equal(valid.kind, "ok");
 
         await client.query(
-          `insert into crm_contact (id, organization_id, first_name, last_name, phone, status, whatsapp_opt_in, whatsapp_suppressed, created_by_user_id, created_at, updated_at)
-           values ($1, $2, '   ', 'LegacyContact', '+216 20 777 002', 'ACTIVE', true, false, $3, now() + interval '1 second', now())`,
+          `insert into crm_contact (id, organization_id, first_name, last_name, phone, status, whatsapp_opt_in, whatsapp_opt_in_phone, whatsapp_suppressed, created_by_user_id, created_at, updated_at)
+           values ($1, $2, '   ', 'LegacyContact', '+216 20 777 002', 'ACTIVE', true, '21620777002', false, $3, now() + interval '1 second', now())`,
           [crypto.randomUUID(), org.id, adminId],
         );
 
@@ -931,39 +931,57 @@ test(
       try {
         // Seed 50,000 synthetic contacts cleanly in PG with mixed consent, suppression, archive, legacy formatted & duplicate phones.
         await client.query(
-          `insert into crm_contact (
+          `with seed as (
+             select
+               gs,
+               case
+                 when (gs % 10) = 4 then
+                   case (gs % 3)
+                     when 0 then '123'
+                     when 1 then '+21 000 001'
+                     else '21600001'
+                   end
+                 else
+                   case (gs % 4)
+                     when 0 then '+216 (22) ' || lpad(((gs % 10000) / 100)::text, 3, '0') || '-' || lpad(((gs % 10000) % 1000)::text, 3, '0')
+                     when 1 then '22 ' || lpad(((gs % 10000) / 1000)::text, 3, '0') || ' ' || lpad((gs % 1000)::text, 3, '0')
+                     when 2 then '00216 22.' || lpad((gs % 10000)::text, 6, '0')
+                     else '22-' || lpad((gs % 10000)::text, 6, '0')
+                   end
+               end as raw_phone,
+               ((gs % 10) <> 3 and (gs % 10) <> 4) as opt_in
+             from generate_series(1, 50000) as gs
+           )
+           insert into crm_contact (
              id, organization_id, first_name, last_name, phone, status,
-             whatsapp_opt_in, whatsapp_opt_out_at, whatsapp_suppressed,
+             whatsapp_opt_in, whatsapp_opt_in_phone, whatsapp_opt_out_at, whatsapp_suppressed,
              created_by_user_id, created_at, updated_at
            )
            select
-             'scale-' || gs::text,
+             'scale-' || s.gs::text,
              $1,
-             'Learner' || gs::text,
+             'Learner' || s.gs::text,
              'Test',
+             s.raw_phone,
+             case when (s.gs % 25) = 0 then 'ARCHIVED' else 'ACTIVE' end,
+             s.opt_in,
              case
-               when (gs % 10) = 4 then
-                 case (gs % 3)
-                   when 0 then '123'
-                   when 1 then '+21 000 001'
-                   else '21600001'
+               when s.opt_in then
+                 case
+                   when length(regexp_replace(s.raw_phone, '[^0123456789]', '', 'g')) = 8
+                     and left(regexp_replace(s.raw_phone, '[^0123456789]', '', 'g'), 3) <> '216'
+                     and strpos(s.raw_phone, '+') = 0
+                   then '216' || regexp_replace(s.raw_phone, '[^0123456789]', '', 'g')
+                   else regexp_replace(s.raw_phone, '[^0123456789]', '', 'g')
                  end
-               else
-                 case (gs % 4)
-                   when 0 then '+216 (22) ' || lpad(((gs % 10000) / 100)::text, 3, '0') || '-' || lpad(((gs % 10000) % 1000)::text, 3, '0')
-                   when 1 then '22 ' || lpad(((gs % 10000) / 1000)::text, 3, '0') || ' ' || lpad((gs % 1000)::text, 3, '0')
-                   when 2 then '00216 22.' || lpad((gs % 10000)::text, 6, '0')
-                   else '22-' || lpad((gs % 10000)::text, 6, '0')
-                 end
+               else null
              end,
-             case when (gs % 25) = 0 then 'ARCHIVED' else 'ACTIVE' end,
-             ((gs % 10) <> 3),
-             case when (gs % 20) = 2 then timestamp with time zone '2026-01-10T00:00:00Z' else null end,
-             ((gs % 10) = 1),
+             case when (s.gs % 20) = 2 then timestamp with time zone '2026-01-10T00:00:00Z' else null end,
+             ((s.gs % 10) = 1),
              $2,
-             timestamp with time zone '2026-01-01T00:00:00Z' + (gs * interval '1 millisecond'),
+             timestamp with time zone '2026-01-01T00:00:00Z' + (s.gs * interval '1 millisecond'),
              timestamp with time zone '2026-01-01T00:00:00Z'
-           from generate_series(1, 50000) as gs`,
+           from seed s`,
           [org.id, adminId],
         );
 
@@ -985,7 +1003,7 @@ test(
         await client.query(
           `insert into crm_contact (
              id, organization_id, first_name, last_name, phone, status,
-             whatsapp_opt_in, whatsapp_suppressed, created_by_user_id, created_at, updated_at
+             whatsapp_opt_in, whatsapp_opt_in_phone, whatsapp_suppressed, created_by_user_id, created_at, updated_at
            )
            select
              'other-scale-' || gs::text,
@@ -995,6 +1013,7 @@ test(
              '+216 29 000 ' || lpad(gs::text, 3, '0'),
              'ACTIVE',
              true,
+             '21629000' || lpad(gs::text, 3, '0'),
              false,
              $2,
              now(),
@@ -1011,10 +1030,11 @@ test(
             last_name: string;
             phone: string | null;
             whatsapp_opt_in: boolean;
+            whatsapp_opt_in_phone: string | null;
             whatsapp_opt_out_at: Date | null;
             whatsapp_suppressed: boolean;
           }>(
-            `select c.id, c.first_name, c.last_name, c.phone, c.whatsapp_opt_in, c.whatsapp_opt_out_at, c.whatsapp_suppressed
+            `select c.id, c.first_name, c.last_name, c.phone, c.whatsapp_opt_in, c.whatsapp_opt_in_phone, c.whatsapp_opt_out_at, c.whatsapp_suppressed
              from crm_contact c
              where c.organization_id = $1
                and c.status = 'ACTIVE'
@@ -1035,13 +1055,13 @@ test(
               skippedSuppressedOrOptOut += 1;
               continue;
             }
-            if (!row.whatsapp_opt_in) {
-              skippedNoConsent += 1;
+            const norm = normalizeWhatsAppPhone(row.phone);
+            if (!norm && row.phone && row.phone.trim() !== "") {
+              skippedInvalidPhone += 1;
               continue;
             }
-            const norm = normalizeWhatsAppPhone(row.phone);
-            if (!norm) {
-              skippedInvalidPhone += 1;
+            if (!norm || !row.whatsapp_opt_in || !row.whatsapp_opt_in_phone || row.whatsapp_opt_in_phone !== norm) {
+              skippedNoConsent += 1;
               continue;
             }
             if (seen.has(norm)) {
@@ -1340,19 +1360,23 @@ test(
       const { approvedId } = await seedWhatsAppAndTemplates(client, org.id);
 
       const cKeepId = crypto.randomUUID();
+      const cFormatId = crypto.randomUUID();
+      const cPhoneChangedId = crypto.randomUUID();
       const cRevokedId = crypto.randomUUID();
       const cLateId = crypto.randomUUID();
 
       await client.query(
         `insert into crm_contact (
            id, organization_id, first_name, last_name, phone, status,
-           whatsapp_opt_in, whatsapp_suppressed, created_by_user_id, created_at, updated_at
+           whatsapp_opt_in, whatsapp_opt_in_phone, whatsapp_suppressed, created_by_user_id, created_at, updated_at
          )
          values
-           ($1, $4, 'KeepName', 'One', '+216 25 200 001', 'ACTIVE', true, false, $5, now() - interval '3 minutes', now()),
-           ($2, $4, 'RevokeName', 'Two', '+216 25 200 002', 'ACTIVE', true, false, $5, now() - interval '2 minutes', now()),
-           ($3, $4, 'LateName', 'Three', '+216 25 200 003', 'ACTIVE', false, false, $5, now() - interval '1 minute', now())`,
-        [cKeepId, cRevokedId, cLateId, org.id, adminId],
+           ($1, $6, 'KeepName', 'One', '+216 25 200 001', 'ACTIVE', true, '21625200001', false, $7, now() - interval '5 minutes', now()),
+           ($2, $6, 'FormatName', 'Two', '+216 25 200 004', 'ACTIVE', true, '21625200004', false, $7, now() - interval '4 minutes', now()),
+           ($3, $6, 'ChangedPhone', 'Three', '+216 25 200 005', 'ACTIVE', true, '21625200005', false, $7, now() - interval '3 minutes', now()),
+           ($4, $6, 'RevokeName', 'Four', '+216 25 200 002', 'ACTIVE', true, '21625200002', false, $7, now() - interval '2 minutes', now()),
+           ($5, $6, 'LateName', 'Five', '+216 25 200 003', 'ACTIVE', false, null, false, $7, now() - interval '1 minute', now())`,
+        [cKeepId, cFormatId, cPhoneChangedId, cRevokedId, cLateId, org.id, adminId],
       );
 
       const suffix = crypto.randomUUID().replaceAll("-", "");
@@ -1366,16 +1390,29 @@ test(
         await client.query(`
           create function ${fnName}() returns trigger as $$
           begin
+            -- Unchanged valid phone, blanked name post-snapshot: snapshot params/target survive.
+            update crm_contact
+            set first_name = '   ', updated_at = now()
+            where id = '${cKeepId}';
+
+            -- Formatting-only change: still matches canonical normalized phone & sends cleanly.
+            update crm_contact
+            set phone = '25 200 004', updated_at = now()
+            where id = '${cFormatId}';
+
+            -- Normalized phone changed after snapshot: must be terminally skipped without sending.
+            update crm_contact
+            set phone = '+216 25 200 099', updated_at = now()
+            where id = '${cPhoneChangedId}';
+
+            -- Consent revoked after snapshot: must be terminally skipped without sending.
             update crm_contact
             set whatsapp_opt_in = false, whatsapp_suppressed = true, updated_at = now()
             where id = '${cRevokedId}';
 
+            -- Late opt-in after snapshot: must NOT leak into already snapshotted campaign.
             update crm_contact
-            set first_name = '   ', phone = '123', updated_at = now()
-            where id = '${cKeepId}';
-
-            update crm_contact
-            set whatsapp_opt_in = true, whatsapp_suppressed = false, updated_at = now()
+            set whatsapp_opt_in = true, whatsapp_opt_in_phone = '21625200003', whatsapp_suppressed = false, updated_at = now()
             where id = '${cLateId}';
 
             return new;
@@ -1409,7 +1446,7 @@ test(
               requestId: "snap-race-req-1",
               segmentFilter: {},
             },
-            { dailyLimit: 2, now, timeZone: "Africa/Tunis" },
+            { dailyLimit: 4, now, timeZone: "Africa/Tunis" },
           ),
           createAndQueueCrmBroadcast(
             adminId,
@@ -1423,7 +1460,7 @@ test(
               requestId: "snap-race-req-1",
               segmentFilter: {},
             },
-            { dailyLimit: 2, now, timeZone: "Africa/Tunis" },
+            { dailyLimit: 4, now, timeZone: "Africa/Tunis" },
           ),
         ]);
 
@@ -1431,23 +1468,23 @@ test(
         assert.equal(resB.kind, "ok");
         assert.equal(resA.id, resB.id);
         assert.deepEqual([resA.created, resB.created].sort(), [false, true]);
-        assert.equal(resA.totalTargeted, 2);
+        assert.equal(resA.totalTargeted, 4);
 
         const bcRows = await client.query<{ id: string; total_targeted: number }>(
           "select id, total_targeted from crm_broadcast where organization_id = $1",
           [org.id],
         );
         assert.equal(bcRows.rowCount, 1);
-        assert.equal(bcRows.rows[0]?.total_targeted, 2);
+        assert.equal(bcRows.rows[0]?.total_targeted, 4);
 
         const recRows = await client.query<{ contact_id: string; normalized_phone: string }>(
           "select contact_id, normalized_phone from crm_broadcast_recipient where broadcast_id = $1 order by created_at asc",
           [resA.id],
         );
-        assert.equal(recRows.rowCount, 2);
+        assert.equal(recRows.rowCount, 4);
         assert.deepEqual(
           recRows.rows.map((r) => r.contact_id).sort(),
-          [cKeepId, cRevokedId].sort(),
+          [cKeepId, cFormatId, cPhoneChangedId, cRevokedId].sort(),
         );
 
         const msgRows = await client.query<{
@@ -1459,7 +1496,7 @@ test(
           "select contact_id, to_phone, body_parameters, status from whatsapp_message where organization_id = $1",
           [org.id],
         );
-        assert.equal(msgRows.rowCount, 2);
+        assert.equal(msgRows.rowCount, 4);
         const keepMsg = msgRows.rows.find((m) => m.contact_id === cKeepId);
         assert.ok(keepMsg);
         assert.equal(keepMsg.to_phone, "21625200001");
@@ -1469,11 +1506,26 @@ test(
           "select count(*)::int as count from outbox_event where organization_id = $1 and event_type = 'WHATSAPP_TEMPLATE_SEND'",
           [org.id],
         );
-        assert.equal(outboxRows.rows[0]?.count, 2);
+        assert.equal(outboxRows.rows[0]?.count, 4);
 
-        // Quota must match the persisted committed count (2/2 used, 0 remaining).
+        // Quota must match the persisted committed count (4/4 used, 0 remaining).
         const listedAfter = await listCrmBroadcasts(org.id, 30, now);
-        assert.equal(listedAfter.quota.usedToday, 2);
+        assert.equal(listedAfter.quota.usedToday, 4);
+
+        const previewAfterBlank = await previewCrmBroadcast(
+          "OWNER",
+          org.id,
+          {
+            templateId: approvedId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: {},
+          },
+          { dailyLimit: 4, now, timeZone: "Africa/Tunis" },
+        );
+        assert.equal(previewAfterBlank.kind, "invalid_parameters");
+
+        await client.query("update crm_contact set first_name = 'KeepName' where id = $1", [cKeepId]);
 
         const previewAfter = await previewCrmBroadcast(
           "OWNER",
@@ -1484,13 +1536,12 @@ test(
             parameterMode: "CONTACT_FIRST_NAME",
             segmentFilter: {},
           },
-          { dailyLimit: 2, now, timeZone: "Africa/Tunis" },
+          { dailyLimit: 4, now, timeZone: "Africa/Tunis" },
         );
         assert.equal(previewAfter.kind, "ok");
-        assert.equal(previewAfter.usedToday, 2);
+        assert.equal(previewAfter.usedToday, 4);
         assert.equal(previewAfter.remainingToday, 0);
 
-        // Dispatch-time consent recheck must still prevent unauthorized send for cRevokedId!
         globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
           const payload = typeof init?.body === "string" ? init.body : "";
           providerCalls.push(payload);
@@ -1499,9 +1550,15 @@ test(
 
         await drainOutboxForOrg(org.id);
 
-        assert.equal(providerCalls.length, 1);
-        assert.ok(providerCalls[0]?.includes("21625200001"));
-        assert.ok(!providerCalls[0]?.includes("21625200002"));
+        // Only unchanged (cKeep) and formatting-only (cFormat) send; changed phone, revoked, and late do NOT send.
+        assert.equal(providerCalls.length, 2);
+        const joinedCalls = providerCalls.join("\n");
+        assert.ok(joinedCalls.includes("21625200001"));
+        assert.ok(joinedCalls.includes("21625200004"));
+        assert.ok(!joinedCalls.includes("21625200005"));
+        assert.ok(!joinedCalls.includes("21625200099"));
+        assert.ok(!joinedCalls.includes("21625200002"));
+        assert.ok(!joinedCalls.includes("21625200003"));
 
         const finalRecs = await client.query<{
           contact_id: string;
@@ -1513,20 +1570,341 @@ test(
         );
         const recMap = new Map(finalRecs.rows.map((r) => [r.contact_id, r]));
         assert.equal(recMap.get(cKeepId)?.status, "SENT");
+        assert.equal(recMap.get(cFormatId)?.status, "SENT");
+        assert.equal(recMap.get(cPhoneChangedId)?.status, "SKIPPED");
+        assert.equal(recMap.get(cPhoneChangedId)?.skip_or_error_code, "DESTINATION_PHONE_CHANGED");
         assert.equal(recMap.get(cRevokedId)?.status, "SKIPPED");
         assert.equal(recMap.get(cRevokedId)?.skip_or_error_code, "CONSENT_REVOKED");
 
-        const finalMsgs = await client.query<{ contact_id: string; status: string }>(
-          "select contact_id, status from whatsapp_message where organization_id = $1",
+        const finalMsgs = await client.query<{
+          contact_id: string;
+          status: string;
+          provider_error_code: string | null;
+        }>(
+          "select contact_id, status, provider_error_code from whatsapp_message where organization_id = $1",
           [org.id],
         );
         const msgMap = new Map(finalMsgs.rows.map((r) => [r.contact_id, r]));
         assert.equal(msgMap.get(cKeepId)?.status, "SENT");
-        assert.notEqual(msgMap.get(cRevokedId)?.status, "SENT");
+        assert.equal(msgMap.get(cFormatId)?.status, "SENT");
+        assert.equal(msgMap.get(cPhoneChangedId)?.status, "FAILED");
+        assert.equal(msgMap.get(cPhoneChangedId)?.provider_error_code, "DESTINATION_PHONE_CHANGED");
+        assert.equal(msgMap.get(cRevokedId)?.status, "FAILED");
+        assert.equal(msgMap.get(cRevokedId)?.provider_error_code, "CONSENT_REVOKED");
       } finally {
         globalThis.fetch = originalFetch;
         await client.query(`drop trigger if exists ${trgName} on crm_broadcast`);
         await client.query(`drop function if exists ${fnName}()`);
+        await cleanupOrgsAndUsers(client, [org.id], [adminId]);
+      }
+    });
+  },
+);
+
+test(
+  "Recipient-phone consent binding: legacy unbound rows fail closed, phone change invalidates without false opt-out, and queued broadcast + automation sends never retarget",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      const { createCrmContact, updateCrmContact } = await import("../../src/server/services/crm");
+      const { createCrmAutomationRule, enqueueMatchingCrmAutomations, updateCrmAutomationRule } = await import(
+        "../../src/server/services/crm-automations"
+      );
+      const { createAndQueueCrmBroadcast, previewCrmBroadcast } = await import(
+        "../../src/server/services/crm-broadcasts"
+      );
+
+      const adminId = await seedUser(client, "ADMIN");
+      const org = await seedOrg(adminId, "Phone Binding Safety Org");
+      const { approvedId } = await seedWhatsAppAndTemplates(client, org.id);
+      const originalFetch = globalThis.fetch;
+      const providerCalls: string[] = [];
+
+      try {
+        // 1. Pre-0074 legacy/unbound row (whatsapp_opt_in = true, whatsapp_opt_in_phone = null) fails closed safely.
+        const legacyId = crypto.randomUUID();
+        await client.query(
+          `insert into crm_contact (
+             id, organization_id, first_name, last_name, phone, status,
+             whatsapp_opt_in, whatsapp_opt_in_phone, whatsapp_suppressed, created_by_user_id, created_at, updated_at
+           )
+           values ($1, $2, 'Legacy', 'Unbound', '+216 25 300 001', 'ACTIVE', true, null, false, $3, now(), now())`,
+          [legacyId, org.id, adminId],
+        );
+
+        const legacyPreview = await previewCrmBroadcast("OWNER", org.id, {
+          templateId: approvedId,
+          language: "fr",
+          parameterMode: "CONTACT_FIRST_NAME",
+          segmentFilter: {},
+        });
+        assert.equal(legacyPreview.kind, "ok");
+        assert.equal(legacyPreview.eligibleCount, 0);
+        assert.equal(legacyPreview.skippedNoConsent, 1);
+
+        // Confirm fresh consent binds normalized phone and unlocks eligibility.
+        await updateCrmContact(adminId, org.id, legacyId, { whatsappOptIn: true });
+        const boundRow = await client.query<{
+          whatsapp_opt_in: boolean;
+          whatsapp_opt_in_phone: string | null;
+          whatsapp_opt_out_at: Date | null;
+        }>("select whatsapp_opt_in, whatsapp_opt_in_phone, whatsapp_opt_out_at from crm_contact where id = $1", [legacyId]);
+        assert.equal(boundRow.rows[0]?.whatsapp_opt_in, true);
+        assert.equal(boundRow.rows[0]?.whatsapp_opt_in_phone, "21625300001");
+        assert.equal(boundRow.rows[0]?.whatsapp_opt_out_at, null);
+
+        // 2. Formatting-only update preserves consent and binding.
+        await updateCrmContact(adminId, org.id, legacyId, { phone: "25 300 001" });
+        const afterFormat = await client.query<{
+          whatsapp_opt_in: boolean;
+          whatsapp_opt_in_phone: string | null;
+          whatsapp_opt_out_at: Date | null;
+        }>("select whatsapp_opt_in, whatsapp_opt_in_phone, whatsapp_opt_out_at from crm_contact where id = $1", [legacyId]);
+        assert.equal(afterFormat.rows[0]?.whatsapp_opt_in, true);
+        assert.equal(afterFormat.rows[0]?.whatsapp_opt_in_phone, "21625300001");
+        assert.equal(afterFormat.rows[0]?.whatsapp_opt_out_at, null);
+
+        // 3. Normalized phone edit by admin invalidates consent WITHOUT setting whatsapp_opt_out_at.
+        await updateCrmContact(adminId, org.id, legacyId, { phone: "+216 25 300 099" });
+        const afterPhoneChange = await client.query<{
+          whatsapp_opt_in: boolean;
+          whatsapp_opt_in_phone: string | null;
+          whatsapp_opt_out_at: Date | null;
+        }>("select whatsapp_opt_in, whatsapp_opt_in_phone, whatsapp_opt_out_at from crm_contact where id = $1", [legacyId]);
+        assert.equal(afterPhoneChange.rows[0]?.whatsapp_opt_in, false);
+        assert.equal(afterPhoneChange.rows[0]?.whatsapp_opt_in_phone, null);
+        assert.equal(afterPhoneChange.rows[0]?.whatsapp_opt_out_at, null);
+
+        // Archive legacy contact before next scenario so only contact B is targeted.
+        await client.query("update crm_contact set status = 'ARCHIVED' where id = $1", [legacyId]);
+
+        // 4. Shared handler for BOTH Broadcast + Automation: queue on phone A, rebind + fresh consent on phone B BEFORE drain.
+        const cB = await createCrmContact(adminId, org.id, {
+          firstName: "Nadia",
+          lastName: "PhoneSwap",
+          phone: "+216 25 300 003",
+          whatsappOptIn: true,
+        });
+        assert.equal(cB.kind, "ok");
+
+        const ruleRes = await createCrmAutomationRule(adminId, "OWNER", org.id, {
+          name: "Appointment WhatsApp Rule",
+          triggerEventType: "APPOINTMENT_CREATED",
+          actionType: "SEND_WHATSAPP_TEMPLATE",
+          templateId: approvedId,
+          templateLanguage: "fr",
+          parameterMode: "CONTACT_FIRST_NAME",
+        });
+        assert.equal(ruleRes.kind, "ok");
+        await updateCrmAutomationRule(adminId, "OWNER", org.id, ruleRes.id, { status: "ACTIVE" });
+
+        // Enqueue broadcast #1 + automation run #1 (both targeting 21625300003).
+        const bc1 = await createAndQueueCrmBroadcast(
+          adminId,
+          "OWNER",
+          org.id,
+          {
+            name: "Broadcast Before Phone Edit",
+            templateId: approvedId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: {},
+          },
+          { dailyLimit: 10, now: new Date("2026-08-05T10:00:00Z"), timeZone: "Africa/Tunis" },
+        );
+        assert.equal(bc1.kind, "ok");
+        assert.equal(bc1.totalTargeted, 1);
+
+        const { db } = await import("../../src/server/db");
+        const runs1 = await enqueueMatchingCrmAutomations(db, {
+          organizationId: org.id,
+          triggerEventType: "APPOINTMENT_CREATED",
+          contactId: cB.id,
+          sourceEventKey: "appt-phone-swap-1",
+        });
+        assert.equal(runs1.length, 1);
+
+        // Run CRM_AUTOMATION_EXECUTE only (creates QUEUED whatsapp_message + WHATSAPP_TEMPLATE_SEND to 21625300003) BEFORE changing phone.
+        const autoJobRow = await client.query<{ id: string }>(
+          "select id from outbox_event where organization_id = $1 and event_type = 'CRM_AUTOMATION_EXECUTE'",
+          [org.id],
+        );
+        assert.equal(autoJobRow.rowCount, 1);
+        const { executeCrmAutomationRun } = await import("../../src/server/services/crm-automations");
+        await executeCrmAutomationRun(org.id, runs1[0]!);
+        await client.query(
+          "update outbox_event set status = 'SUCCEEDED', processed_at = now() where id = $1",
+          [autoJobRow.rows[0]!.id],
+        );
+
+        // Now change phone to +216 25 300 088 AND grant fresh consent BEFORE WHATSAPP_TEMPLATE_SEND runs.
+        await updateCrmContact(adminId, org.id, cB.id, {
+          phone: "+216 25 300 088",
+          whatsappOptIn: true,
+        });
+
+        globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
+          const payload = typeof init?.body === "string" ? init.body : "";
+          providerCalls.push(payload);
+          return providerSendOk(`wamid.bind.${providerCalls.length}`);
+        }) as typeof fetch;
+
+        await drainOutboxForOrg(org.id);
+
+        // Neither broadcast #1 nor automation #1 may call Meta (no stale send, no retargeting to new number).
+        assert.equal(providerCalls.length, 0);
+
+        const [oldMsgs, oldBcRec, oldAutoRun, oldObx] = await Promise.all([
+          client.query<{
+            status: string;
+            provider_error_code: string | null;
+            provider_error_message: string | null;
+            body_parameters: string[] | null;
+          }>(
+            "select status, provider_error_code, provider_error_message, body_parameters from whatsapp_message where organization_id = $1",
+            [org.id],
+          ),
+          client.query<{ status: string; skip_or_error_code: string | null; skip_or_error_message: string | null }>(
+            "select status, skip_or_error_code, skip_or_error_message from crm_broadcast_recipient where broadcast_id = $1",
+            [bc1.id],
+          ),
+          client.query<{ status: string; skip_reason: string | null; last_error_code: string | null; last_error_message: string | null }>(
+            "select status, skip_reason, last_error_code, last_error_message from crm_automation_run where id = $1",
+            [runs1[0]!],
+          ),
+          client.query<{ status: string; last_error_code: string | null; last_error_message: string | null }>(
+            "select status, last_error_code, last_error_message from outbox_event where organization_id = $1 and event_type = 'WHATSAPP_TEMPLATE_SEND'",
+            [org.id],
+          ),
+        ]);
+
+        assert.equal(oldMsgs.rowCount, 2);
+        for (const m of oldMsgs.rows) {
+          assert.equal(m.status, "FAILED");
+          assert.equal(m.provider_error_code, "DESTINATION_PHONE_CHANGED");
+          assert.equal(m.body_parameters, null);
+          assert.ok(!m.provider_error_message?.includes("21625300003"));
+          assert.ok(!m.provider_error_message?.includes("21625300088"));
+        }
+        assert.equal(oldBcRec.rows[0]?.status, "SKIPPED");
+        assert.equal(oldBcRec.rows[0]?.skip_or_error_code, "DESTINATION_PHONE_CHANGED");
+        assert.ok(!oldBcRec.rows[0]?.skip_or_error_message?.includes("21625300003"));
+        assert.equal(oldAutoRun.rows[0]?.status, "SKIPPED");
+        assert.equal(oldAutoRun.rows[0]?.skip_reason, "DESTINATION_PHONE_CHANGED");
+        assert.equal(oldAutoRun.rows[0]?.last_error_code, "DESTINATION_PHONE_CHANGED");
+        assert.ok(!oldAutoRun.rows[0]?.last_error_message?.includes("21625300088"));
+        assert.equal(oldObx.rowCount, 2);
+        for (const o of oldObx.rows) {
+          assert.equal(o.status, "FAILED");
+          assert.equal(o.last_error_code, "DESTINATION_PHONE_CHANGED");
+          assert.ok(!o.last_error_message?.includes("21625300003"));
+        }
+
+        // Verify zero phone numbers leaked in audit_logs for org / actor.
+        const auditRows = await client.query<{ metadata: unknown }>(
+          "select metadata from audit_logs where actor_user_id = $1 or (metadata->>'organizationId') = $2",
+          [adminId, org.id],
+        );
+        const serializedAudits = JSON.stringify(auditRows.rows);
+        assert.ok(!serializedAudits.includes("21625300003"));
+        assert.ok(!serializedAudits.includes("21625300088"));
+        assert.ok(!serializedAudits.includes("21625300099"));
+
+        // 5. Fresh consent permits NEW broadcast #2 and NEW automation #2 on +216 25 300 088 without reviving old messages.
+        const bc2 = await createAndQueueCrmBroadcast(
+          adminId,
+          "OWNER",
+          org.id,
+          {
+            name: "Broadcast After Fresh Consent",
+            templateId: approvedId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: {},
+          },
+          { dailyLimit: 10, now: new Date("2026-08-05T10:00:00Z"), timeZone: "Africa/Tunis" },
+        );
+        assert.equal(bc2.kind, "ok");
+
+        const runs2 = await enqueueMatchingCrmAutomations(db, {
+          organizationId: org.id,
+          triggerEventType: "APPOINTMENT_CREATED",
+          contactId: cB.id,
+          sourceEventKey: "appt-phone-swap-2",
+        });
+        assert.equal(runs2.length, 1);
+
+        await drainOutboxForOrg(org.id);
+
+        assert.equal(providerCalls.length, 2);
+        assert.ok(providerCalls.every((p) => p.includes("21625300088")));
+
+        // Verify old skipped rows remained terminally SKIPPED/FAILED.
+        const [bc1RecAfter, run1After] = await Promise.all([
+          client.query<{ status: string }>("select status from crm_broadcast_recipient where broadcast_id = $1", [bc1.id]),
+          client.query<{ status: string }>("select status from crm_automation_run where id = $1", [runs1[0]!]),
+        ]);
+        assert.equal(bc1RecAfter.rows[0]?.status, "SKIPPED");
+        assert.equal(run1After.rows[0]?.status, "SKIPPED");
+
+        // 6. Broadcast recipient normalizedPhone mismatch & CONTACT_MISSING dispatch guards.
+        const bc3 = await createAndQueueCrmBroadcast(
+          adminId,
+          "OWNER",
+          org.id,
+          {
+            name: "Recipient Phone Mismatch Guard",
+            templateId: approvedId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: {},
+          },
+          { dailyLimit: 10, now: new Date("2026-08-05T10:00:00Z"), timeZone: "Africa/Tunis" },
+        );
+        assert.equal(bc3.kind, "ok");
+        await client.query(
+          "update crm_broadcast_recipient set normalized_phone = '21699999999' where broadcast_id = $1",
+          [bc3.id],
+        );
+
+        const runs3 = await enqueueMatchingCrmAutomations(db, {
+          organizationId: org.id,
+          triggerEventType: "APPOINTMENT_CREATED",
+          contactId: cB.id,
+          sourceEventKey: "appt-phone-swap-3",
+        });
+        assert.equal(runs3.length, 1);
+        await executeCrmAutomationRun(org.id, runs3[0]!);
+        await client.query(
+          `update outbox_event set status = 'SUCCEEDED', processed_at = now()
+           where organization_id = $1 and event_type = 'CRM_AUTOMATION_EXECUTE' and aggregate_id = $2`,
+          [org.id, runs3[0]!],
+        );
+        await client.query(
+          "update whatsapp_message set contact_id = null where local_request_id = $1",
+          [`crm-auto:${runs3[0]!}`],
+        );
+
+        const callsBeforeGuardCheck = providerCalls.length;
+        await drainOutboxForOrg(org.id);
+        assert.equal(providerCalls.length, callsBeforeGuardCheck);
+
+        const [bc3Rec, run3After] = await Promise.all([
+          client.query<{ status: string; skip_or_error_code: string | null }>(
+            "select status, skip_or_error_code from crm_broadcast_recipient where broadcast_id = $1",
+            [bc3.id],
+          ),
+          client.query<{ status: string; skip_reason: string | null }>(
+            "select status, skip_reason from crm_automation_run where id = $1",
+            [runs3[0]!],
+          ),
+        ]);
+        assert.equal(bc3Rec.rows[0]?.status, "SKIPPED");
+        assert.equal(bc3Rec.rows[0]?.skip_or_error_code, "DESTINATION_PHONE_CHANGED");
+        assert.equal(run3After.rows[0]?.status, "SKIPPED");
+        assert.equal(run3After.rows[0]?.skip_reason, "CONTACT_MISSING");
+      } finally {
+        globalThis.fetch = originalFetch;
         await cleanupOrgsAndUsers(client, [org.id], [adminId]);
       }
     });

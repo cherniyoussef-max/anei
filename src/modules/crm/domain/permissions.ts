@@ -98,6 +98,19 @@ export type CrmReportWindow = (typeof crmReportWindows)[number];
  * automations, broadcasts, reporting). STAFF+ may read, configure automations,
  * and enqueue rate-limited broadcasts (docs/premium/ROADMAP.md Phase 12).
  */
+import { normalizeWhatsAppPhone } from "@/server/whatsapp/phone";
+
+export const whatsappPreDispatchSkipCodes = [
+  "CONSENT_REVOKED",
+  "DESTINATION_PHONE_CHANGED",
+  "CONTACT_MISSING",
+] as const;
+export type WhatsAppPreDispatchSkipCode = (typeof whatsappPreDispatchSkipCodes)[number];
+
+export function isWhatsAppPreDispatchSkipCode(code: string | null | undefined): boolean {
+  return Boolean(code && (whatsappPreDispatchSkipCodes as readonly string[]).includes(code));
+}
+
 export function canAccessCrmAdvanced(role: OrganizationRole): boolean {
   return organizationRoleAtLeast(role, "STAFF");
 }
@@ -112,15 +125,22 @@ export function canManageCrmBroadcasts(role: OrganizationRole): boolean {
 
 export function isContactWhatsAppConsentEligible(contact: {
   status: string;
+  phone?: string | null;
   whatsappOptIn: boolean;
+  whatsappOptInPhone?: string | null;
   whatsappOptOutAt: Date | null;
   whatsappSuppressed: boolean;
 }): boolean {
+  const currentPhone = normalizeWhatsAppPhone(contact.phone);
+  const consentedPhone = normalizeWhatsAppPhone(contact.whatsappOptInPhone);
   return (
     contact.status === "ACTIVE" &&
     contact.whatsappOptIn === true &&
     contact.whatsappOptOutAt === null &&
-    contact.whatsappSuppressed === false
+    contact.whatsappSuppressed === false &&
+    currentPhone !== null &&
+    consentedPhone !== null &&
+    currentPhone === consentedPhone
   );
 }
 

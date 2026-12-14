@@ -9,6 +9,7 @@ import {
   computeDailyBroadcastWindowKey,
   isContactWhatsAppConsentEligible,
   isTemplateParameterModeCompatible,
+  isWhatsAppPreDispatchSkipCode,
   resolveContactTemplateParameters,
 } from "../../src/modules/crm/domain/permissions";
 import { parseOutboxPayload } from "../../src/server/queue/event-types";
@@ -32,20 +33,59 @@ test("Phase 12 role helpers grant STAFF+ and strictly deny VIEWER", () => {
   assert.equal(canManageCrmBroadcasts("VIEWER"), false);
 });
 
-test("isContactWhatsAppConsentEligible requires ACTIVE + opt-in + not opted out + not suppressed", () => {
+test("isContactWhatsAppConsentEligible requires ACTIVE + opt-in + matching canonical phone + not opted out + not suppressed", () => {
   assert.equal(
     isContactWhatsAppConsentEligible({
       status: "ACTIVE",
+      phone: "+216 25 200 001",
       whatsappOptIn: true,
+      whatsappOptInPhone: "21625200001",
       whatsappOptOutAt: null,
       whatsappSuppressed: false,
     }),
     true,
   );
+  // Formatting-only variation normalizes identically -> still eligible.
+  assert.equal(
+    isContactWhatsAppConsentEligible({
+      status: "ACTIVE",
+      phone: "25 200 001",
+      whatsappOptIn: true,
+      whatsappOptInPhone: "21625200001",
+      whatsappOptOutAt: null,
+      whatsappSuppressed: false,
+    }),
+    true,
+  );
+  // Unbound legacy record (null whatsappOptInPhone) or changed phone fails closed.
+  assert.equal(
+    isContactWhatsAppConsentEligible({
+      status: "ACTIVE",
+      phone: "+216 25 200 001",
+      whatsappOptIn: true,
+      whatsappOptInPhone: null,
+      whatsappOptOutAt: null,
+      whatsappSuppressed: false,
+    }),
+    false,
+  );
+  assert.equal(
+    isContactWhatsAppConsentEligible({
+      status: "ACTIVE",
+      phone: "+216 25 200 099",
+      whatsappOptIn: true,
+      whatsappOptInPhone: "21625200001",
+      whatsappOptOutAt: null,
+      whatsappSuppressed: false,
+    }),
+    false,
+  );
   assert.equal(
     isContactWhatsAppConsentEligible({
       status: "ARCHIVED",
+      phone: "+216 25 200 001",
       whatsappOptIn: true,
+      whatsappOptInPhone: "21625200001",
       whatsappOptOutAt: null,
       whatsappSuppressed: false,
     }),
@@ -54,7 +94,9 @@ test("isContactWhatsAppConsentEligible requires ACTIVE + opt-in + not opted out 
   assert.equal(
     isContactWhatsAppConsentEligible({
       status: "ACTIVE",
+      phone: "+216 25 200 001",
       whatsappOptIn: false,
+      whatsappOptInPhone: null,
       whatsappOptOutAt: null,
       whatsappSuppressed: false,
     }),
@@ -63,7 +105,9 @@ test("isContactWhatsAppConsentEligible requires ACTIVE + opt-in + not opted out 
   assert.equal(
     isContactWhatsAppConsentEligible({
       status: "ACTIVE",
+      phone: "+216 25 200 001",
       whatsappOptIn: true,
+      whatsappOptInPhone: "21625200001",
       whatsappOptOutAt: new Date("2026-01-01T00:00:00Z"),
       whatsappSuppressed: false,
     }),
@@ -72,12 +116,18 @@ test("isContactWhatsAppConsentEligible requires ACTIVE + opt-in + not opted out 
   assert.equal(
     isContactWhatsAppConsentEligible({
       status: "ACTIVE",
+      phone: "+216 25 200 001",
       whatsappOptIn: true,
+      whatsappOptInPhone: "21625200001",
       whatsappOptOutAt: null,
       whatsappSuppressed: true,
     }),
     false,
   );
+  assert.equal(isWhatsAppPreDispatchSkipCode("CONSENT_REVOKED"), true);
+  assert.equal(isWhatsAppPreDispatchSkipCode("DESTINATION_PHONE_CHANGED"), true);
+  assert.equal(isWhatsAppPreDispatchSkipCode("CONTACT_MISSING"), true);
+  assert.equal(isWhatsAppPreDispatchSkipCode("REJECTED"), false);
 });
 
 test("template parameter compatibility and resolution reject arbitrary multi-param templates", () => {

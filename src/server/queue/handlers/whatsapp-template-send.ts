@@ -15,6 +15,7 @@ import type { HandlerOutcome, OutboxHandler, SanitizedError } from "@/server/que
 import { parseOutboxPayload, type WhatsAppTemplateSendPayload } from "@/server/queue/event-types";
 import { WhatsAppNotConfiguredError, WhatsAppProviderError } from "@/server/whatsapp/contracts";
 import { metaWhatsAppCloudProvider } from "@/server/whatsapp/meta";
+import { normalizeWhatsAppPhone } from "@/server/whatsapp/phone";
 import { decryptSecretParameters } from "@/server/security/outbox-crypto";
 import { recordOutboundFailure, recordOutboundSent } from "@/server/services/whatsapp";
 
@@ -122,10 +123,15 @@ export const whatsappTemplateSendHandler: OutboxHandler<WhatsAppTemplateSendPayl
       };
     }
 
-    // For broadcast & CRM automation sends, re-verify fresh contact consent & suppression at dispatch time.
+    // For broadcast & CRM automation sends, re-verify contact presence, queued destination
+    // phone match, and fresh phone-bound contact consent & suppression at dispatch time.
     const [[broadcastLink], [automationLink]] = await Promise.all([
       db
-        .select({ id: crmBroadcastRecipient.id })
+        .select({
+          id: crmBroadcastRecipient.id,
+          contactId: crmBroadcastRecipient.contactId,
+          normalizedPhone: crmBroadcastRecipient.normalizedPhone,
+        })
         .from(crmBroadcastRecipient)
         .where(
           and(
@@ -135,7 +141,10 @@ export const whatsappTemplateSendHandler: OutboxHandler<WhatsAppTemplateSendPayl
         )
         .limit(1),
       db
-        .select({ id: crmAutomationRun.id })
+        .select({
+          id: crmAutomationRun.id,
+          contactId: crmAutomationRun.contactId,
+        })
         .from(crmAutomationRun)
         .where(
           and(
@@ -146,22 +155,65 @@ export const whatsappTemplateSendHandler: OutboxHandler<WhatsAppTemplateSendPayl
         .limit(1),
     ]);
     if (broadcastLink || automationLink) {
-      const [contact] = message.contactId
-        ? await db
-            .select({
-              status: crmContact.status,
-              whatsappOptIn: crmContact.whatsappOptIn,
-              whatsappOptOutAt: crmContact.whatsappOptOutAt,
-              whatsappSuppressed: crmContact.whatsappSuppressed,
-            })
-            .from(crmContact)
-            .where(and(eq(crmContact.id, message.contactId), eq(crmContact.organizationId, organizationId)))
-            .limit(1)
-        : [];
-      if (!contact || !isContactWhatsAppConsentEligible(contact)) {
+      if (
+        !message.contactId ||
+        (broadcastLink && broadcastLink.contactId !== message.contactId) ||
+        (automationLink && automationLink.contactId !== message.contactId)
+      ) {
         return {
           outcome: "NON_RETRYABLE",
-          error: { code: "CONSENT_REVOKED", message: "Contact WhatsApp consent revoked or suppressed before dispatch" },
+          error: { code: "CONTACT_MISSING", message: "Contact missing or mismatched before dispatch" },
+        };
+      }
+
+      const [contact] = await db
+        .select({
+          status: crmContact.status,
+          phone: crmContact.phone,
+          whatsappOptIn: crmContact.whatsappOptIn,
+          whatsappOptInPhone: crmContact.whatsappOptInPhone,
+          whatsappOptOutAt: crmContact.whatsappOptOutAt,
+          whatsappSuppressed: crmContact.whatsappSuppressed,
+        })
+        .from(crmContact)
+        .where(and(eq(crmContact.id, message.contactId), eq(crmContact.organizationId, organizationId)))
+        .limit(1);
+
+      if (!contact) {
+        return {
+          outcome: "NON_RETRYABLE",
+          error: { code: "CONTACT_MISSING", message: "Contact missing before dispatch" },
+        };
+      }
+
+      const queuedDestinationPhone = normalizeWhatsAppPhone(message.toPhone);
+      const currentContactPhone = normalizeWhatsAppPhone(contact.phone);
+      const broadcastDestinationPhone = broadcastLink
+        ? normalizeWhatsAppPhone(broadcastLink.normalizedPhone)
+        : queuedDestinationPhone;
+
+      if (
+        !queuedDestinationPhone ||
+        !currentContactPhone ||
+        currentContactPhone !== queuedDestinationPhone ||
+        (broadcastLink && (!broadcastDestinationPhone || broadcastDestinationPhone !== queuedDestinationPhone))
+      ) {
+        return {
+          outcome: "NON_RETRYABLE",
+          error: {
+            code: "DESTINATION_PHONE_CHANGED",
+            message: "Queued destination does not match current contact phone",
+          },
+        };
+      }
+
+      if (!isContactWhatsAppConsentEligible(contact)) {
+        return {
+          outcome: "NON_RETRYABLE",
+          error: {
+            code: "CONSENT_REVOKED",
+            message: "Contact WhatsApp consent revoked, suppressed, or unbound before dispatch",
+          },
         };
       }
     }

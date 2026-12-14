@@ -15,6 +15,7 @@ import {
 } from "@/server/db/schema";
 import type { CrmContactActivityType } from "@/modules/crm/domain/permissions";
 import { enqueueMatchingCrmAutomations } from "@/server/services/crm-automations";
+import { normalizeWhatsAppPhone } from "@/server/whatsapp/phone";
 
 type DbClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -92,7 +93,8 @@ export async function createCrmContact(
     }
 
     const now = new Date();
-    const optIn = Boolean(data.whatsappOptIn);
+    const normalizedPhone = normalizeWhatsAppPhone(data.phone);
+    const optIn = Boolean(data.whatsappOptIn) && normalizedPhone !== null;
     const suppressed = Boolean(data.whatsappSuppressed);
 
     let contact: CrmContactRow;
@@ -109,6 +111,7 @@ export async function createCrmContact(
           assignedToUserId: data.assignedToUserId ?? null,
           currentStageId: data.currentStageId ?? null,
           whatsappOptIn: optIn,
+          whatsappOptInPhone: optIn ? normalizedPhone : null,
           whatsappOptInAt: optIn ? now : null,
           whatsappOptOutAt: null,
           whatsappSuppressed: suppressed,
@@ -158,7 +161,9 @@ export async function updateCrmContact(
     const [existing] = await tx
       .select({
         id: crmContact.id,
+        phone: crmContact.phone,
         whatsappOptIn: crmContact.whatsappOptIn,
+        whatsappOptInPhone: crmContact.whatsappOptInPhone,
         whatsappOptInAt: crmContact.whatsappOptInAt,
         whatsappOptOutAt: crmContact.whatsappOptOutAt,
         whatsappSuppressed: crmContact.whatsappSuppressed,
@@ -169,6 +174,11 @@ export async function updateCrmContact(
     if (!existing) return { kind: "not_found" };
 
     const now = new Date();
+    const prevNorm = normalizeWhatsAppPhone(existing.phone);
+    const nextPhone = data.phone !== undefined ? data.phone : existing.phone;
+    const nextNorm = normalizeWhatsAppPhone(nextPhone);
+    const normalizedPhoneChanged = data.phone !== undefined && nextNorm !== prevNorm;
+
     const patch: Partial<typeof crmContact.$inferInsert> = {
       updatedAt: now,
     };
@@ -176,14 +186,40 @@ export async function updateCrmContact(
     if (data.lastName !== undefined) patch.lastName = data.lastName;
     if (data.email !== undefined) patch.email = data.email;
     if (data.phone !== undefined) patch.phone = data.phone;
+
+    let invalidatedByPhoneChange = false;
     if (data.whatsappOptIn !== undefined) {
-      patch.whatsappOptIn = data.whatsappOptIn;
       if (data.whatsappOptIn) {
-        patch.whatsappOptInAt = existing.whatsappOptInAt ?? now;
-        patch.whatsappOptOutAt = null;
-      } else if (existing.whatsappOptIn) {
-        patch.whatsappOptOutAt = now;
+        if (nextNorm !== null) {
+          patch.whatsappOptIn = true;
+          patch.whatsappOptInPhone = nextNorm;
+          patch.whatsappOptInAt =
+            normalizedPhoneChanged || !existing.whatsappOptIn || existing.whatsappOptInPhone !== nextNorm
+              ? now
+              : (existing.whatsappOptInAt ?? now);
+          patch.whatsappOptOutAt = null;
+        } else {
+          // Cannot bind WhatsApp consent to a missing/invalid phone number.
+          patch.whatsappOptIn = false;
+          patch.whatsappOptInPhone = null;
+          patch.whatsappOptInAt = null;
+        }
+      } else {
+        patch.whatsappOptIn = false;
+        patch.whatsappOptInPhone = null;
+        patch.whatsappOptInAt = null;
+        // Record explicit user opt-out only when revoking consent on the same number.
+        if (!normalizedPhoneChanged && existing.whatsappOptIn) {
+          patch.whatsappOptOutAt = now;
+        }
       }
+    } else if (normalizedPhoneChanged && (existing.whatsappOptIn || existing.whatsappOptInPhone !== null)) {
+      // Admin/contact normalized phone edit invalidates prior phone-bound consent
+      // without misrepresenting the edit as an explicit user opt-out.
+      patch.whatsappOptIn = false;
+      patch.whatsappOptInPhone = null;
+      patch.whatsappOptInAt = null;
+      invalidatedByPhoneChange = existing.whatsappOptIn;
     }
     if (data.whatsappSuppressed !== undefined) {
       patch.whatsappSuppressed = data.whatsappSuppressed;
@@ -191,7 +227,7 @@ export async function updateCrmContact(
 
     await tx.update(crmContact).set(patch).where(eq(crmContact.id, contactId));
     await logActivity(tx, contactId, actorUserId, "CONTACT_UPDATED", { fields: Object.keys(data) });
-    if (data.whatsappOptIn !== undefined || data.whatsappSuppressed !== undefined) {
+    if (data.whatsappOptIn !== undefined || data.whatsappSuppressed !== undefined || invalidatedByPhoneChange) {
       await tx.insert(auditLogs).values({
         actorUserId,
         action: "crm.contact.consent_update",
@@ -199,8 +235,9 @@ export async function updateCrmContact(
         entityId: contactId,
         metadata: {
           organizationId,
-          whatsappOptIn: data.whatsappOptIn ?? existing.whatsappOptIn,
+          whatsappOptIn: patch.whatsappOptIn ?? existing.whatsappOptIn,
           whatsappSuppressed: data.whatsappSuppressed ?? existing.whatsappSuppressed,
+          ...(invalidatedByPhoneChange ? { reason: "phone_changed" } : {}),
         },
       });
     }

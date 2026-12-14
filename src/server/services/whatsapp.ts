@@ -15,6 +15,7 @@ import {
   canManageWhatsappConfig,
   canManageWhatsappMessages,
 } from "@/modules/whatsapp/domain/permissions";
+import { isWhatsAppPreDispatchSkipCode } from "@/modules/crm/domain/permissions";
 import { WhatsAppNotConfiguredError, WhatsAppProviderError } from "@/server/whatsapp/contracts";
 import { metaWhatsAppCloudProvider } from "@/server/whatsapp/meta";
 import { normalizeWhatsAppPhone, phonesMatch } from "@/server/whatsapp/phone";
@@ -806,7 +807,7 @@ export async function recordOutboundFailure(
         updatedAt: new Date(),
       })
       .where(eq(whatsappMessage.id, messageId));
-    const recipientNext = providerErrorCode === "CONSENT_REVOKED" ? "SKIPPED" : "FAILED";
+    const recipientNext = isWhatsAppPreDispatchSkipCode(providerErrorCode) ? "SKIPPED" : "FAILED";
     await syncBroadcastRecipientStatusForMessage(tx, organizationId, messageId, recipientNext, {
       code: providerErrorCode,
       message: providerErrorMessage,
@@ -829,7 +830,7 @@ export async function recordOutboundFailure(
       action: "whatsapp.message.send.failed",
       entityType: "whatsapp_message",
       entityId: messageId,
-      metadata: { organizationId, contactId: row.contactId ?? null },
+      metadata: { organizationId, contactId: row.contactId ?? null, code: providerErrorCode ?? null },
     });
   });
 }

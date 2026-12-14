@@ -18,6 +18,7 @@ import {
   canManageCrmAutomations,
   isContactWhatsAppConsentEligible,
   isTemplateParameterModeCompatible,
+  isWhatsAppPreDispatchSkipCode,
   resolveContactTemplateParameters,
   type CrmAutomationActionType,
   type CrmAutomationRuleStatus,
@@ -604,14 +605,15 @@ export async function syncAutomationRunStatusForMessage(
     return;
   }
 
-  if (next.code === "CONSENT_REVOKED") {
+  if (isWhatsAppPreDispatchSkipCode(next.code)) {
+    const code = next.code!.slice(0, 64);
     await tx
       .update(crmAutomationRun)
       .set({
         status: "SKIPPED",
-        skipReason: "CONSENT_REVOKED",
-        lastErrorCode: "CONSENT_REVOKED",
-        lastErrorMessage: next.message ?? "Consent revoked before dispatch",
+        skipReason: code,
+        lastErrorCode: code,
+        lastErrorMessage: next.message ? next.message.slice(0, 500) : "Skipped before dispatch",
         processedAt: now,
         updatedAt: now,
       })

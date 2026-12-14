@@ -161,15 +161,15 @@ test.describe("Phase 12 Advanced CRM: automations, broadcasts, reporting, cross-
 
       // Contacts: 1 eligible (created earliest for deterministic dedup), 1 no-consent, 1 suppressed, 1 invalid phone, 1 duplicate phone, 1 archived, plus 1 in Org B
       await db.query(
-        `insert into crm_contact (id, organization_id, first_name, last_name, phone, status, current_stage_id, whatsapp_opt_in, whatsapp_suppressed, created_by_user_id, created_at, updated_at)
+        `insert into crm_contact (id, organization_id, first_name, last_name, phone, status, current_stage_id, whatsapp_opt_in, whatsapp_opt_in_phone, whatsapp_suppressed, created_by_user_id, created_at, updated_at)
          values
-           ($1, $8, 'Salma', 'Eligible', '+216 21 888 001', 'ACTIVE', $9, true, false, $11, now() - interval '1 minute', now()),
-           ($2, $8, 'Karim', 'NoOptIn', '+216 21 888 002', 'ACTIVE', $9, false, false, $11, now(), now()),
-           ($3, $8, 'Rim', 'Suppressed', '+216 21 888 003', 'ACTIVE', $9, true, true, $11, now(), now()),
-           ($4, $8, 'Tarek', 'BadPhone', '123', 'ACTIVE', $9, true, false, $11, now(), now()),
-           ($5, $8, 'Ines', 'DupPhone', '+216 21 888 001', 'ACTIVE', $9, true, false, $11, now(), now()),
-           ($6, $8, 'Mourad', 'Archived', '+216 21 888 006', 'ARCHIVED', $9, true, false, $11, now(), now()),
-           ($7, $10, 'SecretOrgB', 'LeakedUser', '+216 55 777 999', 'ACTIVE', null, true, false, $11, now(), now())`,
+           ($1, $8, 'Salma', 'Eligible', '+216 21 888 001', 'ACTIVE', $9, true, '21621888001', false, $11, now() - interval '1 minute', now()),
+           ($2, $8, 'Karim', 'NoOptIn', '+216 21 888 002', 'ACTIVE', $9, false, null, false, $11, now(), now()),
+           ($3, $8, 'Rim', 'Suppressed', '+216 21 888 003', 'ACTIVE', $9, true, '21621888003', true, $11, now(), now()),
+           ($4, $8, 'Tarek', 'BadPhone', '123', 'ACTIVE', $9, false, null, false, $11, now(), now()),
+           ($5, $8, 'Ines', 'DupPhone', '+216 21 888 001', 'ACTIVE', $9, true, '21621888001', false, $11, now(), now()),
+           ($6, $8, 'Mourad', 'Archived', '+216 21 888 006', 'ARCHIVED', $9, true, '21621888006', false, $11, now(), now()),
+           ($7, $10, 'SecretOrgB', 'LeakedUser', '+216 55 777 999', 'ACTIVE', null, true, '21655777999', false, $11, now(), now())`,
         [
           randomUUID(),
           randomUUID(),
