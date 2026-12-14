@@ -1,8 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import type { ToolContext, ToolDefinition } from "../types";
+import type { ToolActionSummary, ToolContext, ToolDefinition } from "../types";
 import { db } from "@/server/db";
-import { courses, teacherCourseAssignment } from "@/server/db/schema";
+import { courses, organization, teacherCourseAssignment, user } from "@/server/db/schema";
 import { hasAdminPermission } from "@/modules/admin/domain/permissions";
 import { canManageTeacherAssignments } from "@/modules/lms/domain/permissions";
 import { hasActivePersona } from "@/server/queries/personas";
@@ -72,6 +72,38 @@ export const assignTeacherTool: ToolDefinition<typeof AssignTeacherInput, typeof
     }
 
     return { allowed: true };
+  },
+  summarize: async (context: ToolContext, input: AssignTeacherInput): Promise<ToolActionSummary> => {
+    const [[teacherRow], [courseRow], orgRow] = await Promise.all([
+      db.select({ name: user.name }).from(user).where(eq(user.id, input.teacherUserId)).limit(1),
+      db
+        .select({ titleFr: courses.titleFr, titleAr: courses.titleAr })
+        .from(courses)
+        .where(eq(courses.id, input.courseId))
+        .limit(1),
+      context.organizationId
+        ? db.select({ name: organization.name }).from(organization).where(eq(organization.id, context.organizationId)).limit(1)
+        : Promise.resolve([]),
+    ]);
+
+    const teacherName = teacherRow?.name ?? input.teacherUserId.slice(0, 8);
+    const titleFr = courseRow?.titleFr ?? input.courseId.slice(0, 8);
+    const titleAr = courseRow?.titleAr ?? input.courseId.slice(0, 8);
+    const orgName = orgRow[0]?.name ?? null;
+
+    return {
+      actionKey: "assign_teacher",
+      targetType: "teacher_course_assignment",
+      targetIds: {
+        teacherUserId: input.teacherUserId,
+        courseId: input.courseId,
+      },
+      organizationId: context.organizationId ?? null,
+      organizationName: orgName,
+      targetLabelFr: `Affecter ${teacherName} au cours « ${titleFr} »`,
+      targetLabelAr: `تكليف ${teacherName} بالدورة « ${titleAr} »`,
+      hasRedactedNotes: false,
+    };
   },
   execute: async (context: ToolContext, input: AssignTeacherInput) => {
     const [existing] = await db
@@ -160,6 +192,50 @@ export const endTeacherAssignmentTool: ToolDefinition<
     }
 
     return { allowed: true };
+  },
+  summarize: async (context: ToolContext, input: EndTeacherAssignmentInput): Promise<ToolActionSummary> => {
+    const [[row], orgRow] = await Promise.all([
+      db
+        .select({
+          teacherName: user.name,
+          courseTitleFr: courses.titleFr,
+          courseTitleAr: courses.titleAr,
+          teacherUserId: teacherCourseAssignment.teacherUserId,
+          courseId: teacherCourseAssignment.courseId,
+        })
+        .from(teacherCourseAssignment)
+        .innerJoin(user, eq(teacherCourseAssignment.teacherUserId, user.id))
+        .innerJoin(courses, eq(teacherCourseAssignment.courseId, courses.id))
+        .where(eq(teacherCourseAssignment.id, input.assignmentId))
+        .limit(1),
+      context.organizationId
+        ? db.select({ name: organization.name }).from(organization).where(eq(organization.id, context.organizationId)).limit(1)
+        : Promise.resolve([]),
+    ]);
+
+    const teacherName = row?.teacherName ?? input.assignmentId.slice(0, 8);
+    const titleFr = row?.courseTitleFr ?? "";
+    const titleAr = row?.courseTitleAr ?? "";
+    const orgName = orgRow[0]?.name ?? null;
+
+    return {
+      actionKey: "end_teacher_assignment",
+      targetType: "teacher_course_assignment",
+      targetIds: {
+        assignmentId: input.assignmentId,
+        ...(row?.teacherUserId ? { teacherUserId: row.teacherUserId } : {}),
+        ...(row?.courseId ? { courseId: row.courseId } : {}),
+      },
+      organizationId: context.organizationId ?? null,
+      organizationName: orgName,
+      targetLabelFr: titleFr
+        ? `Clôturer l'affectation de ${teacherName} sur « ${titleFr} »`
+        : `Clôturer l'affectation ${input.assignmentId.slice(0, 8)}`,
+      targetLabelAr: titleAr
+        ? `إنهاء تكليف ${teacherName} في « ${titleAr} »`
+        : `إنهاء التكليف ${input.assignmentId.slice(0, 8)}`,
+      hasRedactedNotes: Boolean(input.reason && input.reason.trim().length > 0),
+    };
   },
   execute: async (context: ToolContext, input: EndTeacherAssignmentInput) => {
     const [assignment] = await db

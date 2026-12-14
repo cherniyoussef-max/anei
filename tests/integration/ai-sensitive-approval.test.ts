@@ -890,3 +890,436 @@ test("10F.6 & 10G: /api/ai/chat loop with adversarial FR/AR injection and compro
     }
   });
 });
+
+test("10F.7: Admin HTTP propose -> scoped list/get -> review-hash confirm, reject, untrusted-arguments rejection, and cross-user/org denial", async () => {
+  await withClient(async (client, deps) => {
+    const {
+      db,
+      aiConversation,
+      aiToolExecution,
+      auditLogs,
+      courses,
+      organization,
+      organizationMembership,
+      personaMembership,
+      teacherCourseAssignment,
+      user,
+    } = deps;
+    const handlers = await import("@/server/tools/http-handlers");
+    const trustedOrigin = deps.env.TRUSTED_ORIGINS[0] ?? deps.env.APP_URL;
+
+    const adminA = await seedUser(client, { role: "ADMIN", name: "Admin Proposer A" });
+    const otherAdminA = await seedUser(client, { role: "ADMIN", name: "Other Admin A" });
+    const adminB = await seedUser(client, { role: "ADMIN", name: "Admin Org B" });
+    const teacherId = await seedUser(client, { role: "USER", name: "Teacher Scope" });
+    await seedPersona(client, teacherId, "TEACHER");
+
+    const orgA = await seedOrg(client, "Org Scope A");
+    const orgB = await seedOrg(client, "Org Scope B");
+    await seedMembership(client, orgA, adminA, "MANAGER");
+    await seedMembership(client, orgA, otherAdminA, "MANAGER");
+    await seedMembership(client, orgB, adminB, "OWNER");
+    const courseId = await seedCourse(client);
+    const secretReason = "CONFIDENTIAL_PAYROLL_REASON_XYZ_999";
+
+    const makePost = (pathUrl: string, body: unknown) =>
+      new Request(`${trustedOrigin}${pathUrl}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: trustedOrigin,
+          "Sec-Fetch-Site": "same-origin",
+        },
+        body: JSON.stringify(body),
+      });
+
+    try {
+      // 1. Propose via admin HTTP handler (create -> review -> reject -> verify zero DB mutation)
+      const proposeRejectRes = await handlers.handleAdminProposeApprovalPost(
+        makePost("/api/admin/tool-approvals", {
+          toolName: "assign_teacher",
+          organizationId: orgA,
+          arguments: { teacherUserId: teacherId, courseId },
+        }),
+        async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(proposeRejectRes.status, 201);
+      const proposedReject = (await proposeRejectRes.json()) as { executionId: string };
+
+      // Verify scoped list + get work cleanly
+      const listRes = await handlers.handleAdminListApprovalsGet(
+        new Request(`${trustedOrigin}/api/admin/tool-approvals?organizationId=${orgA}&includeOptions=1`),
+        async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(listRes.status, 200);
+      const listData = (await listRes.json()) as {
+        proposals: Array<{ id: string; inputHash: string; actionSummary: { hasRedactedNotes: boolean } }>;
+      };
+      const listedReject = listData.proposals.find((p) => p.id === proposedReject.executionId);
+      assert.ok(listedReject);
+
+      // Cross-user (same org, different user) & cross-org (different admin) GET/confirm/reject denied (403)
+      const crossUserGet = await handlers.handleAdminGetApprovalGet(
+        new Request(`${trustedOrigin}/api/admin/tool-approvals/${proposedReject.executionId}?organizationId=${orgA}`),
+        proposedReject.executionId,
+        async () => ({ user: { id: otherAdminA, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(crossUserGet.status, 403);
+
+      const crossOrgConfirm = await handlers.handleAdminConfirmApprovalPost(
+        makePost(`/api/admin/tool-approvals/${proposedReject.executionId}/confirm`, {
+          expectedInputHash: listedReject.inputHash,
+          organizationId: orgB,
+        }),
+        proposedReject.executionId,
+        async () => ({ user: { id: adminB, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(crossOrgConfirm.status, 403);
+
+      // Reject cleanly leaves 0 assignments
+      const rejectRes = await handlers.handleAdminRejectApprovalPost(
+        makePost(`/api/admin/tool-approvals/${proposedReject.executionId}/reject`, { organizationId: orgA }),
+        proposedReject.executionId,
+        async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(rejectRes.status, 200);
+
+      const postRejectRows = await db
+        .select()
+        .from(teacherCourseAssignment)
+        .where(and(eq(teacherCourseAssignment.teacherUserId, teacherId), eq(teacherCourseAssignment.courseId, courseId)));
+      assert.equal(postRejectRows.length, 0);
+
+      // 2. Second proposal: reject client-supplied `arguments` on confirm, reject wrong hash, then approve once
+      const proposeApproveRes = await handlers.handleAdminProposeApprovalPost(
+        makePost("/api/admin/tool-approvals", {
+          toolName: "assign_teacher",
+          organizationId: orgA,
+          arguments: { teacherUserId: teacherId, courseId },
+        }),
+        async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(proposeApproveRes.status, 201);
+      const proposedApprove = (await proposeApproveRes.json()) as { executionId: string };
+
+      const getRes = await handlers.handleAdminGetApprovalGet(
+        new Request(`${trustedOrigin}/api/admin/tool-approvals/${proposedApprove.executionId}`),
+        proposedApprove.executionId,
+        async () => ({ user: { id: adminA, locale: "ar", role: "ADMIN" } }),
+      );
+      assert.equal(getRes.status, 200);
+      const getData = (await getRes.json()) as {
+        proposal: { id: string; inputHash: string; status: string };
+      };
+      assert.equal(getData.proposal.status, "PROPOSED");
+
+      // Client trying to inject `arguments` on admin confirm is strictly rejected (400)
+      const clientArgsConfirm = await handlers.handleAdminConfirmApprovalPost(
+        makePost(`/api/admin/tool-approvals/${proposedApprove.executionId}/confirm`, {
+          expectedInputHash: getData.proposal.inputHash,
+          arguments: { teacherUserId: teacherId, courseId },
+        }),
+        proposedApprove.executionId,
+        async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(clientArgsConfirm.status, 400);
+
+      // Tampered inputHash is strictly rejected (409)
+      const badHashConfirm = await handlers.handleAdminConfirmApprovalPost(
+        makePost(`/api/admin/tool-approvals/${proposedApprove.executionId}/confirm`, {
+          expectedInputHash: "0".repeat(64),
+          organizationId: orgA,
+        }),
+        proposedApprove.executionId,
+        async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(badHashConfirm.status, 409);
+
+      // Concurrent confirm race: only 1 executes, second gets 409 ALREADY_COMMITTED
+      const [c1, c2] = await Promise.all([
+        handlers.handleAdminConfirmApprovalPost(
+          makePost(`/api/admin/tool-approvals/${proposedApprove.executionId}/confirm`, {
+            expectedInputHash: getData.proposal.inputHash,
+            organizationId: orgA,
+          }),
+          proposedApprove.executionId,
+          async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+        ),
+        handlers.handleAdminConfirmApprovalPost(
+          makePost(`/api/admin/tool-approvals/${proposedApprove.executionId}/confirm`, {
+            expectedInputHash: getData.proposal.inputHash,
+            organizationId: orgA,
+          }),
+          proposedApprove.executionId,
+          async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+        ),
+      ]);
+      const statuses = [c1.status, c2.status].sort((a, b) => a - b);
+      assert.deepEqual(statuses, [200, 409]);
+
+      const assignmentsAfter = await db
+        .select()
+        .from(teacherCourseAssignment)
+        .where(and(eq(teacherCourseAssignment.teacherUserId, teacherId), eq(teacherCourseAssignment.courseId, courseId)));
+      assert.equal(assignmentsAfter.length, 1);
+
+      // 3. end_teacher_assignment with confidential `reason` hides raw free text in preview & audit logs
+      const endPropRes = await handlers.handleAdminProposeApprovalPost(
+        makePost("/api/admin/tool-approvals", {
+          toolName: "end_teacher_assignment",
+          organizationId: orgA,
+          arguments: { assignmentId: assignmentsAfter[0].id, reason: secretReason },
+        }),
+        async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(endPropRes.status, 201);
+      const { executionId: endExecId } = (await endPropRes.json()) as { executionId: string };
+      const endGetRes = await handlers.handleAdminGetApprovalGet(
+        new Request(`${trustedOrigin}/api/admin/tool-approvals/${endExecId}?organizationId=${orgA}`),
+        endExecId,
+        async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(endGetRes.status, 200);
+      const endGetText = await endGetRes.text();
+      assert.ok(!endGetText.includes(secretReason), "Proposal inspection must never leak confidential reason");
+      const endDetail = JSON.parse(endGetText) as {
+        proposal: { inputHash: string; actionSummary: { hasRedactedNotes: boolean } };
+      };
+      assert.equal(endDetail.proposal.actionSummary.hasRedactedNotes, true);
+
+      const auditsAfter = await db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.entityId, endExecId));
+      for (const a of auditsAfter) {
+        assert.ok(!JSON.stringify(a.metadata ?? {}).includes(secretReason), "Audit logs must redact secret reason");
+      }
+
+      // Check AI endpoints /api/ai/tools/propose and /pending work when ENABLE_AI=true
+      const aiProposeRes = await handlers.handleToolProposePost(
+        makePost("/api/ai/tools/propose", {
+          toolName: "assign_teacher",
+          organizationId: orgA,
+          arguments: { teacherUserId: teacherId, courseId },
+        }),
+        async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(aiProposeRes.status, 201);
+
+      const aiPendingRes = await handlers.handleToolPendingGet(
+        new Request(`${trustedOrigin}/api/ai/tools/pending?organizationId=${orgA}&status=PROPOSED`),
+        async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(aiPendingRes.status, 200);
+      const aiPendingBody = (await aiPendingRes.json()) as { proposals: Array<{ status: string }> };
+      assert.ok(aiPendingBody.proposals.some((p) => p.status === "PROPOSED"));
+
+      await db.delete(teacherCourseAssignment).where(eq(teacherCourseAssignment.courseId, courseId));
+    } finally {
+      await db.delete(auditLogs).where(eq(auditLogs.actorUserId, adminA));
+      await db.delete(aiToolExecution).where(eq(aiToolExecution.userId, adminA));
+      await db.delete(aiConversation).where(eq(aiConversation.userId, adminA));
+      await db.delete(courses).where(eq(courses.id, courseId));
+      await db.delete(personaMembership).where(eq(personaMembership.userId, teacherId));
+      await db.delete(organizationMembership).where(eq(organizationMembership.organizationId, orgA));
+      await db.delete(organizationMembership).where(eq(organizationMembership.organizationId, orgB));
+      await db.delete(organization).where(eq(organization.id, orgA));
+      await db.delete(organization).where(eq(organization.id, orgB));
+      await db.delete(user).where(eq(user.id, adminA));
+      await db.delete(user).where(eq(user.id, otherAdminA));
+      await db.delete(user).where(eq(user.id, adminB));
+      await db.delete(user).where(eq(user.id, teacherId));
+    }
+  });
+});
+
+test("10F.8: Post-commit ledger/audit failure preserves committed distinction, blocks replay, and heals via idempotent reconcile", async () => {
+  await withClient(async (client, deps) => {
+    const {
+      db,
+      aiConversation,
+      aiToolExecution,
+      auditLogs,
+      courses,
+      organization,
+      organizationMembership,
+      personaMembership,
+      teacherCourseAssignment,
+      user,
+      setToolExecutionPostCommitHookForTests,
+    } = deps;
+    const handlers = await import("@/server/tools/http-handlers");
+    const trustedOrigin = deps.env.TRUSTED_ORIGINS[0] ?? deps.env.APP_URL;
+
+    const adminId = await seedUser(client, { role: "ADMIN", name: "Reconcile Admin" });
+    const teacher1 = await seedUser(client, { role: "USER", name: "Teacher Rec 1" });
+    const teacher2 = await seedUser(client, { role: "USER", name: "Teacher Rec 2" });
+    await seedPersona(client, teacher1, "TEACHER");
+    await seedPersona(client, teacher2, "TEACHER");
+    const orgId = await seedOrg(client, "Org Reconcile");
+    await seedMembership(client, orgId, adminId, "OWNER");
+    const courseId = await seedCourse(client);
+
+    const makePost = (pathUrl: string, body: unknown) =>
+      new Request(`${trustedOrigin}${pathUrl}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: trustedOrigin, "Sec-Fetch-Site": "same-origin" },
+        body: JSON.stringify(body),
+      });
+
+    try {
+      // Case A: Audit write fails after DB execution ledger updates (EXECUTED + AUDIT_FAILED)
+      const propARes = await handlers.handleAdminProposeApprovalPost(
+        makePost("/api/admin/tool-approvals", {
+          toolName: "assign_teacher",
+          organizationId: orgId,
+          arguments: { teacherUserId: teacher1, courseId },
+        }),
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(propARes.status, 201);
+      const { executionId: execA } = (await propARes.json()) as { executionId: string };
+      const getARes = await handlers.handleAdminGetApprovalGet(
+        new Request(`${trustedOrigin}/api/admin/tool-approvals/${execA}`),
+        execA,
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      const { proposal: pA } = (await getARes.json()) as { proposal: { inputHash: string } };
+
+      setToolExecutionPostCommitHookForTests((point) => {
+        if (point === "post_commit_audit_write") {
+          throw new Error("Simulated audit log table failure");
+        }
+      });
+
+      const confirmARes = await handlers.handleAdminConfirmApprovalPost(
+        makePost(`/api/admin/tool-approvals/${execA}/confirm`, {
+          expectedInputHash: pA.inputHash,
+          organizationId: orgId,
+        }),
+        execA,
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      setToolExecutionPostCommitHookForTests(null);
+
+      assert.equal(confirmARes.status, 200);
+      const bodyA = (await confirmARes.json()) as {
+        success: boolean;
+        committed: boolean;
+        auditRecorded: boolean;
+        warningCode: string;
+        ledgerStatus: string;
+      };
+      assert.equal(bodyA.success, true);
+      assert.equal(bodyA.committed, true);
+      assert.equal(bodyA.auditRecorded, false);
+      assert.equal(bodyA.warningCode, "COMMITTED_AUDIT_PENDING");
+      assert.equal(bodyA.ledgerStatus, "AUDIT_FAILED");
+
+      // Re-confirm MUST NOT re-execute -> 409 ALREADY_COMMITTED with committed=true
+      const replayARes = await handlers.handleAdminConfirmApprovalPost(
+        makePost(`/api/admin/tool-approvals/${execA}/confirm`, {
+          expectedInputHash: pA.inputHash,
+          organizationId: orgId,
+        }),
+        execA,
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(replayARes.status, 409);
+      const replayABody = (await replayARes.json()) as { code: string; committed: boolean };
+      assert.equal(replayABody.code, "ALREADY_COMMITTED");
+      assert.equal(replayABody.committed, true);
+
+      // Reconcile endpoint heals to EXECUTED + RECONCILED and writes single ai.tool.executed log
+      const recARes = await handlers.handleAdminReconcileApprovalPost(
+        makePost(`/api/admin/tool-approvals/${execA}/reconcile`, { organizationId: orgId }),
+        execA,
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(recARes.status, 200);
+      const recABody = (await recARes.json()) as { ledgerStatus: string; committed: boolean; auditRecorded: boolean };
+      assert.equal(recABody.committed, true);
+      assert.equal(recABody.auditRecorded, true);
+      assert.equal(recABody.ledgerStatus, "RECONCILED");
+
+      // Case B: Full ledger + audit failure AFTER domain action commit (stuck in CONFIRMED + committedAt=null)
+      const propBRes = await handlers.handleAdminProposeApprovalPost(
+        makePost("/api/admin/tool-approvals", {
+          toolName: "assign_teacher",
+          organizationId: orgId,
+          arguments: { teacherUserId: teacher2, courseId },
+        }),
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      const { executionId: execB } = (await propBRes.json()) as { executionId: string };
+      const getBRes = await handlers.handleAdminGetApprovalGet(
+        new Request(`${trustedOrigin}/api/admin/tool-approvals/${execB}`),
+        execB,
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      const { proposal: pB } = (await getBRes.json()) as { proposal: { inputHash: string } };
+
+      setToolExecutionPostCommitHookForTests((point) => {
+        if (point === "post_commit_all_ledger_writes") {
+          throw new Error("Simulated ledger DB drop after domain commit");
+        }
+      });
+
+      const confirmBRes = await handlers.handleAdminConfirmApprovalPost(
+        makePost(`/api/admin/tool-approvals/${execB}/confirm`, {
+          expectedInputHash: pB.inputHash,
+          organizationId: orgId,
+        }),
+        execB,
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      setToolExecutionPostCommitHookForTests(null);
+      assert.equal(confirmBRes.status, 200);
+
+      // Reconcile heals stuck CONFIRMED row by verifying teacherCourseAssignment row exists in DB
+      const recBRes = await handlers.handleAdminReconcileApprovalPost(
+        makePost(`/api/admin/tool-approvals/${execB}/reconcile`, { organizationId: orgId }),
+        execB,
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(recBRes.status, 200);
+      const recBBody = (await recBRes.json()) as { ledgerStatus: string };
+      assert.equal(recBBody.ledgerStatus, "RECONCILED");
+
+      // Idempotent second reconcile call creates zero duplicate audit logs or assignments
+      const recB2Res = await handlers.handleAdminReconcileApprovalPost(
+        makePost(`/api/admin/tool-approvals/${execB}/reconcile`, { organizationId: orgId }),
+        execB,
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(recB2Res.status, 200);
+
+      const t2Assignments = await db
+        .select()
+        .from(teacherCourseAssignment)
+        .where(and(eq(teacherCourseAssignment.teacherUserId, teacher2), eq(teacherCourseAssignment.courseId, courseId)));
+      assert.equal(t2Assignments.length, 1);
+
+      const t2Audits = await db
+        .select()
+        .from(auditLogs)
+        .where(and(eq(auditLogs.entityId, execB), eq(auditLogs.action, "ai.tool.executed")));
+      assert.equal(t2Audits.length, 1);
+
+      await db.delete(teacherCourseAssignment).where(eq(teacherCourseAssignment.courseId, courseId));
+    } finally {
+      setToolExecutionPostCommitHookForTests(null);
+      await db.delete(auditLogs).where(eq(auditLogs.actorUserId, adminId));
+      await db.delete(aiToolExecution).where(eq(aiToolExecution.userId, adminId));
+      await db.delete(aiConversation).where(eq(aiConversation.userId, adminId));
+      await db.delete(courses).where(eq(courses.id, courseId));
+      await db.delete(personaMembership).where(eq(personaMembership.userId, teacher1));
+      await db.delete(personaMembership).where(eq(personaMembership.userId, teacher2));
+      await db.delete(organizationMembership).where(eq(organizationMembership.organizationId, orgId));
+      await db.delete(organization).where(eq(organization.id, orgId));
+      await db.delete(user).where(eq(user.id, adminId));
+      await db.delete(user).where(eq(user.id, teacher1));
+      await db.delete(user).where(eq(user.id, teacher2));
+    }
+  });
+});

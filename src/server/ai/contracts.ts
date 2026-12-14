@@ -79,13 +79,27 @@ export interface ToolRegistry {
     context: AiToolContext,
     input: unknown,
     conversationId: string
-  ): Promise<{ executionId: string; requiresConfirmation: boolean; preview: Record<string, unknown> }>;
+  ): Promise<{
+    executionId: string;
+    requiresConfirmation: boolean;
+    preview: Record<string, unknown>;
+    inputHash?: string;
+    expiresAt?: string;
+  }>;
   confirmAndExecuteTool(
     toolName: string,
     context: AiToolContext,
     executionId: string,
     input: unknown
-  ): Promise<{ success: boolean; data?: unknown; error?: string }>;
+  ): Promise<{
+    success: boolean;
+    data?: unknown;
+    error?: string;
+    committed?: boolean;
+    auditRecorded?: boolean;
+    warningCode?: string;
+    ledgerStatus?: string;
+  }>;
   rejectTool(context: AiToolContext, executionId: string): Promise<void>;
 }
 

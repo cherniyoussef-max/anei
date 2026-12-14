@@ -115,6 +115,7 @@ export function AdminShell({
       fr: "Gouvernance",
       ar: "الحوكمة والنظام",
       items: [
+        { href: `${base}/approvals`, icon: ShieldCheck, fr: "Approbations sensibles", ar: "الموافقات الحساسة" },
         { href: `${base}/system`, icon: Activity, fr: "État du système", ar: "حالة النظام" },
         { href: `${base}/audit`, icon: FileText, fr: "Journal d’audit", ar: "سجل العمليات" },
       ],

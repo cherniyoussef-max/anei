@@ -20,10 +20,22 @@ import {
 import { createCrmNoteTool, addCrmTagTool } from "./definitions/low-risk-tools";
 import { enrollStudentTool } from "./definitions/business-expansion";
 import { assignTeacherTool, endTeacherAssignmentTool } from "./definitions/sensitive-tools";
-import { authorizeAndPropose, executeReadTool, executeLowRiskWriteTool, confirmAndExecute, rejectExecution } from "./execution";
+import {
+  authorizeAndPropose,
+  confirmAndExecute,
+  confirmReviewedProposal,
+  executeLowRiskWriteTool,
+  executeReadTool,
+  getActorToolProposal,
+  listActorToolProposals,
+  reconcileToolExecution,
+  rejectExecution,
+  type ConfirmExecutionOutcome,
+  type SafeProposalView,
+} from "./execution";
 import { db } from "@/server/db";
-import { organizationMembership, personaMembership, user } from "@/server/db/schema";
-import { and, eq } from "drizzle-orm";
+import { aiConversation, organizationMembership, personaMembership, user } from "@/server/db/schema";
+import { and, eq, isNull } from "drizzle-orm";
 
 const ALL_TOOLS: AnyToolDefinition[] = [
   searchKnowledgeTool,
@@ -135,6 +147,41 @@ export async function buildToolContext(aiContext: AiToolContext): Promise<{
   };
 }
 
+export async function getOrCreateProposalConversation(
+  userId: string,
+  organizationId: string | null,
+  title = "SENSITIVE_APPROVAL",
+): Promise<string> {
+  const orgCond = organizationId
+    ? eq(aiConversation.organizationId, organizationId)
+    : isNull(aiConversation.organizationId);
+
+  const [existing] = await db
+    .select({ id: aiConversation.id })
+    .from(aiConversation)
+    .where(
+      and(
+        eq(aiConversation.userId, userId),
+        orgCond,
+        eq(aiConversation.title, title),
+        eq(aiConversation.status, "ACTIVE"),
+      ),
+    )
+    .limit(1);
+  if (existing) return existing.id;
+
+  const [created] = await db
+    .insert(aiConversation)
+    .values({
+      userId,
+      organizationId,
+      title,
+      status: "ACTIVE",
+    })
+    .returning({ id: aiConversation.id });
+  return created.id;
+}
+
 export class ControlledToolRegistry implements ToolRegistry {
   async getAllowedTools(context: AiToolContext): Promise<AiTool[]> {
     const toolContext = await buildToolContext(context);
@@ -147,10 +194,6 @@ export class ControlledToolRegistry implements ToolRegistry {
         const capability = await toolDef.canList(toolContext);
         if (!capability.allowed) continue;
       } else {
-        // No context-only capability gate: try authorizing against an empty
-        // input. Tools with required input fields cannot be parsed here — the
-        // parse fails and the tool is listed, with the hard authorization
-        // enforced at execution time by `authorize`.
         const parsed = toolDef.inputSchema.safeParse({});
         if (parsed.success) {
           const authResult = await toolDef.authorize(toolContext, parsed.data);
@@ -191,7 +234,7 @@ export class ControlledToolRegistry implements ToolRegistry {
     aiContext: AiToolContext,
     input: unknown,
     conversationId: string
-  ): Promise<{ executionId: string; requiresConfirmation: boolean; preview: Record<string, unknown> }> {
+  ) {
     const toolDef = getToolDefinition(toolName);
     if (!toolDef) {
       throw new Error(`Unknown tool: ${toolName}`);
@@ -215,7 +258,7 @@ export class ControlledToolRegistry implements ToolRegistry {
     aiContext: AiToolContext,
     executionId: string,
     input: unknown
-  ): Promise<{ success: boolean; data?: unknown; error?: string }> {
+  ): Promise<ConfirmExecutionOutcome> {
     const toolDef = getToolDefinition(toolName);
     if (!toolDef) {
       throw new Error(`Unknown tool: ${toolName}`);
@@ -223,6 +266,36 @@ export class ControlledToolRegistry implements ToolRegistry {
 
     const toolContext = await buildToolContext(aiContext);
     return confirmAndExecute(toolDef, toolContext, executionId, input);
+  }
+
+  async confirmReviewedProposal(
+    aiContext: AiToolContext,
+    executionId: string,
+    expectedInputHash: string,
+  ): Promise<ConfirmExecutionOutcome> {
+    const toolContext = await buildToolContext(aiContext);
+    return confirmReviewedProposal(getToolDefinition, toolContext, executionId, expectedInputHash);
+  }
+
+  async reconcileExecution(aiContext: AiToolContext, executionId: string) {
+    const toolContext = await buildToolContext(aiContext);
+    return reconcileToolExecution(executionId, toolContext);
+  }
+
+  async listProposals(
+    aiContext: AiToolContext,
+    options?: { status?: "PROPOSED" | "EXECUTED" | "REJECTED" | "EXPIRED" | "FAILED" | "CONFIRMED"; limit?: number },
+  ): Promise<SafeProposalView[]> {
+    return listActorToolProposals({
+      userId: aiContext.userId,
+      organizationId: aiContext.organizationId ?? null,
+      status: options?.status,
+      limit: options?.limit,
+    });
+  }
+
+  async getProposal(aiContext: AiToolContext, executionId: string): Promise<SafeProposalView | null> {
+    return getActorToolProposal(executionId, aiContext.userId, aiContext.organizationId ?? null);
   }
 
   async rejectTool(aiContext: AiToolContext, executionId: string): Promise<void> {

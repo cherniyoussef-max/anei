@@ -35,7 +35,7 @@ test("Phase 10F Security: execution engine binds org/actor/tool/canonical hash a
   assert.match(execSource, /orgMatchCondition\s*\(/);
   assert.match(execSource, /eq\(aiToolExecution\.toolName,\s*tool\.name\)/);
   assert.match(execSource, /eq\(aiToolExecution\.userId,\s*context\.userId\)/);
-  assert.match(execSource, /eq\(aiToolExecution\.inputHash,\s*inputHash\)/);
+  assert.match(execSource, /eq\(aiToolExecution\.inputHash,\s*(expectedInputHash|inputHash)\)/);
   assert.match(execSource, /ai\.tool\.proposed/);
   assert.match(execSource, /ai\.tool\.approved/);
   assert.match(execSource, /ai\.tool\.rejected/);
@@ -43,4 +43,35 @@ test("Phase 10F Security: execution engine binds org/actor/tool/canonical hash a
   assert.match(execSource, /ai\.tool\.failed/);
   assert.match(execSource, /ai\.tool\.executed/);
   assert.match(execSource, /sanitizeLogPayload/);
+});
+
+test("Phase 10F Security: admin approval and AI proposal/pending routes enforce auth, origin, and rate limits without client confirm arguments", async () => {
+  for (const relPath of [
+    "src/app/api/admin/tool-approvals/route.ts",
+    "src/app/api/admin/tool-approvals/[id]/confirm/route.ts",
+    "src/app/api/admin/tool-approvals/[id]/reject/route.ts",
+    "src/app/api/admin/tool-approvals/[id]/reconcile/route.ts",
+  ]) {
+    const content = await readFile(path.resolve(process.cwd(), relPath), "utf8");
+    assert.match(content, /isTrustedMutation\s*\(/, `${relPath} must enforce isTrustedMutation`);
+    assert.match(content, /getAdminSessionFor\s*\(/, `${relPath} must enforce getAdminSessionFor`);
+    assert.match(content, /adminMutationRateLimit\s*\(/, `${relPath} must enforce adminMutationRateLimit`);
+  }
+
+  for (const relPath of [
+    "src/app/api/ai/tools/propose/route.ts",
+    "src/app/api/ai/tools/pending/route.ts",
+  ]) {
+    const content = await readFile(path.resolve(process.cwd(), relPath), "utf8");
+    assert.match(content, /env\.ENABLE_AI/, `${relPath} must gate on env.ENABLE_AI`);
+    assert.match(content, /getFreshSession\s*\(/, `${relPath} must enforce getFreshSession`);
+  }
+
+  const handlersSource = await readFile(path.resolve(process.cwd(), "src/server/tools/http-handlers.ts"), "utf8");
+  assert.match(handlersSource, /adminConfirmBodySchema\s*=\s*z[\s\S]*expectedInputHash[\s\S]*\.strict\(\)/);
+  const confirmSchemaSlice = handlersSource.slice(
+    handlersSource.indexOf("const adminConfirmBodySchema"),
+    handlersSource.indexOf("const adminProposeBodySchema"),
+  );
+  assert.doesNotMatch(confirmSchemaSlice, /\barguments\b/, "Admin confirm schema must never accept client arguments");
 });
