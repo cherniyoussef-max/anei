@@ -74,4 +74,36 @@ test("Phase 10F Security: admin approval and AI proposal/pending routes enforce 
     handlersSource.indexOf("const adminProposeBodySchema"),
   );
   assert.doesNotMatch(confirmSchemaSlice, /\barguments\b/, "Admin confirm schema must never accept client arguments");
+
+  // Shared server-side org authorization helper must guard both execution engine & HTTP handlers
+  const execSource = await readFile(path.resolve(process.cwd(), "src/server/tools/execution.ts"), "utf8");
+  assert.match(execSource, /export async function authorizeOrganizationProposalAccess/);
+  for (const fnName of [
+    "authorizeOrganizationProposalAccess",
+    "handleAuthenticatedToolConfirm",
+    "handleAuthenticatedToolReject",
+    "handleAuthenticatedToolPendingList",
+    "handleAdminGetApprovalGet",
+    "handleAdminConfirmApprovalPost",
+    "handleAdminRejectApprovalPost",
+    "handleAdminReconcileApprovalPost",
+  ]) {
+    assert.match(handlersSource, new RegExp(fnName));
+  }
+  const authCallMatches = handlersSource.match(/authorizeOrganizationProposalAccess\s*\(/g) ?? [];
+  assert.ok(authCallMatches.length >= 7, "All admin & AI proposal endpoints must invoke authorizeOrganizationProposalAccess");
+
+  const sensitiveToolsSource = await readFile(
+    path.resolve(process.cwd(), "src/server/tools/definitions/sensitive-tools.ts"),
+    "utf8",
+  );
+  const endInputSlice = sensitiveToolsSource.slice(
+    sensitiveToolsSource.indexOf("const EndTeacherAssignmentInput"),
+    sensitiveToolsSource.indexOf("const EndTeacherAssignmentOutput"),
+  );
+  assert.doesNotMatch(
+    endInputSlice,
+    /\breason\b/,
+    "EndTeacherAssignmentInput must not store unused free-text reason in validated_payload",
+  );
 });

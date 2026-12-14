@@ -243,20 +243,40 @@ test.describe("Admin sensitive action approvals & safety workflow (Phase 10F)", 
         expect(r.rows[0].cnt).toBe(1);
       });
 
-      // Verify end_teacher_assignment hides confidential reason in UI preview & rejects cleanly
-      const confidentialReason = `SECRET_REASON_${suffix}`;
+      // Verify end_teacher_assignment works cleanly without unused reason & API rejects free-text reason (400)
       await page.locator("#composer-tool-select").selectOption("end_teacher_assignment");
-      await page.locator("#composer-reason-input").fill(confidentialReason);
+      await expect(page.locator("#composer-reason-input")).toHaveCount(0);
+      const rejectUnusedReasonStatus = await page.evaluate(async (orgId) => {
+        const res = await fetch("/api/admin/tool-approvals", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            toolName: "end_teacher_assignment",
+            organizationId: orgId,
+            arguments: { assignmentId: crypto.randomUUID(), reason: "unused" },
+          }),
+        });
+        return res.status;
+      }, orgAId);
+      expect(rejectUnusedReasonStatus).toBe(400);
+
       await page.getByTestId("composer-propose-button").click();
       await expect(page.getByTestId("proposal-review-panel")).toContainText("Clôturer l'affectation", {
         timeout: 15_000,
       });
-      await expect(page.locator("body")).not.toContainText(confidentialReason);
       await page.getByTestId("reject-proposal-button").click();
-      await expect(page.getByTestId("approvals-feedback")).toContainText("rejetée");
+      await expect(page.getByTestId("approvals-feedback")).toContainText("rejetée", { timeout: 15_000 });
+      await expect(page.getByTestId("proposals-list")).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId(`proposal-row-${approveExec.id}`)).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator("body")).not.toContainText("Chargement des propositions");
+      await expect(page.locator("body")).not.toContainText("Exécution...");
       await page.locator("#composer-tool-select").selectOption("assign_teacher");
 
-      // Capture FR screenshot (top & desktop/mobile overflow verification)
+      // Capture FR screenshot cleanly scrolled to top (with settled queue + review panel)
+      if (testInfo.project.name === "mobile-chromium") {
+        await page.setViewportSize({ width: 375, height: 812 });
+      }
+      await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({
         path: `${screenshotDir}/approvals-fr-${projectTag}.png`,
         fullPage: false,
@@ -451,8 +471,107 @@ test.describe("Admin sensitive action approvals & safety workflow (Phase 10F)", 
       await expect(page.getByTestId("committed-audit-pending-banner")).toBeVisible();
       await expect(page.getByTestId("confirm-proposal-button")).toHaveCount(0);
 
-      // Drop trigger and reconcile via UI
+      // Verify REVOKED membership and SUSPENDED org block real-HTTP detail, reject, confirm, reconcile, and AI endpoints
+      const beforeRevokeState = await withIsolatedDb(async (db) => {
+        const execRes = await db.query(
+          `SELECT id, status, ledger_status FROM ai_tool_execution WHERE id = ANY($1::text[]) ORDER BY id`,
+          [[revokeProposal.id, auditFailExecId]],
+        );
+        const auditRes = await db.query(
+          `SELECT count(*)::int AS cnt FROM audit_logs WHERE entity_id = ANY($1::text[])`,
+          [[revokeProposal.id, auditFailExecId]],
+        );
+        return { execRows: execRes.rows, auditCount: auditRes.rows[0].cnt };
+      });
+
+      const assertBrowserRevocationMatrix = async () => {
+        const resMatrix = await page.evaluate(
+          async ({ orgId, propId, hash, recId }) => {
+            const rList = await fetch(`/api/admin/tool-approvals?organizationId=${orgId}`);
+            const listJson = await rList.json();
+            const rDetail = await fetch(`/api/admin/tool-approvals/${propId}?organizationId=${orgId}`);
+            const detailJson = await rDetail.json();
+            const rReject = await fetch(`/api/admin/tool-approvals/${propId}/reject`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ organizationId: orgId }),
+            });
+            const rConfirm = await fetch(`/api/admin/tool-approvals/${propId}/confirm`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ expectedInputHash: hash, organizationId: orgId }),
+            });
+            const rReconcile = await fetch(`/api/admin/tool-approvals/${recId}/reconcile`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ organizationId: orgId }),
+            });
+            const rAiPending = await fetch(`/api/ai/tools/pending?organizationId=${orgId}`);
+            const rAiReject = await fetch(`/api/ai/tools/reject`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ executionId: propId, organizationId: orgId }),
+            });
+            return {
+              listStatus: rList.status,
+              hasListProposals: "proposals" in listJson,
+              detailStatus: rDetail.status,
+              hasDetailProposal: "proposal" in detailJson,
+              rejectStatus: rReject.status,
+              confirmStatus: rConfirm.status,
+              reconcileStatus: rReconcile.status,
+              aiPendingStatus: rAiPending.status,
+              aiRejectStatus: rAiReject.status,
+            };
+          },
+          { orgId: orgAId, propId: revokeProposal.id, hash: revokeProposal.inputHash, recId: auditFailExecId! },
+        );
+        expect(resMatrix).toEqual({
+          listStatus: 403,
+          hasListProposals: false,
+          detailStatus: 403,
+          hasDetailProposal: false,
+          rejectStatus: 403,
+          confirmStatus: 403,
+          reconcileStatus: 403,
+          aiPendingStatus: 403,
+          aiRejectStatus: 403,
+        });
+
+        await withIsolatedDb(async (db) => {
+          const execRes = await db.query(
+            `SELECT id, status, ledger_status FROM ai_tool_execution WHERE id = ANY($1::text[]) ORDER BY id`,
+            [[revokeProposal.id, auditFailExecId]],
+          );
+          const auditRes = await db.query(
+            `SELECT count(*)::int AS cnt FROM audit_logs WHERE entity_id = ANY($1::text[])`,
+            [[revokeProposal.id, auditFailExecId]],
+          );
+          expect(execRes.rows).toEqual(beforeRevokeState.execRows);
+          expect(auditRes.rows[0].cnt).toBe(beforeRevokeState.auditCount);
+        });
+      };
+
       await withIsolatedDb(async (db) => {
+        await db.query(
+          `UPDATE organization_membership SET status = 'REVOKED' WHERE organization_id = $1 AND user_id = $2`,
+          [orgAId, adminA.userId],
+        );
+      });
+      await assertBrowserRevocationMatrix();
+
+      await withIsolatedDb(async (db) => {
+        await db.query(
+          `UPDATE organization_membership SET status = 'ACTIVE' WHERE organization_id = $1 AND user_id = $2`,
+          [orgAId, adminA.userId],
+        );
+        await db.query(`UPDATE organization SET status = 'SUSPENDED' WHERE id = $1`, [orgAId]);
+      });
+      await assertBrowserRevocationMatrix();
+
+      // Restore active organization + drop trigger so authorized manager can reconcile via UI
+      await withIsolatedDb(async (db) => {
+        await db.query(`UPDATE organization SET status = 'ACTIVE' WHERE id = $1`, [orgAId]);
         await db.query(`DROP TRIGGER IF EXISTS "${triggerName}" ON audit_logs`);
         await db.query(`DROP FUNCTION IF EXISTS "${triggerFnName}"()`);
       });
@@ -478,17 +597,29 @@ test.describe("Admin sensitive action approvals & safety workflow (Phase 10F)", 
         expect(auditCount.rows[0].cnt).toBe(1);
       });
 
-      // 8. Arabic RTL view + overflow verification & screenshot
+      // 8. Arabic RTL view + settled queue wait + 375px mobile & desktop overflow verification + screenshots
       await page.goto("/ar/admin/approvals");
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
       await expect(page.getByRole("heading", { level: 1 })).toContainText("موافقات الإجراءات الحساسة");
       await expect(page.locator("#approvals-org-select")).toHaveValue(orgAId, { timeout: 15_000 });
       await expect(page.getByTestId("proposals-list")).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId(`proposal-row-${auditFailExecId}`)).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator("body")).not.toContainText("جاري تحميل المقترحات");
       await page.evaluate(() => window.scrollTo(0, 0));
-      const arOverflow = await page.evaluate(
-        () => document.documentElement.scrollWidth > window.innerWidth + 1,
-      );
-      expect(arOverflow).toBe(false);
+
+      if (testInfo.project.name === "mobile-chromium") {
+        await page.setViewportSize({ width: 375, height: 812 });
+      }
+      const arLayout = await page.evaluate(() => {
+        const sel = document.getElementById("approvals-org-select");
+        const rect = sel?.getBoundingClientRect();
+        return {
+          scrollOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+          selectInsideViewport: Boolean(rect && rect.left >= 0 && rect.right <= window.innerWidth + 1),
+        };
+      });
+      expect(arLayout.scrollOverflow).toBe(false);
+      expect(arLayout.selectInsideViewport).toBe(true);
       await page.screenshot({
         path: `${screenshotDir}/approvals-ar-rtl-${projectTag}.png`,
         fullPage: false,

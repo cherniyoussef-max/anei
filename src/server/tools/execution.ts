@@ -6,9 +6,14 @@ import {
   auditLogs,
   enrollments,
   organization,
+  organizationMembership,
   teacherCourseAssignment,
+  user,
 } from "@/server/db/schema";
 import { env } from "@/server/env";
+import { hasAdminPermission } from "@/modules/admin/domain/permissions";
+import { canManageTeacherAssignments } from "@/modules/lms/domain/permissions";
+import type { OrganizationRole } from "@/modules/relationships/domain/permissions";
 import { logger, sanitizeLogPayload } from "@/server/security/logger";
 import type {
   AnyToolDefinition,
@@ -16,6 +21,64 @@ import type {
   ToolContext,
   ToolLedgerStatus,
 } from "./types";
+
+export interface ProposalAccessCheckResult {
+  allowed: boolean;
+  reason?: string;
+}
+
+/**
+ * Canonical server-side authorization rule for every organization-scoped proposal
+ * read or mutation: requires the live authenticated actor holding platform
+ * `relationships.manage` permission and an ACTIVE OWNER/MANAGER membership in the
+ * exact ACTIVE organization. Explicitly supports non-org (`organizationId === null`)
+ * actor-owned proposals while preserving strict user scoping.
+ */
+export async function authorizeOrganizationProposalAccess(
+  userId: string,
+  organizationId: string | null,
+): Promise<ProposalAccessCheckResult> {
+  if (!userId) {
+    return { allowed: false, reason: "Missing authenticated actor" };
+  }
+
+  const [liveUser] = await db
+    .select({ role: user.role })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  if (!liveUser) {
+    return { allowed: false, reason: "User not found" };
+  }
+
+  if (organizationId === null) {
+    return { allowed: true };
+  }
+
+  if (!hasAdminPermission(liveUser.role, "relationships.manage")) {
+    return { allowed: false, reason: "Platform admin relationships.manage permission required" };
+  }
+
+  const [membership] = await db
+    .select({ role: organizationMembership.role })
+    .from(organizationMembership)
+    .innerJoin(organization, eq(organizationMembership.organizationId, organization.id))
+    .where(
+      and(
+        eq(organizationMembership.organizationId, organizationId),
+        eq(organizationMembership.userId, userId),
+        eq(organizationMembership.status, "ACTIVE"),
+        eq(organization.status, "ACTIVE"),
+      ),
+    )
+    .limit(1);
+
+  if (!membership || !canManageTeacherAssignments(membership.role as OrganizationRole)) {
+    return { allowed: false, reason: "Active OWNER or MANAGER membership required for this organization" };
+  }
+
+  return { allowed: true };
+}
 
 export const CONFIRMATION_TTL_MS = 10 * 60 * 1000;
 
@@ -624,6 +687,14 @@ export async function confirmReviewedProposal(
     throw new Error("Execution not found or access denied");
   }
 
+  const orgAccess = await authorizeOrganizationProposalAccess(
+    context.userId,
+    execution.organizationId ?? null,
+  );
+  if (!orgAccess.allowed) {
+    throw new Error(`Authorization failed: access denied (${orgAccess.reason ?? "Insufficient permissions"})`);
+  }
+
   const tool = toolResolver(execution.toolName);
   if (!tool || (!tool.requiresConfirmation && tool.riskLevel !== "BUSINESS_WRITE" && tool.riskLevel !== "SENSITIVE")) {
     throw new Error(`Unknown or non-confirmable tool: ${execution.toolName}`);
@@ -791,6 +862,14 @@ export async function reconcileToolExecution(
     throw new Error("Execution not found or access denied");
   }
 
+  const orgAccess = await authorizeOrganizationProposalAccess(
+    context.userId,
+    execution.organizationId ?? null,
+  );
+  if (!orgAccess.allowed) {
+    throw new Error(`Authorization failed: access denied (${orgAccess.reason ?? "Insufficient permissions"})`);
+  }
+
   if (
     execution.status === "EXECUTED" &&
     (execution.ledgerStatus === "RECORDED" || execution.ledgerStatus === "RECONCILED")
@@ -924,6 +1003,11 @@ export async function rejectExecution(
     throw new Error("Execution not found or access denied");
   }
 
+  const orgAccess = await authorizeOrganizationProposalAccess(userId, execution.organizationId ?? null);
+  if (!orgAccess.allowed) {
+    throw new Error(`Authorization failed: access denied (${orgAccess.reason ?? "Insufficient permissions"})`);
+  }
+
   if (execution.status !== "PROPOSED") {
     throw new Error(`Execution cannot be rejected: current status is ${execution.status}`);
   }
@@ -1044,6 +1128,11 @@ export async function listActorToolProposals(params: {
   status?: "PROPOSED" | "EXECUTED" | "REJECTED" | "EXPIRED" | "FAILED" | "CONFIRMED";
   limit?: number;
 }): Promise<SafeProposalView[]> {
+  const orgAccess = await authorizeOrganizationProposalAccess(params.userId, params.organizationId);
+  if (!orgAccess.allowed) {
+    throw new Error(`Authorization failed: access denied (${orgAccess.reason ?? "Insufficient permissions"})`);
+  }
+
   const safeLimit = Math.min(Math.max(1, params.limit ?? 50), 100);
   const conditions = [
     eq(aiToolExecution.userId, params.userId),
@@ -1112,6 +1201,11 @@ export async function getActorToolProposal(
   userId: string,
   organizationId: string | null,
 ): Promise<SafeProposalView | null> {
+  const orgAccess = await authorizeOrganizationProposalAccess(userId, organizationId);
+  if (!orgAccess.allowed) {
+    return null;
+  }
+
   const [row] = await db
     .select({
       id: aiToolExecution.id,

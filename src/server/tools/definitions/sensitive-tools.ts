@@ -148,7 +148,6 @@ export const assignTeacherTool: ToolDefinition<typeof AssignTeacherInput, typeof
 const EndTeacherAssignmentInput = z
   .object({
     assignmentId: z.string().uuid(),
-    reason: z.string().trim().min(3).max(500).optional(),
   })
   .strict();
 type EndTeacherAssignmentInput = z.infer<typeof EndTeacherAssignmentInput>;
@@ -234,7 +233,7 @@ export const endTeacherAssignmentTool: ToolDefinition<
       targetLabelAr: titleAr
         ? `إنهاء تكليف ${teacherName} في « ${titleAr} »`
         : `إنهاء التكليف ${input.assignmentId.slice(0, 8)}`,
-      hasRedactedNotes: Boolean(input.reason && input.reason.trim().length > 0),
+      hasRedactedNotes: false,
     };
   },
   execute: async (context: ToolContext, input: EndTeacherAssignmentInput) => {

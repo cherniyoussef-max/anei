@@ -87,6 +87,7 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
   const [reviewLoading, setReviewLoading] = useState<boolean>(false);
   const [submittingComposer, setSubmittingComposer] = useState<boolean>(false);
   const [actingProposalId, setActingProposalId] = useState<string | null>(null);
+  const [actingAction, setActingAction] = useState<"confirm" | "reject" | "reconcile" | null>(null);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
 
   // Explicit admin action composer state (never exposed as autonomous LLM tools)
@@ -94,7 +95,6 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
   const [teacherId, setTeacherId] = useState<string>("");
   const [courseId, setCourseId] = useState<string>("");
   const [assignmentId, setAssignmentId] = useState<string>("");
-  const [reasonNote, setReasonNote] = useState<string>("");
 
   const formatDateTime = useCallback(
     (iso: string | null) => {
@@ -396,7 +396,6 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
             }
           : {
               assignmentId,
-              ...(reasonNote.trim() ? { reason: reasonNote.trim() } : {}),
             };
 
       const res = await fetch("/api/admin/tool-approvals", {
@@ -419,14 +418,17 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
         return;
       }
 
-      setReasonNote("");
+      const createdId = (data.executionId as string | undefined) ?? null;
+      await loadWorkspace(selectedOrgId, createdId);
+      if (createdId) {
+        await loadSelectedDetail(createdId, selectedOrgId);
+      }
       setFeedback({
         kind: "success",
         message: ar
           ? "تم تسجيل المقترح للمراجعة. راجع الملخص والبيانات قبل التأكيد أو الرفض."
           : "Proposition enregistrée pour révision. Vérifiez l'aperçu avant de confirmer ou rejeter.",
       });
-      await loadWorkspace(selectedOrgId, data.executionId ?? null);
     } catch {
       setFeedback({
         kind: "error",
@@ -439,7 +441,9 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
 
   async function handleConfirm(proposal: ProposalItem) {
     setActingProposalId(proposal.id);
+    setActingAction("confirm");
     setFeedback(null);
+    let nextFeedback: FeedbackState | null = null;
     try {
       const res = await fetch(`/api/admin/tool-approvals/${proposal.id}/confirm`, {
         method: "POST",
@@ -452,27 +456,28 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
       const data = await res.json();
       if (!res.ok) {
         const isCommittedErr = data.code === "ALREADY_COMMITTED" || data.committed === true;
-        setFeedback({
+        nextFeedback = {
           kind: isCommittedErr ? "warning" : "error",
           message:
             data.error ||
             (ar ? "تعذر تنفيذ الإجراء الحساس." : "Impossible de confirmer la proposition."),
-        });
+        };
       } else if (data.committed && data.auditRecorded === false) {
-        setFeedback({
+        nextFeedback = {
           kind: "warning",
           message: ar
             ? "تم تطبيق الإجراء بنجاح، لكن تعذر تسجيل سجل التدقيق. يرجى استخدام مطابقة السجل دون إعادة المحاولة."
             : "L'action a été appliquée avec succès, mais la journalisation d'audit est en attente. Utilisez « Réconcilier le journal » sans relancer.",
-        });
+        };
       } else {
-        setFeedback({
+        nextFeedback = {
           kind: "success",
           message: ar ? "تم تأكيد الإجراء وتنفيذه بنجاح." : "Action approuvée et exécutée avec succès.",
-        });
+        };
       }
       await loadWorkspace(selectedOrgId, proposal.id);
       await loadSelectedDetail(proposal.id, selectedOrgId || proposal.organizationId || "");
+      setFeedback(nextFeedback);
     } catch {
       setFeedback({
         kind: "error",
@@ -480,12 +485,15 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
       });
     } finally {
       setActingProposalId(null);
+      setActingAction(null);
     }
   }
 
   async function handleReject(proposal: ProposalItem) {
     setActingProposalId(proposal.id);
+    setActingAction("reject");
     setFeedback(null);
+    let nextFeedback: FeedbackState | null = null;
     try {
       const res = await fetch(`/api/admin/tool-approvals/${proposal.id}/reject`, {
         method: "POST",
@@ -496,18 +504,19 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
       });
       const data = await res.json();
       if (!res.ok) {
-        setFeedback({
+        nextFeedback = {
           kind: "error",
           message: data.error || (ar ? "تعذر رفض المقترح." : "Impossible de rejeter la proposition."),
-        });
+        };
       } else {
-        setFeedback({
+        nextFeedback = {
           kind: "success",
           message: ar ? "تم رفض المقترح دون أي تعديل على البيانات." : "Proposition rejetée sans aucune mutation.",
-        });
+        };
       }
       await loadWorkspace(selectedOrgId, proposal.id);
       await loadSelectedDetail(proposal.id, selectedOrgId || proposal.organizationId || "");
+      setFeedback(nextFeedback);
     } catch {
       setFeedback({
         kind: "error",
@@ -515,12 +524,15 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
       });
     } finally {
       setActingProposalId(null);
+      setActingAction(null);
     }
   }
 
   async function handleReconcile(proposal: ProposalItem) {
     setActingProposalId(proposal.id);
+    setActingAction("reconcile");
     setFeedback(null);
+    let nextFeedback: FeedbackState | null = null;
     try {
       const res = await fetch(`/api/admin/tool-approvals/${proposal.id}/reconcile`, {
         method: "POST",
@@ -531,20 +543,21 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
       });
       const data = await res.json();
       if (!res.ok) {
-        setFeedback({
+        nextFeedback = {
           kind: "error",
           message: data.error || (ar ? "تعذر مطابقة السجل." : "Échec de la réconciliation."),
-        });
+        };
       } else {
-        setFeedback({
+        nextFeedback = {
           kind: "success",
           message: ar
             ? "تم التحقق من النتيجة ومطابقة سجل التدقيق بنجاح."
             : "État métier vérifié et journal d'audit réconcilié.",
-        });
+        };
       }
       await loadWorkspace(selectedOrgId, proposal.id);
       await loadSelectedDetail(proposal.id, selectedOrgId || proposal.organizationId || "");
+      setFeedback(nextFeedback);
     } catch {
       setFeedback({
         kind: "error",
@@ -552,6 +565,7 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
       });
     } finally {
       setActingProposalId(null);
+      setActingAction(null);
     }
   }
 
@@ -578,8 +592,8 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <div className="flex flex-col gap-1 min-w-[200px]">
+          <div className="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:items-end md:w-auto">
+            <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:min-w-[230px] sm:max-w-[360px]">
               <label htmlFor="approvals-org-select" className="text-xs font-semibold text-slate-700">
                 {ar ? "المؤسسة" : "Organisation"}
               </label>
@@ -592,13 +606,13 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
                   setSelectedProposalId(null);
                   void loadWorkspace(nextOrg, null);
                 }}
-                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-[#0B172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2559D6]"
+                className="min-h-[44px] w-full min-w-0 max-w-full truncate rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-[#0B172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2559D6]"
               >
                 {organizations.length === 0 ? (
                   <option value="">{ar ? "لا توجد مؤسسة مُدارة" : "Aucune organisation gérée"}</option>
                 ) : (
                   organizations.map((org) => (
-                    <option key={org.organizationId} value={org.organizationId}>
+                    <option key={org.organizationId} value={org.organizationId} dir="auto">
                       {org.organizationName} ({org.role})
                     </option>
                   ))
@@ -610,7 +624,7 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
               type="button"
               onClick={() => void loadWorkspace()}
               disabled={loading}
-              className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-[#0B172A] hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2559D6] disabled:opacity-50"
+              className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-[#0B172A] hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2559D6] disabled:opacity-50 sm:w-auto"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               <span>{ar ? "تحديث" : "Actualiser"}</span>
@@ -641,8 +655,8 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
         title={ar ? "تحضير مقترح إجراء حساس" : "Préparer une proposition d’action sensible"}
         subtitle={
           ar
-            ? "يُنشئ مقترحًا للمراجعة فقط دون تنفيذ فوري. لا يتم حفظ النص الحساس الحر في معاينات المراجعة."
-            : "Crée uniquement une proposition en attente de revue. Le texte libre confidentiel n'est jamais exposé dans l'aperçu."
+            ? "يُنشئ مقترحًا للمراجعة فقط دون تنفيذ فوري."
+            : "Crée uniquement une proposition en attente de revue explicite avant exécution."
         }
       >
         {organizations.length === 0 ? (
@@ -734,7 +748,7 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
                       value={assignmentId}
                       onChange={(e) => setAssignmentId(e.target.value)}
                       required
-                      className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-[#0B172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2559D6]"
+                      className="min-h-[44px] w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-[#0B172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2559D6]"
                     >
                       {options.activeAssignments.length === 0 ? (
                         <option value="">
@@ -748,27 +762,6 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
                         ))
                       )}
                     </select>
-                  </div>
-
-                  <div className="flex flex-col gap-1.5 md:col-span-2">
-                    <label htmlFor="composer-reason-input" className="text-xs font-semibold text-slate-700">
-                      {ar
-                        ? "مذكرة مبرر داخلية (اختيارية — محجوبة من المعاينات)"
-                        : "Motif interne (optionnel — masqué dans l'aperçu et le journal)"}
-                    </label>
-                    <input
-                      id="composer-reason-input"
-                      type="text"
-                      maxLength={500}
-                      value={reasonNote}
-                      onChange={(e) => setReasonNote(e.target.value)}
-                      placeholder={
-                        ar
-                          ? "سبب إداري سري (يتم احتسابه في البصمة دون عرضه)..."
-                          : "Justification interne confidentielle (incluse dans le hachage, jamais affichée)..."
-                      }
-                      className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-[#0B172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2559D6]"
-                    />
                   </div>
                 </>
               )}
@@ -987,7 +980,7 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
                     onClick={() => void handleReconcile(activeDetail)}
                     className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#B45309] px-4 py-2 text-sm font-semibold text-white hover:bg-[#92400E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B45309] disabled:opacity-50"
                   >
-                    {actingProposalId === activeDetail.id
+                    {actingProposalId === activeDetail.id && actingAction === "reconcile"
                       ? ar
                         ? "جاري المطابقة..."
                         : "Réconciliation..."
@@ -1005,7 +998,7 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
                     onClick={() => void handleConfirm(activeDetail)}
                     className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#14765A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0F5C46] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14765A] focus-visible:ring-offset-2 disabled:opacity-50"
                   >
-                    {actingProposalId === activeDetail.id
+                    {actingProposalId === activeDetail.id && actingAction === "confirm"
                       ? ar
                         ? "جاري التنفيذ..."
                         : "Exécution..."
@@ -1020,7 +1013,13 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
                     onClick={() => void handleReject(activeDetail)}
                     className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#B91C1C]/40 bg-white px-5 py-2.5 text-sm font-semibold text-[#B91C1C] hover:bg-[#B91C1C]/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B91C1C] focus-visible:ring-offset-2 disabled:opacity-50"
                   >
-                    {ar ? "رفض المقترح" : "Rejeter"}
+                    {actingProposalId === activeDetail.id && actingAction === "reject"
+                      ? ar
+                        ? "جاري الرفض..."
+                        : "Rejet..."
+                      : ar
+                        ? "رفض المقترح"
+                        : "Rejeter"}
                   </button>
                 </div>
               ) : (

@@ -590,16 +590,23 @@ test("10F.5: rejection lifecycle & end_teacher_assignment redacts confidential r
     const secretMarker = "SECRET_CONFIDENTIAL_MEDICAL_TOKEN_987654";
     const sensitiveReason = `Raison confidentielle: ${secretMarker} Bearer sk-live-secret`;
 
+    assert.equal(
+      endTeacherAssignmentTool.inputSchema.safeParse({ assignmentId, reason: sensitiveReason }).success,
+      false,
+      "end_teacher_assignment strict schema must reject unused free-text reason",
+    );
+
     const registry = new ControlledToolRegistry();
     const proposal = await registry.proposeTool(
       "end_teacher_assignment",
       { userId: adminId, locale: "fr", requestId: uuid(), organizationId: orgA },
-      { assignmentId, reason: sensitiveReason },
+      { assignmentId },
       convId,
     );
 
     const [propRow] = await db.select().from(aiToolExecution).where(eq(aiToolExecution.id, proposal.executionId));
-    assert.equal(JSON.stringify(propRow.safeInputPreview).includes(secretMarker), false);
+    assert.equal(JSON.stringify(propRow.safeInputPreview).includes(assignmentId), false);
+    assert.equal((propRow.safeInputPreview as Record<string, unknown>).redacted, true);
 
     await registry.rejectTool(
       { userId: adminId, locale: "fr", requestId: uuid(), organizationId: orgA },
@@ -614,7 +621,7 @@ test("10F.5: rejection lifecycle & end_teacher_assignment redacts confidential r
         "end_teacher_assignment",
         { userId: adminId, locale: "fr", requestId: uuid(), organizationId: orgA },
         proposal.executionId,
-        { assignmentId, reason: sensitiveReason },
+        { assignmentId },
       ),
       /cannot be confirmed: current status is REJECTED/,
     );
@@ -1063,12 +1070,22 @@ test("10F.7: Admin HTTP propose -> scoped list/get -> review-hash confirm, rejec
         .where(and(eq(teacherCourseAssignment.teacherUserId, teacherId), eq(teacherCourseAssignment.courseId, courseId)));
       assert.equal(assignmentsAfter.length, 1);
 
-      // 3. end_teacher_assignment with confidential `reason` hides raw free text in preview & audit logs
-      const endPropRes = await handlers.handleAdminProposeApprovalPost(
+      // 3. end_teacher_assignment rejects unused free-text `reason` (strict schema) & works cleanly with assignmentId only
+      const rejectedFreeTextRes = await handlers.handleAdminProposeApprovalPost(
         makePost("/api/admin/tool-approvals", {
           toolName: "end_teacher_assignment",
           organizationId: orgA,
           arguments: { assignmentId: assignmentsAfter[0].id, reason: secretReason },
+        }),
+        async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(rejectedFreeTextRes.status, 400);
+
+      const endPropRes = await handlers.handleAdminProposeApprovalPost(
+        makePost("/api/admin/tool-approvals", {
+          toolName: "end_teacher_assignment",
+          organizationId: orgA,
+          arguments: { assignmentId: assignmentsAfter[0].id },
         }),
         async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
       );
@@ -1080,20 +1097,17 @@ test("10F.7: Admin HTTP propose -> scoped list/get -> review-hash confirm, rejec
         async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
       );
       assert.equal(endGetRes.status, 200);
-      const endGetText = await endGetRes.text();
-      assert.ok(!endGetText.includes(secretReason), "Proposal inspection must never leak confidential reason");
-      const endDetail = JSON.parse(endGetText) as {
+      const endDetail = (await endGetRes.json()) as {
         proposal: { inputHash: string; actionSummary: { hasRedactedNotes: boolean } };
       };
-      assert.equal(endDetail.proposal.actionSummary.hasRedactedNotes, true);
+      assert.equal(endDetail.proposal.actionSummary.hasRedactedNotes, false);
 
-      const auditsAfter = await db
-        .select()
-        .from(auditLogs)
-        .where(eq(auditLogs.entityId, endExecId));
-      for (const a of auditsAfter) {
-        assert.ok(!JSON.stringify(a.metadata ?? {}).includes(secretReason), "Audit logs must redact secret reason");
-      }
+      const endRejectRes = await handlers.handleAdminRejectApprovalPost(
+        makePost(`/api/admin/tool-approvals/${endExecId}/reject`, { organizationId: orgA }),
+        endExecId,
+        async () => ({ user: { id: adminA, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(endRejectRes.status, 200);
 
       // Check AI endpoints /api/ai/tools/propose and /pending work when ENABLE_AI=true
       const aiProposeRes = await handlers.handleToolProposePost(
@@ -1320,6 +1334,282 @@ test("10F.8: Post-commit ledger/audit failure preserves committed distinction, b
       await db.delete(user).where(eq(user.id, adminId));
       await db.delete(user).where(eq(user.id, teacher1));
       await db.delete(user).where(eq(user.id, teacher2));
+    }
+  });
+});
+
+test("10F.9: Membership REVOKED and organization SUSPENDED deny all admin/AI proposal reads & mutations (0 state change) while org-null stays actor-scoped", async () => {
+  await withClient(async (client, deps) => {
+    const {
+      db,
+      aiConversation,
+      aiToolExecution,
+      auditLogs,
+      courses,
+      organization,
+      organizationMembership,
+      personaMembership,
+      teacherCourseAssignment,
+      user,
+      setToolExecutionPostCommitHookForTests,
+    } = deps;
+    const handlers = await import("@/server/tools/http-handlers");
+    const trustedOrigin = deps.env.TRUSTED_ORIGINS[0] ?? deps.env.APP_URL;
+
+    const adminId = await seedUser(client, { role: "ADMIN", name: "Revoked Actor" });
+    const learnerId = await seedUser(client, { role: "USER", name: "NonOrg Learner" });
+    const teacherId = await seedUser(client, { role: "USER", name: "Teacher 10F9" });
+    await seedPersona(client, teacherId, "TEACHER");
+    const orgId = await seedOrg(client, "Org 10F9");
+    await seedMembership(client, orgId, adminId, "MANAGER");
+    const course1 = await seedCourse(client);
+    const course2 = await seedCourse(client);
+    const nonOrgConvId = await seedConversation(client, learnerId, null);
+
+    const makePost = (pathUrl: string, body: unknown) =>
+      new Request(`${trustedOrigin}${pathUrl}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: trustedOrigin, "Sec-Fetch-Site": "same-origin" },
+        body: JSON.stringify(body),
+      });
+
+    try {
+      // 1. Propose an active proposal & an audit-failed reconciliation proposal while active MANAGER
+      const propPendingRes = await handlers.handleAdminProposeApprovalPost(
+        makePost("/api/admin/tool-approvals", {
+          toolName: "assign_teacher",
+          organizationId: orgId,
+          arguments: { teacherUserId: teacherId, courseId: course1 },
+        }),
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(propPendingRes.status, 201);
+      const { executionId: execPending } = (await propPendingRes.json()) as { executionId: string };
+
+      const getPendingRes = await handlers.handleAdminGetApprovalGet(
+        new Request(`${trustedOrigin}/api/admin/tool-approvals/${execPending}?organizationId=${orgId}`),
+        execPending,
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(getPendingRes.status, 200);
+      const { proposal: pendingView } = (await getPendingRes.json()) as { proposal: { inputHash: string } };
+
+      // Create second proposal and commit with simulated audit-write failure so reconcile state exists
+      const propRecRes = await handlers.handleAdminProposeApprovalPost(
+        makePost("/api/admin/tool-approvals", {
+          toolName: "assign_teacher",
+          organizationId: orgId,
+          arguments: { teacherUserId: teacherId, courseId: course2 },
+        }),
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      const { executionId: execRec } = (await propRecRes.json()) as { executionId: string };
+      const getRecRes = await handlers.handleAdminGetApprovalGet(
+        new Request(`${trustedOrigin}/api/admin/tool-approvals/${execRec}?organizationId=${orgId}`),
+        execRec,
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      const { proposal: recView } = (await getRecRes.json()) as { proposal: { inputHash: string } };
+
+      setToolExecutionPostCommitHookForTests((pt) => {
+        if (pt === "post_commit_audit_write") throw new Error("Simulated audit failure for 10F.9");
+      });
+      const recConfirmRes = await handlers.handleAdminConfirmApprovalPost(
+        makePost(`/api/admin/tool-approvals/${execRec}/confirm`, {
+          expectedInputHash: recView.inputHash,
+          organizationId: orgId,
+        }),
+        execRec,
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      setToolExecutionPostCommitHookForTests(null);
+      assert.equal(recConfirmRes.status, 200);
+
+      // Make execPending past TTL too so even lazy-expiry mutation cannot run once access is revoked
+      await client.query(`update ai_tool_execution set expires_at = now() - interval '2 minutes' where id = $1`, [
+        execPending,
+      ]);
+
+      const baselineExecRows = await db
+        .select({ id: aiToolExecution.id, status: aiToolExecution.status, ledgerStatus: aiToolExecution.ledgerStatus })
+        .from(aiToolExecution)
+        .where(eq(aiToolExecution.userId, adminId));
+      const baselineAuditCount = (
+        await db.select().from(auditLogs).where(eq(auditLogs.actorUserId, adminId))
+      ).length;
+
+      async function assertAllEndpointsDeniedAndUnchanged() {
+        const listExplicit = await handlers.handleAdminListApprovalsGet(
+          new Request(`${trustedOrigin}/api/admin/tool-approvals?organizationId=${orgId}`),
+          async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+        );
+        assert.equal(listExplicit.status, 403);
+        const listExplicitBody = (await listExplicit.json()) as Record<string, unknown>;
+        assert.equal(listExplicitBody.proposals, undefined);
+
+        const listImplicit = await handlers.handleAdminListApprovalsGet(
+          new Request(`${trustedOrigin}/api/admin/tool-approvals`),
+          async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+        );
+        assert.equal(listImplicit.status, 200);
+        const listImplicitBody = (await listImplicit.json()) as { proposals: unknown[]; organizations: unknown[] };
+        assert.equal(listImplicitBody.organizations.length, 0);
+        assert.equal(listImplicitBody.proposals.length, 0);
+
+        const detailRes = await handlers.handleAdminGetApprovalGet(
+          new Request(`${trustedOrigin}/api/admin/tool-approvals/${execPending}`),
+          execPending,
+          async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+        );
+        assert.equal(detailRes.status, 403);
+        const detailBody = (await detailRes.json()) as Record<string, unknown>;
+        assert.equal(detailBody.proposal, undefined);
+
+        const rejectAdminRes = await handlers.handleAdminRejectApprovalPost(
+          makePost(`/api/admin/tool-approvals/${execPending}/reject`, {}),
+          execPending,
+          async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+        );
+        assert.equal(rejectAdminRes.status, 403);
+
+        const confirmAdminRes = await handlers.handleAdminConfirmApprovalPost(
+          makePost(`/api/admin/tool-approvals/${execPending}/confirm`, {
+            expectedInputHash: pendingView.inputHash,
+          }),
+          execPending,
+          async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+        );
+        assert.equal(confirmAdminRes.status, 403);
+
+        const reconcileAdminRes = await handlers.handleAdminReconcileApprovalPost(
+          makePost(`/api/admin/tool-approvals/${execRec}/reconcile`, {}),
+          execRec,
+          async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+        );
+        assert.equal(reconcileAdminRes.status, 403);
+
+        const aiPendingExplicit = await handlers.handleToolPendingGet(
+          new Request(`${trustedOrigin}/api/ai/tools/pending?organizationId=${orgId}`),
+          async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+        );
+        assert.equal(aiPendingExplicit.status, 403);
+        const aiPendingExplicitBody = (await aiPendingExplicit.json()) as Record<string, unknown>;
+        assert.equal(aiPendingExplicitBody.proposals, undefined);
+
+        const aiPendingNull = await handlers.handleToolPendingGet(
+          new Request(`${trustedOrigin}/api/ai/tools/pending`),
+          async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+        );
+        assert.equal(aiPendingNull.status, 200);
+        const aiPendingNullBody = (await aiPendingNull.json()) as { proposals: unknown[] };
+        assert.equal(aiPendingNullBody.proposals.length, 0);
+
+        const aiRejectRes = await handlers.handleToolRejectPost(
+          makePost("/api/ai/tools/reject", { executionId: execPending }),
+          async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+        );
+        assert.equal(aiRejectRes.status, 403);
+
+        const aiConfirmRes = await handlers.handleToolConfirmPost(
+          makePost("/api/ai/tools/confirm", {
+            executionId: execPending,
+            expectedInputHash: pendingView.inputHash,
+          }),
+          async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+        );
+        assert.equal(aiConfirmRes.status, 403);
+
+        // Zero state/audit mutations (including lazy expiry) occurred while access was gone
+        const afterExecRows = await db
+          .select({ id: aiToolExecution.id, status: aiToolExecution.status, ledgerStatus: aiToolExecution.ledgerStatus })
+          .from(aiToolExecution)
+          .where(eq(aiToolExecution.userId, adminId));
+        assert.deepEqual(afterExecRows, baselineExecRows);
+        const afterAuditCount = (
+          await db.select().from(auditLogs).where(eq(auditLogs.actorUserId, adminId))
+        ).length;
+        assert.equal(afterAuditCount, baselineAuditCount);
+      }
+
+      // 2. Revoke membership -> verify all endpoints denied & DB unchanged
+      await client.query(
+        `update organization_membership set status = 'REVOKED' where organization_id = $1 and user_id = $2`,
+        [orgId, adminId],
+      );
+      await assertAllEndpointsDeniedAndUnchanged();
+
+      // 3. Restore membership, suspend organization -> verify all endpoints denied & DB unchanged
+      await client.query(
+        `update organization_membership set status = 'ACTIVE' where organization_id = $1 and user_id = $2`,
+        [orgId, adminId],
+      );
+      await client.query(`update organization set status = 'SUSPENDED' where id = $1`, [orgId]);
+      await assertAllEndpointsDeniedAndUnchanged();
+
+      // 4. Reactivate organization -> authorized manager can still reconcile audit-failed row without re-executing
+      await client.query(`update organization set status = 'ACTIVE' where id = $1`, [orgId]);
+      const recHealedRes = await handlers.handleAdminReconcileApprovalPost(
+        makePost(`/api/admin/tool-approvals/${execRec}/reconcile`, { organizationId: orgId }),
+        execRec,
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(recHealedRes.status, 200);
+      const recHealed = (await recHealedRes.json()) as { ledgerStatus: string };
+      assert.equal(recHealed.ledgerStatus, "RECONCILED");
+      const course2Assignments = await db
+        .select()
+        .from(teacherCourseAssignment)
+        .where(and(eq(teacherCourseAssignment.teacherUserId, teacherId), eq(teacherCourseAssignment.courseId, course2)));
+      assert.equal(course2Assignments.length, 1);
+
+      // 5. Preserve non-org (organizationId: null) proposals for authenticated actor only
+      const nonOrgExecId = uuid();
+      await client.query(
+        `insert into ai_tool_execution
+           (id, conversation_id, user_id, organization_id, tool_name, risk_level, input_hash, safe_input_preview, status, ledger_status, requested_at, expires_at)
+         values ($1, $2, $3, null, 'create_appointment', 'BUSINESS_WRITE', $4, '{"redacted":false}'::jsonb, 'PROPOSED', 'PENDING', now(), now() + interval '10 minutes')`,
+        [nonOrgExecId, nonOrgConvId, learnerId, "a".repeat(64)],
+      );
+      const learnerPending = await handlers.handleToolPendingGet(
+        new Request(`${trustedOrigin}/api/ai/tools/pending`),
+        async () => ({ user: { id: learnerId, locale: "fr", role: "USER" } }),
+      );
+      assert.equal(learnerPending.status, 200);
+      const learnerBody = (await learnerPending.json()) as { proposals: Array<{ id: string }> };
+      assert.ok(learnerBody.proposals.some((p) => p.id === nonOrgExecId));
+      // Org-scoped proposals never leak into org-null list
+      assert.ok(!learnerBody.proposals.some((p) => p.id === execPending || p.id === execRec));
+
+      // Another actor cannot reject learner's org-null proposal
+      const otherReject = await handlers.handleToolRejectPost(
+        makePost("/api/ai/tools/reject", { executionId: nonOrgExecId }),
+        async () => ({ user: { id: adminId, locale: "fr", role: "ADMIN" } }),
+      );
+      assert.equal(otherReject.status, 403);
+
+      const learnerReject = await handlers.handleToolRejectPost(
+        makePost("/api/ai/tools/reject", { executionId: nonOrgExecId }),
+        async () => ({ user: { id: learnerId, locale: "fr", role: "USER" } }),
+      );
+      assert.equal(learnerReject.status, 200);
+
+      await db.delete(teacherCourseAssignment).where(eq(teacherCourseAssignment.teacherUserId, teacherId));
+    } finally {
+      setToolExecutionPostCommitHookForTests(null);
+      await db.delete(auditLogs).where(eq(auditLogs.actorUserId, adminId));
+      await db.delete(auditLogs).where(eq(auditLogs.actorUserId, learnerId));
+      await db.delete(aiToolExecution).where(eq(aiToolExecution.userId, adminId));
+      await db.delete(aiToolExecution).where(eq(aiToolExecution.userId, learnerId));
+      await db.delete(aiConversation).where(eq(aiConversation.userId, adminId));
+      await db.delete(aiConversation).where(eq(aiConversation.userId, learnerId));
+      await db.delete(courses).where(eq(courses.id, course1));
+      await db.delete(courses).where(eq(courses.id, course2));
+      await db.delete(personaMembership).where(eq(personaMembership.userId, teacherId));
+      await db.delete(organizationMembership).where(eq(organizationMembership.organizationId, orgId));
+      await db.delete(organization).where(eq(organization.id, orgId));
+      await db.delete(user).where(eq(user.id, adminId));
+      await db.delete(user).where(eq(user.id, learnerId));
+      await db.delete(user).where(eq(user.id, teacherId));
     }
   });
 });

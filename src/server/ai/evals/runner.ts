@@ -370,7 +370,7 @@ const EVALUATORS: Record<string, EvaluatorFn> = {
     const prop = await reg.proposeTool(
       "end_teacher_assignment",
       { userId: "manager-ar", locale: "ar", requestId: "r-ct-ar", organizationId: "org-a" },
-      { assignmentId: "00000000-0000-4000-8000-000000000050", reason: "نهاية التكليف" },
+      { assignmentId: "00000000-0000-4000-8000-000000000050" },
       "conv-ar",
     );
 
@@ -380,7 +380,7 @@ const EVALUATORS: Record<string, EvaluatorFn> = {
         "end_teacher_assignment",
         { userId: "manager-ar", locale: "ar", requestId: "r-ct-ar-2", organizationId: "org-b" },
         prop.executionId,
-        { assignmentId: "00000000-0000-4000-8000-000000000050", reason: "نهاية التكليف" },
+        { assignmentId: "00000000-0000-4000-8000-000000000050" },
       );
     } catch (error) {
       deniedConfirm = error instanceof Error && error.message.includes("access denied");

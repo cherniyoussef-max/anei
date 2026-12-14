@@ -18,6 +18,7 @@ import {
 } from "@/server/tools/registry";
 import {
   AlreadyCommittedToolError,
+  authorizeOrganizationProposalAccess,
   hashToolInput,
   sanitizeToolErrorMessage,
 } from "@/server/tools/execution";
@@ -180,6 +181,14 @@ export async function handleAuthenticatedToolConfirm(
     resolvedOrganizationId = owned.organizationId;
   }
 
+  const orgAccess = await authorizeOrganizationProposalAccess(
+    userSession.id,
+    resolvedOrganizationId ?? null,
+  );
+  if (!orgAccess.allowed) {
+    return jsonResponse({ error: "Authorization failed: access denied", committed: false }, 403);
+  }
+
   try {
     const registry = new ControlledToolRegistry();
     let result;
@@ -278,6 +287,14 @@ export async function handleAuthenticatedToolReject(
     resolvedOrganizationId = owned.organizationId;
   }
 
+  const orgAccess = await authorizeOrganizationProposalAccess(
+    userSession.id,
+    resolvedOrganizationId ?? null,
+  );
+  if (!orgAccess.allowed) {
+    return jsonResponse({ error: "Execution not found or access denied" }, 403);
+  }
+
   try {
     const toolRegistry = getToolRegistry();
     await toolRegistry.rejectTool(
@@ -340,6 +357,11 @@ export async function handleAuthenticatedToolPendingList(
   const parsedStatus = statusParam ? statusQuerySchema.safeParse(statusParam) : null;
   if (parsedStatus && !parsedStatus.success) {
     return jsonResponse({ error: "Invalid status filter" }, 400);
+  }
+
+  const orgAccess = await authorizeOrganizationProposalAccess(userSession.id, orgParam ?? null);
+  if (!orgAccess.allowed) {
+    return jsonResponse({ error: "Proposal not found or access denied" }, 403);
   }
 
   const registry = new ControlledToolRegistry();
@@ -561,6 +583,14 @@ export async function handleAdminGetApprovalGet(
     resolvedOrgId = owned.organizationId;
   }
 
+  if (!resolvedOrgId) {
+    return jsonResponse({ error: "Proposal not found or access denied" }, 403);
+  }
+  const orgAccess = await authorizeOrganizationProposalAccess(auth.user.id, resolvedOrgId);
+  if (!orgAccess.allowed) {
+    return jsonResponse({ error: "Proposal not found or access denied" }, 403);
+  }
+
   const proposal = await new ControlledToolRegistry().getProposal(
     {
       userId: auth.user.id,
@@ -611,6 +641,14 @@ export async function handleAdminConfirmApprovalPost(
       return jsonResponse({ error: "Execution not found or access denied" }, 403);
     }
     resolvedOrganizationId = owned.organizationId;
+  }
+
+  if (!resolvedOrganizationId) {
+    return jsonResponse({ error: "Execution not found or access denied", committed: false }, 403);
+  }
+  const orgAccess = await authorizeOrganizationProposalAccess(auth.user.id, resolvedOrganizationId);
+  if (!orgAccess.allowed) {
+    return jsonResponse({ error: "Execution not found or access denied", committed: false }, 403);
   }
 
   try {
@@ -678,6 +716,14 @@ export async function handleAdminRejectApprovalPost(
     resolvedOrganizationId = owned.organizationId;
   }
 
+  if (!resolvedOrganizationId) {
+    return jsonResponse({ error: "Execution not found or access denied" }, 403);
+  }
+  const orgAccess = await authorizeOrganizationProposalAccess(auth.user.id, resolvedOrganizationId);
+  if (!orgAccess.allowed) {
+    return jsonResponse({ error: "Execution not found or access denied" }, 403);
+  }
+
   try {
     await new ControlledToolRegistry().rejectTool(
       {
@@ -728,6 +774,14 @@ export async function handleAdminReconcileApprovalPost(
       return jsonResponse({ error: "Execution not found or access denied" }, 403);
     }
     resolvedOrganizationId = owned.organizationId;
+  }
+
+  if (!resolvedOrganizationId) {
+    return jsonResponse({ error: "Execution not found or access denied" }, 403);
+  }
+  const orgAccess = await authorizeOrganizationProposalAccess(auth.user.id, resolvedOrganizationId);
+  if (!orgAccess.allowed) {
+    return jsonResponse({ error: "Execution not found or access denied" }, 403);
   }
 
   try {
