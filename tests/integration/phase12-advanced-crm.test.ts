@@ -1067,84 +1067,93 @@ test(
           };
         }
 
-        const refLarge = await computeReferenceForTag(tagLarge.id);
-        assert.ok(refLarge.totalInSegment > 35000);
-        assert.ok(refLarge.eligible.length > 5000);
-        assert.ok(refLarge.skippedDuplicatePhone > 1000);
-        assert.ok(refLarge.skippedInvalidPhone > 1000);
-        assert.ok(refLarge.skippedNoConsent > 1000);
-        assert.ok(refLarge.skippedSuppressedOrOptOut > 1000);
+        async function sampleMemoryPeak<T>(fn: () => Promise<T>) {
+          const baseline = process.memoryUsage();
+          let peakHeapBytes = baseline.heapUsed;
+          let peakRssBytes = baseline.rss;
+          let samples = 1;
+          const timer = setInterval(() => {
+            const m = process.memoryUsage();
+            samples += 1;
+            if (m.heapUsed > peakHeapBytes) peakHeapBytes = m.heapUsed;
+            if (m.rss > peakRssBytes) peakRssBytes = m.rss;
+          }, 5);
+          const t0 = performance.now();
+          try {
+            const result = await fn();
+            const after = process.memoryUsage();
+            samples += 1;
+            if (after.heapUsed > peakHeapBytes) peakHeapBytes = after.heapUsed;
+            if (after.rss > peakRssBytes) peakRssBytes = after.rss;
+            const elapsedMs = performance.now() - t0;
+            const toMB = (bytes: number) => Math.round((bytes / (1024 * 1024)) * 10) / 10;
+            return {
+              result,
+              elapsedMs: Math.round(elapsedMs * 10) / 10,
+              samples,
+              baselineHeapMB: toMB(baseline.heapUsed),
+              peakHeapMB: toMB(peakHeapBytes),
+              peakHeapDeltaMB: toMB(peakHeapBytes - baseline.heapUsed),
+              baselineRssMB: toMB(baseline.rss),
+              peakRssMB: toMB(peakRssBytes),
+              peakRssDeltaMB: toMB(peakRssBytes - baseline.rss),
+            };
+          } finally {
+            clearInterval(timer);
+          }
+        }
 
-        // 1. Large 40k/50k preview: bounded SQL statements + O(1) Node heap delta.
-        const memBefore = process.memoryUsage();
-        const tPreview0 = performance.now();
+        // 1. Large 50k preview: bounded SQL statements + sampled high-water Node heap/RSS delta.
+        // Note: synthetic reference arrays are computed AFTER all measured intervals so they are not retained in heap.
         trackedQueries = 0;
         trackingEnabled = true;
-        const previewLarge = await previewCrmBroadcast(
-          "OWNER",
-          org.id,
-          {
-            templateId: approvedId,
-            language: "fr",
-            parameterMode: "CONTACT_FIRST_NAME",
-            segmentFilter: { tagId: tagLarge.id },
-          },
-          { dailyLimit: 500, now: new Date("2026-07-01T10:00:00Z"), timeZone: "Africa/Tunis" },
+        const previewMeasure = await sampleMemoryPeak(() =>
+          previewCrmBroadcast(
+            "OWNER",
+            org.id,
+            {
+              templateId: approvedId,
+              language: "fr",
+              parameterMode: "CONTACT_FIRST_NAME",
+              segmentFilter: { tagId: tagLarge.id },
+            },
+            { dailyLimit: 500, now: new Date("2026-07-01T10:00:00Z"), timeZone: "Africa/Tunis" },
+          ),
         );
         trackingEnabled = false;
-        const previewMs = performance.now() - tPreview0;
-        const memAfterPreview = process.memoryUsage();
+        const previewLarge = previewMeasure.result;
         const previewQueries = trackedQueries;
 
         assert.equal(previewLarge.kind, "ok");
-        assert.equal(previewLarge.totalInSegment, refLarge.totalInSegment);
-        assert.equal(previewLarge.eligibleCount, refLarge.eligible.length);
-        assert.equal(previewLarge.skippedNoConsent, refLarge.skippedNoConsent);
-        assert.equal(previewLarge.skippedSuppressedOrOptOut, refLarge.skippedSuppressedOrOptOut);
-        assert.equal(previewLarge.skippedInvalidPhone, refLarge.skippedInvalidPhone);
-        assert.equal(previewLarge.skippedDuplicatePhone, refLarge.skippedDuplicatePhone);
         assert.equal(previewLarge.sampleRecipients.length, 20);
-        assert.deepEqual(
-          previewLarge.sampleRecipients.map((s) => ({
-            contactId: s.contactId,
-            firstName: s.firstName,
-            lastName: s.lastName,
-            phone: s.phone,
-          })),
-          refLarge.eligible.slice(0, 20).map((r) => ({
-            contactId: r.contactId,
-            firstName: r.firstName,
-            lastName: r.lastName,
-            phone: `+${r.normalizedPhone}`,
-          })),
-        );
         assert.ok(previewQueries <= 8, `Expected bounded preview queries (got ${previewQueries})`);
 
-        // 2. Quota-exceeded on 40k/50k segment: rejects cleanly without creating rows or truncating.
-        const tQuota0 = performance.now();
+        // 2. Quota-exceeded on 50k segment: rejects cleanly without creating rows or truncating.
         trackedQueries = 0;
         trackingEnabled = true;
-        const quotaRejectLarge = await createAndQueueCrmBroadcast(
-          adminId,
-          "OWNER",
-          org.id,
-          {
-            name: "Should Reject Quota 40k",
-            templateId: approvedId,
-            language: "fr",
-            parameterMode: "CONTACT_FIRST_NAME",
-            segmentFilter: { tagId: tagLarge.id },
-          },
-          { dailyLimit: 500, now: new Date("2026-07-01T10:00:00Z"), timeZone: "Africa/Tunis" },
+        const quotaRejectMeasure = await sampleMemoryPeak(() =>
+          createAndQueueCrmBroadcast(
+            adminId,
+            "OWNER",
+            org.id,
+            {
+              name: "Should Reject Quota 50k",
+              templateId: approvedId,
+              language: "fr",
+              parameterMode: "CONTACT_FIRST_NAME",
+              segmentFilter: { tagId: tagLarge.id },
+            },
+            { dailyLimit: 500, now: new Date("2026-07-01T10:00:00Z"), timeZone: "Africa/Tunis" },
+          ),
         );
         trackingEnabled = false;
-        const quotaRejectMs = performance.now() - tQuota0;
+        const quotaRejectLarge = quotaRejectMeasure.result;
         const quotaRejectQueries = trackedQueries;
 
         assert.equal(quotaRejectLarge.kind, "daily_limit_exceeded");
         assert.equal(quotaRejectLarge.limit, 500);
         assert.equal(quotaRejectLarge.usedToday, 0);
-        assert.equal(quotaRejectLarge.requested, refLarge.eligible.length);
+        assert.equal(quotaRejectLarge.requested, previewLarge.eligibleCount);
         assert.equal(quotaRejectLarge.remaining, 500);
         assert.ok(
           quotaRejectQueries >= 5 && quotaRejectQueries <= 15,
@@ -1161,39 +1170,100 @@ test(
         );
         assert.deepEqual(rowsAfterReject.rows[0], { bc: 0, rec: 0, msg: 0, obx: 0 });
 
-        // 3. Multi-batch enqueue (`tagBatch` -> > 250 eligible contacts) on clean day2 window, compared 1:1 with reference evaluator.
-        const refBatch = await computeReferenceForTag(tagBatch.id);
-        assert.ok(refBatch.eligible.length > 500, `Expected >500 eligible in batch segment, got ${refBatch.eligible.length}`);
-
+        // 3. Multi-batch enqueue (`tagBatch` -> > 500 eligible contacts) on clean day2 window.
         const day2 = new Date("2026-07-02T10:00:00Z");
-        const tEnqueue0 = performance.now();
         trackedQueries = 0;
         trackingEnabled = true;
-        const batchEnqueue = await createAndQueueCrmBroadcast(
+        const enqueueMeasure = await sampleMemoryPeak(() =>
+          createAndQueueCrmBroadcast(
+            adminId,
+            "OWNER",
+            org.id,
+            {
+              name: "Multi-batch Scale Campaign",
+              templateId: approvedId,
+              language: "fr",
+              parameterMode: "CONTACT_FIRST_NAME",
+              segmentFilter: { tagId: tagBatch.id },
+            },
+            { dailyLimit: 2000, now: day2, timeZone: "Africa/Tunis" },
+          ),
+        );
+        trackingEnabled = false;
+        const batchEnqueue = enqueueMeasure.result;
+        const batchQueries = trackedQueries;
+
+        assert.equal(batchEnqueue.kind, "ok");
+        assert.ok(
+          batchEnqueue.totalTargeted > 500,
+          `Expected >500 eligible in batch segment, got ${batchEnqueue.totalTargeted}`,
+        );
+        // Bounded batch queries (not N+1): for ~976 recipients in 250-row batches + staging table, query count <= 40 (vs >2900 for N+1).
+        assert.ok(
+          batchQueries >= 15 && batchQueries <= 40,
+          `Expected batched SQL without N+1 (got ${batchQueries} queries for ${batchEnqueue.totalTargeted} recipients)`,
+        );
+
+        // 4. Already-exhausted quota (remaining = 0) short-circuits BEFORE touching crm_contact at all.
+        trackedQueries = 0;
+        trackingEnabled = true;
+        const zeroQuotaReject = await createAndQueueCrmBroadcast(
           adminId,
           "OWNER",
           org.id,
           {
-            name: "Multi-batch Scale Campaign",
+            name: "Zero Remaining Quota",
             templateId: approvedId,
             language: "fr",
             parameterMode: "CONTACT_FIRST_NAME",
-            segmentFilter: { tagId: tagBatch.id },
+            segmentFilter: { tagId: tagLarge.id },
           },
-          { dailyLimit: refBatch.eligible.length, now: day2, timeZone: "Africa/Tunis" },
+          { dailyLimit: batchEnqueue.totalTargeted, now: day2, timeZone: "Africa/Tunis" },
         );
         trackingEnabled = false;
-        const enqueueMs = performance.now() - tEnqueue0;
-        const memAfterEnqueue = process.memoryUsage();
-        const batchQueries = trackedQueries;
+        const zeroQuotaQueries = trackedQueries;
 
-        assert.equal(batchEnqueue.kind, "ok");
-        assert.equal(batchEnqueue.totalTargeted, refBatch.eligible.length);
-        // Bounded batch queries (not N+1): for ~976 recipients in 250-row batches, query count <= 40 (vs >2900 for N+1).
+        assert.equal(zeroQuotaReject.kind, "daily_limit_exceeded");
+        assert.equal(zeroQuotaReject.remaining, 0);
+        assert.equal(zeroQuotaReject.usedToday, batchEnqueue.totalTargeted);
         assert.ok(
-          batchQueries >= 15 && batchQueries <= 40,
-          `Expected batched SQL without N+1 (got ${batchQueries} queries for ${refBatch.eligible.length} recipients)`,
+          zeroQuotaQueries >= 4 && zeroQuotaQueries <= 12,
+          `Zero-remaining quota should short-circuit without contact scan (got ${zeroQuotaQueries} queries)`,
         );
+
+        // 5. Compute small reference evaluators AFTER measured operations and verify exact 1:1 parity.
+        const refLarge = await computeReferenceForTag(tagLarge.id);
+        assert.ok(refLarge.totalInSegment > 35000);
+        assert.ok(refLarge.eligible.length > 5000);
+        assert.ok(refLarge.skippedDuplicatePhone > 1000);
+        assert.ok(refLarge.skippedInvalidPhone > 1000);
+        assert.ok(refLarge.skippedNoConsent > 1000);
+        assert.ok(refLarge.skippedSuppressedOrOptOut > 1000);
+
+        assert.equal(previewLarge.totalInSegment, refLarge.totalInSegment);
+        assert.equal(previewLarge.eligibleCount, refLarge.eligible.length);
+        assert.equal(previewLarge.skippedNoConsent, refLarge.skippedNoConsent);
+        assert.equal(previewLarge.skippedSuppressedOrOptOut, refLarge.skippedSuppressedOrOptOut);
+        assert.equal(previewLarge.skippedInvalidPhone, refLarge.skippedInvalidPhone);
+        assert.equal(previewLarge.skippedDuplicatePhone, refLarge.skippedDuplicatePhone);
+        assert.equal(quotaRejectLarge.requested, refLarge.eligible.length);
+        assert.deepEqual(
+          previewLarge.sampleRecipients.map((s) => ({
+            contactId: s.contactId,
+            firstName: s.firstName,
+            lastName: s.lastName,
+            phone: s.phone,
+          })),
+          refLarge.eligible.slice(0, 20).map((r) => ({
+            contactId: r.contactId,
+            firstName: r.firstName,
+            lastName: r.lastName,
+            phone: `+${r.normalizedPhone}`,
+          })),
+        );
+
+        const refBatch = await computeReferenceForTag(tagBatch.id);
+        assert.equal(batchEnqueue.totalTargeted, refBatch.eligible.length);
 
         const persistedRecs = await client.query<{
           contact_id: string;
@@ -1219,33 +1289,6 @@ test(
           );
         }
 
-        // 4. Already-exhausted quota (remaining = 0) short-circuits BEFORE touching crm_contact at all.
-        trackedQueries = 0;
-        trackingEnabled = true;
-        const zeroQuotaReject = await createAndQueueCrmBroadcast(
-          adminId,
-          "OWNER",
-          org.id,
-          {
-            name: "Zero Remaining Quota",
-            templateId: approvedId,
-            language: "fr",
-            parameterMode: "CONTACT_FIRST_NAME",
-            segmentFilter: { tagId: tagLarge.id },
-          },
-          { dailyLimit: refBatch.eligible.length, now: day2, timeZone: "Africa/Tunis" },
-        );
-        trackingEnabled = false;
-        const zeroQuotaQueries = trackedQueries;
-
-        assert.equal(zeroQuotaReject.kind, "daily_limit_exceeded");
-        assert.equal(zeroQuotaReject.remaining, 0);
-        assert.equal(zeroQuotaReject.usedToday, refBatch.eligible.length);
-        assert.ok(
-          zeroQuotaQueries >= 4 && zeroQuotaQueries <= 12,
-          `Zero-remaining quota should short-circuit without contact scan (got ${zeroQuotaQueries} queries)`,
-        );
-
         console.info(
           JSON.stringify({
             event: "phase12.scalability_measurement",
@@ -1257,19 +1300,234 @@ test(
             quotaRejectQueries,
             batchQueries,
             zeroQuotaQueries,
-            previewMs: Math.round(previewMs * 10) / 10,
-            quotaRejectMs: Math.round(quotaRejectMs * 10) / 10,
-            enqueueMs: Math.round(enqueueMs * 10) / 10,
-            heapUsedBeforeMB: Math.round((memBefore.heapUsed / (1024 * 1024)) * 10) / 10,
-            heapUsedAfterPreviewMB: Math.round((memAfterPreview.heapUsed / (1024 * 1024)) * 10) / 10,
-            heapUsedAfterEnqueueMB: Math.round((memAfterEnqueue.heapUsed / (1024 * 1024)) * 10) / 10,
-            rssAfterEnqueueMB: Math.round((memAfterEnqueue.rss / (1024 * 1024)) * 10) / 10,
+            previewMs: previewMeasure.elapsedMs,
+            previewSamples: previewMeasure.samples,
+            previewBaselineHeapMB: previewMeasure.baselineHeapMB,
+            previewPeakHeapMB: previewMeasure.peakHeapMB,
+            previewPeakHeapDeltaMB: previewMeasure.peakHeapDeltaMB,
+            previewBaselineRssMB: previewMeasure.baselineRssMB,
+            previewPeakRssMB: previewMeasure.peakRssMB,
+            previewPeakRssDeltaMB: previewMeasure.peakRssDeltaMB,
+            quotaRejectMs: quotaRejectMeasure.elapsedMs,
+            quotaRejectPeakHeapDeltaMB: quotaRejectMeasure.peakHeapDeltaMB,
+            quotaRejectPeakRssDeltaMB: quotaRejectMeasure.peakRssDeltaMB,
+            enqueueMs: enqueueMeasure.elapsedMs,
+            enqueueSamples: enqueueMeasure.samples,
+            enqueueBaselineHeapMB: enqueueMeasure.baselineHeapMB,
+            enqueuePeakHeapMB: enqueueMeasure.peakHeapMB,
+            enqueuePeakHeapDeltaMB: enqueueMeasure.peakHeapDeltaMB,
+            enqueueBaselineRssMB: enqueueMeasure.baselineRssMB,
+            enqueuePeakRssMB: enqueueMeasure.peakRssMB,
+            enqueuePeakRssDeltaMB: enqueueMeasure.peakRssDeltaMB,
           }),
         );
       } finally {
         trackingEnabled = false;
         (PgClient.prototype as unknown as { query: (...args: unknown[]) => unknown }).query = originalProtoQuery;
         await cleanupOrgsAndUsers(client, [org.id, otherOrg.id], [adminId]);
+      }
+    });
+  },
+);
+
+test(
+  "Broadcast snapshot consistency: post-snapshot contact mutations cannot skew counters, queue rows, quota, or requestId idempotency",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      const adminId = await seedUser(client, "ADMIN");
+      const org = await seedOrg(adminId, "Phase 12 Snapshot Org");
+      const { approvedId } = await seedWhatsAppAndTemplates(client, org.id);
+
+      const cKeepId = crypto.randomUUID();
+      const cRevokedId = crypto.randomUUID();
+      const cLateId = crypto.randomUUID();
+
+      await client.query(
+        `insert into crm_contact (
+           id, organization_id, first_name, last_name, phone, status,
+           whatsapp_opt_in, whatsapp_suppressed, created_by_user_id, created_at, updated_at
+         )
+         values
+           ($1, $4, 'KeepName', 'One', '+216 25 200 001', 'ACTIVE', true, false, $5, now() - interval '3 minutes', now()),
+           ($2, $4, 'RevokeName', 'Two', '+216 25 200 002', 'ACTIVE', true, false, $5, now() - interval '2 minutes', now()),
+           ($3, $4, 'LateName', 'Three', '+216 25 200 003', 'ACTIVE', false, false, $5, now() - interval '1 minute', now())`,
+        [cKeepId, cRevokedId, cLateId, org.id, adminId],
+      );
+
+      const suffix = crypto.randomUUID().replaceAll("-", "");
+      const fnName = `p12_mutate_snapshot_${suffix}`;
+      const trgName = `p12_trg_snapshot_${suffix}`;
+      const originalFetch = globalThis.fetch;
+      const providerCalls: string[] = [];
+
+      try {
+        // Trigger fires AFTER crm_broadcast INSERT (after summary/staging, BEFORE cursor declaration/consumption).
+        await client.query(`
+          create function ${fnName}() returns trigger as $$
+          begin
+            update crm_contact
+            set whatsapp_opt_in = false, whatsapp_suppressed = true, updated_at = now()
+            where id = '${cRevokedId}';
+
+            update crm_contact
+            set first_name = '   ', phone = '123', updated_at = now()
+            where id = '${cKeepId}';
+
+            update crm_contact
+            set whatsapp_opt_in = true, whatsapp_suppressed = false, updated_at = now()
+            where id = '${cLateId}';
+
+            return new;
+          end;
+          $$ language plpgsql;
+        `);
+        await client.query(`
+          create trigger ${trgName}
+          after insert on crm_broadcast
+          for each row
+          when (new.organization_id = '${org.id}')
+          execute function ${fnName}();
+        `);
+
+        const { createAndQueueCrmBroadcast, previewCrmBroadcast } = await import(
+          "../../src/server/services/crm-broadcasts"
+        );
+        const { listCrmBroadcasts } = await import("../../src/server/queries/crm-advanced");
+        const now = new Date("2026-08-01T10:00:00Z");
+
+        const [resA, resB] = await Promise.all([
+          createAndQueueCrmBroadcast(
+            adminId,
+            "OWNER",
+            org.id,
+            {
+              name: "Snapshot Race Campaign",
+              templateId: approvedId,
+              language: "fr",
+              parameterMode: "CONTACT_FIRST_NAME",
+              requestId: "snap-race-req-1",
+              segmentFilter: {},
+            },
+            { dailyLimit: 2, now, timeZone: "Africa/Tunis" },
+          ),
+          createAndQueueCrmBroadcast(
+            adminId,
+            "OWNER",
+            org.id,
+            {
+              name: "Snapshot Race Campaign",
+              templateId: approvedId,
+              language: "fr",
+              parameterMode: "CONTACT_FIRST_NAME",
+              requestId: "snap-race-req-1",
+              segmentFilter: {},
+            },
+            { dailyLimit: 2, now, timeZone: "Africa/Tunis" },
+          ),
+        ]);
+
+        assert.equal(resA.kind, "ok");
+        assert.equal(resB.kind, "ok");
+        assert.equal(resA.id, resB.id);
+        assert.deepEqual([resA.created, resB.created].sort(), [false, true]);
+        assert.equal(resA.totalTargeted, 2);
+
+        const bcRows = await client.query<{ id: string; total_targeted: number }>(
+          "select id, total_targeted from crm_broadcast where organization_id = $1",
+          [org.id],
+        );
+        assert.equal(bcRows.rowCount, 1);
+        assert.equal(bcRows.rows[0]?.total_targeted, 2);
+
+        const recRows = await client.query<{ contact_id: string; normalized_phone: string }>(
+          "select contact_id, normalized_phone from crm_broadcast_recipient where broadcast_id = $1 order by created_at asc",
+          [resA.id],
+        );
+        assert.equal(recRows.rowCount, 2);
+        assert.deepEqual(
+          recRows.rows.map((r) => r.contact_id).sort(),
+          [cKeepId, cRevokedId].sort(),
+        );
+
+        const msgRows = await client.query<{
+          contact_id: string;
+          to_phone: string;
+          body_parameters: string[];
+          status: string;
+        }>(
+          "select contact_id, to_phone, body_parameters, status from whatsapp_message where organization_id = $1",
+          [org.id],
+        );
+        assert.equal(msgRows.rowCount, 2);
+        const keepMsg = msgRows.rows.find((m) => m.contact_id === cKeepId);
+        assert.ok(keepMsg);
+        assert.equal(keepMsg.to_phone, "21625200001");
+        assert.deepEqual(keepMsg.body_parameters, ["KeepName"]);
+
+        const outboxRows = await client.query<{ count: number }>(
+          "select count(*)::int as count from outbox_event where organization_id = $1 and event_type = 'WHATSAPP_TEMPLATE_SEND'",
+          [org.id],
+        );
+        assert.equal(outboxRows.rows[0]?.count, 2);
+
+        // Quota must match the persisted committed count (2/2 used, 0 remaining).
+        const listedAfter = await listCrmBroadcasts(org.id, 30, now);
+        assert.equal(listedAfter.quota.usedToday, 2);
+
+        const previewAfter = await previewCrmBroadcast(
+          "OWNER",
+          org.id,
+          {
+            templateId: approvedId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: {},
+          },
+          { dailyLimit: 2, now, timeZone: "Africa/Tunis" },
+        );
+        assert.equal(previewAfter.kind, "ok");
+        assert.equal(previewAfter.usedToday, 2);
+        assert.equal(previewAfter.remainingToday, 0);
+
+        // Dispatch-time consent recheck must still prevent unauthorized send for cRevokedId!
+        globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
+          const payload = typeof init?.body === "string" ? init.body : "";
+          providerCalls.push(payload);
+          return providerSendOk(`wamid.snap.${providerCalls.length}`);
+        }) as typeof fetch;
+
+        await drainOutboxForOrg(org.id);
+
+        assert.equal(providerCalls.length, 1);
+        assert.ok(providerCalls[0]?.includes("21625200001"));
+        assert.ok(!providerCalls[0]?.includes("21625200002"));
+
+        const finalRecs = await client.query<{
+          contact_id: string;
+          status: string;
+          skip_or_error_code: string | null;
+        }>(
+          "select contact_id, status, skip_or_error_code from crm_broadcast_recipient where broadcast_id = $1",
+          [resA.id],
+        );
+        const recMap = new Map(finalRecs.rows.map((r) => [r.contact_id, r]));
+        assert.equal(recMap.get(cKeepId)?.status, "SENT");
+        assert.equal(recMap.get(cRevokedId)?.status, "SKIPPED");
+        assert.equal(recMap.get(cRevokedId)?.skip_or_error_code, "CONSENT_REVOKED");
+
+        const finalMsgs = await client.query<{ contact_id: string; status: string }>(
+          "select contact_id, status from whatsapp_message where organization_id = $1",
+          [org.id],
+        );
+        const msgMap = new Map(finalMsgs.rows.map((r) => [r.contact_id, r]));
+        assert.equal(msgMap.get(cKeepId)?.status, "SENT");
+        assert.notEqual(msgMap.get(cRevokedId)?.status, "SENT");
+      } finally {
+        globalThis.fetch = originalFetch;
+        await client.query(`drop trigger if exists ${trgName} on crm_broadcast`);
+        await client.query(`drop function if exists ${fnName}()`);
+        await cleanupOrgsAndUsers(client, [org.id], [adminId]);
       }
     });
   },

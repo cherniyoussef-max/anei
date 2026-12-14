@@ -222,7 +222,7 @@ function buildClassifiedSegmentCte(
       b.raw_invalid_param
     from base b
   ),
-  classified as (
+  classified as materialized (
     select
       d.id,
       d.first_name,
@@ -239,7 +239,7 @@ function buildClassifiedSegmentCte(
   )`;
 }
 
-type BroadcastSegmentSummary = {
+type BroadcastSegmentCounts = {
   totalInSegment: number;
   eligibleCount: number;
   invalidParamCount: number;
@@ -247,8 +247,33 @@ type BroadcastSegmentSummary = {
   skippedSuppressedOrOptOut: number;
   skippedInvalidPhone: number;
   skippedDuplicatePhone: number;
+};
+
+type BroadcastSegmentSummary = BroadcastSegmentCounts & {
   sampleRecipients: Array<{ contactId: string; firstName: string; lastName: string; phone: string }>;
 };
+
+const SEGMENT_SUMMARY_COLUMNS_SQL = sql`
+  count(*)::int as total_in_segment,
+  count(*) filter (where cl.is_eligible)::int as eligible_count,
+  count(*) filter (where cl.is_invalid_param)::int as invalid_param_count,
+  count(*) filter (where cl.is_no_consent)::int as skipped_no_consent,
+  count(*) filter (where cl.is_suppressed_or_opt_out)::int as skipped_suppressed_or_opt_out,
+  count(*) filter (where cl.is_invalid_phone)::int as skipped_invalid_phone,
+  count(*) filter (where cl.is_duplicate_phone)::int as skipped_duplicate_phone
+`;
+
+function parseSegmentCounts(row: Record<string, unknown>): BroadcastSegmentCounts {
+  return {
+    totalInSegment: Number(row.total_in_segment ?? 0),
+    eligibleCount: Number(row.eligible_count ?? 0),
+    invalidParamCount: Number(row.invalid_param_count ?? 0),
+    skippedNoConsent: Number(row.skipped_no_consent ?? 0),
+    skippedSuppressedOrOptOut: Number(row.skipped_suppressed_or_opt_out ?? 0),
+    skippedInvalidPhone: Number(row.skipped_invalid_phone ?? 0),
+    skippedDuplicatePhone: Number(row.skipped_duplicate_phone ?? 0),
+  };
+}
 
 async function summarizeBroadcastSegment(
   client: DbClient,
@@ -285,14 +310,7 @@ async function summarizeBroadcastSegment(
   const res = await client.execute(sql`
     ${cteSql},
     summary as (
-      select
-        count(*)::int as total_in_segment,
-        count(*) filter (where cl.is_eligible)::int as eligible_count,
-        count(*) filter (where cl.is_invalid_param)::int as invalid_param_count,
-        count(*) filter (where cl.is_no_consent)::int as skipped_no_consent,
-        count(*) filter (where cl.is_suppressed_or_opt_out)::int as skipped_suppressed_or_opt_out,
-        count(*) filter (where cl.is_invalid_phone)::int as skipped_invalid_phone,
-        count(*) filter (where cl.is_duplicate_phone)::int as skipped_duplicate_phone
+      select ${SEGMENT_SUMMARY_COLUMNS_SQL}
       from classified cl
     ),
     ${sampleCteSql}
@@ -306,14 +324,74 @@ async function summarizeBroadcastSegment(
     : [];
 
   return {
-    totalInSegment: Number(row.total_in_segment ?? 0),
-    eligibleCount: Number(row.eligible_count ?? 0),
-    invalidParamCount: Number(row.invalid_param_count ?? 0),
-    skippedNoConsent: Number(row.skipped_no_consent ?? 0),
-    skippedSuppressedOrOptOut: Number(row.skipped_suppressed_or_opt_out ?? 0),
-    skippedInvalidPhone: Number(row.skipped_invalid_phone ?? 0),
-    skippedDuplicatePhone: Number(row.skipped_duplicate_phone ?? 0),
+    ...parseSegmentCounts(row),
     sampleRecipients: rawSample,
+  };
+}
+
+/**
+ * Evaluates segment counts and freezes exact eligible recipients into a
+ * transaction-local staging relation (`pg_temp.crm_bcast_eligible`, `ON COMMIT DROP`)
+ * in one single atomic MVCC statement so campaign counters, quota usage,
+ * and queued recipients never diverge under concurrent contact mutations.
+ */
+async function snapshotAndSummarizeBroadcastSegment(
+  tx: DbClient,
+  organizationId: string,
+  segmentFilter: BroadcastSegmentFilter,
+  parameterMode: CrmTemplateParameterMode,
+  remainingQuota: number,
+): Promise<BroadcastSegmentCounts & { stagedCount: number }> {
+  await tx.execute(sql`drop table if exists pg_temp.crm_bcast_eligible`);
+  await tx.execute(sql`
+    create temp table crm_bcast_eligible (
+      seq integer primary key,
+      id text not null,
+      first_name text not null,
+      last_name text not null,
+      norm_phone text not null
+    ) on commit drop
+  `);
+
+  const cteSql = buildClassifiedSegmentCte(organizationId, segmentFilter, parameterMode);
+  const res = await tx.execute(sql`
+    ${cteSql},
+    eligible_numbered as (
+      select
+        row_number() over (order by cl.created_at asc, cl.id asc)::int as seq,
+        count(*) over ()::int as eligible_total,
+        cl.id,
+        cl.first_name,
+        cl.last_name,
+        cl.norm_phone,
+        cl.is_invalid_param
+      from classified cl
+      where cl.is_eligible
+    ),
+    param_check as (
+      select count(*) filter (where en.is_invalid_param)::int as invalid_param_count
+      from eligible_numbered en
+    ),
+    snap as (
+      insert into pg_temp.crm_bcast_eligible (seq, id, first_name, last_name, norm_phone)
+      select en.seq, en.id, en.first_name, en.last_name, en.norm_phone
+      from eligible_numbered en
+      cross join param_check pc
+      where en.eligible_total > 0
+        and en.eligible_total <= ${remainingQuota}
+        and pc.invalid_param_count = 0
+      returning seq
+    )
+    select
+      ${SEGMENT_SUMMARY_COLUMNS_SQL},
+      (select count(*)::int from snap) as staged_count
+    from classified cl
+  `);
+
+  const row = (res.rows[0] ?? {}) as Record<string, unknown>;
+  return {
+    ...parseSegmentCounts(row),
+    stagedCount: Number(row.staged_count ?? 0),
   };
 }
 
@@ -607,10 +685,16 @@ export async function createAndQueueCrmBroadcast(
       };
     }
 
-    // Server-side PostgreSQL summary check: O(1) Node memory, zero contact arrays loaded.
-    const summary = await summarizeBroadcastSegment(tx, organizationId, input.segmentFilter, input.parameterMode, {
-      includeSample: false,
-    });
+    // Atomic transaction-local MVCC snapshot + summary check: freezes the exact eligible
+    // audience under READ COMMITTED before inserting crmBroadcast or consuming cursor rows,
+    // without blocking requestId lock visibility.
+    const summary = await snapshotAndSummarizeBroadcastSegment(
+      tx,
+      organizationId,
+      input.segmentFilter,
+      input.parameterMode,
+      remainingQuota,
+    );
     if (summary.eligibleCount === 0) return { kind: "empty_audience" };
     if (summary.invalidParamCount > 0) return { kind: "invalid_parameters" };
 
@@ -623,6 +707,10 @@ export async function createAndQueueCrmBroadcast(
         remaining: remainingQuota,
         dailyWindowKey: cfg.dailyWindowKey,
       };
+    }
+
+    if (summary.stagedCount !== summary.eligibleCount) {
+      throw new Error("BROADCAST_SNAPSHOT_STAGING_MISMATCH");
     }
 
     const broadcastId = crypto.randomUUID();
@@ -647,14 +735,15 @@ export async function createAndQueueCrmBroadcast(
       queuedAt: cfg.now,
     });
 
-    const cteSql = buildClassifiedSegmentCte(organizationId, input.segmentFilter, input.parameterMode);
     await tx.execute(sql`
       declare crm_bcast_rec_cursor no scroll cursor for
-      ${cteSql}
-      select cl.id as "contactId", cl.first_name as "firstName", cl.last_name as "lastName", cl.norm_phone as "normalizedPhone"
-      from classified cl
-      where cl.is_eligible
-      order by cl.created_at asc, cl.id asc
+      select
+        id as "contactId",
+        first_name as "firstName",
+        last_name as "lastName",
+        norm_phone as "normalizedPhone"
+      from pg_temp.crm_bcast_eligible
+      order by seq asc
     `);
 
     let insertedTotal = 0;
@@ -669,7 +758,7 @@ export async function createAndQueueCrmBroadcast(
       }>;
       if (!batchRows.length) break;
 
-      if (insertedTotal + batchRows.length > remainingQuota) {
+      if (insertedTotal + batchRows.length > summary.eligibleCount) {
         throw new Error("BROADCAST_QUOTA_INVARIANT_EXCEEDED");
       }
 
@@ -732,6 +821,10 @@ export async function createAndQueueCrmBroadcast(
     }
 
     await tx.execute(sql`close crm_bcast_rec_cursor`);
+
+    if (insertedTotal !== summary.eligibleCount) {
+      throw new Error("BROADCAST_SNAPSHOT_COUNT_MISMATCH");
+    }
 
     await tx.insert(auditLogs).values({
       actorUserId,
