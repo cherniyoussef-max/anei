@@ -151,11 +151,12 @@ test.describe("Real Next.js HTTP /api/ai/tools/* routes (enabled & disabled mode
       // -----------------------------------------------------------------------
       // ENABLE_AI=true real Next.js HTTP route verification (zero live LLM keys)
       // -----------------------------------------------------------------------
-      // 1. Authorized active OWNER (adminA) creates two orgA proposals + one is kept pending for revocation checks
+      // 1. Authorized active OWNER (adminA) creates orgA proposals via both /api/ai/tools/propose and
+      // /api/admin/tool-approvals (201), keeping execHold pending for revocation & suspension checks
       const created = await page.evaluate(
-        async ({ tId, c1, c2, orgId }) => {
-          const postPropose = (courseId: string) =>
-            fetch("/api/ai/tools/propose", {
+        async ({ tId, c1, c2, c3, orgId }) => {
+          const postPropose = (url: string, courseId: string) =>
+            fetch(url, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
@@ -165,19 +166,22 @@ test.describe("Real Next.js HTTP /api/ai/tools/* routes (enabled & disabled mode
               }),
             }).then(async (r) => ({ status: r.status, body: (await r.json()) as { executionId?: string } }));
 
-          const pRejectNow = await postPropose(c1);
-          const pHold = await postPropose(c2);
+          const pRejectNow = await postPropose("/api/ai/tools/propose", c1);
+          const pHold = await postPropose("/api/ai/tools/propose", c2);
+          const pAdminComposer = await postPropose("/api/admin/tool-approvals", c3);
           const listRes = await fetch(`/api/ai/tools/pending?organizationId=${orgId}`);
           const listBody = (await listRes.json()) as {
             proposals: Array<{ id: string; inputHash: string; status: string; organizationId: string | null }>;
           };
-          return { pRejectNow, pHold, listStatus: listRes.status, listBody };
+          return { pRejectNow, pHold, pAdminComposer, listStatus: listRes.status, listBody };
         },
-        { tId: teacher.userId, c1: course1Id, c2: course2Id, orgId: orgAId },
+        { tId: teacher.userId, c1: course1Id, c2: course2Id, c3: course3Id, orgId: orgAId },
       );
 
       expect(created.pRejectNow.status).toBe(201);
       expect(created.pHold.status).toBe(201);
+      expect(created.pAdminComposer.status).toBe(201);
+      expect(created.pAdminComposer.body.executionId).toBeTruthy();
       expect(created.listStatus).toBe(200);
       const execRejectNow = created.pRejectNow.body.executionId!;
       const execHold = created.pHold.body.executionId!;
@@ -318,16 +322,23 @@ test.describe("Real Next.js HTTP /api/ai/tools/* routes (enabled & disabled mode
       const assertAiRoutesDeniedWithoutMutation = async () => {
         const checks = await page.evaluate(
           async ({ orgId, execId, hash, tId, cId }) => {
+            const proposePayload = JSON.stringify({
+              toolName: "assign_teacher",
+              organizationId: orgId,
+              arguments: { teacherUserId: tId, courseId: cId },
+            });
             const rPropose = await fetch("/api/ai/tools/propose", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                toolName: "assign_teacher",
-                organizationId: orgId,
-                arguments: { teacherUserId: tId, courseId: cId },
-              }),
+              body: proposePayload,
             });
             const proposeJson = (await rPropose.json()) as { executionId?: string };
+            const rAdminPropose = await fetch("/api/admin/tool-approvals", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: proposePayload,
+            });
+            const adminProposeJson = (await rAdminPropose.json()) as { executionId?: string };
             const rPendingExplicit = await fetch(`/api/ai/tools/pending?organizationId=${orgId}`);
             const explicitJson = await rPendingExplicit.json();
             const rPendingNull = await fetch("/api/ai/tools/pending");
@@ -355,6 +366,8 @@ test.describe("Real Next.js HTTP /api/ai/tools/* routes (enabled & disabled mode
             return {
               proposeStatus: rPropose.status,
               proposeHasExecutionId: "executionId" in proposeJson,
+              adminProposeStatus: rAdminPropose.status,
+              adminProposeHasExecutionId: "executionId" in adminProposeJson,
               pendingExplicitStatus: rPendingExplicit.status,
               hasExplicitProposals: "proposals" in explicitJson,
               pendingNullStatus: rPendingNull.status,
@@ -371,6 +384,8 @@ test.describe("Real Next.js HTTP /api/ai/tools/* routes (enabled & disabled mode
         expect(checks).toEqual({
           proposeStatus: 403,
           proposeHasExecutionId: false,
+          adminProposeStatus: 403,
+          adminProposeHasExecutionId: false,
           pendingExplicitStatus: 403,
           hasExplicitProposals: false,
           pendingNullStatus: 200,
