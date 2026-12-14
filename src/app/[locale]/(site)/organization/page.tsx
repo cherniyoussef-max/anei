@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Users, BookOpen } from "lucide-react";
+import { Users, BookOpen, ArrowUpRight } from "lucide-react";
 import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
 import { getUserOrganizationMemberships, getOrganizationMembers } from "@/server/queries/organizations";
@@ -47,7 +48,20 @@ export default async function OrganizationPortalPage({ params }: { params: Promi
           <PersonaPanel
             key={membership.id}
             title={organization.name}
-            action={<span className="text-xs font-semibold text-[#64748B]">{ar ? "دوري" : "Mon rôle"} · {membership.role}</span>}
+            action={
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-[#F8FAFC] border border-[#E2E8F0] px-2.5 py-1 text-xs font-semibold text-[#475569]">
+                  {ar ? "دوري" : "Mon rôle"} · {membership.role}
+                </span>
+                <Link
+                  href={`/${locale}/organization/${organization.id}`}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0056D2] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#00419E]"
+                >
+                  <span>{ar ? "فتح المساحة" : "Ouvrir l'espace"}</span>
+                  <ArrowUpRight size={14} aria-hidden="true" />
+                </Link>
+              </div>
+            }
           >
             <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
               {canSeeRoster && <PersonaMetricCard icon={Users} tone="navy" label={ar ? "الأعضاء" : "Membres"} value={members.length} />}

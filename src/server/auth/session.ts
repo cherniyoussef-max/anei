@@ -1,12 +1,15 @@
 import "server-only";
 import { cache } from "react";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { z } from "zod";
 import { auth } from "@/server/auth";
 import type { Locale } from "@/types";
 import { hasAdminPermission, type AdminPermission } from "@/modules/admin/domain/permissions";
-import { personaPortalPath, type Persona } from "@/modules/personas/domain/permissions";
+import { requirePersonaCheck, type Persona } from "@/modules/personas/domain/permissions";
+import type { OrganizationRole } from "@/modules/relationships/domain/permissions";
 import { getUserPersonas } from "@/server/queries/personas";
+import { getOrganizationById, requireOrgMembership as checkOrgMembership } from "@/server/queries/organizations";
 import { getSessionAssurance } from "@/server/auth/assurance";
 import { getImpersonationSession, getImpersonatedTargetUser } from "@/server/auth/impersonation";
 
@@ -189,26 +192,61 @@ export async function requireAdminPermission(locale: Locale, permission: AdminPe
   return current;
 }
 
+const orgIdParamSchema = z.string().trim().min(1).max(128);
+
 /**
  * Server-side portal gate: verifies the authenticated user genuinely holds
  * the given persona with ACTIVE status, straight from the DB (never trusts
- * client state, nav visibility, or URL naming). Missing persona → user's primary portal or dashboard;
- * present but not yet ACTIVE (PENDING_REVIEW/SUSPENDED/REJECTED) →
+ * client state, nav visibility, or URL naming). Missing persona -> user's primary portal or dashboard;
+ * present but not yet ACTIVE (PENDING_REVIEW/SUSPENDED/REJECTED) ->
  * pending-review page, never the portal itself.
  */
 export async function requireActivePersona(locale: Locale, persona: Persona) {
-  const portalPath = `/${locale}${personaPortalPath[persona]}`;
+  const portalPath = `/${locale}${
+    persona === "STUDENT"
+      ? "/dashboard"
+      : persona === "TEACHER"
+        ? "/teacher"
+        : persona === "AVS"
+          ? "/avs/espace"
+          : persona === "PARENT"
+            ? "/parent"
+            : persona === "SPECIALIST"
+              ? "/specialist"
+              : "/organization"
+  }`;
   const current = await requireUser(locale, portalPath);
   if (["ADMIN", "SUPER_ADMIN"].includes(String(current.user.role))) redirect(`/${locale}/admin`);
   const memberships = await getUserPersonas(current.user.id);
-  const membership = memberships.find((row) => row.persona === persona);
-  if (!membership) {
-    const primary = memberships.find((row) => row.isPrimary);
-    if (primary && primary.persona !== "STUDENT" && primary.status === "ACTIVE") {
-      redirect(`/${locale}${personaPortalPath[primary.persona as Persona]}`);
-    }
-    redirect(`/${locale}/dashboard`);
-  }
-  if (membership.status !== "ACTIVE") redirect(`/${locale}/pending-review`);
+  const verdict = requirePersonaCheck(memberships, persona);
+  if (!verdict.allowed) redirect(`/${locale}${verdict.redirectPath}`);
   return current;
+}
+
+export const requirePersona = requireActivePersona;
+
+/**
+ * Server-side organization portal gate: enforces authenticated assured session,
+ * ACTIVE membership of at least `minRole` within an ACTIVE organization.
+ * Returns `notFound()` on non-member, revoked membership, or suspended/missing org
+ * so private organization IDs cannot be enumerated across tenants.
+ */
+export async function requireOrgMembership(
+  locale: Locale,
+  organizationId: string,
+  minRole: OrganizationRole = "VIEWER",
+) {
+  const parsed = orgIdParamSchema.safeParse(organizationId);
+  if (!parsed.success) notFound();
+  const orgId = parsed.data;
+  const current = await requireUser(locale, `/${locale}/organization/${encodeURIComponent(orgId)}`);
+  if (["ADMIN", "SUPER_ADMIN"].includes(String(current.user.role))) redirect(`/${locale}/admin`);
+  const [membership, org] = await Promise.all([
+    checkOrgMembership(current.user.id, orgId, minRole),
+    getOrganizationById(orgId),
+  ]);
+  if (!membership || !org || org.status !== "ACTIVE") {
+    notFound();
+  }
+  return { session: current, membership, organization: org };
 }

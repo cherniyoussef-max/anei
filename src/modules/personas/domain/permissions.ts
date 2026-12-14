@@ -76,3 +76,67 @@ export const personaPortalPath: Record<Persona, string> = {
   SPECIALIST: "/specialist",
   ORGANIZATION: "/organization",
 };
+
+export type PersonaCheckResult =
+  | { allowed: true }
+  | {
+      allowed: false;
+      reason: "missing_persona" | "pending_review" | "suspended" | "rejected";
+      redirectPath: string;
+    };
+
+/**
+ * Pure server-side persona membership evaluator used by `requirePersona` /
+ * `requireActivePersona` and unit contracts. Never trusts client profileType or URL.
+ */
+export function requirePersonaCheck(
+  memberships: ReadonlyArray<{ persona: string; status: string; isPrimary?: boolean }>,
+  requiredPersona: Persona,
+): PersonaCheckResult {
+  const membership = memberships.find((row) => row.persona === requiredPersona);
+  if (!membership) {
+    const primary = memberships.find((row) => row.isPrimary);
+    if (primary && primary.persona !== "STUDENT" && primary.status === "ACTIVE") {
+      return {
+        allowed: false,
+        reason: "missing_persona",
+        redirectPath: personaPortalPath[primary.persona as Persona],
+      };
+    }
+    return { allowed: false, reason: "missing_persona", redirectPath: "/dashboard" };
+  }
+  if (membership.status === "ACTIVE") {
+    return { allowed: true };
+  }
+  const reason =
+    membership.status === "SUSPENDED"
+      ? "suspended"
+      : membership.status === "REJECTED"
+        ? "rejected"
+        : "pending_review";
+  return { allowed: false, reason, redirectPath: "/pending-review" };
+}
+
+const orgRoleRank: Record<"VIEWER" | "STAFF" | "MANAGER" | "OWNER", number> = {
+  VIEWER: 0,
+  STAFF: 1,
+  MANAGER: 2,
+  OWNER: 3,
+};
+
+/**
+ * Pure organization membership evaluator: requires both an ACTIVE organization
+ * and an ACTIVE membership meeting or exceeding `minRole`.
+ */
+export function requireOrgMembershipCheck(
+  membership: { role: string; status: string } | null | undefined,
+  org: { status: string } | null | undefined,
+  minRole: "VIEWER" | "STAFF" | "MANAGER" | "OWNER" = "VIEWER",
+): boolean {
+  if (!org || org.status !== "ACTIVE") return false;
+  if (!membership || membership.status !== "ACTIVE") return false;
+  const rank = orgRoleRank[membership.role as keyof typeof orgRoleRank];
+  if (rank === undefined) return false;
+  return rank >= orgRoleRank[minRole];
+}
+

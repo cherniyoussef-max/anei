@@ -559,9 +559,12 @@ body{background:var(--bg);color:var(--ink)}
 .professional-profile-page :is(.connected-account,.session-item){border-color:var(--border-subtle);background:#fff}
 .persona-experience{min-height:100dvh;background:#F8FAFC}
 @media(max-width:900px){.professional-identity{grid-template-columns:auto 1fr}.professional-identity dl{grid-column:1/-1;border-inline-start:0;border-block-start:1px solid rgba(255,255,255,.2);padding-block-start:16px}}
-.persona-mobile-signout{padding:8px 16px 0;border-top:1px solid #E2E8F0;background:#FFFFFF}
-.persona-mobile-signout .student-signout{justify-content:center;color:#0F172A}
-.persona-mobile-signout .student-signout:hover:not(:disabled){background:rgb(244 63 94/8%);color:#e11d48}
+.persona-experience .student-signout{color:#334155;justify-content:flex-start}
+.persona-experience .student-signout span{display:inline}
+.persona-experience .student-signout:hover:not(:disabled){background:#F1F5F9;color:#b91c1c}
+.persona-mobile-signout{padding:10px 16px;border-top:1px solid #E2E8F0;background:#FFFFFF}
+.persona-mobile-signout .student-signout{justify-content:center;color:#0F172A;min-height:44px;width:100%}
+.persona-mobile-signout .student-signout:hover:not(:disabled){background:rgb(244 63 94/8%);color:#be123c}
 @media(max-width:640px){.professional-profile-header{align-items:stretch;flex-direction:column}.professional-profile-status{align-self:flex-start}.professional-identity{grid-template-columns:auto minmax(0,1fr);padding:18px 16px}.professional-identity dl{grid-template-columns:1fr}.professional-identity dl>div{padding:9px 0;border-block-end:1px solid rgba(255,255,255,.15)}.professional-identity dl>div:last-child{border-block-end:0}.professional-details,.professional-profile-page .learner-settings-section{padding:20px 16px}.professional-fact-list,.professional-profile-page .learner-security-grid{grid-template-columns:1fr}.professional-fact-list>div:nth-child(n){padding-inline:0;border-inline-end:0}.professional-profile-page .learner-security-grid>article.is-wide{grid-column:auto}.professional-profile-page .learner-data-export{align-items:stretch;flex-direction:column}.professional-profile-page .student-secondary-action{inline-size:100%}}
 
 /* Dedicated enterprise admin application - Coursera / high-executive enterprise standard */

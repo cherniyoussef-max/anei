@@ -26,7 +26,7 @@ export function PersonaMetricCard({
         <p className="mt-0.5 text-2xl font-bold tracking-tight text-[#0F172A]" dir="ltr">
           {value}
         </p>
-        {sub ? <p className="mt-0.5 truncate text-xs text-[#94A3B8]">{sub}</p> : null}
+        {sub ? <p className="mt-0.5 truncate text-xs text-[#64748B]">{sub}</p> : null}
       </div>
     </div>
   );
@@ -43,7 +43,7 @@ export function PersonaPanel({
 }) {
   return (
     <section className="rounded-xl border border-[#E2E8F0] bg-white p-5 sm:p-6 shadow-xs">
-      <div className="mb-4 flex items-center justify-between gap-3 border-b border-[#F1F5F9] pb-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#F1F5F9] pb-3">
         <h2 className="text-base font-bold text-[#0F172A]">{title}</h2>
         {action}
       </div>

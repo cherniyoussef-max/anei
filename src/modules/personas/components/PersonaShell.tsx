@@ -4,6 +4,7 @@ import { Globe } from "lucide-react";
 import type { Locale } from "@/types";
 import { StudentSignOutButton } from "@/components/student/StudentSignOutButton";
 import { PersonaNavigation, type PersonaNavItem } from "@/modules/personas/components/PersonaNavigation";
+import { PersonaLocaleSwitch } from "@/modules/personas/components/PersonaLocaleSwitch";
 import { CareNotificationCenter } from "@/components/care/CareNotificationCenter";
 
 export function PersonaShell({ children, locale, roleLabel, user, items, profileHref, base }: {
@@ -52,8 +53,9 @@ export function PersonaShell({ children, locale, roleLabel, user, items, profile
               <small className="truncate text-[11px] font-medium text-[#64748B]">{roleLabel}</small>
             </span>
           </Link>
-          <Link href={`/${locale}`} className="mt-1 flex min-h-[36px] items-center gap-2 rounded-lg px-2 text-xs font-semibold text-[#64748B] transition-colors hover:bg-white hover:text-[#0056D2]">
-            <Globe size={15} strokeWidth={1.75} className="text-[#94A3B8]" />
+          <PersonaLocaleSwitch locale={locale} variant="sidebar" />
+          <Link href={`/${locale}`} className="mt-1 flex min-h-[40px] items-center gap-2 rounded-lg px-2 text-xs font-semibold text-[#475569] transition-colors hover:bg-white hover:text-[#0056D2]">
+            <Globe size={15} strokeWidth={1.75} aria-hidden="true" className="text-[#64748B]" />
             <span>{ar ? "موقع ANEI العام" : "Site public ANEI"}</span>
           </Link>
           <div className="mt-1">
@@ -63,15 +65,16 @@ export function PersonaShell({ children, locale, roleLabel, user, items, profile
       </aside>
 
       <div className="flex min-h-dvh min-w-0 flex-1 flex-col md:ms-64">
-        <header className="flex h-16 shrink-0 items-center justify-between border-b border-[#E2E8F0] bg-white px-4 md:hidden">
-          <Link className="flex items-center gap-2" href={items[0]?.href ?? `/${locale}`} aria-label={`ANEI, ${roleLabel}`}>
+        <header className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-[#E2E8F0] bg-white px-4 md:hidden">
+          <Link className="flex min-w-0 items-center gap-2" href={items[0]?.href ?? `/${locale}`} aria-label={`ANEI, ${roleLabel}`}>
             <AneiLogo locale={locale} variant="mark" height={30} />
-            <span className="flex flex-col leading-tight">
+            <span className="flex min-w-0 flex-col leading-tight">
               <strong className="font-bold tracking-wide text-[#0F172A]">ANEI</strong>
-              <small className="text-[11px] font-semibold text-[#0056D2]">{roleLabel}</small>
+              <small className="truncate text-[11px] font-semibold text-[#0056D2]">{roleLabel}</small>
             </span>
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
+            <PersonaLocaleSwitch locale={locale} variant="compact" />
             <CareNotificationCenter locale={locale} preferencesHref={profileHref} variant="light" />
           </div>
         </header>
