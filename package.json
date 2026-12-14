@@ -32,6 +32,7 @@
     "test:e2e": "playwright test",
     "test:e2e:full": "bash scripts/run-full-e2e.sh",
     "test:e2e:reporting-degraded": "bash scripts/run-admin-reporting-degraded-e2e.sh",
+    "test:e2e:ai-routes-enabled": "bash scripts/run-ai-enabled-routes-e2e.sh",
     "test:load": "k6 run tests/load/k6-smoke.js",
     "security:sbom": "npm sbom --sbom-format=cyclonedx > sbom.cdx.json",
     "test:e2e:setup": "playwright install chromium",
