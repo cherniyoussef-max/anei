@@ -12,7 +12,6 @@ import {
 } from "@/server/db/schema";
 import {
   ControlledToolRegistry,
-  getOrCreateProposalConversation,
   getToolDefinition,
   getToolRegistry,
 } from "@/server/tools/registry";
@@ -329,12 +328,11 @@ export async function handleAuthenticatedToolPropose(
   const resolvedOrgId = organizationId ?? null;
   try {
     const registry = new ControlledToolRegistry();
-    const convId = conversationId ?? (await getOrCreateProposalConversation(userSession.id, resolvedOrgId));
     const proposal = await registry.proposeTool(
       toolName,
       { userId: userSession.id, locale, requestId: crypto.randomUUID(), organizationId: resolvedOrgId },
       args,
-      convId,
+      conversationId,
     );
     return jsonResponse(proposal, 201);
   } catch (error) {
@@ -530,11 +528,6 @@ export async function handleAdminProposeApprovalPost(
 
   const { toolName, organizationId, arguments: args } = parsed.data;
   try {
-    const convId = await getOrCreateProposalConversation(
-      auth.user.id,
-      organizationId,
-      "ADMIN_APPROVAL_COMPOSER",
-    );
     const proposal = await new ControlledToolRegistry().proposeTool(
       toolName,
       {
@@ -544,7 +537,8 @@ export async function handleAdminProposeApprovalPost(
         organizationId,
       },
       args,
-      convId,
+      undefined,
+      "ADMIN_APPROVAL_COMPOSER",
     );
     return jsonResponse(proposal, 201);
   } catch (error) {

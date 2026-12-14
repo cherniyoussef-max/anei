@@ -34,7 +34,7 @@ import {
   type SafeProposalView,
 } from "./execution";
 import { db } from "@/server/db";
-import { aiConversation, organizationMembership, personaMembership, user } from "@/server/db/schema";
+import { aiConversation, organization, organizationMembership, personaMembership, user } from "@/server/db/schema";
 import { and, eq, isNull } from "drizzle-orm";
 
 const ALL_TOOLS: AnyToolDefinition[] = [
@@ -112,11 +112,13 @@ export async function buildToolContext(aiContext: AiToolContext): Promise<{
     const [membership] = await db
       .select({ role: organizationMembership.role })
       .from(organizationMembership)
+      .innerJoin(organization, eq(organizationMembership.organizationId, organization.id))
       .where(
         and(
           eq(organizationMembership.organizationId, organizationId),
           eq(organizationMembership.userId, aiContext.userId),
-          eq(organizationMembership.status, "ACTIVE")
+          eq(organizationMembership.status, "ACTIVE"),
+          eq(organization.status, "ACTIVE"),
         )
       )
       .limit(1);
@@ -233,7 +235,8 @@ export class ControlledToolRegistry implements ToolRegistry {
     toolName: string,
     aiContext: AiToolContext,
     input: unknown,
-    conversationId: string
+    conversationId?: string,
+    defaultConversationTitle = "SENSITIVE_APPROVAL",
   ) {
     const toolDef = getToolDefinition(toolName);
     if (!toolDef) {
@@ -247,10 +250,17 @@ export class ControlledToolRegistry implements ToolRegistry {
       throw new Error(`Authorization failed: ${authResult.reason}`);
     }
 
+    const resolvedConversationId =
+      conversationId ??
+      (await getOrCreateProposalConversation(
+        aiContext.userId,
+        toolContext.organizationId ?? null,
+        defaultConversationTitle,
+      ));
     const previewKeys = toolDef.inputSchema instanceof z.ZodObject
       ? Object.keys(toolDef.inputSchema.shape)
       : [];
-    return authorizeAndPropose(toolDef, toolContext, parsedInput, conversationId, previewKeys);
+    return authorizeAndPropose(toolDef, toolContext, parsedInput, resolvedConversationId, previewKeys);
   }
 
   async confirmAndExecuteTool(

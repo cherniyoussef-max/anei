@@ -304,16 +304,30 @@ test.describe("Real Next.js HTTP /api/ai/tools/* routes (enabled & disabled mode
           `SELECT id, status, ledger_status, rejected_at, expired_at FROM ai_tool_execution WHERE user_id = $1 ORDER BY id`,
           [adminA.userId],
         );
+        const convRes = await db.query(
+          `SELECT count(*)::int AS cnt FROM ai_conversation WHERE user_id = $1`,
+          [adminA.userId],
+        );
         const auditRes = await db.query(
           `SELECT count(*)::int AS cnt FROM audit_logs WHERE actor_user_id = $1`,
           [adminA.userId],
         );
-        return { rows: execRes.rows, auditCount: auditRes.rows[0].cnt };
+        return { rows: execRes.rows, convCount: convRes.rows[0].cnt, auditCount: auditRes.rows[0].cnt };
       });
 
       const assertAiRoutesDeniedWithoutMutation = async () => {
         const checks = await page.evaluate(
-          async ({ orgId, execId, hash }) => {
+          async ({ orgId, execId, hash, tId, cId }) => {
+            const rPropose = await fetch("/api/ai/tools/propose", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                toolName: "assign_teacher",
+                organizationId: orgId,
+                arguments: { teacherUserId: tId, courseId: cId },
+              }),
+            });
+            const proposeJson = (await rPropose.json()) as { executionId?: string };
             const rPendingExplicit = await fetch(`/api/ai/tools/pending?organizationId=${orgId}`);
             const explicitJson = await rPendingExplicit.json();
             const rPendingNull = await fetch("/api/ai/tools/pending");
@@ -339,6 +353,8 @@ test.describe("Real Next.js HTTP /api/ai/tools/* routes (enabled & disabled mode
               body: JSON.stringify({ executionId: execId, expectedInputHash: hash }),
             });
             return {
+              proposeStatus: rPropose.status,
+              proposeHasExecutionId: "executionId" in proposeJson,
               pendingExplicitStatus: rPendingExplicit.status,
               hasExplicitProposals: "proposals" in explicitJson,
               pendingNullStatus: rPendingNull.status,
@@ -349,10 +365,12 @@ test.describe("Real Next.js HTTP /api/ai/tools/* routes (enabled & disabled mode
               confirmOmittedOrgStatus: rConfirmOmittedOrg.status,
             };
           },
-          { orgId: orgAId, execId: execHold, hash: holdItem!.inputHash },
+          { orgId: orgAId, execId: execHold, hash: holdItem!.inputHash, tId: teacher.userId, cId: course3Id },
         );
 
         expect(checks).toEqual({
+          proposeStatus: 403,
+          proposeHasExecutionId: false,
           pendingExplicitStatus: 403,
           hasExplicitProposals: false,
           pendingNullStatus: 200,
@@ -368,11 +386,16 @@ test.describe("Real Next.js HTTP /api/ai/tools/* routes (enabled & disabled mode
             `SELECT id, status, ledger_status, rejected_at, expired_at FROM ai_tool_execution WHERE user_id = $1 ORDER BY id`,
             [adminA.userId],
           );
+          const convRes = await db.query(
+            `SELECT count(*)::int AS cnt FROM ai_conversation WHERE user_id = $1`,
+            [adminA.userId],
+          );
           const auditRes = await db.query(
             `SELECT count(*)::int AS cnt FROM audit_logs WHERE actor_user_id = $1`,
             [adminA.userId],
           );
           expect(execRes.rows).toEqual(baselineState.rows);
+          expect(convRes.rows[0].cnt).toBe(baselineState.convCount);
           expect(auditRes.rows[0].cnt).toBe(baselineState.auditCount);
         });
       };

@@ -14,6 +14,7 @@ META="$(node --input-type=module -e '
   config({ path: ".env.local", quiet: true });
   config({ path: ".env", quiet: true });
 
+  const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
   const rawBase =
     process.env.PHASE05_ADMIN_DATABASE_URL?.trim() ||
     process.env.TEST_DATABASE_URL?.trim() ||
@@ -21,17 +22,32 @@ META="$(node --input-type=module -e '
     (process.env.NODE_ENV === "production" ? "" : "postgresql://anei:anei@127.0.0.1:5432/postgres");
 
   if (!rawBase) {
-    throw new Error("A PostgreSQL base connection URL (PHASE05_ADMIN_DATABASE_URL, TEST_DATABASE_URL, or DATABASE_URL) is required.");
+    console.error("A loopback PostgreSQL base connection URL (TEST_DATABASE_URL or DATABASE_URL) is required.");
+    process.exit(1);
+  }
+
+  let parsedBase;
+  try {
+    parsedBase = new URL(rawBase);
+  } catch {
+    console.error("Invalid PostgreSQL base connection URL (details omitted to avoid printing credentials).");
+    process.exit(1);
+  }
+
+  const host = parsedBase.hostname.toLowerCase();
+  if (!LOOPBACK_HOSTS.has(host)) {
+    console.error(`Refusing AI-enabled E2E runner against non-loopback PostgreSQL host: ${host}`);
+    process.exit(1);
   }
 
   const ts = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
   const rand = crypto.randomBytes(4).toString("hex");
   const dbName = `anei_e2e_ai_${ts}_${rand}`;
 
-  const maintUrl = new URL(rawBase);
+  const maintUrl = new URL(parsedBase.toString());
   maintUrl.pathname = "/postgres";
 
-  const isoUrl = new URL(rawBase);
+  const isoUrl = new URL(parsedBase.toString());
   isoUrl.pathname = `/${dbName}`;
 
   const port = await new Promise((resolve, reject) => {
@@ -58,35 +74,46 @@ META="$(node --input-type=module -e '
 IFS=$'\t' read -r MAINT_DB_URL ISO_DB_URL DISPOSABLE_DB RUN_ID APP_PORT GENERATED_AUTH_SECRET GENERATED_CRON_SECRET <<<"$META"
 LOG_FILE="/tmp/anei-${DISPOSABLE_DB}.log"
 SERVER_PID=""
+CREATED_DB=0
 
 cleanup() {
   if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
     kill "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
-  MAINT_DB_URL="$MAINT_DB_URL" DISPOSABLE_DB="$DISPOSABLE_DB" node --input-type=module -e '
-    import pg from "pg";
-    const db = process.env.DISPOSABLE_DB;
-    if (!db || !/^anei_e2e_ai_[a-z0-9_]+$/.test(db)) process.exit(0);
-    const client = new pg.Client({ connectionString: process.env.MAINT_DB_URL });
-    await client.connect();
-    try {
-      await client.query(`DROP DATABASE IF EXISTS "${db}" WITH (FORCE)`);
-    } finally {
-      await client.end();
-    }
-  ' 2>/dev/null || true
+  if [ "$CREATED_DB" -eq 1 ]; then
+    MAINT_DB_URL="$MAINT_DB_URL" DISPOSABLE_DB="$DISPOSABLE_DB" node --input-type=module -e '
+      import pg from "pg";
+      const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+      const db = process.env.DISPOSABLE_DB;
+      if (!db || !/^anei_e2e_ai_[a-z0-9_]+$/.test(db)) process.exit(0);
+      const maintUrl = process.env.MAINT_DB_URL;
+      if (!maintUrl || !LOOPBACK_HOSTS.has(new URL(maintUrl).hostname.toLowerCase())) process.exit(0);
+      const client = new pg.Client({ connectionString: maintUrl });
+      await client.connect();
+      try {
+        await client.query(`DROP DATABASE IF EXISTS "${db}" WITH (FORCE)`);
+      } finally {
+        await client.end();
+      }
+    ' 2>/dev/null || true
+  fi
   rm -f "$LOG_FILE"
 }
 trap cleanup EXIT
 
 MAINT_DB_URL="$MAINT_DB_URL" DISPOSABLE_DB="$DISPOSABLE_DB" node --input-type=module -e '
   import pg from "pg";
+  const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
   const db = process.env.DISPOSABLE_DB;
   if (!db || !/^anei_e2e_ai_[a-z0-9_]+$/.test(db)) {
     throw new Error(`Invalid disposable DB name: ${db}`);
   }
-  const client = new pg.Client({ connectionString: process.env.MAINT_DB_URL });
+  const maintUrl = process.env.MAINT_DB_URL;
+  if (!maintUrl || !LOOPBACK_HOSTS.has(new URL(maintUrl).hostname.toLowerCase())) {
+    throw new Error("Refusing CREATE DATABASE against non-loopback PostgreSQL host.");
+  }
+  const client = new pg.Client({ connectionString: maintUrl });
   await client.connect();
   try {
     await client.query(`CREATE DATABASE "${db}"`);
@@ -94,6 +121,7 @@ MAINT_DB_URL="$MAINT_DB_URL" DISPOSABLE_DB="$DISPOSABLE_DB" node --input-type=mo
     await client.end();
   }
 '
+CREATED_DB=1
 
 env -u TEST_DATABASE_URL -u REDIS_URL DATABASE_URL="$ISO_DB_URL" npm run db:migrate >/dev/null
 env -u TEST_DATABASE_URL -u REDIS_URL DATABASE_URL="$ISO_DB_URL" npm run db:seed >/dev/null
