@@ -5,8 +5,10 @@
 - **Initial Phase 10 Implementation SHA:** `ba55a3061290325b912616984e083b07e733784d` (`feat(ai,security): complete Phase 10F sensitive human-approval workflow and Phase 10G FR/AR safety evals`)
 - **Phase 10F UI / Reconciliation SHA:** `c26578a2c07cd617f658eef9c9aaf49c0636bcfa` (`feat(ai,admin): add first-party Phase 10F approval UI, hash-bound confirmation, and post-commit audit reconciliation`)
 - **Follow-up Starting Report SHA:** `1c018f72bd98739c9aba2f4abafdb1f497655ab5` (`docs(reports): record Phase 10F UI, hash-bound confirmation, reconcile verification, and c26578a`)
-- **Final Tested Follow-up Implementation SHA:** `362c0b07617f532679a6cd0a0713406bf2a96188` (`fix(ai,admin): enforce shared org proposal auth across all read/mutation routes, remove unused end_teacher_assignment reason, and polish mobile RTL QA`)
-- **Final Report Commit:** Committed separately on `feat/r2-quiz-course-experience` immediately after `362c0b07617f532679a6cd0a0713406bf2a96188` (touching only this report).
+- **Final Application Implementation SHA (unchanged):** `362c0b07617f532679a6cd0a0713406bf2a96188` (`fix(ai,admin): enforce shared org proposal auth across all read/mutation routes, remove unused end_teacher_assignment reason, and polish mobile RTL QA`)
+- **Verification Follow-up Starting Report SHA:** `4f2098178c7f55849b56b59c7ebd0c956a62782a` (`docs(reports): record Phase 10F security follow-up 362c0b0 verification and results`)
+- **Enabled-Route E2E Verification Commit SHA:** `4ba6313426257944dd5a15675ec266e29b21e49a` (`test(e2e,ai): add isolated ENABLE_AI=true real-HTTP route verification for /api/ai/tools/*`)
+- **Final Report Commit:** Committed separately on `feat/r2-quiz-course-experience` immediately after `4ba6313426257944dd5a15675ec266e29b21e49a` (touching only this report).
 - **Boundary & Posture:** Stopped before Phase 11 for independent Codex review. Preserved `main` and `redesign-v4` untouched. No deployment was performed. `ENABLE_AI=false` and `ENABLE_MCP=false` remain off by default and enforced off in production ([`.env.example`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/.env.example), [`env.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/env.ts)).
 - **Live AI Provider Verification Status:** **NOT RUN** (no live OpenAI/Azure OpenAI API keys configured or exercised; 10G evals use deterministic, provider-independent test doubles and frozen untrusted fixtures).
 - **Production Load / Soak Verification Status:** **NOT RUN** (all functional, integration, and E2E verification ran against disposable isolated PostgreSQL, Redis, MinIO, Mailpit, and standalone Next.js instances).
@@ -53,13 +55,22 @@
   - [`approvals-fr-mobile-chromium.png`](file:///home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-10f-v2/approvals-fr-mobile-chromium.png)
   - [`approvals-ar-rtl-mobile-chromium.png`](file:///home/youssef/.gemini/antigravity/brain/e2f6faa8-c960-4d9f-96cc-9797d06c6d34/screenshots/phase-10f-v2/approvals-ar-rtl-mobile-chromium.png)
 
+### 2.5 Enabled-Route Real-HTTP E2E vs Disabled-Gate E2E vs Handler Integration (`4ba63134`)
+- **Real Next.js HTTP `/api/ai/tools/*` E2E (`ENABLE_AI=true`, isolated local runner only):** [`run-ai-enabled-routes-e2e.sh`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/scripts/run-ai-enabled-routes-e2e.sh) (`npm run test:e2e:ai-routes-enabled`) boots an isolated loopback standalone Next.js server (`ANEI_LOCAL_PRODUCTION=1`, `ENABLE_AI="true"`, `ENABLE_MCP="false"`, disposable `anei_e2e_ai_*` PostgreSQL DB, zero live LLM keys) and runs [`ai-tools-enabled-routes.spec.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/e2e/ai-tools-enabled-routes.spec.ts) against the real App Router HTTP routes:
+  - Active `OWNER` (`adminA`) creates and lists own orgA proposals (`GET /api/ai/tools/pending?organizationId=...`, excluding other orgA actors and orgB) and rejects own proposal (`POST /api/ai/tools/reject`).
+  - Cross-user (`otherAdminA`) `reject` and cross-org (`adminB`) `pending`/`reject`/`confirm` requests return `403` with zero proposal leak.
+  - Setting `organization_membership.status = 'REVOKED'` and separately `organization.status = 'SUSPENDED'` causes real HTTP `/api/ai/tools/pending`, `/api/ai/tools/reject`, and `/api/ai/tools/confirm` to return `403` with zero proposal data leaked and zero `ai_tool_execution` or `audit_logs` mutations (including no lazy `EXPIRED` transition even past TTL).
+  - Non-org `organizationId: null` proposals remain safely actor-scoped (`200` on list/reject for owner).
+- **Default/Production-Safe Disabled-Gate E2E (`ENABLE_AI=false`):** [`run-full-e2e.sh`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/scripts/run-full-e2e.sh), [`.env.example`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/.env.example), and [`env.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/env.ts) keep `ENABLE_AI=false`. Running [`ai-tools-enabled-routes.spec.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/e2e/ai-tools-enabled-routes.spec.ts) and [`admin-sensitive-approvals.spec.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/e2e/admin-sensitive-approvals.spec.ts) under `npm run test:e2e:full` verifies all `/api/ai/tools/*` routes fail closed with `403` when `ENABLE_AI=false`.
+- **Handler-Level PostgreSQL Integration (`10F.1`–`10F.9`):** [`ai-sensitive-approval.test.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/tests/integration/ai-sensitive-approval.test.ts) calls `handleAdmin*` and `handleAuthenticatedTool*` handler functions directly in Node against PostgreSQL to assert DB-trigger post-commit reconciliation, concurrent confirm idempotency, hash-tampering rejection, and parity across all admin and AI routes.
+
 ---
 
 ## 3. Git Diff Totals & Changed Files
 
 - **`ba55a3061290325b912616984e083b07e733784d`**: `23 files changed, 3218 insertions(+), 429 deletions(-)`
 - **`c26578a2c07cd617f658eef9c9aaf49c0636bcfa`**: `22 files changed, 3933 insertions(+), 165 deletions(-)`
-- **Follow-up `362c0b07617f532679a6cd0a0713406bf2a96188` (`git show --shortstat`):** `8 files changed, 681 insertions(+), 82 deletions(-)` — all Modified (`M`):
+- **Application Follow-up `362c0b07617f532679a6cd0a0713406bf2a96188` (`git show --shortstat`):** `8 files changed, 681 insertions(+), 82 deletions(-)` — all Modified (`M`):
   - `src/components/admin/AdminSensitiveApprovalsConsole.tsx`
   - `src/server/ai/evals/runner.ts`
   - `src/server/tools/definitions/sensitive-tools.ts`
@@ -68,22 +79,28 @@
   - `tests/e2e/admin-sensitive-approvals.spec.ts`
   - `tests/integration/ai-sensitive-approval.test.ts`
   - `tests/security/ai-sensitive-approval.test.ts`
+- **Verification-Only Follow-up `4ba6313426257944dd5a15675ec266e29b21e49a` (`git show --shortstat`):** `3 files changed, 640 insertions(+)` — `362c0b07` application code untouched:
+  - `M package.json` (adds `"test:e2e:ai-routes-enabled"` script only)
+  - `A scripts/run-ai-enabled-routes-e2e.sh` (isolated loopback `ENABLE_AI=true` test harness, zero default/production effect)
+  - `A tests/e2e/ai-tools-enabled-routes.spec.ts` (covers both `ANEI_E2E_ENABLE_AI=true` and default `ENABLE_AI=false`)
 
 ---
 
-## 4. Reproducible Verification Results (All Run Against Final `362c0b07` Code)
+## 4. Reproducible Verification Results
 
 | Check | Exact Command / Environment | Result & Exact Counts |
 | --- | --- | --- |
-| Diff hygiene | `git diff --check 1c018f72bd98739c9aba2f4abafdb1f497655ab5` | PASS (exit `0`, clean) |
+| Diff hygiene | `git diff --check 4f2098178c7f55849b56b59c7ebd0c956a62782a` | PASS (exit `0`, clean) |
 | Dependencies | `npm run deps:check` | PASS (`Dependency baseline is consistent.`) |
-| Combined check & build | `npm run check` (`typecheck`, `lint`, `test:unit`, `test:security`, `security:audit`, `build`) | PASS (`tsc --noEmit` exit `0`; `eslint` `0` errors; `test:unit`: `410` passed, `0` failed, `0` skipped; `test:security`: `83` passed, `0` failed, `0` skipped; `security:audit` PASS; `build` standalone PASS) |
+| Combined check & build | `npm run check` (`typecheck`, `lint`, `test:unit`, `test:security`, `security:audit`, `build`; `362c0b07` app code unchanged thereafter) | PASS (`tsc --noEmit` exit `0`; `eslint` `0` errors, `4` pre-existing warnings; `test:unit`: `410` passed, `0` failed, `0` skipped; `test:security`: `83` passed, `0` failed, `0` skipped; `security:audit`: `854` source files / `195` mutating routes PASS; `build` standalone PASS) |
+| Post-test-edit TypeScript & lint | `npm run typecheck && npm run lint` | PASS (`tsc --noEmit` exit `0`; `eslint` `0` errors, `4` pre-existing warnings) |
+| Enabled-route real-HTTP E2E (`ENABLE_AI=true`) | `ANEI_E2E_JSON_DIR=/tmp/anei-p10f-ai-en npm run test:e2e:ai-routes-enabled` | PASS (`1` passed, `0` failed, `0` skipped in `5.7s`; exercises real Next.js `/api/ai/tools/{propose,pending,reject,confirm}`) |
 | Deterministic 10G eval CLI | `./node_modules/.bin/tsx --conditions=react-server scripts/run-ai-evals.ts` | PASS (`16/16` passed, `0` failed across `6` categories and `fr`/`ar` locales; `liveModelQualityEvaluated: false`) |
-| Isolated migration & rollback drill (`0000` -> `0072`) | Isolated PG `anei_p10f_fu_*`: `npm run db:migrate`, `0072.down.sql` (`remaining_0072_cols = 0`), re-apply `0072.sql` | PASS (`0000`..`0072` applied, rolled back, and re-applied cleanly; temp DB dropped on exit) |
+| Isolated migration & rollback drill (`0000` -> `0072`) | Isolated PG `anei_p10f_int_*`: `npm run db:migrate`, `0072` rollback (`remaining_0072_cols_after_down=0`), re-apply (`reapplied_0072_cols=5`) | PASS (`0000`..`0072` applied, rolled back, and re-applied cleanly; temp DB dropped on exit) |
 | Focused AI/MCP/Automation integration | Isolated migrated PG: `ai-sensitive-approval.test.ts`, `ai-core.test.ts`, `tools-expansion.test.ts`, `structured-tool-calling.test.ts`, `mcp-http.test.ts`, `mcp-disabled.test.ts`, `automation.test.ts` | PASS (`75` passed, `0` failed, `0` skipped) |
-| Full integration suite | `TEST_DATABASE_URL=$ISO_URL DATABASE_URL=$ISO_URL npm run test:integration` | PASS (`377` passed, `0` failed, `0` skipped, `131192.99ms`) |
-| Full E2E (`chromium` & `mobile-chromium`) | `ANEI_E2E_JSON_DIR=/tmp/anei-p10f-e2e-v2 npm run test:e2e:full` | **`chromium` PASS** (`passed=105`, `failed=0`, `skipped=0`, `flaky=0`, `didNotRun=0`, `total=105`, `durationMs=196820`); **`mobile-chromium` PASS** (`passed=105`, `failed=0`, `skipped=0`, `flaky=0`, `didNotRun=0`, `total=105`, `durationMs=200882`) |
-| Degraded reporting E2E | `npm run test:e2e:reporting-degraded` | PASS (`1` passed, `0` failed, `0` skipped in `9.2s`) |
+| Full integration suite | `TEST_DATABASE_URL=$ISO_URL DATABASE_URL=$ISO_URL npm run test:integration` | PASS (`377` passed, `0` failed, `0` skipped, `131510.75ms`) |
+| Full default E2E (`ENABLE_AI=false`, `chromium` & `mobile-chromium`) | `ANEI_E2E_JSON_DIR=/tmp/anei-p10f-e2e-v3 npm run test:e2e:full` | Initial run: `chromium` `104/106` passed (2 parallel-worker 5s locator timeouts in `admin-connectivity-audit.spec.ts:76` and `admin-support-and-creation.spec.ts:28`, while `ai-tools-enabled-routes.spec.ts` disabled-mode and `admin-sensitive-approvals.spec.ts` passed) & `mobile-chromium` `106/106` passed. Clean rerun: **`chromium` PASS** (`passed=106`, `failed=0`, `skipped=0`, `flaky=0`, `didNotRun=0`, `total=106`, `durationMs=198209`) & **`mobile-chromium` PASS** (`passed=106`, `failed=0`, `skipped=0`, `flaky=0`, `didNotRun=0`, `total=106`, `durationMs=200219`) |
+| Degraded reporting E2E | `npm run test:e2e:reporting-degraded` | PASS (`1` passed, `0` failed, `0` skipped in `9.5s`) |
 | Live LLM / OpenAI / Azure provider tests | — | **NOT RUN** (no authorized live vendor API keys configured or used) |
 | Production load / soak testing | — | **NOT RUN** (disposable local services only) |
 
@@ -91,5 +108,5 @@
 
 ## 5. Remaining Limits
 
-- **Live Model / Provider Verification (`NOT RUN`):** `ENABLE_AI` and `ENABLE_MCP` remain disabled by default and blocked in production ([`env.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/env.ts)); deterministic test doubles do not benchmark live LLM vendor quality or latency.
-- **Production Concurrency Load (`NOT RUN`):** Revocation, organization deactivation, concurrent confirm, and trigger-based post-commit reconciliation tests validate correctness on isolated disposable local PostgreSQL, not under multi-instance production load.
+- **Live Model / Provider Verification (`NOT RUN`):** `ENABLE_AI` and `ENABLE_MCP` remain disabled by default and blocked in production ([`env.ts`](file:///home/youssef/.gemini/antigravity/worktrees/anei-platform-production-v3.3.0/baseline_and_release_readiness/src/server/env.ts)); `npm run test:e2e:ai-routes-enabled` verifies the real Next.js `/api/ai/tools/*` HTTP routes in an isolated `ANEI_LOCAL_PRODUCTION=1` smoke runtime without calling external LLM vendors.
+- **Production Concurrency Load (`NOT RUN`):** Revocation, organization suspension, concurrent confirm, and trigger-based post-commit reconciliation tests validate correctness on isolated disposable local PostgreSQL, not under multi-instance production load.
