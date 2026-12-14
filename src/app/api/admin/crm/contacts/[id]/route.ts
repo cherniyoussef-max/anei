@@ -15,6 +15,8 @@ const updateSchema = z
     lastName: z.string().trim().min(1).max(120).optional(),
     email: z.string().trim().email().max(180).nullable().optional(),
     phone: z.string().trim().min(3).max(40).nullable().optional(),
+    whatsappOptIn: z.boolean().optional(),
+    whatsappSuppressed: z.boolean().optional(),
   })
   .strict();
 

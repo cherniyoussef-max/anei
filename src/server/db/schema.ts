@@ -2056,6 +2056,10 @@ export const crmContact = pgTable(
     status: text("status").notNull().default("ACTIVE"),
     currentStageId: text("current_stage_id"),
     assignedToUserId: text("assigned_to_user_id").references(() => user.id, { onDelete: "set null" }),
+    whatsappOptIn: boolean("whatsapp_opt_in").notNull().default(false),
+    whatsappOptInAt: timestamp("whatsapp_opt_in_at", { withTimezone: true }),
+    whatsappOptOutAt: timestamp("whatsapp_opt_out_at", { withTimezone: true }),
+    whatsappSuppressed: boolean("whatsapp_suppressed").notNull().default(false),
     createdByUserId: text("created_by_user_id")
       .notNull()
       .references(() => user.id, { onDelete: "restrict" }),
@@ -2082,6 +2086,11 @@ export const crmContact = pgTable(
       .on(table.organizationId, table.linkedUserId)
       .where(sql`${table.linkedUserId} is not null`),
     index("crm_contact_created_idx").on(table.organizationId, table.createdAt),
+    index("crm_contact_org_wa_eligible_idx")
+      .on(table.organizationId, table.status, table.whatsappOptIn, table.whatsappSuppressed)
+      .where(
+        sql`${table.status} = 'ACTIVE' and ${table.whatsappOptIn} = true and ${table.whatsappSuppressed} = false and ${table.whatsappOptOutAt} is null`,
+      ),
     check("crm_contact_status_check", sql`${table.status} in ('ACTIVE','ARCHIVED')`),
   ],
 );
@@ -2097,6 +2106,7 @@ export const crmTag = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
   },
   (table) => [
+    uniqueIndex("crm_tag_id_org_unique").on(table.id, table.organizationId),
     uniqueIndex("crm_tag_org_name_unique").on(table.organizationId, table.name),
     index("crm_tag_org_idx").on(table.organizationId),
   ],
@@ -2396,6 +2406,7 @@ export const whatsappTemplate = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
   },
   (table) => [
+    uniqueIndex("whatsapp_template_id_org_unique").on(table.id, table.organizationId),
     uniqueIndex("whatsapp_template_org_name_language_unique").on(table.organizationId, table.name, table.language),
     index("whatsapp_template_org_idx").on(table.organizationId),
     check(
@@ -2750,7 +2761,7 @@ export const outboxEvent = pgTable(
     index("outbox_event_processing_idx").on(table.status, table.lockedAt),
     index("outbox_event_org_created_idx").on(table.organizationId, table.createdAt),
     check("outbox_event_status_check", sql`${table.status} in ('PENDING','PROCESSING','SUCCEEDED','FAILED')`),
-    check("outbox_event_event_type_check", sql`${table.eventType} in ('WHATSAPP_TEMPLATE_SEND','AUTOMATION_TRIGGER','WHATSAPP_AI_REPLY','BROADCAST_EMAIL_SEND','CONTACT_EMAIL_SEND')`),
+    check("outbox_event_event_type_check", sql`${table.eventType} in ('WHATSAPP_TEMPLATE_SEND','AUTOMATION_TRIGGER','WHATSAPP_AI_REPLY','BROADCAST_EMAIL_SEND','CONTACT_EMAIL_SEND','CRM_AUTOMATION_EXECUTE')`),
     check("outbox_event_attempts_nonnegative", sql`${table.attempts} >= 0`),
     check("outbox_event_max_attempts_positive", sql`${table.maxAttempts} > 0`),
     check("outbox_event_payload_version_positive", sql`${table.payloadVersion} > 0`),
@@ -3840,4 +3851,200 @@ export const appStorageChunks = pgTable(
 export type AppStorageFileRow = typeof appStorageFiles.$inferSelect;
 export type AppStorageChunkRow = typeof appStorageChunks.$inferSelect;
 
+// -----------------------------------------------------------------------------
+// Phase 12: Advanced CRM — organization-scoped automation rules & runs, and
+// organization-scoped WhatsApp broadcasts & recipients.
+// -----------------------------------------------------------------------------
 
+export const crmAutomationRule = pgTable(
+  "crm_automation_rule",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    triggerEventType: text("trigger_event_type").notNull(),
+    conditionStageId: text("condition_stage_id"),
+    conditionTagId: text("condition_tag_id"),
+    actionType: text("action_type").notNull(),
+    templateId: text("template_id"),
+    templateLanguage: text("template_language"),
+    parameterMode: text("parameter_mode").notNull().default("NONE"),
+    targetTagId: text("target_tag_id"),
+    status: text("status").notNull().default("DRAFT"),
+    createdByUserId: text("created_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    pausedAt: timestamp("paused_at", { withTimezone: true }),
+    lastTriggeredAt: timestamp("last_triggered_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    foreignKey({
+      name: "crm_automation_rule_stage_org_fk",
+      columns: [table.conditionStageId, table.organizationId],
+      foreignColumns: [crmPipelineStage.id, crmPipelineStage.organizationId],
+    }),
+    foreignKey({
+      name: "crm_automation_rule_cond_tag_org_fk",
+      columns: [table.conditionTagId, table.organizationId],
+      foreignColumns: [crmTag.id, crmTag.organizationId],
+    }),
+    foreignKey({
+      name: "crm_automation_rule_template_org_fk",
+      columns: [table.templateId, table.organizationId],
+      foreignColumns: [whatsappTemplate.id, whatsappTemplate.organizationId],
+    }),
+    foreignKey({
+      name: "crm_automation_rule_target_tag_org_fk",
+      columns: [table.targetTagId, table.organizationId],
+      foreignColumns: [crmTag.id, crmTag.organizationId],
+    }),
+    uniqueIndex("crm_automation_rule_id_org_unique").on(table.id, table.organizationId),
+    index("crm_automation_rule_org_trigger_status_idx").on(table.organizationId, table.triggerEventType, table.status),
+    index("crm_automation_rule_org_created_idx").on(table.organizationId, table.createdAt),
+    check(
+      "crm_automation_rule_trigger_check",
+      sql`${table.triggerEventType} in ('CONTACT_CREATED','STAGE_CHANGED','TAG_ATTACHED','APPOINTMENT_CREATED','ASSESSMENT_COMPLETED','ADMISSION_ACCEPTED','ADMISSION_REJECTED')`,
+    ),
+    check("crm_automation_rule_action_check", sql`${table.actionType} in ('SEND_WHATSAPP_TEMPLATE','ATTACH_TAG')`),
+    check("crm_automation_rule_param_mode_check", sql`${table.parameterMode} in ('NONE','CONTACT_FIRST_NAME','CONTACT_FULL_NAME')`),
+    check("crm_automation_rule_status_check", sql`${table.status} in ('DRAFT','ACTIVE','PAUSED')`),
+  ],
+);
+
+export const crmAutomationRun = pgTable(
+  "crm_automation_run",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    ruleId: text("rule_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    triggerEventType: text("trigger_event_type").notNull(),
+    triggerEventKey: text("trigger_event_key").notNull(),
+    status: text("status").notNull().default("QUEUED"),
+    skipReason: text("skip_reason"),
+    whatsappMessageId: text("whatsapp_message_id").references(() => whatsappMessage.id, { onDelete: "set null" }),
+    lastErrorCode: text("last_error_code"),
+    lastErrorMessage: text("last_error_message"),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    foreignKey({
+      name: "crm_automation_run_rule_org_fk",
+      columns: [table.ruleId, table.organizationId],
+      foreignColumns: [crmAutomationRule.id, crmAutomationRule.organizationId],
+    }),
+    foreignKey({
+      name: "crm_automation_run_contact_org_fk",
+      columns: [table.contactId, table.organizationId],
+      foreignColumns: [crmContact.id, crmContact.organizationId],
+    }),
+    uniqueIndex("crm_automation_run_rule_event_unique").on(table.ruleId, table.triggerEventKey),
+    index("crm_automation_run_org_created_idx").on(table.organizationId, table.createdAt),
+    index("crm_automation_run_wa_msg_idx")
+      .on(table.whatsappMessageId)
+      .where(sql`${table.whatsappMessageId} is not null`),
+    check("crm_automation_run_status_check", sql`${table.status} in ('QUEUED','SUCCEEDED','SKIPPED','FAILED')`),
+  ],
+);
+
+export const crmBroadcast = pgTable(
+  "crm_broadcast",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    templateId: text("template_id").notNull(),
+    templateName: text("template_name").notNull(),
+    templateLanguage: text("template_language").notNull(),
+    parameterMode: text("parameter_mode").notNull().default("NONE"),
+    segmentFilter: jsonb("segment_filter").$type<{ stageId?: string; tagId?: string }>().notNull().default({}),
+    status: text("status").notNull().default("QUEUED"),
+    totalTargeted: integer("total_targeted").notNull().default(0),
+    skippedNoConsent: integer("skipped_no_consent").notNull().default(0),
+    skippedSuppressedOrOptOut: integer("skipped_suppressed_or_opt_out").notNull().default(0),
+    skippedInvalidPhone: integer("skipped_invalid_phone").notNull().default(0),
+    skippedDuplicatePhone: integer("skipped_duplicate_phone").notNull().default(0),
+    dailyWindowKey: text("daily_window_key").notNull(),
+    localRequestId: text("local_request_id"),
+    createdByUserId: text("created_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    queuedAt: timestamp("queued_at", { withTimezone: true }).notNull().$defaultFn(now),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    foreignKey({
+      name: "crm_broadcast_template_org_fk",
+      columns: [table.templateId, table.organizationId],
+      foreignColumns: [whatsappTemplate.id, whatsappTemplate.organizationId],
+    }),
+    uniqueIndex("crm_broadcast_id_org_unique").on(table.id, table.organizationId),
+    uniqueIndex("crm_broadcast_org_request_unique")
+      .on(table.organizationId, table.localRequestId)
+      .where(sql`${table.localRequestId} is not null`),
+    index("crm_broadcast_org_created_idx").on(table.organizationId, table.createdAt),
+    index("crm_broadcast_org_window_idx").on(table.organizationId, table.dailyWindowKey),
+    check("crm_broadcast_param_mode_check", sql`${table.parameterMode} in ('NONE','CONTACT_FIRST_NAME','CONTACT_FULL_NAME')`),
+    check(
+      "crm_broadcast_status_check",
+      sql`${table.status} in ('QUEUED','PROCESSING','COMPLETED','PARTIAL_FAILURE','CANCELLED')`,
+    ),
+    check(
+      "crm_broadcast_counts_nonnegative",
+      sql`${table.totalTargeted} >= 0 and ${table.skippedNoConsent} >= 0 and ${table.skippedSuppressedOrOptOut} >= 0 and ${table.skippedInvalidPhone} >= 0 and ${table.skippedDuplicatePhone} >= 0`,
+    ),
+  ],
+);
+
+export const crmBroadcastRecipient = pgTable(
+  "crm_broadcast_recipient",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    broadcastId: text("broadcast_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    normalizedPhone: text("normalized_phone").notNull(),
+    whatsappMessageId: text("whatsapp_message_id").references(() => whatsappMessage.id, { onDelete: "set null" }),
+    status: text("status").notNull().default("QUEUED"),
+    skipOrErrorCode: text("skip_or_error_code"),
+    skipOrErrorMessage: text("skip_or_error_message"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    foreignKey({
+      name: "crm_broadcast_recipient_broadcast_org_fk",
+      columns: [table.broadcastId, table.organizationId],
+      foreignColumns: [crmBroadcast.id, crmBroadcast.organizationId],
+    }),
+    foreignKey({
+      name: "crm_broadcast_recipient_contact_org_fk",
+      columns: [table.contactId, table.organizationId],
+      foreignColumns: [crmContact.id, crmContact.organizationId],
+    }),
+    uniqueIndex("crm_broadcast_recipient_broadcast_contact_unique").on(table.broadcastId, table.contactId),
+    uniqueIndex("crm_broadcast_recipient_broadcast_phone_unique").on(table.broadcastId, table.normalizedPhone),
+    index("crm_broadcast_recipient_wa_msg_idx")
+      .on(table.whatsappMessageId)
+      .where(sql`${table.whatsappMessageId} is not null`),
+    check(
+      "crm_broadcast_recipient_status_check",
+      sql`${table.status} in ('QUEUED','SENT','DELIVERED','READ','FAILED','SKIPPED')`,
+    ),
+  ],
+);
+
+export type CrmAutomationRuleRow = typeof crmAutomationRule.$inferSelect;
+export type CrmAutomationRunRow = typeof crmAutomationRun.$inferSelect;
+export type CrmBroadcastRow = typeof crmBroadcast.$inferSelect;
+export type CrmBroadcastRecipientRow = typeof crmBroadcastRecipient.$inferSelect;

@@ -1,0 +1,595 @@
+process.env.ENABLE_WHATSAPP = "true";
+process.env.WHATSAPP_ACCESS_TOKEN = "test-access-token";
+process.env.WHATSAPP_APP_SECRET = "test-app-secret";
+process.env.WHATSAPP_VERIFY_TOKEN = "test-verify-token";
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { Client } from "pg";
+import { drainOutboxForOrg } from "./helpers/outbox";
+
+const url =
+  process.env.TEST_DATABASE_URL ??
+  (process.env.NODE_ENV !== "production" ? "postgresql://anei:anei@127.0.0.1:5432/anei" : undefined);
+
+async function withClient(run: (client: Client) => Promise<void>) {
+  if (!url) return;
+  const client = new Client({ connectionString: url });
+  await client.connect();
+  try {
+    await run(client);
+  } finally {
+    await client.end();
+  }
+}
+
+async function seedUser(client: Client, role: "ADMIN" | "SUPER_ADMIN" | "USER" = "ADMIN") {
+  const userId = crypto.randomUUID();
+  await client.query(
+    `insert into "user" (id, name, email, email_verified, role, profile_type, created_at, updated_at)
+     values ($1, $2, $3, true, $4, 'learner', now(), now())`,
+    [userId, `P12 ${role}`, `p12-${userId}@example.test`, role],
+  );
+  return userId;
+}
+
+async function seedOrg(adminId: string, name = "Phase 12 Org") {
+  const { createOrganization } = await import("../../src/server/services/organizations");
+  return createOrganization(adminId, { name, slug: `p12-${crypto.randomUUID()}` }, adminId);
+}
+
+async function seedWhatsAppAndTemplates(client: Client, orgId: string) {
+  const accountId = crypto.randomUUID();
+  const phoneNumberId = `${Date.now()}${Math.floor(Math.random() * 100000)}`;
+  await client.query(
+    `insert into whatsapp_account (id, organization_id, provider, phone_number_id, business_account_id, display_phone_number, status, created_at, updated_at)
+     values ($1, $2, 'meta', $3, 'waba_test', '+216 20 000 000', 'ACTIVE', now(), now())`,
+    [accountId, orgId, phoneNumberId],
+  );
+
+  const approvedId = crypto.randomUUID();
+  const pendingId = crypto.randomUUID();
+  const rejectedId = crypto.randomUUID();
+
+  await client.query(
+    `insert into whatsapp_template (id, organization_id, name, language, category, status, parameter_count, last_synced_at, created_at, updated_at)
+     values
+       ($1, $4, 'welcome_approved', 'fr', 'UTILITY', 'APPROVED', 1, now(), now(), now()),
+       ($2, $4, 'welcome_pending', 'fr', 'MARKETING', 'PENDING', 1, now(), now(), now()),
+       ($3, $4, 'welcome_rejected', 'fr', 'MARKETING', 'REJECTED', 0, now(), now(), now())`,
+    [approvedId, pendingId, rejectedId, orgId],
+  );
+
+  return { accountId, phoneNumberId, approvedId, pendingId, rejectedId };
+}
+
+function providerSendOk(wamid: string) {
+  return new Response(JSON.stringify({ messages: [{ id: wamid }] }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+async function cleanupOrgsAndUsers(client: Client, orgIds: string[], userIds: string[]) {
+  if (orgIds.length) {
+    await client.query("delete from outbox_event where organization_id = any($1)", [orgIds]);
+    await client.query("delete from crm_broadcast where organization_id = any($1)", [orgIds]);
+    await client.query("delete from crm_automation_rule where organization_id = any($1)", [orgIds]);
+    await client.query("delete from whatsapp_webhook_event where organization_id = any($1)", [orgIds]);
+    await client.query("delete from whatsapp_message where organization_id = any($1)", [orgIds]);
+    await client.query("delete from whatsapp_template where organization_id = any($1)", [orgIds]);
+    await client.query("delete from whatsapp_account where organization_id = any($1)", [orgIds]);
+    await client.query("delete from admission where organization_id = any($1)", [orgIds]);
+    await client.query("delete from assessment where organization_id = any($1)", [orgIds]);
+    await client.query("delete from appointment where organization_id = any($1)", [orgIds]);
+    await client.query(
+      "delete from crm_contact_activity where contact_id in (select id from crm_contact where organization_id = any($1))",
+      [orgIds],
+    );
+    await client.query("delete from crm_contact where organization_id = any($1)", [orgIds]);
+    await client.query("delete from crm_pipeline_stage where organization_id = any($1)", [orgIds]);
+    await client.query("delete from crm_pipeline where organization_id = any($1)", [orgIds]);
+    await client.query("delete from crm_tag where organization_id = any($1)", [orgIds]);
+    await client.query("delete from organization where id = any($1)", [orgIds]);
+  }
+  if (userIds.length) {
+    await client.query("delete from audit_logs where actor_user_id = any($1)", [userIds]);
+    await client.query('delete from "user" where id = any($1)', [userIds]);
+  }
+}
+
+test(
+  "authorizeAdminCrmOrgAccess enforces live membership, active org, and STAFF+ role across tenants",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      process.env.TEST_DATABASE_URL = url;
+      const { authorizeAdminCrmOrgAccess } = await import("../../src/server/services/crm-advanced-auth");
+      const { db } = await import("../../src/server/db");
+      const { organization, organizationMembership } = await import("../../src/server/db/schema");
+      const { and, eq } = await import("drizzle-orm");
+
+      const ownerA = await seedUser(client, "ADMIN");
+      const viewerA = await seedUser(client, "ADMIN");
+      const plainUser = await seedUser(client, "USER");
+      const orgA = await seedOrg(ownerA, "Org A");
+      const orgB = await seedOrg(ownerA, "Org B");
+
+      // Add viewerA as VIEWER in Org A
+      await db.insert(organizationMembership).values({
+        organizationId: orgA.id,
+        userId: viewerA,
+        role: "VIEWER",
+        status: "ACTIVE",
+      });
+      // Remove ownerA's membership in Org B to verify cross-org isolation
+      await db
+        .delete(organizationMembership)
+        .where(and(eq(organizationMembership.organizationId, orgB.id), eq(organizationMembership.userId, ownerA)));
+
+      try {
+        const okOwner = await authorizeAdminCrmOrgAccess({
+          userId: ownerA,
+          platformRole: "ADMIN",
+          organizationId: orgA.id,
+          platformPermission: "crm.manage",
+        });
+        assert.equal(okOwner.allowed, true);
+
+        const deniedCrossOrg = await authorizeAdminCrmOrgAccess({
+          userId: ownerA,
+          platformRole: "ADMIN",
+          organizationId: orgB.id,
+          platformPermission: "crm.read",
+        });
+        assert.deepEqual(deniedCrossOrg, {
+          allowed: false,
+          status: 403,
+          reason: "Active organization membership with sufficient role required",
+        });
+
+        const deniedViewer = await authorizeAdminCrmOrgAccess({
+          userId: viewerA,
+          platformRole: "ADMIN",
+          organizationId: orgA.id,
+          platformPermission: "crm.read",
+        });
+        assert.equal(deniedViewer.allowed, false);
+
+        const deniedPlatformUser = await authorizeAdminCrmOrgAccess({
+          userId: plainUser,
+          platformRole: "USER",
+          organizationId: orgA.id,
+          platformPermission: "crm.read",
+        });
+        assert.equal(deniedPlatformUser.allowed, false);
+
+        // Suspend Org A and revoke ownerA's membership sequentially
+        await db.update(organization).set({ status: "SUSPENDED" }).where(eq(organization.id, orgA.id));
+        const deniedSuspended = await authorizeAdminCrmOrgAccess({
+          userId: ownerA,
+          platformRole: "ADMIN",
+          organizationId: orgA.id,
+          platformPermission: "crm.read",
+        });
+        assert.equal(deniedSuspended.allowed, false);
+
+        await db.update(organization).set({ status: "ACTIVE" }).where(eq(organization.id, orgA.id));
+        await db
+          .update(organizationMembership)
+          .set({ status: "REVOKED" })
+          .where(and(eq(organizationMembership.organizationId, orgA.id), eq(organizationMembership.userId, ownerA)));
+        const deniedRevoked = await authorizeAdminCrmOrgAccess({
+          userId: ownerA,
+          platformRole: "ADMIN",
+          organizationId: orgA.id,
+          platformPermission: "crm.read",
+        });
+        assert.equal(deniedRevoked.allowed, false);
+      } finally {
+        await cleanupOrgsAndUsers(client, [orgA.id, orgB.id], [ownerA, viewerA, plainUser]);
+      }
+    });
+  },
+);
+
+test(
+  "CRM automations validate templates, enforce consent/loop guards, avoid duplicates, and never send after consent or template revocation",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      process.env.TEST_DATABASE_URL = url;
+      const { createCrmPipeline, createCrmPipelineStage, createCrmTag, createCrmContact, moveCrmContactStage, attachCrmContactTag, updateCrmContact } =
+        await import("../../src/server/services/crm");
+      const { createCrmAutomationRule, enqueueMatchingCrmAutomations } = await import(
+        "../../src/server/services/crm-automations"
+      );
+      const { db } = await import("../../src/server/db");
+      const { crmAutomationRun, whatsappTemplate } = await import("../../src/server/db/schema");
+      const { and, eq } = await import("drizzle-orm");
+
+      const adminId = await seedUser(client, "ADMIN");
+      const org = await seedOrg(adminId, "Auto Org");
+      const { approvedId, pendingId, rejectedId } = await seedWhatsAppAndTemplates(client, org.id);
+
+      let fetchCalls = 0;
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async () => {
+        fetchCalls += 1;
+        return providerSendOk(`wamid.auto.${fetchCalls}`);
+      }) as typeof fetch;
+
+      try {
+        const pRes = await createCrmPipeline(adminId, org.id, "Admissions");
+        assert.equal(pRes.kind, "ok");
+        const sRes = await createCrmPipelineStage(adminId, org.id, pRes.id, "Qualifié", 1);
+        assert.equal(sRes.kind, "ok");
+        const tagRes = await createCrmTag(adminId, org.id, "VIP");
+        assert.equal(tagRes.kind, "ok");
+
+        // Non-approved templates are rejected on rule creation
+        const badPending = await createCrmAutomationRule(adminId, "OWNER", org.id, {
+          name: "Pending rule",
+          triggerEventType: "STAGE_CHANGED",
+          actionType: "SEND_WHATSAPP_TEMPLATE",
+          templateId: pendingId,
+          templateLanguage: "fr",
+          parameterMode: "CONTACT_FIRST_NAME",
+          status: "ACTIVE",
+        });
+        assert.equal(badPending.kind, "invalid_template");
+
+        const badRejected = await createCrmAutomationRule(adminId, "OWNER", org.id, {
+          name: "Rejected rule",
+          triggerEventType: "STAGE_CHANGED",
+          actionType: "SEND_WHATSAPP_TEMPLATE",
+          templateId: rejectedId,
+          templateLanguage: "fr",
+          parameterMode: "NONE",
+          status: "ACTIVE",
+        });
+        assert.equal(badRejected.kind, "invalid_template");
+
+        // Active WhatsApp rule + Draft rule (must not fire) + Tag rule on TAG_ATTACHED (must not loop)
+        const activeRule = await createCrmAutomationRule(adminId, "OWNER", org.id, {
+          name: "Stage Welcome WA",
+          triggerEventType: "STAGE_CHANGED",
+          conditionStageId: sRes.id,
+          actionType: "SEND_WHATSAPP_TEMPLATE",
+          templateId: approvedId,
+          templateLanguage: "fr",
+          parameterMode: "CONTACT_FIRST_NAME",
+          status: "ACTIVE",
+        });
+        assert.equal(activeRule.kind, "ok");
+
+        const draftRule = await createCrmAutomationRule(adminId, "OWNER", org.id, {
+          name: "Draft should skip",
+          triggerEventType: "STAGE_CHANGED",
+          conditionStageId: sRes.id,
+          actionType: "SEND_WHATSAPP_TEMPLATE",
+          templateId: approvedId,
+          templateLanguage: "fr",
+          parameterMode: "CONTACT_FIRST_NAME",
+          status: "DRAFT",
+        });
+        assert.equal(draftRule.kind, "ok");
+
+        const loopTagRule = await createCrmAutomationRule(adminId, "OWNER", org.id, {
+          name: "Self Tag Rule",
+          triggerEventType: "TAG_ATTACHED",
+          actionType: "ATTACH_TAG",
+          targetTagId: tagRes.id,
+          status: "ACTIVE",
+        });
+        assert.equal(loopTagRule.kind, "ok");
+
+        // Contact with consent
+        const c1 = await createCrmContact(adminId, org.id, {
+          firstName: "Yasmine",
+          lastName: "Khelil",
+          phone: "+216 20 111 222",
+          whatsappOptIn: true,
+        });
+        assert.equal(c1.kind, "ok");
+
+        const moved = await moveCrmContactStage(adminId, org.id, c1.id, sRes.id);
+        assert.equal(moved.kind, "ok");
+
+        // Ensure no synchronous fetch call happened during request/mutation handler!
+        assert.equal(fetchCalls, 0);
+
+        await drainOutboxForOrg(org.id);
+        assert.equal(fetchCalls, 1, "Active rule must trigger exactly one outbound Meta call after outbox drain");
+
+        // Duplicate delivery of the exact same trigger key must be idempotent
+        await db.transaction(async (tx) => {
+          await enqueueMatchingCrmAutomations(tx, {
+            organizationId: org.id,
+            triggerEventType: "STAGE_CHANGED",
+            contactId: c1.id,
+            stageId: sRes.id,
+            sourceEventKey: "STAGE_CHANGED:dup-key-test",
+          });
+          await enqueueMatchingCrmAutomations(tx, {
+            organizationId: org.id,
+            triggerEventType: "STAGE_CHANGED",
+            contactId: c1.id,
+            stageId: sRes.id,
+            sourceEventKey: "STAGE_CHANGED:dup-key-test",
+          });
+        });
+        await drainOutboxForOrg(org.id);
+        assert.equal(fetchCalls, 2, "Identical sourceEventKey delivered twice must send once");
+
+        // Tag attach triggers loopTagRule -> inserts tag directly without re-enqueuing TAG_ATTACHED again
+        await attachCrmContactTag(adminId, org.id, c1.id, tagRes.id);
+        await drainOutboxForOrg(org.id);
+        const tagRuns = await db
+          .select()
+          .from(crmAutomationRun)
+          .where(and(eq(crmAutomationRun.organizationId, org.id), eq(crmAutomationRun.ruleId, loopTagRule.id)));
+        assert.equal(tagRuns.length, 1);
+
+        // Consent revoked AFTER enqueue (before worker dispatch) -> aborts Meta call cleanly
+        const c2 = await createCrmContact(adminId, org.id, {
+          firstName: "Nour",
+          lastName: "Mansouri",
+          phone: "+216 22 333 444",
+          whatsappOptIn: true,
+        });
+        assert.equal(c2.kind, "ok");
+        await moveCrmContactStage(adminId, org.id, c2.id, sRes.id);
+        await updateCrmContact(adminId, org.id, c2.id, { whatsappOptIn: false });
+        const beforeConsentRevokeFetch = fetchCalls;
+        await drainOutboxForOrg(org.id);
+        assert.equal(fetchCalls, beforeConsentRevokeFetch, "Revoked consent before dispatch must not invoke Meta");
+
+        // Template revoked (APPROVED -> PAUSED) AFTER enqueue -> aborts Meta call cleanly
+        const c3 = await createCrmContact(adminId, org.id, {
+          firstName: "Sami",
+          lastName: "Trabelsi",
+          phone: "+216 29 555 666",
+          whatsappOptIn: true,
+        });
+        assert.equal(c3.kind, "ok");
+        await moveCrmContactStage(adminId, org.id, c3.id, sRes.id);
+        await db.update(whatsappTemplate).set({ status: "PAUSED" }).where(eq(whatsappTemplate.id, approvedId));
+        const beforeTemplatePauseFetch = fetchCalls;
+        await drainOutboxForOrg(org.id);
+        assert.equal(fetchCalls, beforeTemplatePauseFetch, "Paused template at dispatch time must not invoke Meta");
+      } finally {
+        globalThis.fetch = originalFetch;
+        await cleanupOrgsAndUsers(client, [org.id], [adminId]);
+      }
+    });
+  },
+);
+
+test(
+  "WhatsApp broadcasts enforce segment exclusions, approved templates, dispatch-time rechecks, webhooks, concurrency-safe daily quota & TZ rollover, and PG reporting",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      process.env.TEST_DATABASE_URL = url;
+      const { createCrmPipeline, createCrmPipelineStage, createCrmContact, archiveCrmContact, updateCrmContact, moveCrmContactStage } =
+        await import("../../src/server/services/crm");
+      const { createAppointment } = await import("../../src/server/services/appointments");
+      const { previewCrmBroadcast, createAndQueueCrmBroadcast } = await import(
+        "../../src/server/services/crm-broadcasts"
+      );
+      const { ingestWebhookEvents } = await import("../../src/server/services/whatsapp-webhook");
+      const { getCrmPipelineReport, getCrmBroadcastDetail } = await import(
+        "../../src/server/queries/crm-advanced"
+      );
+      const { db } = await import("../../src/server/db");
+      const { whatsappTemplate } = await import("../../src/server/db/schema");
+      const { eq } = await import("drizzle-orm");
+
+      const adminId = await seedUser(client, "ADMIN");
+      const orgA = await seedOrg(adminId, "Broadcast Org A");
+      const orgB = await seedOrg(adminId, "Isolated Org B");
+      const { approvedId, pendingId, phoneNumberId } = await seedWhatsAppAndTemplates(client, orgA.id);
+
+      let fetchCalls = 0;
+      let nextWamid = 1;
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async () => {
+        fetchCalls += 1;
+        return providerSendOk(`wamid.bc.${nextWamid++}`);
+      }) as typeof fetch;
+
+      try {
+        const pA = await createCrmPipeline(adminId, orgA.id, "Parcours A");
+        assert.equal(pA.kind, "ok");
+        const sA = await createCrmPipelineStage(adminId, orgA.id, pA.id, "Découverte", 1);
+        assert.equal(sA.kind, "ok");
+
+        // Contacts in Org A:
+        // 1 & 2 eligible, 3 no consent, 4 suppressed, 5 invalid phone, 6 duplicate phone of 1, 7 archived
+        const e1 = await createCrmContact(adminId, orgA.id, { firstName: "Ali", lastName: "One", phone: "+216 21 000 001", whatsappOptIn: true });
+        const e2 = await createCrmContact(adminId, orgA.id, { firstName: "Beya", lastName: "Two", phone: "+216 21 000 002", whatsappOptIn: true });
+        const noConsent = await createCrmContact(adminId, orgA.id, { firstName: "C", lastName: "No", phone: "+216 21 000 003", whatsappOptIn: false });
+        const suppressed = await createCrmContact(adminId, orgA.id, { firstName: "D", lastName: "Sup", phone: "+216 21 000 004", whatsappOptIn: true, whatsappSuppressed: true });
+        const badPhone = await createCrmContact(adminId, orgA.id, { firstName: "E", lastName: "Bad", phone: "123", whatsappOptIn: true });
+        const dupPhone = await createCrmContact(adminId, orgA.id, { firstName: "F", lastName: "Dup", phone: "+216 21 000 001", whatsappOptIn: true });
+        const archived = await createCrmContact(adminId, orgA.id, { firstName: "G", lastName: "Arch", phone: "+216 21 000 007", whatsappOptIn: true });
+        assert.ok(e1.kind === "ok" && e2.kind === "ok" && archived.kind === "ok");
+        assert.ok(noConsent.kind === "ok" && suppressed.kind === "ok" && badPhone.kind === "ok" && dupPhone.kind === "ok");
+
+        await moveCrmContactStage(adminId, orgA.id, e1.id, sA.id);
+        await archiveCrmContact(adminId, orgA.id, archived.id);
+        const apptStart = new Date("2026-06-15T10:00:00.000Z");
+        const apptEnd = new Date("2026-06-15T10:45:00.000Z");
+        await createAppointment(adminId, "OWNER", orgA.id, {
+          contactId: e1.id,
+          assignedToUserId: adminId,
+          type: "ASSESSMENT",
+          startAt: apptStart,
+          endAt: apptEnd,
+        });
+
+        // Cross-org contact in Org B (same phone, must never leak into Org A)
+        const orgBContact = await createCrmContact(adminId, orgB.id, {
+          firstName: "Foreign",
+          lastName: "Contact",
+          phone: "+216 55 999 888",
+          whatsappOptIn: true,
+        });
+        assert.equal(orgBContact.kind, "ok");
+
+        // Reject pending template at preview & enqueue
+        const badPreview = await previewCrmBroadcast("OWNER", orgA.id, {
+          templateId: pendingId,
+          language: "fr",
+          parameterMode: "CONTACT_FIRST_NAME",
+          segmentFilter: {},
+        });
+        assert.equal(badPreview.kind, "invalid_template");
+
+        const badEnqueue = await createAndQueueCrmBroadcast(adminId, "OWNER", orgA.id, {
+          name: "Bad template campaign",
+          templateId: pendingId,
+          language: "fr",
+          parameterMode: "CONTACT_FIRST_NAME",
+          segmentFilter: {},
+        });
+        assert.equal(badEnqueue.kind, "invalid_template");
+
+        // Viewer denied
+        const viewerPreview = await previewCrmBroadcast("VIEWER", orgA.id, {
+          templateId: approvedId,
+          language: "fr",
+          parameterMode: "CONTACT_FIRST_NAME",
+          segmentFilter: {},
+        });
+        assert.equal(viewerPreview.kind, "forbidden");
+
+        // Preview validates segment breakdown accurately
+        const okPreview = await previewCrmBroadcast("STAFF", orgA.id, {
+          templateId: approvedId,
+          language: "fr",
+          parameterMode: "CONTACT_FIRST_NAME",
+          segmentFilter: {},
+        });
+        assert.equal(okPreview.kind, "ok");
+        assert.equal(okPreview.eligibleCount, 2);
+        assert.equal(okPreview.skippedNoConsent, 1);
+        assert.equal(okPreview.skippedSuppressedOrOptOut, 1);
+        assert.equal(okPreview.skippedInvalidPhone, 1);
+        assert.equal(okPreview.skippedDuplicatePhone, 1);
+
+        // Concurrency-safe daily limit: dailyLimit = 2 (each broadcast targets 2 contacts)
+        const day1Tunis = new Date("2026-06-01T22:30:00.000Z"); // 2026-06-01 23:30 Africa/Tunis
+        const [r1, r2] = await Promise.all([
+          createAndQueueCrmBroadcast(
+            adminId,
+            "OWNER",
+            orgA.id,
+            {
+              name: "Concurrent Campaign 1",
+              templateId: approvedId,
+              language: "fr",
+              parameterMode: "CONTACT_FIRST_NAME",
+              segmentFilter: {},
+            },
+            { now: day1Tunis, dailyLimit: 2, timeZone: "Africa/Tunis" },
+          ),
+          createAndQueueCrmBroadcast(
+            adminId,
+            "OWNER",
+            orgA.id,
+            {
+              name: "Concurrent Campaign 2",
+              templateId: approvedId,
+              language: "fr",
+              parameterMode: "CONTACT_FIRST_NAME",
+              segmentFilter: {},
+            },
+            { now: day1Tunis, dailyLimit: 2, timeZone: "Africa/Tunis" },
+          ),
+        ]);
+        const outcomes = [r1, r2];
+        const okBroadcasts = outcomes.filter((r) => r.kind === "ok");
+        const quotaBlocked = outcomes.filter((r) => r.kind === "daily_limit_exceeded");
+        assert.equal(okBroadcasts.length, 1, "Exactly one concurrent broadcast fits within dailyLimit=2");
+        assert.equal(quotaBlocked.length, 1, "Second concurrent broadcast must hit advisory-locked daily quota");
+        assert.equal(fetchCalls, 0, "Enqueue must never call Meta synchronously");
+
+        // Revoke e2's consent after enqueue, before outbox dispatch
+        await updateCrmContact(adminId, orgA.id, e2.id, { whatsappOptIn: false });
+        await drainOutboxForOrg(orgA.id);
+        assert.equal(fetchCalls, 1, "Only e1 should send; e2 consented-revoked after enqueue must be aborted");
+
+        const detailAfterSend = await getCrmBroadcastDetail(orgA.id, okBroadcasts[0].id);
+        assert.ok(detailAfterSend);
+        const sentRec = detailAfterSend.recipients.find((r) => r.contactId === e1.id);
+        const blockedRec = detailAfterSend.recipients.find((r) => r.contactId === e2.id);
+        assert.equal(sentRec?.status, "SENT");
+        assert.equal(blockedRec?.status, "SKIPPED");
+        assert.equal(blockedRec?.skipOrErrorCode, "CONSENT_REVOKED");
+
+        // Simulate Meta DELIVERED webhook for e1
+        await ingestWebhookEvents([
+          {
+            kind: "status_update",
+            messageId: "wamid.bc.1",
+            status: "DELIVERED",
+            timestamp: 1780000000,
+            providerErrorCode: null,
+            providerErrorMessage: null,
+          },
+        ]);
+        void phoneNumberId;
+        const detailAfterWebhook = await getCrmBroadcastDetail(orgA.id, okBroadcasts[0].id);
+        assert.equal(detailAfterWebhook?.recipients.find((r) => r.contactId === e1.id)?.status, "DELIVERED");
+        assert.equal(detailAfterWebhook?.broadcast.status, "PARTIAL_FAILURE");
+
+        // Next calendar day in Africa/Tunis (+61 mins -> 00:31 next day): quota resets!
+        await updateCrmContact(adminId, orgA.id, e2.id, { whatsappOptIn: true });
+        const day2Tunis = new Date("2026-06-01T23:31:00.000Z"); // 2026-06-02 00:31 Africa/Tunis
+        const nextDayBroadcast = await createAndQueueCrmBroadcast(
+          adminId,
+          "OWNER",
+          orgA.id,
+          {
+            name: "Day 2 Reset Campaign",
+            templateId: approvedId,
+            language: "fr",
+            parameterMode: "CONTACT_FIRST_NAME",
+            segmentFilter: {},
+          },
+          { now: day2Tunis, dailyLimit: 2, timeZone: "Africa/Tunis" },
+        );
+        assert.equal(nextDayBroadcast.kind, "ok");
+        assert.equal(nextDayBroadcast.dailyWindowKey, "2026-06-02");
+
+        // Template changed from APPROVED -> REJECTED before dispatch stops sends completely
+        await db.update(whatsappTemplate).set({ status: "REJECTED" }).where(eq(whatsappTemplate.id, approvedId));
+        const beforeTemplateBlocked = fetchCalls;
+        await drainOutboxForOrg(orgA.id);
+        assert.equal(fetchCalls, beforeTemplateBlocked, "Non-approved template at dispatch time must send 0 messages");
+
+        // PostgreSQL-aggregated reporting checks Org A isolation vs Org B
+        const [reportA, reportB] = await Promise.all([
+          getCrmPipelineReport(orgA.id, "30d"),
+          getCrmPipelineReport(orgB.id, "30d"),
+        ]);
+        assert.equal(reportA.contacts.activeTotal, 6);
+        assert.equal(reportA.contacts.archivedTotal, 1);
+        assert.equal(reportA.stageTransitionsInWindow, 1);
+        assert.equal(reportA.appointmentsInWindow.scheduled, 1);
+        assert.equal(reportA.messagingInWindow.outboundDelivered, 1);
+        assert.equal(reportA.messagingInWindow.broadcastsCreated, 2);
+
+        assert.equal(reportB.contacts.activeTotal, 1);
+        assert.equal(reportB.messagingInWindow.broadcastsCreated, 0);
+        assert.equal(reportB.appointmentsInWindow.scheduled, 0);
+      } finally {
+        globalThis.fetch = originalFetch;
+        await cleanupOrgsAndUsers(client, [orgA.id, orgB.id], [adminId]);
+      }
+    });
+  },
+);

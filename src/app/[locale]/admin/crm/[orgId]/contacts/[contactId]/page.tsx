@@ -73,6 +73,8 @@ export default async function AdminCrmContactDetailPage({ params }: { params: Pr
         members={activeMembers}
         tags={allTags.map((t) => ({ id: t.id, name: t.name }))}
         contactTags={contactTags}
+        whatsappOptIn={contact.whatsappOptIn}
+        whatsappSuppressed={contact.whatsappSuppressed}
         locale={locale}
       />
     </section>

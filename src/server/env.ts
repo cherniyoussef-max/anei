@@ -24,6 +24,20 @@ const schema = z.object({
   ENABLE_WHATSAPP_AI_REPLIES: boolString,
   WHATSAPP_WELCOME_TEMPLATE_NAME: z.string().default("anei_welcome"),
   WHATSAPP_AI_REPLY_MAX_PER_CONTACT_PER_DAY: z.coerce.number().int().min(1).max(200).default(20),
+  CRM_BROADCAST_DAILY_ORG_LIMIT: z.coerce.number().int().min(1).max(100_000).default(500),
+  CRM_BROADCAST_TIMEZONE: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((tz) => {
+      try {
+        new Intl.DateTimeFormat("en-CA", { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    }, "Invalid IANA timezone")
+    .default("Africa/Tunis"),
   ENABLE_ADMIN_MFA: boolString,
   ENABLE_MCP: boolString,
   N8N_WEBHOOK_BASE_URL: optionalTrimmed,

@@ -58,3 +58,104 @@ export function canManageCrmContacts(role: OrganizationRole): boolean {
 export function canManageCrmPipelines(role: OrganizationRole): boolean {
   return organizationRoleAtLeast(role, "MANAGER");
 }
+
+// --- Phase 12: Advanced CRM (Automations, Broadcasts, Reporting) ----------------------
+
+export const crmAutomationTriggerEventTypes = [
+  "CONTACT_CREATED",
+  "STAGE_CHANGED",
+  "TAG_ATTACHED",
+  "APPOINTMENT_CREATED",
+  "ASSESSMENT_COMPLETED",
+  "ADMISSION_ACCEPTED",
+  "ADMISSION_REJECTED",
+] as const;
+export type CrmAutomationTriggerEventType = (typeof crmAutomationTriggerEventTypes)[number];
+
+export const crmAutomationActionTypes = ["SEND_WHATSAPP_TEMPLATE", "ATTACH_TAG"] as const;
+export type CrmAutomationActionType = (typeof crmAutomationActionTypes)[number];
+
+export const crmAutomationRuleStatuses = ["DRAFT", "ACTIVE", "PAUSED"] as const;
+export type CrmAutomationRuleStatus = (typeof crmAutomationRuleStatuses)[number];
+
+export const crmAutomationRunStatuses = ["QUEUED", "SUCCEEDED", "SKIPPED", "FAILED"] as const;
+export type CrmAutomationRunStatus = (typeof crmAutomationRunStatuses)[number];
+
+export const crmTemplateParameterModes = ["NONE", "CONTACT_FIRST_NAME", "CONTACT_FULL_NAME"] as const;
+export type CrmTemplateParameterMode = (typeof crmTemplateParameterModes)[number];
+
+export const crmBroadcastStatuses = ["QUEUED", "PROCESSING", "COMPLETED", "PARTIAL_FAILURE", "CANCELLED"] as const;
+export type CrmBroadcastStatus = (typeof crmBroadcastStatuses)[number];
+
+export const crmBroadcastRecipientStatuses = ["QUEUED", "SENT", "DELIVERED", "READ", "FAILED", "SKIPPED"] as const;
+export type CrmBroadcastRecipientStatus = (typeof crmBroadcastRecipientStatuses)[number];
+
+export const crmReportWindows = ["7d", "30d", "90d", "all"] as const;
+export type CrmReportWindow = (typeof crmReportWindows)[number];
+
+/**
+ * VIEWER and unauthorized roles are denied all Advanced CRM access (reads, previews,
+ * automations, broadcasts, reporting). STAFF+ may read, configure automations,
+ * and enqueue rate-limited broadcasts (docs/premium/ROADMAP.md Phase 12).
+ */
+export function canAccessCrmAdvanced(role: OrganizationRole): boolean {
+  return organizationRoleAtLeast(role, "STAFF");
+}
+
+export function canManageCrmAutomations(role: OrganizationRole): boolean {
+  return organizationRoleAtLeast(role, "STAFF");
+}
+
+export function canManageCrmBroadcasts(role: OrganizationRole): boolean {
+  return organizationRoleAtLeast(role, "STAFF");
+}
+
+export function isContactWhatsAppConsentEligible(contact: {
+  status: string;
+  whatsappOptIn: boolean;
+  whatsappOptOutAt: Date | null;
+  whatsappSuppressed: boolean;
+}): boolean {
+  return (
+    contact.status === "ACTIVE" &&
+    contact.whatsappOptIn === true &&
+    contact.whatsappOptOutAt === null &&
+    contact.whatsappSuppressed === false
+  );
+}
+
+export function isTemplateParameterModeCompatible(
+  mode: CrmTemplateParameterMode,
+  parameterCount: number,
+): boolean {
+  if (parameterCount === 0) return mode === "NONE";
+  if (parameterCount === 1) return mode === "CONTACT_FIRST_NAME" || mode === "CONTACT_FULL_NAME";
+  return false;
+}
+
+export function resolveContactTemplateParameters(
+  mode: CrmTemplateParameterMode,
+  parameterCount: number,
+  contact: { firstName: string; lastName: string },
+): string[] | null {
+  if (!isTemplateParameterModeCompatible(mode, parameterCount)) return null;
+  if (mode === "NONE") return [];
+  const first = contact.firstName.trim();
+  const full = `${contact.firstName.trim()} ${contact.lastName.trim()}`.trim();
+  if (mode === "CONTACT_FIRST_NAME") return first ? [first] : null;
+  return full ? [full] : null;
+}
+
+/**
+ * Computes deterministic calendar-day window key (`YYYY-MM-DD`) in the
+ * configured IANA timezone so daily broadcast quotas reset predictably at
+ * local midnight in that timezone.
+ */
+export function computeDailyBroadcastWindowKey(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}

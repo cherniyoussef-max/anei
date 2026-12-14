@@ -1,7 +1,16 @@
 import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/server/db";
-import { whatsappAccount, whatsappMessage, type OutboxEventRow } from "@/server/db/schema";
+import {
+  crmAutomationRun,
+  crmBroadcastRecipient,
+  crmContact,
+  whatsappAccount,
+  whatsappMessage,
+  whatsappTemplate,
+  type OutboxEventRow,
+} from "@/server/db/schema";
+import { isContactWhatsAppConsentEligible } from "@/modules/crm/domain/permissions";
 import type { HandlerOutcome, OutboxHandler, SanitizedError } from "@/server/queue/handler-types";
 import { parseOutboxPayload, type WhatsAppTemplateSendPayload } from "@/server/queue/event-types";
 import { WhatsAppNotConfiguredError, WhatsAppProviderError } from "@/server/whatsapp/contracts";
@@ -64,10 +73,11 @@ export const whatsappTemplateSendHandler: OutboxHandler<WhatsAppTemplateSendPayl
     // Reload every fact fresh — never trust the payload's organizationId
     // beyond using it to scope this lookup (tenant isolation: a payload
     // referencing another organization's message simply won't be found).
+    const organizationId = event.organizationId ?? "";
     const [message] = await db
       .select()
       .from(whatsappMessage)
-      .where(and(eq(whatsappMessage.id, payload.messageId), eq(whatsappMessage.organizationId, event.organizationId ?? "")))
+      .where(and(eq(whatsappMessage.id, payload.messageId), eq(whatsappMessage.organizationId, organizationId)))
       .limit(1);
     if (!message) {
       return { outcome: "NON_RETRYABLE", error: { code: "MESSAGE_NOT_FOUND", message: "Referenced whatsapp_message row not found for this organization" } };
@@ -84,13 +94,76 @@ export const whatsappTemplateSendHandler: OutboxHandler<WhatsAppTemplateSendPayl
     const [account] = await db
       .select()
       .from(whatsappAccount)
-      .where(and(eq(whatsappAccount.id, message.accountId), eq(whatsappAccount.organizationId, event.organizationId ?? "")))
+      .where(and(eq(whatsappAccount.id, message.accountId), eq(whatsappAccount.organizationId, organizationId)))
       .limit(1);
     if (!account || account.provider !== "meta" || account.status !== "ACTIVE") {
       return { outcome: "NON_RETRYABLE", error: { code: "NO_ACCOUNT", message: "WhatsApp account is missing or inactive" } };
     }
     if (!message.toPhone || !message.templateName || !message.templateLanguage) {
       return { outcome: "NON_RETRYABLE", error: { code: "MALFORMED_MESSAGE", message: "Message is missing required send fields" } };
+    }
+
+    // Re-check template approval state at dispatch time (may have changed after enqueue).
+    const [template] = await db
+      .select({ status: whatsappTemplate.status })
+      .from(whatsappTemplate)
+      .where(
+        and(
+          eq(whatsappTemplate.organizationId, organizationId),
+          eq(whatsappTemplate.name, message.templateName),
+          eq(whatsappTemplate.language, message.templateLanguage),
+        ),
+      )
+      .limit(1);
+    if (!template || template.status !== "APPROVED") {
+      return {
+        outcome: "NON_RETRYABLE",
+        error: { code: "TEMPLATE_NOT_APPROVED", message: "WhatsApp template is not APPROVED at dispatch time" },
+      };
+    }
+
+    // For broadcast & CRM automation sends, re-verify fresh contact consent & suppression at dispatch time.
+    const [[broadcastLink], [automationLink]] = await Promise.all([
+      db
+        .select({ id: crmBroadcastRecipient.id })
+        .from(crmBroadcastRecipient)
+        .where(
+          and(
+            eq(crmBroadcastRecipient.organizationId, organizationId),
+            eq(crmBroadcastRecipient.whatsappMessageId, message.id),
+          ),
+        )
+        .limit(1),
+      db
+        .select({ id: crmAutomationRun.id })
+        .from(crmAutomationRun)
+        .where(
+          and(
+            eq(crmAutomationRun.organizationId, organizationId),
+            eq(crmAutomationRun.whatsappMessageId, message.id),
+          ),
+        )
+        .limit(1),
+    ]);
+    if (broadcastLink || automationLink) {
+      const [contact] = message.contactId
+        ? await db
+            .select({
+              status: crmContact.status,
+              whatsappOptIn: crmContact.whatsappOptIn,
+              whatsappOptOutAt: crmContact.whatsappOptOutAt,
+              whatsappSuppressed: crmContact.whatsappSuppressed,
+            })
+            .from(crmContact)
+            .where(and(eq(crmContact.id, message.contactId), eq(crmContact.organizationId, organizationId)))
+            .limit(1)
+        : [];
+      if (!contact || !isContactWhatsAppConsentEligible(contact)) {
+        return {
+          outcome: "NON_RETRYABLE",
+          error: { code: "CONSENT_REVOKED", message: "Contact WhatsApp consent revoked or suppressed before dispatch" },
+        };
+      }
     }
 
     let parameters: string[];

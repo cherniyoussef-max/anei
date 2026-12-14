@@ -14,6 +14,7 @@ import {
   type CrmContactRow,
 } from "@/server/db/schema";
 import type { CrmContactActivityType } from "@/modules/crm/domain/permissions";
+import { enqueueMatchingCrmAutomations } from "@/server/services/crm-automations";
 
 type DbClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -30,8 +31,12 @@ async function logActivity(
   actorUserId: string | null,
   type: CrmContactActivityType,
   metadata?: Record<string, unknown>,
-) {
-  await tx.insert(crmContactActivity).values({ contactId, actorUserId, type, metadata });
+): Promise<string> {
+  const [row] = await tx
+    .insert(crmContactActivity)
+    .values({ contactId, actorUserId, type, metadata })
+    .returning({ id: crmContactActivity.id });
+  return row.id;
 }
 
 /** Active organization membership check — the sole authorization primitive for assignee/actor validity. */
@@ -69,6 +74,8 @@ export async function createCrmContact(
     linkedUserId?: string | null;
     assignedToUserId?: string | null;
     currentStageId?: string | null;
+    whatsappOptIn?: boolean;
+    whatsappSuppressed?: boolean;
   },
 ): Promise<MutationResult> {
   return db.transaction(async (tx) => {
@@ -84,6 +91,10 @@ export async function createCrmContact(
       if (!stage) return { kind: "invalid_stage" };
     }
 
+    const now = new Date();
+    const optIn = Boolean(data.whatsappOptIn);
+    const suppressed = Boolean(data.whatsappSuppressed);
+
     let contact: CrmContactRow;
     try {
       [contact] = await tx
@@ -97,6 +108,10 @@ export async function createCrmContact(
           linkedUserId: data.linkedUserId ?? null,
           assignedToUserId: data.assignedToUserId ?? null,
           currentStageId: data.currentStageId ?? null,
+          whatsappOptIn: optIn,
+          whatsappOptInAt: optIn ? now : null,
+          whatsappOptOutAt: null,
+          whatsappSuppressed: suppressed,
           createdByUserId: actorUserId,
         })
         .returning();
@@ -115,6 +130,13 @@ export async function createCrmContact(
       entityId: contact.id,
       metadata: { organizationId },
     });
+    await enqueueMatchingCrmAutomations(tx, {
+      organizationId,
+      triggerEventType: "CONTACT_CREATED",
+      contactId: contact.id,
+      sourceEventKey: `contact-created:${contact.id}`,
+      stageId: data.currentStageId ?? null,
+    });
     return { kind: "ok", id: contact.id };
   });
 }
@@ -123,18 +145,65 @@ export async function updateCrmContact(
   actorUserId: string,
   organizationId: string,
   contactId: string,
-  data: { firstName?: string; lastName?: string; email?: string | null; phone?: string | null },
+  data: {
+    firstName?: string;
+    lastName?: string;
+    email?: string | null;
+    phone?: string | null;
+    whatsappOptIn?: boolean;
+    whatsappSuppressed?: boolean;
+  },
 ): Promise<MutationResult> {
   return db.transaction(async (tx) => {
     const [existing] = await tx
-      .select({ id: crmContact.id })
+      .select({
+        id: crmContact.id,
+        whatsappOptIn: crmContact.whatsappOptIn,
+        whatsappOptInAt: crmContact.whatsappOptInAt,
+        whatsappOptOutAt: crmContact.whatsappOptOutAt,
+        whatsappSuppressed: crmContact.whatsappSuppressed,
+      })
       .from(crmContact)
       .where(and(eq(crmContact.id, contactId), eq(crmContact.organizationId, organizationId)))
       .limit(1);
     if (!existing) return { kind: "not_found" };
 
-    await tx.update(crmContact).set({ ...data, updatedAt: new Date() }).where(eq(crmContact.id, contactId));
+    const now = new Date();
+    const patch: Partial<typeof crmContact.$inferInsert> = {
+      updatedAt: now,
+    };
+    if (data.firstName !== undefined) patch.firstName = data.firstName;
+    if (data.lastName !== undefined) patch.lastName = data.lastName;
+    if (data.email !== undefined) patch.email = data.email;
+    if (data.phone !== undefined) patch.phone = data.phone;
+    if (data.whatsappOptIn !== undefined) {
+      patch.whatsappOptIn = data.whatsappOptIn;
+      if (data.whatsappOptIn) {
+        patch.whatsappOptInAt = existing.whatsappOptInAt ?? now;
+        patch.whatsappOptOutAt = null;
+      } else if (existing.whatsappOptIn) {
+        patch.whatsappOptOutAt = now;
+      }
+    }
+    if (data.whatsappSuppressed !== undefined) {
+      patch.whatsappSuppressed = data.whatsappSuppressed;
+    }
+
+    await tx.update(crmContact).set(patch).where(eq(crmContact.id, contactId));
     await logActivity(tx, contactId, actorUserId, "CONTACT_UPDATED", { fields: Object.keys(data) });
+    if (data.whatsappOptIn !== undefined || data.whatsappSuppressed !== undefined) {
+      await tx.insert(auditLogs).values({
+        actorUserId,
+        action: "crm.contact.consent_update",
+        entityType: "crm_contact",
+        entityId: contactId,
+        metadata: {
+          organizationId,
+          whatsappOptIn: data.whatsappOptIn ?? existing.whatsappOptIn,
+          whatsappSuppressed: data.whatsappSuppressed ?? existing.whatsappSuppressed,
+        },
+      });
+    }
     return { kind: "ok", id: contactId };
   });
 }
@@ -313,7 +382,17 @@ export async function moveCrmContactStage(
     if (!stage) return { kind: "invalid_stage" };
 
     await tx.update(crmContact).set({ currentStageId: stageId, updatedAt: new Date() }).where(eq(crmContact.id, contactId));
-    await logActivity(tx, contactId, actorUserId, "STAGE_CHANGED", { from: existing.currentStageId, to: stageId });
+    const activityId = await logActivity(tx, contactId, actorUserId, "STAGE_CHANGED", {
+      from: existing.currentStageId,
+      to: stageId,
+    });
+    await enqueueMatchingCrmAutomations(tx, {
+      organizationId,
+      triggerEventType: "STAGE_CHANGED",
+      contactId,
+      sourceEventKey: `stage-changed:${activityId}`,
+      stageId,
+    });
     return { kind: "ok", id: contactId };
   });
 }
@@ -352,6 +431,7 @@ export async function attachCrmContactTag(
   organizationId: string,
   contactId: string,
   tagId: string,
+  options?: { originAutomationRunId?: string | null; sourceEventKey?: string },
 ): Promise<MutationResult> {
   return db.transaction(async (tx) => {
     const [contact] = await tx
@@ -368,8 +448,25 @@ export async function attachCrmContactTag(
       .limit(1);
     if (!tag) return { kind: "not_found" };
 
-    await tx.insert(crmContactTag).values({ contactId, tagId }).onConflictDoNothing();
-    await logActivity(tx, contactId, actorUserId, "TAG_ATTACHED", { tagId });
+    const [insertedTag] = await tx
+      .insert(crmContactTag)
+      .values({ contactId, tagId })
+      .onConflictDoNothing()
+      .returning({ contactId: crmContactTag.contactId });
+    const activityId = await logActivity(tx, contactId, actorUserId, "TAG_ATTACHED", {
+      tagId,
+      ...(options?.originAutomationRunId ? { originAutomationRunId: options.originAutomationRunId } : {}),
+    });
+    if (insertedTag) {
+      await enqueueMatchingCrmAutomations(tx, {
+        organizationId,
+        triggerEventType: "TAG_ATTACHED",
+        contactId,
+        sourceEventKey: options?.sourceEventKey ?? `tag-attached:${activityId}`,
+        tagId,
+        originAutomationRunId: options?.originAutomationRunId,
+      });
+    }
     return { kind: "ok", id: contactId };
   });
 }

@@ -10,6 +10,7 @@ import {
 } from "@/server/db/schema";
 import type { OrganizationRole } from "@/modules/relationships/domain/permissions";
 import { canFinalizeAdmission, type AdmissionDecision } from "@/modules/admission/domain/permissions";
+import { enqueueMatchingCrmAutomations } from "@/server/services/crm-automations";
 
 type AdmissionMutationResult =
   | { kind: "ok"; id: string }
@@ -107,10 +108,11 @@ export async function decideAdmission(
       })
       .where(eq(admission.id, admissionId));
 
+    const triggerEventType = decision === "ACCEPTED" ? "ADMISSION_ACCEPTED" : "ADMISSION_REJECTED";
     await tx.insert(crmContactActivity).values({
       contactId: existing.contactId,
       actorUserId,
-      type: decision === "ACCEPTED" ? "ADMISSION_ACCEPTED" : "ADMISSION_REJECTED",
+      type: triggerEventType,
       metadata: { admissionId, reason: reason ?? null },
     });
     await tx.insert(auditLogs).values({
@@ -119,6 +121,12 @@ export async function decideAdmission(
       entityType: "admission",
       entityId: admissionId,
       metadata: { organizationId, contactId: existing.contactId },
+    });
+    await enqueueMatchingCrmAutomations(tx, {
+      organizationId,
+      triggerEventType,
+      contactId: existing.contactId,
+      sourceEventKey: `admission-decision:${admissionId}:${decision}`,
     });
     return { kind: "ok", id: admissionId };
   });

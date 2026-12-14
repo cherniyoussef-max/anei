@@ -59,6 +59,9 @@ export default async function AdminCrmContactsPage({ params, searchParams }: {
         <Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/assessments`}>{ar ? "التقييمات" : "Évaluations"}</Link>
         <Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/admissions`}>{ar ? "القبول" : "Admissions"}</Link>
         <Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/whatsapp`}>{ar ? "واتساب" : "WhatsApp"}</Link>
+        <Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/automations`}>{ar ? "الأتمتة" : "Automatisations"}</Link>
+        <Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/broadcasts`}>{ar ? "الحملات" : "Diffusions"}</Link>
+        <Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/reports`}>{ar ? "التقارير" : "Rapports"}</Link>
         <Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/pipelines`}>{ar ? "المسارات" : "Pipelines"}</Link>
       </>} />
 

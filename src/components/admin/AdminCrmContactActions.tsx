@@ -17,6 +17,8 @@ export function AdminCrmContactActions({
   members,
   tags,
   contactTags,
+  whatsappOptIn = false,
+  whatsappSuppressed = false,
   locale,
 }: {
   organizationId: string;
@@ -29,6 +31,8 @@ export function AdminCrmContactActions({
   members: Member[];
   tags: Tag[];
   contactTags: Tag[];
+  whatsappOptIn?: boolean;
+  whatsappSuppressed?: boolean;
   locale: string;
 }) {
   const router = useRouter();
@@ -63,6 +67,55 @@ export function AdminCrmContactActions({
           onClick={() => call(`/api/admin/crm/contacts/${contactId}/${status === "ACTIVE" ? "archive" : "restore"}`, "POST", { organizationId }, "status")}>
           {status === "ACTIVE" ? (ar ? "أرشفة" : "Archiver") : (ar ? "استعادة" : "Restaurer")}
         </button>
+      </article>
+
+      <article>
+        <div>
+          <strong>{ar ? "موافقة واتساب التسويقية/الآلية" : "Consentement WhatsApp (diffusions & automatisations)"}</strong>
+          <small>
+            {whatsappSuppressed
+              ? ar ? "محظور/موقوف يدويًا" : "Supprimé / liste d’exclusion"
+              : whatsappOptIn
+                ? ar ? "موافق (Opt-in actif)" : "Consentement actif (Opt-in)"
+                : ar ? "غير موافق" : "Non consenti"}
+          </small>
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={saving === "wa-consent"}
+            onClick={() =>
+              call(
+                `/api/admin/crm/contacts/${contactId}`,
+                "PATCH",
+                { organizationId, whatsappOptIn: !whatsappOptIn },
+                "wa-consent",
+              )
+            }
+          >
+            {whatsappOptIn
+              ? ar ? "سحب الموافقة" : "Retirer le consentement"
+              : ar ? "تفعيل الموافقة" : "Activer le consentement"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={saving === "wa-suppress"}
+            onClick={() =>
+              call(
+                `/api/admin/crm/contacts/${contactId}`,
+                "PATCH",
+                { organizationId, whatsappSuppressed: !whatsappSuppressed },
+                "wa-suppress",
+              )
+            }
+          >
+            {whatsappSuppressed
+              ? ar ? "رفع الحظر" : "Lever la suppression"
+              : ar ? "حظر الإرسال" : "Supprimer des envois"}
+          </button>
+        </div>
       </article>
 
       <article>

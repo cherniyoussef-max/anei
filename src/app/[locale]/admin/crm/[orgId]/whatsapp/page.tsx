@@ -48,9 +48,17 @@ export default async function AdminWhatsAppPage({
             : "Centre de messagerie WhatsApp unifié pour tous les apprenants, formateurs, contacts CRM et intégration Meta Cloud API."
         }
         actions={
-          <Link className="btn btn-secondary btn-sm" href={`/${locale}/admin/crm/${orgId}`}>
-            {ar ? "ملف المؤسسة" : "Fiche organisation"}
-          </Link>
+          <>
+            <Link className="btn btn-secondary btn-sm" href={`/${locale}/admin/crm/${orgId}/broadcasts`}>
+              {ar ? "حملات البث" : "Diffusions"}
+            </Link>
+            <Link className="btn btn-secondary btn-sm" href={`/${locale}/admin/crm/${orgId}/automations`}>
+              {ar ? "الأتمتة" : "Automatisations"}
+            </Link>
+            <Link className="btn btn-secondary btn-sm" href={`/${locale}/admin/crm/${orgId}`}>
+              {ar ? "ملف المؤسسة" : "Fiche organisation"}
+            </Link>
+          </>
         }
       />
 

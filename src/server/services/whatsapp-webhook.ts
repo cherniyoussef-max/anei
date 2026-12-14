@@ -13,6 +13,7 @@ import { normalizeWhatsAppPhone, phonesMatch } from "@/server/whatsapp/phone";
 import { canApplyMessageStatus, type WhatsAppMessageStatus } from "@/modules/whatsapp/domain/permissions";
 import { enqueueOutboxEvent } from "@/server/queue/outbox";
 import { whatsappAiRepliesConfigured } from "@/server/env";
+import { syncBroadcastRecipientStatusForMessage } from "@/server/services/crm-broadcasts";
 
 type DbClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -155,6 +156,18 @@ async function processStatus(tx: DbClient, event: NormalizedStatusUpdate): Promi
   }
 
   await tx.update(whatsappMessage).set(set).where(eq(whatsappMessage.id, row.id));
+
+  if (
+    event.status === "SENT" ||
+    event.status === "DELIVERED" ||
+    event.status === "READ" ||
+    event.status === "FAILED"
+  ) {
+    await syncBroadcastRecipientStatusForMessage(tx, row.organizationId, row.id, event.status, {
+      code: event.providerErrorCode,
+      message: event.providerErrorMessage,
+    });
+  }
 
   if (event.status === "FAILED" && row.contactId) {
     await tx.insert(crmContactActivity).values({

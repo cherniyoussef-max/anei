@@ -17,6 +17,7 @@ import {
   type AppointmentStatus,
   type AppointmentType,
 } from "@/modules/admission/domain/permissions";
+import { enqueueMatchingCrmAutomations } from "@/server/services/crm-automations";
 
 type DbClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -180,6 +181,12 @@ export async function createAppointment(
       entityType: "appointment",
       entityId: row.id,
       metadata: { organizationId, contactId: data.contactId },
+    });
+    await enqueueMatchingCrmAutomations(tx, {
+      organizationId,
+      triggerEventType: "APPOINTMENT_CREATED",
+      contactId: data.contactId,
+      sourceEventKey: `appointment-created:${row.id}`,
     });
     return { kind: "ok", id: row.id };
   });

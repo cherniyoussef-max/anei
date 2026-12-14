@@ -29,6 +29,8 @@ const createSchema = z
     linkedUserId: z.string().uuid().nullable().optional(),
     assignedToUserId: z.string().uuid().nullable().optional(),
     currentStageId: z.string().uuid().nullable().optional(),
+    whatsappOptIn: z.boolean().optional(),
+    whatsappSuppressed: z.boolean().optional(),
   })
   .strict();
 

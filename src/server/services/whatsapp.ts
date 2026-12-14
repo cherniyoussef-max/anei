@@ -22,6 +22,8 @@ import { getApprovedWhatsAppTemplateByName, getWhatsAppAccountForOrg, getOrCreat
 import { enqueueOutboxEvent } from "@/server/queue/outbox";
 import { encryptSecretParameters } from "@/server/security/outbox-crypto";
 import { whatsappConfigured } from "@/server/whatsapp/config";
+import { syncAutomationRunStatusForMessage } from "@/server/services/crm-automations";
+import { syncBroadcastRecipientStatusForMessage } from "@/server/services/crm-broadcasts";
 
 type DbClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -756,6 +758,8 @@ export async function recordOutboundSent(
         updatedAt: new Date(),
       })
       .where(eq(whatsappMessage.id, messageId));
+    await syncBroadcastRecipientStatusForMessage(tx, organizationId, messageId, "SENT");
+    await syncAutomationRunStatusForMessage(tx, organizationId, messageId, { kind: "SENT" });
     if (row.contactId) {
       await tx.insert(crmContactActivity).values({
         contactId: row.contactId,
@@ -802,6 +806,16 @@ export async function recordOutboundFailure(
         updatedAt: new Date(),
       })
       .where(eq(whatsappMessage.id, messageId));
+    const recipientNext = providerErrorCode === "CONSENT_REVOKED" ? "SKIPPED" : "FAILED";
+    await syncBroadcastRecipientStatusForMessage(tx, organizationId, messageId, recipientNext, {
+      code: providerErrorCode,
+      message: providerErrorMessage,
+    });
+    await syncAutomationRunStatusForMessage(tx, organizationId, messageId, {
+      kind: "FAILED",
+      code: providerErrorCode,
+      message: providerErrorMessage,
+    });
     if (row.contactId) {
       await tx.insert(crmContactActivity).values({
         contactId: row.contactId,

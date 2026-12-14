@@ -11,6 +11,7 @@ import {
 } from "@/server/db/schema";
 import type { OrganizationRole } from "@/modules/relationships/domain/permissions";
 import { canManageAssessments } from "@/modules/admission/domain/permissions";
+import { enqueueMatchingCrmAutomations } from "@/server/services/crm-automations";
 
 type DbClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -195,6 +196,12 @@ export async function completeAssessment(
       entityType: "assessment",
       entityId: assessmentId,
       metadata: { organizationId },
+    });
+    await enqueueMatchingCrmAutomations(tx, {
+      organizationId,
+      triggerEventType: "ASSESSMENT_COMPLETED",
+      contactId: existing.contactId,
+      sourceEventKey: `assessment-completed:${assessmentId}`,
     });
     return { kind: "ok", id: assessmentId };
   });
