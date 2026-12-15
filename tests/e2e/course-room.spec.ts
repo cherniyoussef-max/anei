@@ -57,7 +57,7 @@ test("enrolled learner course circuit shows first name and publishes a real ques
       await page.goto("/ar/apprendre/fondamentaux-education-inclusive#questions");
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
       await expect(page.getByRole("heading", { name: "الأسئلة والإجابات" })).toBeVisible();
-      await expect(page.locator('header a[href="/ar/dashboard/profil"]')).toHaveAccessibleName(/Amal/);
+      await expect(page.locator(".course-top-back-btn")).toBeVisible();
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       if (process.env.ANEI_VISUAL_QA === "1") await page.screenshot({ path: "/tmp/anei-course-room-ar-mobile.png", fullPage: true });
     } finally {

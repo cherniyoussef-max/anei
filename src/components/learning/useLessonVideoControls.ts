@@ -1,9 +1,222 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+  type PointerEvent,
+  type RefObject,
+} from "react";
 import type { TranscriptCue } from "@/lib/lesson-transcript";
 
 type Transcript = { language: string; cues: TranscriptCue[] };
+
+export const AUTOPLAY_NEXT_STORAGE_KEY = "anei:lesson-autoplay-next";
+const AUTOPLAY_PREF_EVENT = "anei:autoplay-pref-change";
+
+export function readAutoplayNextPreference(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    const raw = window.localStorage.getItem(AUTOPLAY_NEXT_STORAGE_KEY);
+    if (raw === "false" || raw === "0") return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function writeAutoplayNextPreference(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(AUTOPLAY_NEXT_STORAGE_KEY, enabled ? "true" : "false");
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+  window.dispatchEvent(new CustomEvent(AUTOPLAY_PREF_EVENT, { detail: { enabled } }));
+}
+
+function subscribeAutoplayPref(callback: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === AUTOPLAY_NEXT_STORAGE_KEY || event.key === null) callback();
+  };
+  window.addEventListener(AUTOPLAY_PREF_EVENT, callback);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(AUTOPLAY_PREF_EVENT, callback);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+export function useAutoplayNextPreference(): [boolean, (enabled: boolean) => void] {
+  const enabled = useSyncExternalStore(
+    subscribeAutoplayPref,
+    readAutoplayNextPreference,
+    () => true,
+  );
+
+  const update = useCallback((next: boolean) => {
+    writeAutoplayNextPreference(next);
+  }, []);
+
+  return [enabled, update];
+}
+
+function subscribeReducedMotion(callback: () => void) {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mq.addEventListener("change", callback);
+  return () => mq.removeEventListener("change", callback);
+}
+
+function getReducedMotionSnapshot() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+export function usePrefersReducedMotion(): boolean {
+  return useSyncExternalStore(subscribeReducedMotion, getReducedMotionSnapshot, () => false);
+}
+
+export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "OPTION") {
+    return true;
+  }
+  return Boolean(target.closest('[contenteditable="true"], [role="textbox"]'));
+}
+
+export function isInteractiveControlTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return Boolean(
+    target.closest(
+      'button, a[href], summary, [role="tab"], [role="switch"], [role="menuitem"], [role="slider"]',
+    ),
+  );
+}
+
+export type DoubleTapRipple = {
+  side: "left" | "right";
+  delta: -10 | 10;
+  key: number;
+};
+
+/**
+ * Detects double-tap / double-click on the physical left third (-10s) or
+ * physical right third (+10s) of a video surface without conflicting with
+ * horizontal stage swipes or center single-tap play/pause.
+ */
+export function useDoubleTapSeek({
+  onSeekDelta,
+  onSingleTap,
+  enabled = true,
+}: {
+  onSeekDelta: (delta: -10 | 10) => void;
+  onSingleTap?: () => void;
+  enabled?: boolean;
+}) {
+  const [ripple, setRipple] = useState<DoubleTapRipple | null>(null);
+  const lastTapRef = useRef<{ time: number; side: "left" | "right" } | null>(null);
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rippleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const movedTooFarRef = useRef(false);
+  const rippleSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+      if (rippleTimerRef.current) clearTimeout(rippleTimerRef.current);
+    };
+  }, []);
+
+  const showRipple = useCallback((side: "left" | "right", delta: -10 | 10) => {
+    rippleSeqRef.current += 1;
+    setRipple({ side, delta, key: rippleSeqRef.current });
+    if (rippleTimerRef.current) clearTimeout(rippleTimerRef.current);
+    rippleTimerRef.current = setTimeout(() => {
+      setRipple(null);
+    }, 650);
+  }, []);
+
+  const onSurfacePointerDown = useCallback((event: PointerEvent<HTMLElement>) => {
+    pointerDownPosRef.current = { x: event.clientX, y: event.clientY };
+    movedTooFarRef.current = false;
+  }, []);
+
+  const onSurfacePointerMove = useCallback((event: PointerEvent<HTMLElement>) => {
+    const start = pointerDownPosRef.current;
+    if (!start) return;
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) {
+      movedTooFarRef.current = true;
+    }
+  }, []);
+
+  const onSurfaceClick = useCallback(
+    (event: MouseEvent<HTMLElement>) => {
+      if (!enabled) return;
+      if (movedTooFarRef.current) {
+        movedTooFarRef.current = false;
+        return;
+      }
+
+      const rect = event.currentTarget.getBoundingClientRect();
+      const width = rect.width || 1;
+      const relX = event.clientX - rect.left;
+      const side: "left" | "right" | "center" =
+        relX < width / 3 ? "left" : relX > (width * 2) / 3 ? "right" : "center";
+
+      if (side === "center") {
+        lastTapRef.current = null;
+        if (singleTapTimerRef.current) {
+          clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = null;
+        }
+        onSingleTap?.();
+        return;
+      }
+
+      const now = performance.now();
+      const prev = lastTapRef.current;
+      const isDoubleTap = prev && prev.side === side && now - prev.time <= 340;
+
+      if (isDoubleTap) {
+        if (singleTapTimerRef.current) {
+          clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = null;
+        }
+        lastTapRef.current = null;
+        const delta: -10 | 10 = side === "left" ? -10 : 10;
+        onSeekDelta(delta);
+        showRipple(side, delta);
+        return;
+      }
+
+      lastTapRef.current = { time: now, side };
+      if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = setTimeout(() => {
+        singleTapTimerRef.current = null;
+        lastTapRef.current = null;
+        onSingleTap?.();
+      }, 240);
+    },
+    [enabled, onSeekDelta, onSingleTap, showRipple],
+  );
+
+  return {
+    ripple,
+    showRipple,
+    surfaceHandlers: {
+      onPointerDown: onSurfacePointerDown,
+      onPointerMove: onSurfacePointerMove,
+      onClick: onSurfaceClick,
+    },
+  };
+}
 
 function applyRate(media: HTMLVideoElement | null, rate: number) {
   if (media) media.playbackRate = rate;
@@ -35,6 +248,7 @@ export function useLessonVideoControls(video: RefObject<HTMLVideoElement | null>
   }, [video]);
 
   function setSpeed(value: number) {
+    setRate(value);
     applyRate(video.current, value);
   }
 

@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { CheckCircle2, XCircle, RotateCcw, Play, AlertCircle, ArrowRight } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, XCircle, RotateCcw, Play, AlertCircle, ArrowRight, X } from "lucide-react";
 import type { Locale } from "@/types";
+import { useLessonStageOptional } from "./LessonStageContext";
+import { useAutoplayNextPreference, usePrefersReducedMotion } from "./useLessonVideoControls";
 
 export type QuizQuestionItem = {
   id: string;
@@ -33,6 +36,10 @@ interface LessonValidationQuizProps {
   assessmentHref?: string;
 }
 
+const QUIZ_COUNTDOWN_SECONDS = 5;
+const RING_RADIUS = 16;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
 function formatSeconds(secs: number) {
   const m = Math.floor(secs / 60);
   const s = Math.floor(secs % 60);
@@ -49,11 +56,17 @@ export function LessonValidationQuiz({
   nextLessonTitle,
   assessmentHref,
 }: LessonValidationQuizProps) {
+  const router = useRouter();
+  const stageCtx = useLessonStageOptional();
+  const [autoplayNext] = useAutoplayNextPreference();
+  const reducedMotion = usePrefersReducedMotion();
   const isAr = locale === "ar";
   const en = locale === "en";
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string[]>>({});
   const [error, setError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(QUIZ_COUNTDOWN_SECONDS);
+  const [countdownCancelled, setCountdownCancelled] = useState(false);
   const [result, setResult] = useState<{
     scorePercentage: number;
     passed: boolean;
@@ -66,6 +79,41 @@ export function LessonValidationQuiz({
     addedToReviewQueueCount: number;
   } | null>(null);
 
+  const nextTargetHref = nextLessonHref || assessmentHref;
+  const stageCtxRef = useRef(stageCtx);
+  useEffect(() => {
+    stageCtxRef.current = stageCtx;
+  }, [stageCtx]);
+
+  // Stop countdown if learner switches away from quiz stage
+  useEffect(() => {
+    const onStageChange = (event: Event) => {
+      const stage = (event as CustomEvent<{ stage?: string }>).detail?.stage;
+      if (stage && stage !== "quiz") {
+        setCountdownCancelled(true);
+      }
+    };
+    window.addEventListener("anei:stage-change", onStageChange);
+    return () => window.removeEventListener("anei:stage-change", onStageChange);
+  }, []);
+
+  const counting = Boolean(result?.passed && nextTargetHref && autoplayNext && !countdownCancelled);
+
+  useEffect(() => {
+    if (!counting || !nextTargetHref) return;
+    if (secondsLeft <= 0) {
+      if (stageCtxRef.current?.isFullscreen) {
+        void stageCtxRef.current.exitFullscreen({ restoreFocus: false });
+      }
+      router.push(nextTargetHref);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setSecondsLeft((prev) => prev - 1);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [counting, nextTargetHref, router, secondsLeft]);
+
   const handleSelectOption = (question: QuizQuestionItem, optionId: string) => {
     if (result || submitting) return;
     setSelectedAnswers(previous => {
@@ -77,6 +125,7 @@ export function LessonValidationQuiz({
   };
 
   const handleSeekVideo = (seconds: number) => {
+    setCountdownCancelled(true);
     window.dispatchEvent(new CustomEvent("anei:seek-video", { detail: { seconds } }));
   };
 
@@ -100,6 +149,8 @@ export function LessonValidationQuiz({
 
       if (!res.ok) throw new Error("QUIZ_SUBMISSION_FAILED");
       const json = await res.json();
+      setSecondsLeft(QUIZ_COUNTDOWN_SECONDS);
+      setCountdownCancelled(false);
       setResult(json);
       if (json.passed) onPassed?.();
     } catch {
@@ -110,6 +161,8 @@ export function LessonValidationQuiz({
   };
 
   const handleRetry = () => {
+    setCountdownCancelled(true);
+    setSecondsLeft(QUIZ_COUNTDOWN_SECONDS);
     setResult(null);
     setSelectedAnswers({});
   };
@@ -118,18 +171,29 @@ export function LessonValidationQuiz({
     return null;
   }
 
+  const nextLabel = nextLessonHref
+    ? `${isAr ? "الدرس التالي:" : en ? "Next lesson:" : "Leçon suivante :"} ${nextLessonTitle ?? ""}`.trim()
+    : isAr
+      ? "التقييم النهائي"
+      : en
+        ? "Final assessment"
+        : "Évaluation finale";
+
+  const progress = Math.max(0, Math.min(1, secondsLeft / QUIZ_COUNTDOWN_SECONDS));
+  const strokeDashoffset = RING_CIRCUMFERENCE * (1 - progress);
+
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-3 sm:p-5 space-y-3 sm:space-y-5">
       {/* Quiz Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-slate-100 pb-2.5 sm:pb-4">
         <p className="text-xs sm:text-sm font-semibold text-slate-700">
-          {isAr ? `تمت الإجابة عن ${Object.keys(selectedAnswers).length} من ${questions.length}` : `${Object.keys(selectedAnswers).length} sur ${questions.length} réponses`}
+          {isAr ? `تمت الإجابة عن ${Object.keys(selectedAnswers).length} من ${questions.length}` : en ? `${Object.keys(selectedAnswers).length} of ${questions.length} answered` : `${Object.keys(selectedAnswers).length} sur ${questions.length} réponses`}
         </p>
 
         {bestAttempt && !result && (
           <div className="text-end">
             <span className="text-xs text-slate-500 block">
-              {isAr ? "أفضل نتيجة سابقة" : "Meilleur résultat"}
+              {isAr ? "أفضل نتيجة سابقة" : en ? "Best previous score" : "Meilleur résultat"}
             </span>
             <span
               className={`text-xs font-bold px-2.5 py-0.5 rounded-full inline-block mt-0.5 ${
@@ -138,7 +202,7 @@ export function LessonValidationQuiz({
                   : "bg-amber-50 text-amber-700 border border-amber-200"
               }`}
             >
-              {bestAttempt.scorePercentage}% ({bestAttempt.passed ? (isAr ? "ناجح" : "Validé") : (isAr ? "غير كافٍ" : "À perfectionner")})
+              <span dir="ltr">{bestAttempt.scorePercentage}%</span> ({bestAttempt.passed ? (isAr ? "ناجح" : en ? "Passed" : "Validé") : (isAr ? "غير كافٍ" : en ? "Needs review" : "À perfectionner")})
             </span>
           </div>
         )}
@@ -147,79 +211,166 @@ export function LessonValidationQuiz({
       {/* Result Banner if submitted */}
       {result && (
         <div
-          role="status"
-          className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+          className={`p-4 rounded-xl border flex flex-col gap-4 ${
             result.passed
               ? "bg-emerald-50 border-emerald-200 text-emerald-900"
               : "bg-amber-50 border-amber-200 text-amber-900"
           }`}
+          data-quiz-result-banner
         >
-          <div className="flex items-start gap-3">
-            {result.passed ? (
-              <CheckCircle2 size={24} className="text-emerald-600 flex-none mt-0.5" />
-            ) : (
-              <AlertCircle size={24} className="text-amber-600 flex-none mt-0.5" />
-            )}
-            <div>
-              <strong className="text-sm sm:text-base font-bold block">
-                {result.passed
-                  ? isAr
-                    ? `تهانينا! حققت نسبة ${result.scorePercentage}% (${result.correctCount}/${result.totalQuestions})`
-                    : `Bravo ! Vous avez validé ce quiz avec ${result.scorePercentage}% (${result.correctCount}/${result.totalQuestions})`
-                  : isAr
-                  ? `النتيجة: ${result.scorePercentage}% (${result.correctCount}/${result.totalQuestions}) — العتبة المطلوبة 80%`
-                  : `Score obtenu : ${result.scorePercentage}% (${result.correctCount}/${result.totalQuestions}) — Seuil de maîtrise : 80%`}
-              </strong>
-              <p className="text-sm mt-1 leading-relaxed">
-                {result.correctCount === result.totalQuestions
-                  ? (isAr ? "راجع تفسير الإجابات لتثبيت ما تعلّمته." : "Lisez les explications pour consolider ce que vous avez retenu.")
-                  : (isAr ? "ابدأ بالإجابات التي تحتاج إلى مراجعة. اقرأ التفسير، ثم جرّب مجددًا عندما تكون مستعدًا." : "Commencez par les réponses à revoir. Lisez l’explication, puis réessayez quand vous êtes prêt.")}
-              </p>
-              {result.addedToReviewQueueCount > 0 && <p className="mt-2 text-sm">
-                {isAr ? "أُضيفت بطاقات لمراجعتها لاحقًا. " : "Des fiches ont été programmées pour une prochaine révision. "}
-                <Link className="font-semibold underline underline-offset-2" href={`/${locale}/dashboard#daily-review`}>
-                  {isAr ? "فتح المراجعات" : "Voir mes révisions"}
-                </Link>
-              </p>}
+          {/* Single polite live announcement, never updated per second */}
+          <p className="sr-only" aria-live="polite">
+            {result.passed
+              ? `${isAr ? "ناجح" : en ? "Passed" : "Quiz validé"} (${result.scorePercentage}%). ${
+                  counting
+                    ? isAr
+                      ? `${nextLabel}. الانتقال خلال 5 ثوانٍ.`
+                      : en
+                        ? `${nextLabel}. Advancing in 5 seconds.`
+                        : `${nextLabel}. Passage automatique dans 5 secondes.`
+                    : ""
+                }`
+              : isAr
+                ? `النتيجة ${result.scorePercentage}%، المطلوب 80%.`
+                : en
+                  ? `Score ${result.scorePercentage}%, 80% required.`
+                  : `Score ${result.scorePercentage} %, seuil de 80 % requis.`}
+          </p>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              {result.passed ? (
+                <CheckCircle2 size={24} className="text-emerald-600 flex-none mt-0.5" />
+              ) : (
+                <AlertCircle size={24} className="text-amber-600 flex-none mt-0.5" />
+              )}
+              <div>
+                <strong className="text-sm sm:text-base font-bold block">
+                  {result.passed
+                    ? isAr
+                      ? `تهانينا! حققت نسبة ${result.scorePercentage}% (${result.correctCount}/${result.totalQuestions})`
+                      : en
+                        ? `Well done! You passed with ${result.scorePercentage}% (${result.correctCount}/${result.totalQuestions})`
+                        : `Bravo ! Vous avez validé ce quiz avec ${result.scorePercentage}% (${result.correctCount}/${result.totalQuestions})`
+                    : isAr
+                      ? `النتيجة: ${result.scorePercentage}% (${result.correctCount}/${result.totalQuestions}) — العتبة المطلوبة 80%`
+                      : en
+                        ? `Score: ${result.scorePercentage}% (${result.correctCount}/${result.totalQuestions}) — 80% required`
+                        : `Score obtenu : ${result.scorePercentage}% (${result.correctCount}/${result.totalQuestions}) — Seuil de maîtrise : 80%`}
+                </strong>
+                <p className="text-sm mt-1 leading-relaxed">
+                  {result.correctCount === result.totalQuestions
+                    ? (isAr ? "راجع تفسير الإجابات لتثبيت ما تعلّمته." : en ? "Review the explanations to lock in what you learned." : "Lisez les explications pour consolider ce que vous avez retenu.")
+                    : (isAr ? "ابدأ بالإجابات التي تحتاج إلى مراجعة. اقرأ التفسير، ثم جرّب مجددًا عندما تكون مستعدًا." : en ? "Review the items marked for correction, then try again when ready." : "Commencez par les réponses à revoir. Lisez l’explication, puis réessayez quand vous êtes prêt.")}
+                </p>
+                {result.addedToReviewQueueCount > 0 && <p className="mt-2 text-sm">
+                  {isAr ? "أُضيفت بطاقات لمراجعتها لاحقًا. " : en ? "Cards scheduled for later review. " : "Des fiches ont été programmées pour une prochaine révision. "}
+                  <Link className="font-semibold underline underline-offset-2" href={`/${locale}/dashboard#daily-review`}>
+                    {isAr ? "فتح المراجعات" : en ? "Open reviews" : "Voir mes révisions"}
+                  </Link>
+                </p>}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
+              <button
+                type="button"
+                onClick={handleRetry}
+                className="min-h-11 px-3.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
+              >
+                <RotateCcw size={13} />
+                <span>{isAr ? "إعادة المحاولة" : en ? "Retry quiz" : "Retenter le quiz"}</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
-            {result.passed && (nextLessonHref || assessmentHref) && (
-              <Link
-                href={(nextLessonHref || assessmentHref)!}
-                title={nextLessonHref ? nextLessonTitle : undefined}
-                aria-label={
-                  nextLessonHref && nextLessonTitle
-                    ? `${isAr ? "الدرس التالي" : en ? "Next lesson" : "Leçon suivante"}: ${nextLessonTitle}`
-                    : undefined
-                }
-                className="min-h-11 px-4 py-2 rounded-lg bg-[#2559D6] hover:bg-[#1745B8] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-              >
-                <span>
-                  {nextLessonHref
-                    ? (isAr ? "الدرس التالي" : en ? "Next lesson" : "Leçon suivante")
-                    : (isAr ? "التقييم النهائي" : en ? "Final assessment" : "Évaluation finale")}
-                </span>
-                <ArrowRight size={14} className="rtl:rotate-180" />
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={handleRetry}
-              className="min-h-11 px-3.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
+          {/* Auto-advance next lesson / final assessment card (only when quiz passed) */}
+          {result.passed && nextTargetHref && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300/80 bg-white px-3.5 py-2.5 text-slate-900"
+              data-quiz-autoadvance-bar
             >
-              <RotateCcw size={13} />
-              <span>{isAr ? "إعادة المحاولة" : "Retenter le quiz"}</span>
-            </button>
-          </div>
+              <div className="flex items-center gap-2.5 min-w-0">
+                {counting && (
+                  <div className="lesson-quiz-countdown-wrap" aria-hidden="true">
+                    {!reducedMotion && (
+                      <svg className="lesson-quiz-countdown-svg" viewBox="0 0 40 40" width="38" height="38">
+                        <circle
+                          cx="20"
+                          cy="20"
+                          r={RING_RADIUS}
+                          fill="none"
+                          stroke="#DBEAFE"
+                          strokeWidth="3"
+                        />
+                        <circle
+                          cx="20"
+                          cy="20"
+                          r={RING_RADIUS}
+                          fill="none"
+                          stroke="#2559D6"
+                          strokeWidth="3"
+                          strokeDasharray={RING_CIRCUMFERENCE}
+                          strokeDashoffset={strokeDashoffset}
+                          transform="rotate(-90 20 20)"
+                        />
+                      </svg>
+                    )}
+                    <span className="lesson-quiz-countdown-num" dir="ltr">
+                      {secondsLeft}
+                    </span>
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <strong className="block text-xs sm:text-sm font-bold text-[#0B172A] truncate">
+                    {nextLabel}
+                  </strong>
+                  {counting && (
+                    <span className="text-xs text-slate-600" aria-hidden="true">
+                      {isAr ? `الانتقال خلال ${secondsLeft} ثوانٍ` : en ? `Advancing in ${secondsLeft}s` : `Passage dans ${secondsLeft} s`}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href={nextTargetHref}
+                  title={nextLessonHref ? nextLessonTitle : undefined}
+                  onClick={() => {
+                    if (stageCtx?.isFullscreen) void stageCtx.exitFullscreen({ restoreFocus: false });
+                  }}
+                  className="min-h-11 px-4 py-2 rounded-lg bg-[#2559D6] hover:bg-[#1745B8] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {nextLessonHref
+                      ? (isAr ? "المتابعة الآن" : en ? "Continue now" : "Continuer maintenant")
+                      : (isAr ? "التقييم النهائي" : en ? "Final assessment" : "Évaluation finale")}
+                  </span>
+                  <ArrowRight size={14} className="rtl:rotate-180" />
+                </Link>
+
+                {counting && (
+                  <button
+                    type="button"
+                    onClick={() => setCountdownCancelled(true)}
+                    data-quiz-autoadvance-cancel
+                    className="min-h-11 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <X size={14} aria-hidden="true" />
+                    <span>{isAr ? "إلغاء" : en ? "Cancel" : "Annuler"}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {/* Questions Form */}
       <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-6">
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
-          {isAr ? "تعذّر إرسال الإجابات. حاول مرة أخرى." : "L’envoi des réponses a échoué. Réessayez."}
+          {isAr ? "تعذّر إرسال الإجابات. حاول مرة أخرى." : en ? "Failed to submit answers. Try again." : "L’envoi des réponses a échoué. Réessayez."}
         </p>}
         {questions.map((question, qIdx) => {
           const prompt = isAr ? question.promptAr : question.promptFr;
@@ -254,12 +405,12 @@ export function LessonValidationQuiz({
                     {isCorrect ? (
                       <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 bg-emerald-100/70 px-2 py-0.5 rounded-md">
                         <CheckCircle2 size={13} />
-                        <span>{isAr ? "صحيح" : "Correct"}</span>
+                        <span>{isAr ? "صحيح" : en ? "Correct" : "Correct"}</span>
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-xs font-bold text-red-600 bg-red-100/70 px-2 py-0.5 rounded-md">
                         <XCircle size={13} />
-                        <span>{isAr ? "غير صحيح" : "Incorrect"}</span>
+                        <span>{isAr ? "غير صحيح" : en ? "Incorrect" : "Incorrect"}</span>
                       </span>
                     )}
                   </span>
@@ -311,7 +462,7 @@ export function LessonValidationQuiz({
                 <div className="mt-4 pt-3 border-t border-slate-200/60 ps-0 sm:ps-8 space-y-2">
                   <div className="p-3 bg-white/90 rounded-lg border border-slate-200 text-xs sm:text-sm text-slate-700 leading-relaxed">
                     <strong className="block text-[#0A192F] font-semibold mb-1">
-                      {isAr ? "التفسير البيداغوجي والسريري:" : "Explication pédagogique :"}
+                      {isAr ? "التفسير البيداغوجي والسريري:" : en ? "Pedagogical explanation:" : "Explication pédagogique :"}
                     </strong>
                     {isAr ? qResult?.explanationAr : qResult?.explanationFr}
                   </div>
@@ -324,7 +475,7 @@ export function LessonValidationQuiz({
                     >
                       <Play size={12} className="fill-[#0056D2]" />
                       <span>
-                        {isAr ? "شاهد هذا المقطع في الفيديو مجدداً" : "Revoir le passage vidéo explicatif"} (
+                        {isAr ? "شاهد هذا المقطع في الفيديو مجدداً" : en ? "Rewatch this video segment" : "Revoir le passage vidéo explicatif"} (
                         <span dir="ltr">{formatSeconds(question.timestampSeconds)}</span>)
                       </span>
                     </button>
@@ -339,8 +490,8 @@ export function LessonValidationQuiz({
         {!result && (
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <span className="text-xs text-slate-500">
-              {Object.keys(selectedAnswers).length}/{questions.length}{" "}
-              {isAr ? "أسئلة تمت الإجابة عنها" : "questions renseignées"}
+              <span dir="ltr">{Object.keys(selectedAnswers).length}/{questions.length}</span>{" "}
+              {isAr ? "أسئلة تمت الإجابة عنها" : en ? "questions answered" : "questions renseignées"}
             </span>
 
             <button
@@ -348,7 +499,7 @@ export function LessonValidationQuiz({
               disabled={!allAnswered || submitting}
               className="min-h-11 py-2.5 px-5 rounded-xl bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer shadow-2xs"
             >
-              <span>{submitting ? (isAr ? "جارٍ التحقق..." : "Vérification...") : (isAr ? "تأكيد إجاباتي" : "Valider mes réponses")}</span>
+              <span>{submitting ? (isAr ? "جارٍ التحقق..." : en ? "Checking..." : "Vérification...") : (isAr ? "تأكيد إجاباتي" : en ? "Submit answers" : "Valider mes réponses")}</span>
               <ArrowRight size={15} className="rtl:rotate-180" />
             </button>
           </div>

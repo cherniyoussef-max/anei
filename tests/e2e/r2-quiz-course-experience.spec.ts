@@ -882,6 +882,7 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
             }),
         );
 
+        await expect(learner.locator(".lesson-playback-toolbar")).toHaveCount(0);
         // 1. Top check: header nav, video controls, focus ring, syllabus placement
         await assertViewportIntegrity(
           learner,
@@ -891,8 +892,8 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
             ".course-top-progress-bar",
             '.course-lesson-flow [role="tab"]',
             "#lesson-video video",
-            ".lesson-playback-toolbar button",
-            ".lesson-playback-toolbar select",
+            ".lesson-video-hud button",
+            "[data-player-settings-toggle]",
             ".course-room-tabs",
           ],
           `${locale} course-room top @ ${width}px`,
@@ -937,7 +938,7 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
         }
 
         // Keyboard focus verification at top
-        const firstPlayControl = learner.locator(".lesson-playback-toolbar button").first();
+        const firstPlayControl = learner.locator(".lesson-video-hud button").first();
         await firstPlayControl.focus();
         await expect(firstPlayControl).toBeFocused();
         const topShot = await learner.screenshot({ path: testInfo.outputPath(`p09-matrix-room-${locale}-${width}-top-${testInfo.project.name}.png`), fullPage: false });
@@ -962,7 +963,7 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
             "#lesson-recall [data-recall-flip]",
             "#lesson-recall .lesson-recall-mode-btn",
             "#lesson-recall .lesson-recall-check-btn",
-            "#lesson-recall .lesson-recall-quiz-link",
+            "[data-stage-primary-cta]",
           ],
           `${locale} course-room recall @ ${width}px`,
         );

@@ -9,9 +9,6 @@ import { MarkLessonCompleteButton } from "@/components/learning/MarkLessonComple
 import { AutismLessonInteractiveContent } from "@/components/learning/AutismLessonInteractiveContent";
 import {
   ArrowLeft,
-  ArrowRight,
-  ChevronLeft,
-  ChevronRight,
   PlayCircle,
   Check,
   BookOpen,
@@ -241,7 +238,7 @@ export default async function CourseRoomPage({
         <div className="course-top-strip-right">
           <div className="course-top-progress-info">
             <span className="course-top-progress-text">
-              {c.lesson} {activeLessonIndex + 1}/{data.lessons.length} • {progressPercent}% {c.completed}
+              {c.lesson} <span dir="ltr">{activeLessonIndex + 1}/{data.lessons.length}</span> • <span dir="ltr">{progressPercent}%</span><span className="hidden sm:inline"> {c.completed}</span>
             </span>
             <div className="course-top-progress-bar" role="progressbar" aria-valuenow={progressPercent} aria-valuemin={0} aria-valuemax={100} aria-label={`${c.progress}: ${progressPercent}%`}>
               <div
@@ -357,12 +354,29 @@ export default async function CourseRoomPage({
                 hasTranscript={Boolean(learningData?.transcript)}
                 recallCount={learningData?.flashcards.length ?? 0}
                 quizCount={learningData?.quizQuestions.length ?? 0}
+                nextLessonHref={nextLesson ? lessonHref(nextLesson.id) : undefined}
+                nextLessonTitle={nextLesson ? (ar ? nextLesson.titleAr : nextLesson.titleFr) : undefined}
+                previousLessonHref={previousLesson ? lessonHref(previousLesson.id) : undefined}
+                previousLessonTitle={previousLesson ? (ar ? previousLesson.titleAr : previousLesson.titleFr) : undefined}
+                assessmentHref={assessmentHref}
+                extraLessonActions={
+                  (activeLesson.mediaProvider === "youtube" || (!activeLesson.videoUrl && !activeLesson.mediaRef)) ? (
+                    <MarkLessonCompleteButton
+                      lessonId={activeLesson.id}
+                      initiallyCompleted={activeProgress?.completed ?? false}
+                      locale={locale}
+                    />
+                  ) : null
+                }
                 videoPanel={
                   activeLesson.mediaProvider === "youtube" && activeLesson.mediaRef ? (
                     <YoutubeLessonPlayer
                       videoId={activeLesson.mediaRef}
                       title={ar ? activeLesson.titleAr : activeLesson.titleFr}
                       locale={locale}
+                      nextLessonHref={nextLesson ? lessonHref(nextLesson.id) : undefined}
+                      nextLessonTitle={nextLesson ? (ar ? nextLesson.titleAr : nextLesson.titleFr) : undefined}
+                      assessmentHref={assessmentHref}
                     />
                   ) : activeLesson.mediaProvider === "cloudflare_stream" && activeLesson.mediaRef ? (
                     <StreamLessonPlayer
@@ -378,6 +392,9 @@ export default async function CourseRoomPage({
                       }
                       initiallyCompleted={activeProgress?.completed ?? false}
                       transcript={learningData?.transcript}
+                      nextLessonHref={nextLesson ? lessonHref(nextLesson.id) : undefined}
+                      nextLessonTitle={nextLesson ? (ar ? nextLesson.titleAr : nextLesson.titleFr) : undefined}
+                      assessmentHref={assessmentHref}
                     />
                   ) : activeLesson.videoUrl ? (
                     <VideoLessonPlayer
@@ -396,6 +413,7 @@ export default async function CourseRoomPage({
                       checkpoints={checkpoints}
                       chapters={learningData?.chapters ?? []}
                       nextLessonHref={nextLesson ? lessonHref(nextLesson.id) : undefined}
+                      nextLessonTitle={nextLesson ? (ar ? nextLesson.titleAr : nextLesson.titleFr) : undefined}
                       previousLessonHref={previousLesson ? lessonHref(previousLesson.id) : undefined}
                       assessmentHref={assessmentHref}
                       transcript={learningData?.transcript}
@@ -441,47 +459,6 @@ export default async function CourseRoomPage({
                   </div>
                 }
               />
-
-              {/* Lesson completion and navigation */}
-              <div className="course-step-action-bar">
-                <div className="course-step-prev">
-                  {previousLesson ? (
-                    <Link href={lessonHref(previousLesson.id)} className="course-btn-nav-prev">
-                      <ChevronLeft size={16} className="rtl:rotate-180" />
-                      <span>{c.previous}</span>
-                    </Link>
-                  ) : null}
-                </div>
-
-                <div className="course-step-center">
-                  {(activeLesson.mediaProvider === "youtube" || (!activeLesson.videoUrl && !activeLesson.mediaRef)) && (
-                  <MarkLessonCompleteButton
-                    lessonId={activeLesson.id}
-                    initiallyCompleted={activeProgress?.completed ?? false}
-                    locale={locale}
-                  />
-                  )}
-                </div>
-
-                <div className="course-step-next">
-                  {nextLesson ? (
-                    <Link href={lessonHref(nextLesson.id)} className="course-btn-nav-next">
-                      <span className="min-w-0 wrap-anywhere">{c.next}: {ar ? nextLesson.titleAr : nextLesson.titleFr}</span>
-                      <ChevronRight size={16} className="rtl:rotate-180 flex-none" />
-                    </Link>
-                  ) : assessmentHref ? (
-                    <Link href={assessmentHref} className="course-btn-nav-assessment">
-                      <span>{ar ? "بدء التقييم النهائي" : "Passer à l’évaluation finale"}</span>
-                      <ArrowRight size={16} className="rtl:rotate-180 flex-none" />
-                    </Link>
-                  ) : (
-                    <span className="course-btn-nav-end">
-                      <Award size={16} />
-                      <span>{c.end}</span>
-                    </span>
-                  )}
-                </div>
-              </div>
 
               {learningData?.transcript && (
                 <details id="transcript" className="lesson-transcript-disclosure" open>

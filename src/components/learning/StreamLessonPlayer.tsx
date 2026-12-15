@@ -4,9 +4,25 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type Hls from "hls.js";
-import { LessonPlaybackToolbar } from "./LessonPlaybackToolbar";
+import {
+  FastForward,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { useLessonStageOptional } from "./LessonStageContext";
-import { useLessonVideoControls } from "./useLessonVideoControls";
+import {
+  isEditableKeyboardTarget,
+  isInteractiveControlTarget,
+  useDoubleTapSeek,
+  useLessonVideoControls,
+} from "./useLessonVideoControls";
+import { PlayerDoubleTapRipple } from "./PlayerDoubleTapRipple";
+import { PlayerSettingsMenu } from "./PlayerSettingsMenu";
+import { VideoEndOverlay } from "./VideoEndOverlay";
 import {
   LessonPlaybackTelemetry,
   type ServerProgressSnapshot,
@@ -24,6 +40,13 @@ type Playback =
   | { status: "loading" | "forbidden" | "unavailable" }
   | { status: "ready"; hlsUrl?: string; iframeUrl?: string; videoUrl?: string };
 
+function formatTime(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.floor(seconds % 60);
+  return `${minutes}:${String(rest).padStart(2, "0")}`;
+}
+
 export function StreamLessonPlayer({
   lessonId,
   title,
@@ -32,6 +55,9 @@ export function StreamLessonPlayer({
   initialWatchedSeconds,
   initiallyCompleted = false,
   transcript,
+  nextLessonHref,
+  nextLessonTitle,
+  assessmentHref,
   onVideoEnded,
   onSkipVideo,
 }: {
@@ -42,11 +68,16 @@ export function StreamLessonPlayer({
   initialWatchedSeconds?: number;
   initiallyCompleted?: boolean;
   transcript?: { language: string; cues: TranscriptCue[] } | null;
+  nextLessonHref?: string;
+  nextLessonTitle?: string;
+  assessmentHref?: string;
   onVideoEnded?: () => void;
   onSkipVideo?: () => void;
 }) {
   const router = useRouter();
   const ar = locale === "ar";
+  const en = locale === "en";
+  const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const controls = useLessonVideoControls(videoRef, transcript);
   const stageCtx = useLessonStageOptional();
@@ -60,9 +91,22 @@ export function StreamLessonPlayer({
   const [fallback, setFallback] = useState(false);
   const [qualities, setQualities] = useState<{ label: string; index: number }[]>([]);
   const [quality, setQuality] = useState(-1);
-  const [activeResolution, setActiveResolution] = useState<number | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [resumedAtSeconds, setResumedAtSeconds] = useState<number | null>(null);
+  const [localVideoEnded, setLocalVideoEnded] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [saveErrorInfo, setSaveErrorInfo] = useState<TelemetryErrorInfo | null>(null);
+
+  const isFullscreen = stageCtx ? stageCtx.isFullscreen : false;
+  const videoEndedOpen = stageCtx ? stageCtx.videoEndedOpen : localVideoEnded;
+
+  const dismissEndOverlay = useCallback(() => {
+    if (stageCtx) stageCtx.dismissVideoEnded();
+    else setLocalVideoEnded(false);
+  }, [stageCtx]);
 
   const applyServerSnapshot = useCallback((result: ServerProgressSnapshot) => {
     savedPosition.current = Math.floor(result.acceptedBudgetMs / 1000);
@@ -149,9 +193,6 @@ export function StreamLessonPlayer({
           manifest.levels.forEach((level, index) => { if (level.height > 0) resolutions.set(level.height, index); });
           setQualities([...resolutions].sort(([left], [right]) => right - left).map(([height, index]) => ({ label: `${height}p`, index })));
         });
-        player.on(Player.Events.LEVEL_SWITCHED, (_, event) => {
-          setActiveResolution(player.levels[event.level]?.height || null);
-        });
         player.on(Player.Events.ERROR, (_, error) => {
           if (error.fatal) setFallback(true);
         });
@@ -179,13 +220,17 @@ export function StreamLessonPlayer({
     if (!media) return;
     const applyRestore = () => {
       if (media.readyState < 1) return;
-      prepareCaptionsRef.current(media);
       const mediaDuration = Number.isFinite(media.duration) ? media.duration : 0;
+      if (mediaDuration > 0) setDuration(mediaDuration);
+      prepareCaptionsRef.current(media);
       if (!restoredInitial.current) {
         restoredInitial.current = true;
         if (position.current > 0 && (mediaDuration <= 0 || position.current < mediaDuration - 0.5)) {
           telemetry.current.suppressInitialRestoreSeek();
-          media.currentTime = Math.min(position.current, mediaDuration || position.current);
+          const target = Math.min(position.current, mediaDuration || position.current);
+          media.currentTime = target;
+          setCurrentTime(target);
+          setResumedAtSeconds(Math.floor(target));
         }
       }
     };
@@ -199,159 +244,475 @@ export function StreamLessonPlayer({
       const seconds: unknown = (event as CustomEvent<{ seconds?: number }>).detail?.seconds;
       const video = videoRef.current;
       if (video && typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0) {
+        dismissEndOverlay();
+        setResumedAtSeconds(null);
         if (!complete.current) void trackProgress(telemetry.current.beginSeek());
-        video.currentTime = Math.min(seconds, video.duration || seconds);
+        const target = Math.min(seconds, video.duration || seconds);
+        video.currentTime = target;
+        setCurrentTime(target);
         video.scrollIntoView({ block: "nearest" });
       }
     }
     window.addEventListener("anei:seek-video", seek);
     return () => window.removeEventListener("anei:seek-video", seek);
-  }, [trackProgress]);
+  }, [dismissEndOverlay, trackProgress]);
+
+  const togglePlay = useCallback(() => {
+    const media = videoRef.current;
+    if (!media) return;
+    if (media.paused) {
+      dismissEndOverlay();
+      void media.play().catch(() => undefined);
+    } else {
+      media.pause();
+    }
+  }, [dismissEndOverlay]);
+
+  const toggleMute = useCallback(() => {
+    const media = videoRef.current;
+    if (!media) return;
+    media.muted = !media.muted;
+    setIsMuted(media.muted);
+  }, []);
+
+  const seekBy = useCallback(
+    (delta: number) => {
+      const media = videoRef.current;
+      if (!media) return;
+      dismissEndOverlay();
+      setResumedAtSeconds(null);
+      if (!complete.current) void trackProgress(telemetry.current.beginSeek());
+      const maxDuration = Number.isFinite(media.duration) && media.duration > 0 ? media.duration : Infinity;
+      const target = Math.max(0, Math.min(maxDuration, media.currentTime + delta));
+      media.currentTime = target;
+      setCurrentTime(target);
+    },
+    [dismissEndOverlay, trackProgress],
+  );
+
+  const doubleTap = useDoubleTapSeek({
+    enabled: !videoEndedOpen,
+    onSeekDelta: (delta) => seekBy(delta),
+    onSingleTap: () => {
+      if (!controls.consumeHoldClick()) togglePlay();
+    },
+  });
+
+  const toggleCaptionsRef = useRef(controls.toggleCaptions);
+  useEffect(() => { toggleCaptionsRef.current = controls.toggleCaptions; }, [controls.toggleCaptions]);
+
+  const toggleFullscreen = useCallback(() => {
+    if (stageCtx) {
+      void stageCtx.toggleFullscreen();
+      return;
+    }
+    if (containerRef.current?.requestFullscreen) {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void containerRef.current.requestFullscreen();
+    }
+  }, [stageCtx]);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (stageCtx && stageCtx.activeStage !== "video") return;
+      const activeEl = document.activeElement;
+      if (!stageCtx && (!activeEl || !containerRef.current?.contains(activeEl))) return;
+      if (isEditableKeyboardTarget(e.target) || isEditableKeyboardTarget(activeEl)) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+      if (e.key === " " || e.key === "k" || e.key === "K") {
+        if (e.key === " " && isInteractiveControlTarget(e.target) && e.target !== containerRef.current && e.target !== videoRef.current) {
+          return;
+        }
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === "j" || e.key === "J" || e.key === "ArrowLeft") {
+        if (e.key === "ArrowLeft" && activeEl instanceof HTMLElement && activeEl.closest('[role="tab"], [role="slider"], [data-player-settings-sheet]')) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        seekBy(-10);
+      } else if (e.key === "l" || e.key === "L" || e.key === "ArrowRight") {
+        if (e.key === "ArrowRight" && activeEl instanceof HTMLElement && activeEl.closest('[role="tab"], [role="slider"], [data-player-settings-sheet]')) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        seekBy(10);
+      } else if (e.key === "c" || e.key === "C") {
+        e.preventDefault();
+        toggleCaptionsRef.current();
+      } else if (e.key === "m" || e.key === "M") {
+        e.preventDefault();
+        toggleMute();
+      } else if (!stageCtx && (e.key === "f" || e.key === "F")) {
+        e.preventDefault();
+        toggleFullscreen();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [seekBy, stageCtx, toggleFullscreen, toggleMute, togglePlay]);
+
+  function onSeekBarClick(event: React.MouseEvent<HTMLDivElement>) {
+    const media = videoRef.current;
+    if (!media || !duration) return;
+    dismissEndOverlay();
+    setResumedAtSeconds(null);
+    if (!complete.current) void trackProgress(telemetry.current.beginSeek());
+    const rect = event.currentTarget.getBoundingClientRect();
+    const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    const target = fraction * duration;
+    media.currentTime = target;
+    setCurrentTime(target);
+  }
+
+  function replayVideo() {
+    dismissEndOverlay();
+    setResumedAtSeconds(null);
+    const media = videoRef.current;
+    if (media) {
+      if (!complete.current) void trackProgress(telemetry.current.beginSeek());
+      media.currentTime = 0;
+      setCurrentTime(0);
+      void media.play().catch(() => undefined);
+    }
+  }
 
   function retry() {
     setQualities([]);
     setQuality(-1);
-    setActiveResolution(null);
     setFallback(false);
     setPlayback({ status: "loading" });
     setRequest(previous => previous + 1);
   }
 
+  if (playback.status === "loading") {
+    return (
+      <div className="lesson-player-skeleton aspect-video w-full" aria-busy="true" aria-label={ar ? "جارٍ تحميل الفيديو…" : en ? "Loading video…" : "Chargement de la vidéo…"}>
+        <span className="sr-only">{ar ? "جارٍ تحميل الفيديو…" : en ? "Loading video…" : "Chargement de la vidéo…"}</span>
+      </div>
+    );
+  }
+
   if (playback.status !== "ready" || (fallback && !playback.iframeUrl)) {
     return (
-      <div className="grid min-h-48 place-content-center gap-3 rounded-xl bg-slate-900 p-5 text-center text-white">
-        <p role="status">{playback.status === "loading" ? ar ? "جارٍ تحميل الفيديو…" : "Chargement de la vidéo…"
-          : playback.status === "forbidden" ? ar ? "يتطلّب الفيديو التسجيل في الدورة." : "L’inscription à la formation est requise."
-            : ar ? "الفيديو غير متاح حاليًا." : "La vidéo est actuellement indisponible."}</p>
-        {playback.status !== "loading" && playback.status !== "forbidden" &&
-          <button type="button" className="min-h-11 rounded border border-white/60 px-3" onClick={retry}>{ar ? "أعد المحاولة" : "Réessayer"}</button>}
+      <div className="grid min-h-48 place-content-center gap-3 bg-slate-900 p-5 text-center text-white">
+        <p role="status">
+          {playback.status === "forbidden"
+            ? ar ? "يتطلّب الفيديو التسجيل في الدورة." : en ? "Course enrollment is required." : "L’inscription à la formation est requise."
+            : ar ? "الفيديو غير متاح حاليًا." : en ? "The video is currently unavailable." : "La vidéo est actuellement indisponible."}
+        </p>
+        {playback.status !== "forbidden" && (
+          <button type="button" className="min-h-11 rounded border border-white/60 px-3" onClick={retry}>
+            {ar ? "أعد المحاولة" : en ? "Retry" : "Réessayer"}
+          </button>
+        )}
       </div>
     );
   }
 
   const iframeUrl = playback.iframeUrl;
+  const isIframeMode = fallback || (Boolean(iframeUrl) && !hlsUrl && !playback.videoUrl);
+  const effectiveNextHref = nextLessonHref || assessmentHref;
+  const canSkip = Boolean(stageCtx?.hasRecall || stageCtx?.hasPractice || effectiveNextHref || onSkipVideo);
+
+  const upNextTitle = stageCtx?.nextStageAfterVideo === "recall"
+    ? ar ? "البطاقات" : en ? "Flashcards" : "Cartes"
+    : stageCtx?.nextStageAfterVideo === "quiz"
+      ? ar ? "الاختبار" : en ? "Quiz" : "Quiz"
+      : nextLessonTitle
+        ? `${ar ? "الدرس التالي:" : en ? "Next lesson:" : "Leçon suivante :"} ${nextLessonTitle}`
+        : ar ? "التقييم النهائي" : en ? "Final assessment" : "Évaluation finale";
+
   return (
-    <div className="relative space-y-2">
-      {fallback || (iframeUrl && !hlsUrl && !playback.videoUrl) ? (
-        <iframe src={iframeUrl} title={title} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen className="aspect-video w-full rounded-xl border-0" />
-      ) : (
-        <video
-          ref={videoRef}
-          {...controls.bindings}
-          onClick={event => { if (controls.consumeHoldClick()) event.preventDefault(); }}
-          src={hlsUrl ? undefined : playback.videoUrl}
-          className="aspect-video w-full rounded-xl bg-slate-900"
-          aria-label={title}
-          controls
-          playsInline
-          preload="metadata"
-          onLoadedMetadata={event => {
-            controls.prepareCaptions(event.currentTarget);
-          }}
-          onPlay={event => {
-            if (!complete.current) void trackProgress(telemetry.current.onPlay(event.currentTarget.currentTime));
-          }}
-          onSeeking={() => {
-            if (!complete.current) void trackProgress(telemetry.current.onSeeking());
-          }}
-          onSeeked={event => {
-            if (!complete.current) void trackProgress(telemetry.current.onSeeked(event.currentTarget.currentTime, event.currentTarget.paused));
-          }}
-          onTimeUpdate={event => {
-            position.current = event.currentTarget.currentTime;
-            window.dispatchEvent(new CustomEvent("anei:video-time-update", { detail: { currentTime: position.current, time: position.current } }));
-            if (!complete.current) {
-              void trackProgress(telemetry.current.onTimeUpdate(event.currentTarget.currentTime, event.currentTarget.seeking, 30));
-            }
-          }}
-          onPause={event => {
-            if (!complete.current && !event.currentTarget.ended) {
-              void trackProgress(telemetry.current.onPause(event.currentTarget.currentTime, event.currentTarget.ended));
-            }
-          }}
-          onEnded={event => {
-            if (!complete.current) {
-              void trackProgress(telemetry.current.onEnded(event.currentTarget.currentTime));
-            }
-            onVideoEnded?.();
-            stageCtx?.notifyVideoEnded();
-          }}
-          onError={() => setFallback(true)}
-        />
-      )}
-      {!fallback && (hlsUrl || playback.videoUrl) && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <LessonPlaybackToolbar locale={locale} rate={controls.rate} setSpeed={controls.setSpeed} seekBy={controls.seekBy}
-            captions={controls.captionMode} toggleCaptions={transcript ? controls.toggleCaptions : undefined} />
-          {(stageCtx?.hasRecall || stageCtx?.hasPractice || onSkipVideo) && (
-            <button
-              type="button"
-              className="lesson-video-skip"
-              onClick={() => {
-                videoRef.current?.pause();
-                onSkipVideo?.();
-                stageCtx?.skipVideoToNextStage();
+    <div className="lesson-player">
+      <div
+        ref={containerRef}
+        tabIndex={0}
+        role="group"
+        aria-label={title}
+        dir="ltr"
+        className="lesson-video-stage relative overflow-hidden bg-black"
+      >
+        {isIframeMode ? (
+          <>
+            <iframe
+              src={iframeUrl}
+              title={title}
+              allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+              allowFullScreen
+              className="aspect-video w-full border-0"
+            />
+            <div dir={ar ? "rtl" : "ltr"} className="absolute top-2.5 inset-x-2.5 flex items-center justify-end gap-2 pointer-events-none">
+              <div className="pointer-events-auto flex items-center gap-1.5">
+                <PlayerSettingsMenu
+                  locale={locale}
+                  rate={controls.rate}
+                  onRateChange={controls.setSpeed}
+                  hasCaptions={false}
+                />
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  data-player-fullscreen-toggle
+                  className="lesson-player-hud-btn"
+                  aria-label={isFullscreen ? (ar ? "الخروج من ملء الشاشة" : en ? "Exit full screen" : "Quitter le plein écran") : ar ? "ملء الشاشة" : en ? "Full screen" : "Plein écran"}
+                >
+                  {isFullscreen ? <Minimize size={17} /> : <Maximize size={17} />}
+                </button>
+                {canSkip && (
+                  <button
+                    type="button"
+                    className="lesson-video-skip"
+                    onClick={() => {
+                      onSkipVideo?.();
+                      stageCtx?.skipVideoToNextStage();
+                    }}
+                  >
+                    <FastForward size={15} className="rtl:rotate-180" aria-hidden="true" />
+                    <span>{ar ? "تجاوز الفيديو" : en ? "Skip video" : "Passer la vidéo"}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <video
+              ref={videoRef}
+              {...controls.bindings}
+              onPointerDown={(event) => {
+                controls.bindings.onPointerDown(event);
+                doubleTap.surfaceHandlers.onPointerDown(event);
               }}
-            >
-              <span>{ar ? "تجاوز الفيديو" : locale === "en" ? "Skip video" : "Passer la vidéo"}</span>
-            </button>
-          )}
-        </div>
-      )}
-      {(fallback || (iframeUrl && !hlsUrl && !playback.videoUrl)) && (stageCtx?.hasRecall || stageCtx?.hasPractice || onSkipVideo) && (
-        <div className="flex justify-end px-2 py-1">
-          <button
-            type="button"
-            className="lesson-video-skip"
-            onClick={() => {
-              onSkipVideo?.();
-              stageCtx?.skipVideoToNextStage();
-            }}
-          >
-            <span>{ar ? "تجاوز الفيديو" : locale === "en" ? "Skip video" : "Passer la vidéo"}</span>
-          </button>
-        </div>
-      )}
-      {controls.holding && <span className="lesson-hold-rate" aria-hidden="true" dir="ltr">1.5×</span>}
-      {!fallback && qualities.length > 1 && (
-        <label className="inline-flex min-h-11 items-center gap-2 text-sm font-medium">
-          {ar ? "جودة الفيديو" : "Qualité vidéo"}
-          <select className="min-h-11 rounded-md border border-slate-400 bg-white px-2 text-slate-900" value={quality}
-            onChange={event => {
-              const level = Number(event.currentTarget.value);
-              if (playerRef.current) playerRef.current.nextLevel = level;
-              setQuality(level);
-            }}>
-            <option value={-1}>{ar ? "تلقائية" : "Automatique"}</option>
-            {qualities.map(level => <option value={level.index} key={level.index}>{level.label}</option>)}
-          </select>
-          {activeResolution && <span className="text-slate-700" role="status">{ar ? "الدقة الحالية" : "En cours"} · {activeResolution}p</span>}
-        </label>
-      )}
+              onPointerMove={(event) => {
+                controls.bindings.onPointerMove(event);
+                doubleTap.surfaceHandlers.onPointerMove(event);
+              }}
+              onClick={doubleTap.surfaceHandlers.onClick}
+              onDoubleClick={(event) => event.stopPropagation()}
+              src={hlsUrl ? undefined : playback.videoUrl}
+              className="aspect-video w-full cursor-pointer bg-slate-900 touch-pan-y"
+              aria-label={title}
+              playsInline
+              preload="metadata"
+              onLoadedMetadata={event => {
+                const mediaDuration = Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0;
+                if (mediaDuration > 0) setDuration(mediaDuration);
+                controls.prepareCaptions(event.currentTarget);
+              }}
+              onPlay={event => {
+                setIsPlaying(true);
+                dismissEndOverlay();
+                if (!complete.current) void trackProgress(telemetry.current.onPlay(event.currentTarget.currentTime));
+              }}
+              onSeeking={() => {
+                dismissEndOverlay();
+                if (!complete.current) void trackProgress(telemetry.current.onSeeking());
+              }}
+              onSeeked={event => {
+                if (!complete.current) void trackProgress(telemetry.current.onSeeked(event.currentTarget.currentTime, event.currentTarget.paused));
+              }}
+              onTimeUpdate={event => {
+                position.current = event.currentTarget.currentTime;
+                setCurrentTime(position.current);
+                window.dispatchEvent(new CustomEvent("anei:video-time-update", { detail: { currentTime: position.current, time: position.current } }));
+                if (!complete.current) {
+                  void trackProgress(telemetry.current.onTimeUpdate(event.currentTarget.currentTime, event.currentTarget.seeking, 30));
+                }
+              }}
+              onPause={event => {
+                setIsPlaying(false);
+                if (!event.currentTarget.ended) {
+                  dismissEndOverlay();
+                  if (!complete.current) {
+                    void trackProgress(telemetry.current.onPause(event.currentTarget.currentTime, event.currentTarget.ended));
+                  }
+                }
+              }}
+              onEnded={event => {
+                setIsPlaying(false);
+                setResumedAtSeconds(null);
+                if (!complete.current) {
+                  void trackProgress(telemetry.current.onEnded(event.currentTarget.currentTime));
+                }
+                onVideoEnded?.();
+                if (stageCtx) stageCtx.notifyVideoEnded();
+                else if (effectiveNextHref) setLocalVideoEnded(true);
+              }}
+              onError={() => setFallback(true)}
+            />
+
+            <PlayerDoubleTapRipple ripple={doubleTap.ripple} />
+
+            {!isPlaying && !videoEndedOpen && (
+              <button
+                type="button"
+                onClick={togglePlay}
+                className="absolute inset-0 m-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#082D55]/85 text-[#F6F1E7] shadow-xl backdrop-blur-xs transition hover:scale-105 hover:bg-[#082D55]"
+                aria-label={ar ? "تشغيل الفيديو" : en ? "Play video" : "Lire la vidéo"}
+              >
+                <Play size={28} className="translate-x-0.5" fill="currentColor" />
+              </button>
+            )}
+
+            {!videoEndedOpen && (
+              <div dir={ar ? "rtl" : "ltr"} className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none">
+                <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+                  {resumedAtSeconds !== null && (
+                    <div className="lesson-resume-pill" data-testid="video-resume-pill">
+                      <span>
+                        {ar ? "استئناف من " : en ? "Resumed at " : "Reprise à "}
+                        <span dir="ltr">{formatTime(resumedAtSeconds)}</span>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <button type="button" onClick={replayVideo} className="lesson-resume-start-over">
+                        {ar ? "البدء من البداية" : en ? "Start over" : "Recommencer"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {controls.holding && <span className="lesson-hold-rate" aria-hidden="true" dir="ltr">1.5×</span>}
+                {canSkip && (
+                  <button
+                    type="button"
+                    className="lesson-video-skip"
+                    onClick={() => {
+                      videoRef.current?.pause();
+                      dismissEndOverlay();
+                      onSkipVideo?.();
+                      stageCtx?.skipVideoToNextStage();
+                    }}
+                  >
+                    <FastForward size={15} className="rtl:rotate-180" aria-hidden="true" />
+                    <span>{ar ? "تجاوز الفيديو" : en ? "Skip video" : "Passer la vidéo"}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {!videoEndedOpen && (
+              <div dir="ltr" className="lesson-video-hud absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pb-2.5 pt-7">
+                <div
+                  className="group relative flex h-5 w-full cursor-pointer items-center"
+                  onClick={onSeekBarClick}
+                  role="slider"
+                  tabIndex={0}
+                  data-testid="video-seek-slider"
+                  onKeyDown={(event) => {
+                    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      seekBy(event.key === "ArrowLeft" ? -10 : 10);
+                    }
+                  }}
+                  aria-valuemin={0}
+                  aria-valuemax={duration || 0}
+                  aria-valuenow={currentTime}
+                  aria-label={ar ? "شريط التقدم" : en ? "Progress bar" : "Barre de progression"}
+                >
+                  <div className="relative h-1.5 w-full rounded-full bg-white/30 transition-all group-hover:h-2">
+                    <div
+                      data-testid="video-timeline-fill"
+                      className="h-full rounded-full bg-[#C9913F]"
+                      style={{ width: duration ? `${Math.min(100, (currentTime / duration) * 100)}%` : "0%" }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-white">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={togglePlay}
+                      className="lesson-player-hud-btn is-primary"
+                      aria-label={isPlaying ? (ar ? "إيقاف مؤقت" : "Pause") : ar ? "تشغيل" : en ? "Play" : "Lecture"}
+                    >
+                      {isPlaying ? <Pause size={17} strokeWidth={2} /> : <Play size={17} strokeWidth={2} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleMute}
+                      className="lesson-player-hud-btn"
+                      aria-label={isMuted ? (ar ? "تشغيل الصوت" : en ? "Unmute" : "Activer le son") : ar ? "كتم الصوت" : en ? "Mute" : "Couper le son"}
+                    >
+                      {isMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
+                    </button>
+                    <span className="text-xs font-mono text-white/90 whitespace-nowrap" dir="ltr">
+                      {formatTime(currentTime)} / {formatTime(duration)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <PlayerSettingsMenu
+                      locale={locale}
+                      rate={controls.rate}
+                      onRateChange={controls.setSpeed}
+                      hasCaptions={Boolean(transcript?.cues.length)}
+                      captionsOn={controls.captionMode}
+                      onToggleCaptions={controls.toggleCaptions}
+                      qualities={qualities}
+                      quality={quality}
+                      onQualityChange={(level) => {
+                        if (playerRef.current) playerRef.current.nextLevel = level;
+                        setQuality(level);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={toggleFullscreen}
+                      data-player-fullscreen-toggle
+                      className="lesson-player-hud-btn"
+                      aria-label={isFullscreen ? (ar ? "الخروج من ملء الشاشة" : en ? "Exit full screen" : "Quitter le plein écran") : ar ? "ملء الشاشة" : en ? "Full screen" : "Plein écran"}
+                    >
+                      {isFullscreen ? <Minimize size={17} strokeWidth={2} /> : <Maximize size={17} strokeWidth={2} />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <VideoEndOverlay
+              locale={locale}
+              open={videoEndedOpen}
+              upNextTitle={upNextTitle}
+              onContinue={() => {
+                if (stageCtx) stageCtx.skipVideoToNextStage();
+                else if (effectiveNextHref) router.push(effectiveNextHref);
+              }}
+              onReplay={replayVideo}
+              onCancel={dismissEndOverlay}
+            />
+          </>
+        )}
+      </div>
+
       {saveError && saveErrorInfo && !saveErrorInfo.retryable ? (
         <div
           role="alert"
           data-testid="stream-progress-non-retryable-alert"
-          className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-950 sm:flex-row sm:items-center sm:justify-between"
+          className="mt-2 flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-950 sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="space-y-1">
             <p className="font-semibold">
               {saveErrorInfo.status === 401
                 ? ar
                   ? "انتهت صلاحية جلستك وتعذّر حفظ التقدّم."
-                  : locale === "en"
+                  : en
                     ? "Your session expired and progress could not be saved."
                     : "Votre session a expiré et la progression de lecture n’a pas pu être enregistrée."
                 : ar
                   ? "تعذّر قبول دفعة المشاهدة من الخادم. توقّفت المحاولات التلقائية."
-                  : locale === "en"
+                  : en
                     ? "The server rejected this playback batch. Automatic retries are paused."
                     : "Le serveur a refusé cet envoi de progression. Les nouvelles tentatives automatiques sont en pause."}
             </p>
             <p className="text-xs text-red-800">
               {ar
                 ? "يمكنك إعادة المحاولة يدوياً أو تجاهل الدفعة المحظورة لمتابعة المشاهدة."
-                : locale === "en"
+                : en
                   ? "You can retry manually or dismiss this blocked batch to continue tracking."
                   : "Vous pouvez réessayer manuellement ou ignorer ce lot bloqué pour reprendre le suivi."}
             </p>
@@ -362,7 +723,7 @@ export function StreamLessonPlayer({
                 href={`/${locale}/connexion`}
                 className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-900 hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
               >
-                {ar ? "تسجيل الدخول" : locale === "en" ? "Sign in" : "Se reconnecter"}
+                {ar ? "تسجيل الدخول" : en ? "Sign in" : "Se reconnecter"}
               </Link>
             ) : null}
             <button
@@ -370,20 +731,20 @@ export function StreamLessonPlayer({
               onClick={() => void telemetry.current.retryManual()}
               className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-red-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-900"
             >
-              {ar ? "إعادة المحاولة" : locale === "en" ? "Retry save" : "Réessayer la sauvegarde"}
+              {ar ? "إعادة المحاولة" : en ? "Retry save" : "Réessayer la sauvegarde"}
             </button>
             <button
               type="button"
               onClick={() => telemetry.current.discardBlockedBatch()}
               className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-900 hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
             >
-              {ar ? "تجاهل والمتابعة" : locale === "en" ? "Dismiss & resume" : "Ignorer et continuer"}
+              {ar ? "تجاهل والمتابعة" : en ? "Dismiss & resume" : "Ignorer et continuer"}
             </button>
           </div>
         </div>
       ) : saveError ? (
-        <p role="status" className="text-sm text-red-800">
-          {ar ? "تعذّر حفظ تقدّم المشاهدة." : "La progression de lecture n’a pas pu être enregistrée."}
+        <p role="status" className="text-sm text-red-800 mt-2">
+          {ar ? "تعذّر حفظ تقدّم المشاهدة." : en ? "Watch progress could not be saved." : "La progression de lecture n’a pas pu être enregistrée."}
         </p>
       ) : null}
     </div>
