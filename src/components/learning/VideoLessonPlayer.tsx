@@ -1146,7 +1146,7 @@ export function VideoLessonPlayer({
                         ? "بدء التقييم النهائي"
                         : "Passer à l'évaluation"}
                     </span>
-                    <ArrowRight size={14} className="rtl:rotate-180" />
+                    <ArrowRight size={14} className="rtl:-scale-x-100" />
                   </Link>
                 ) : null}
               </div>
@@ -1325,7 +1325,7 @@ function PostVideoQuizPanel({
                 className="inline-flex items-center gap-2 rounded-xl border border-[#C9913F] bg-[#C9913F] px-5 py-2.5 text-sm font-semibold text-[#082D55] shadow-lg transition hover:bg-[#e2bd7d]"
               >
                 <span>{nextStageLabel}</span>
-                <ArrowRight size={16} className="rtl:rotate-180" />
+                <ArrowRight size={16} className="rtl:-scale-x-100" />
               </button>
             ) : nextHref ? (
               <a
@@ -1341,7 +1341,7 @@ function PostVideoQuizPanel({
                     ? "بدء التقييم النهائي"
                     : "Passer à l'évaluation"}
                 </span>
-                <ArrowRight size={16} className="rtl:rotate-180" />
+                <ArrowRight size={16} className="rtl:-scale-x-100" />
               </a>
             ) : null}
 

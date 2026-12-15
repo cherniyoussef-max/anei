@@ -462,7 +462,7 @@ export function LessonRecall({
               onClick={() => goToCard(activeIndex - 1)}
               aria-label={ar ? "البطاقة السابقة" : en ? "Previous card" : "Carte précédente"}
             >
-              <ChevronLeft size={16} className="rtl:rotate-180" aria-hidden="true" />
+              <ChevronLeft size={16} className="rtl:-scale-x-100" aria-hidden="true" />
               <span className="lesson-recall-nav-label">{ar ? "السابق" : en ? "Previous" : "Précédente"}</span>
             </button>
 
@@ -494,7 +494,7 @@ export function LessonRecall({
                   aria-label={ar ? "البطاقة التالية" : en ? "Next card" : "Carte suivante"}
                 >
                   <span className="lesson-recall-nav-label">{ar ? "التالي" : en ? "Next" : "Suivante"}</span>
-                  <ChevronRight size={16} className="rtl:rotate-180" aria-hidden="true" />
+                  <ChevronRight size={16} className="rtl:-scale-x-100" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -514,7 +514,7 @@ export function LessonRecall({
                       ? "Continue to quiz"
                       : "Passer au quiz"}
                 </span>
-                <ArrowRight size={15} className="rtl:rotate-180" aria-hidden="true" />
+                <ArrowRight size={15} className="rtl:-scale-x-100" aria-hidden="true" />
               </a>
             </div>
           )}
@@ -596,7 +596,7 @@ export function LessonRecall({
                       ? "Continue to quiz"
                       : "Passer au quiz"}
                 </span>
-                <ArrowRight size={15} className="rtl:rotate-180" aria-hidden="true" />
+                <ArrowRight size={15} className="rtl:-scale-x-100" aria-hidden="true" />
               </a>
             </div>
           )}

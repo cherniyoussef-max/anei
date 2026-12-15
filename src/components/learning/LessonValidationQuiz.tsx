@@ -347,7 +347,7 @@ export function LessonValidationQuiz({
                       ? (isAr ? "المتابعة الآن" : en ? "Continue now" : "Continuer maintenant")
                       : (isAr ? "التقييم النهائي" : en ? "Final assessment" : "Évaluation finale")}
                   </span>
-                  <ArrowRight size={14} className="rtl:rotate-180" />
+                  <ArrowRight size={14} className="rtl:-scale-x-100" />
                 </Link>
 
                 {counting && (
@@ -500,7 +500,7 @@ export function LessonValidationQuiz({
               className="min-h-11 py-2.5 px-5 rounded-xl bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer shadow-2xs"
             >
               <span>{submitting ? (isAr ? "جارٍ التحقق..." : en ? "Checking..." : "Vérification...") : (isAr ? "تأكيد إجاباتي" : en ? "Submit answers" : "Valider mes réponses")}</span>
-              <ArrowRight size={15} className="rtl:rotate-180" />
+              <ArrowRight size={15} className="rtl:-scale-x-100" />
             </button>
           </div>
         )}

@@ -11,19 +11,6 @@ const DIRECTIONAL_ICON_RE =
   /\b(ChevronLeft|ChevronRight|ArrowLeft|ArrowRight|ChevronsLeft|ChevronsRight)\b/;
 const DIRECTIONAL_OPT_OUT_RE = /\/\/\s*bidi-ok:\s*\S+/;
 
-/**
- * Files owned by Agents 6 and 7 that still contain legacy directional icon patterns.
- * TODO: Remove this temporary allowlist once agent/6-* and agent/7-* RTL fixes are merged.
- */
-const AGENT_6_AND_7_ALLOWLIST = new Set([
-  "src/app/[locale]/(learner)/apprendre/[slug]/page.tsx",
-  "src/components/learning/LessonRecall.tsx",
-  "src/components/learning/LessonStageWorkspace.tsx",
-  "src/components/learning/LessonValidationQuiz.tsx",
-  "src/components/learning/VideoLessonPlayer.tsx",
-  "src/components/learning/autism/AbcBehaviorAnalyzer.tsx",
-  "src/components/admin/AdminCourseDraftForm.tsx",
-]);
 
 function walkTsxFiles(dir: string): string[] {
   const results: string[] = [];
@@ -101,7 +88,7 @@ function findUnwrappedDirectionalIcons(filePath: string): Array<{ line: number; 
   return violations;
 }
 
-test("RTL icon guard: all non-allowlisted .tsx files use DirectionalIcon or an explicit bidi-ok comment", () => {
+test("RTL icon guard: all .tsx files use DirectionalIcon or an explicit bidi-ok comment", () => {
   const tsxFiles = walkTsxFiles(SRC_DIR);
   assert.ok(tsxFiles.length > 0, "Expected .tsx files in src/");
 
@@ -109,7 +96,6 @@ test("RTL icon guard: all non-allowlisted .tsx files use DirectionalIcon or an e
 
   for (const absPath of tsxFiles) {
     const relPath = path.relative(ROOT, absPath).split(path.sep).join("/");
-    if (AGENT_6_AND_7_ALLOWLIST.has(relPath)) continue;
 
     const violations = findUnwrappedDirectionalIcons(absPath);
     for (const v of violations) {

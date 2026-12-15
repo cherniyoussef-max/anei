@@ -165,7 +165,7 @@ export function AdminCourseNextStepBar({
       {nextStep ? (
         <Link className="btn btn-primary min-h-11 inline-flex items-center gap-2" href={nextStep.href}>
           <span>{ar ? `الخطوة التالية: ${nextStep.label}` : `Étape suivante : ${nextStep.label}`}</span>
-          <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+          <ArrowRight className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
         </Link>
       ) : null}
     </div>

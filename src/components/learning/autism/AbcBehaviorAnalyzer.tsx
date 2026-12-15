@@ -198,7 +198,7 @@ export function AbcBehaviorAnalyzer({ locale }: { locale: Locale }) {
             className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 px-5 text-xs sm:text-sm font-bold text-white shadow hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
           >
             {isAr ? "تحليل وتقييم الإجابات" : "Valider mon analyse fonctionnelle"}
-            <ArrowRight className="h-4 w-4 rtl:rotate-180" />
+            <ArrowRight className="h-4 w-4 rtl:-scale-x-100" />
           </button>
         ) : (
           /* Feedback Explanation */

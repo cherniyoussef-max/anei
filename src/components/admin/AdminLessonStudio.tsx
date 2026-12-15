@@ -274,7 +274,7 @@ export function AdminLessonStudio({
               href={outlineHref}
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline"
             >
-              <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+              <ArrowLeft className="h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden="true" />
               <span>{ar ? `العودة إلى الدروس · ${courseTitle}` : `Retour aux leçons · ${courseTitle}`}</span>
             </Link>
             <div className="flex flex-wrap items-center gap-2">

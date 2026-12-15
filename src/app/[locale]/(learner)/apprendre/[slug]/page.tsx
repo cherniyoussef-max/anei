@@ -227,7 +227,7 @@ export default async function CourseRoomPage({
       <header className="course-top-strip" id="overview-bar">
         <div className="course-top-strip-left">
           <Link className="course-top-back-btn" href={`/${locale}/dashboard/formations`}>
-            <ArrowLeft size={16} className="rtl:rotate-180" />
+            <ArrowLeft size={16} className="rtl:-scale-x-100" />
             <span>{c.back}</span>
           </Link>
           <span className="course-top-sep" aria-hidden="true">/</span>

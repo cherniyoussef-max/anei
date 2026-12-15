@@ -267,7 +267,7 @@ export function AdminCourseDraftForm({ locale }: { locale: Locale }) {
         <button className="btn btn-primary min-h-11 inline-flex items-center gap-2" disabled={waiting}>
           <Save size={16} aria-hidden="true" />
           <span>{waiting ? (ar ? "جارٍ الحفظ…" : "Enregistrement…") : (ar ? "حفظ المسودة والمتابعة" : "Enregistrer le brouillon")}</span>
-          <ArrowRight className="rtl:rotate-180" size={16} aria-hidden="true" />
+          <ArrowRight className="rtl:-scale-x-100" size={16} aria-hidden="true" />
         </button>
       </div>
     </form>

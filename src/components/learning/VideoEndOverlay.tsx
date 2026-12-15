@@ -173,7 +173,7 @@ function VideoEndOverlayCard({
             data-video-end-continue
           >
             <span>{continueLabel}</span>
-            <ArrowRight size={15} className="rtl:rotate-180" aria-hidden="true" />
+            <ArrowRight size={15} className="rtl:-scale-x-100" aria-hidden="true" />
           </button>
 
           <button

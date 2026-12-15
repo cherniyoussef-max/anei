@@ -802,7 +802,7 @@ export function LessonStageWorkspace({
                 onClick={() => goToStage(primaryAction.stage, { focusPanel: true })}
               >
                 <span>{primaryAction.label}</span>
-                <ArrowRight size={16} className="rtl:rotate-180 flex-none" aria-hidden="true" />
+                <ArrowRight size={16} className="rtl:-scale-x-100 flex-none" aria-hidden="true" />
               </button>
             ) : (
               <Link
@@ -816,7 +816,7 @@ export function LessonStageWorkspace({
                 className="lesson-stage-primary-cta"
               >
                 <span>{primaryAction.label}</span>
-                <ArrowRight size={16} className="rtl:rotate-180 flex-none" aria-hidden="true" />
+                <ArrowRight size={16} className="rtl:-scale-x-100 flex-none" aria-hidden="true" />
               </Link>
             )
           ) : (
@@ -855,7 +855,7 @@ export function LessonStageWorkspace({
                   className="course-lesson-prev-link"
                   title={previousLessonTitle}
                 >
-                  <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" />
+                  <ArrowLeft size={15} className="rtl:-scale-x-100" aria-hidden="true" />
                   <span>{ar ? "الدرس السابق" : en ? "Previous lesson" : "Leçon précédente"}</span>
                 </Link>
               )}
