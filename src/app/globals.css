@@ -69,6 +69,54 @@ html[lang="ar"] {
   display: inline-block;
 }
 
+.dir-ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.dir-rtl {
+  direction: rtl;
+  unicode-bidi: isolate;
+}
+
+/* Shared input bidirectionality:
+   - Email, phone, URL, number, and explicit code inputs always render LTR
+   - Fields tagged with lang="fr" / "en" / "ar" set their own direction */
+:where(
+  input[type="email"],
+  input[type="tel"],
+  input[type="url"],
+  input[type="number"],
+  input[data-bidi="code"],
+  textarea[data-bidi="code"]
+) {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: start;
+}
+
+:where(
+  input[type="email"],
+  input[type="tel"],
+  input[type="url"],
+  input[type="number"],
+  input[data-bidi="code"],
+  textarea[data-bidi="code"]
+)::placeholder {
+  unicode-bidi: plaintext;
+}
+
+:where(input, textarea, select)[lang|="fr"],
+:where(input, textarea, select)[lang|="en"] {
+  direction: ltr;
+  text-align: start;
+}
+
+:where(input, textarea, select)[lang|="ar"] {
+  direction: rtl;
+  text-align: start;
+}
+
 /* ==========================================================================
    ANEI SIGNATURE DESIGN SYSTEM (anei-home.html)
    ========================================================================== */
@@ -571,7 +619,7 @@ body{background:var(--bg);color:var(--ink)}
 /* Dedicated enterprise admin application - Coursera / high-executive enterprise standard */
 .admin-app{--admin-navy:#0F172A;--admin-navy-2:#1E293B;--admin-blue:#0056D2;--admin-blue-hover:#00419E;--admin-blue-light:#F0F6FF;--admin-border:#E2E8F0;--admin-border-subtle:#F1F5F9;--admin-muted:#64748B;--admin-surface:#FFFFFF;--admin-surface-warm:#F8FAFC;--admin-bg:#F8FAFC;--admin-sidebar-w:264px;min-height:100dvh;background:var(--admin-bg);color:#0F172A;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 [dir="rtl"] .admin-app{font-family:"Noto Sans Arabic",Alexandria,Tahoma,Arial,sans-serif}
-.admin-nav-progress-bar{position:fixed;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,#0056D2,#38BDF8,#0056D2);background-size:200% 100%;animation:adminNavPulse 1.2s ease-in-out infinite;z-index:9999;pointer-events:none}
+.admin-nav-progress-bar{position:fixed;top:0;inset-inline:0;height:3px;background:linear-gradient(90deg,#0056D2,#38BDF8,#0056D2);background-size:200% 100%;animation:adminNavPulse 1.2s ease-in-out infinite;z-index:9999;pointer-events:none}
 @keyframes adminNavPulse{0%{background-position:100% 0}100%{background-position:-100% 0}}
 .admin-app-sidebar{position:fixed;inset-block:0;inset-inline-start:0;inline-size:var(--admin-sidebar-w);background:#FFFFFF;color:#334155;display:flex;flex-direction:column;overflow:hidden;border-inline-end:1px solid var(--admin-border);z-index:30;transition:inline-size .18s ease}
 .admin-app-brand{min-height:70px;padding:14px 18px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--admin-border);background:#FFFFFF;text-decoration:none;color:inherit;transition:background-color .15s ease}
@@ -1568,23 +1616,13 @@ body{background:var(--bg);color:var(--ink)}
 .admin-whatsapp-bubble.is-outbound {
   background: #d9fdd3;
   color: #111b21;
-  border-top-right-radius: 2px;
-}
-
-[dir="rtl"] .admin-whatsapp-bubble.is-outbound {
-  border-top-right-radius: 10px;
-  border-top-left-radius: 2px;
+  border-start-end-radius: 2px;
 }
 
 .admin-whatsapp-bubble.is-inbound {
   background: #ffffff;
   color: #111b21;
-  border-top-left-radius: 2px;
-}
-
-[dir="rtl"] .admin-whatsapp-bubble.is-inbound {
-  border-top-left-radius: 10px;
-  border-top-right-radius: 2px;
+  border-start-start-radius: 2px;
 }
 
 .admin-whatsapp-bubble-template-tag {

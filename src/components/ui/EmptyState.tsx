@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { type LucideIcon, Search, AlertCircle, BookOpen, UserX, Calendar } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 
 export type EmptyStateProps = {
@@ -28,7 +29,6 @@ const ICON_MAP: Record<string, LucideIcon> = {
 };
 
 export function EmptyState({
-  locale = "fr",
   title,
   description,
   icon = "search",
@@ -36,7 +36,6 @@ export function EmptyState({
   secondaryAction,
 }: EmptyStateProps) {
   const IconComponent = ICON_MAP[icon] || Search;
-  const isRtl = locale === "ar";
 
   return (
     <div
@@ -67,9 +66,7 @@ export function EmptyState({
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#0b1f4b] hover:bg-[#1b3a7a] text-white text-xs sm:text-sm font-semibold transition-all shadow-xs"
             >
               <span>{action.label}</span>
-              <span aria-hidden="true" className={isRtl ? "rotate-180" : ""}>
-                &rarr;
-              </span>
+              <Icon name="arrow" directional size={15} />
             </Link>
           )}
 

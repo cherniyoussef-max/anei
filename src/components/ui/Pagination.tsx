@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 
 function withPage(basePath: string, params: Record<string, string | undefined>, page: number) {
@@ -33,8 +35,9 @@ export function Pagination({
   return (
     <nav className="pagination" aria-label={ar ? "ترقيم الصفحات" : en ? "Pagination" : "Pagination"}>
       {page > 1 ? (
-        <Link className="pagination-link" href={withPage(basePath, params, page - 1)}>
-          {ar ? "السابق" : en ? "Previous" : "Précédent"}
+        <Link className="pagination-link gap-1.5" href={withPage(basePath, params, page - 1)}>
+          <DirectionalIcon icon={ChevronLeft} size={15} />
+          <span>{ar ? "السابق" : en ? "Previous" : "Précédent"}</span>
         </Link>
       ) : null}
       {start > 1 ? <span aria-hidden="true">…</span> : null}
@@ -50,8 +53,9 @@ export function Pagination({
       ))}
       {end < totalPages ? <span aria-hidden="true">…</span> : null}
       {page < totalPages ? (
-        <Link className="pagination-link" href={withPage(basePath, params, page + 1)}>
-          {ar ? "التالي" : en ? "Next" : "Suivant"}
+        <Link className="pagination-link gap-1.5" href={withPage(basePath, params, page + 1)}>
+          <span>{ar ? "التالي" : en ? "Next" : "Suivant"}</span>
+          <DirectionalIcon icon={ChevronRight} size={15} />
         </Link>
       ) : null}
     </nav>

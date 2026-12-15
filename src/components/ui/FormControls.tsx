@@ -1,4 +1,79 @@
-import type { InputHTMLAttributes, ReactNode } from "react";
+import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
+
+export type InputBidiKind = "auto" | "code";
+
+/**
+ * Resolves the `dir` attribute for text inputs and textareas:
+ * - explicit `dir` always wins
+ * - `email`, `tel`, `url`, `number`, and `code` fields are always `"ltr"`
+ * - fields with `lang="fr"` or `lang="en"` resolve to `"ltr"`
+ * - fields with `lang="ar"` resolve to `"rtl"`
+ */
+export function resolveInputDirection({
+  type,
+  lang,
+  kind = "auto",
+  dir,
+}: {
+  type?: string;
+  lang?: string;
+  kind?: InputBidiKind;
+  dir?: string;
+}): "ltr" | "rtl" | undefined {
+  if (dir === "ltr" || dir === "rtl") return dir;
+  if (
+    kind === "code" ||
+    type === "email" ||
+    type === "tel" ||
+    type === "url" ||
+    type === "number"
+  ) {
+    return "ltr";
+  }
+  const normalizedLang = lang?.toLowerCase();
+  if (normalizedLang?.startsWith("fr") || normalizedLang?.startsWith("en")) return "ltr";
+  if (normalizedLang?.startsWith("ar")) return "rtl";
+  return undefined;
+}
+
+interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
+  kind?: InputBidiKind;
+}
+
+/**
+ * Shared input primitive enforcing ANEI bidirectionality rules via prop/type/lang.
+ */
+export function TextInput({ kind = "auto", type = "text", lang, dir, ...props }: TextInputProps) {
+  const resolvedDir = resolveInputDirection({ type, lang, kind, dir });
+  return (
+    <input
+      type={type}
+      lang={lang}
+      dir={resolvedDir}
+      data-bidi={kind === "code" ? "code" : undefined}
+      {...props}
+    />
+  );
+}
+
+interface TextAreaFieldProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  kind?: InputBidiKind;
+}
+
+/**
+ * Shared textarea primitive setting its own direction when `lang="fr"|"ar"` or `kind="code"` is passed.
+ */
+export function TextAreaField({ kind = "auto", lang, dir, ...props }: TextAreaFieldProps) {
+  const resolvedDir = resolveInputDirection({ lang, kind, dir });
+  return (
+    <textarea
+      lang={lang}
+      dir={resolvedDir}
+      data-bidi={kind === "code" ? "code" : undefined}
+      {...props}
+    />
+  );
+}
 
 interface ChoiceFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "children"> {
   label: ReactNode;

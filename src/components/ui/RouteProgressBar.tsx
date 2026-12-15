@@ -78,10 +78,10 @@ export function RouteProgressBar() {
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={progress}
-      className="fixed top-0 left-0 right-0 z-[9999] pointer-events-none h-[3px] bg-transparent"
+      className="fixed top-0 inset-x-0 z-[9999] pointer-events-none h-[3px] bg-transparent"
     >
       <div
-        className="h-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-600 shadow-[0_0_10px_rgba(217,119,6,0.5)] transition-all duration-200 ease-out"
+        className="h-full bg-gradient-to-r rtl:bg-gradient-to-l from-amber-500 via-amber-400 to-amber-600 shadow-[0_0_10px_rgba(217,119,6,0.5)] transition-all duration-200 ease-out"
         style={{
           width: `${progress}%`,
           opacity: progress === 100 ? 0 : 1,

@@ -234,10 +234,6 @@
   color: #082d55;
 }
 
-[dir="rtl"] .student-signout svg {
-  transform: scaleX(-1);
-}
-
 .student-signout:disabled {
   cursor: wait;
   color: var(--text-on-dark-muted);
@@ -1575,15 +1571,6 @@
   background: var(--brand-navy-900);
 }
 
-/* Directional Icon RTL Helper */
-.student-directional-icon {
-  transition: transform var(--duration-fast) var(--ease-student);
-}
-
-[dir="rtl"] .student-directional-icon {
-  transform: rotate(180deg);
-}
-
 /* RESPONSIVE LAYOUT BREAKPOINTS */
 @media (max-width: 1080px) {
   .student-hero-cockpit,
@@ -1912,10 +1899,6 @@
   background: var(--brand-cobalt-600);
   color: var(--surface-card);
   font-weight: 720;
-}
-
-[dir="rtl"] .student-directional-icon {
-  transform: scaleX(-1);
 }
 
 @media (hover: hover) and (pointer: fine) {
