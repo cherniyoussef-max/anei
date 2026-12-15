@@ -12,6 +12,9 @@ import { AuthWizardProgress } from "@/components/auth/AuthWizardProgress";
 import { RegisterRoleSelectionStep } from "@/components/auth/RegisterRoleSelectionStep";
 import { getDelegationsForGovernorate } from "@/lib/tunisia/locations";
 import {
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  getPasswordPolicyErrorMessage,
   validateAndNormalizeCanonicalEmail,
   validateAndNormalizeTunisianPhone,
   validatePasswordPolicy,
@@ -511,7 +514,7 @@ export function RegisterWizard({
   // Password Strength Calculation (4 segments)
   const passwordCriteria = useMemo(() => {
     return {
-      length: password.length >= 10,
+      length: password.length >= MIN_PASSWORD_LENGTH,
       hasUpper: /[A-Z]/.test(password),
       hasLower: /[a-z]/.test(password),
       hasNumberOrSymbol: /[\d\W]/.test(password),
@@ -529,10 +532,12 @@ export function RegisterWizard({
 
   const passwordScore = useMemo(() => {
     let score = 0;
-    if (password.length >= 10) score++;
-    if (password.length >= 14) score++;
-    if (passwordCriteria.hasUpper && passwordCriteria.hasLower) score++;
-    if (passwordCriteria.hasNumberOrSymbol) score++;
+    if (password.length >= 8) score++;
+    if (password.length >= MIN_PASSWORD_LENGTH) {
+      score++;
+      if (passwordCriteria.hasUpper && passwordCriteria.hasLower) score++;
+      if (passwordCriteria.hasNumberOrSymbol) score++;
+    }
     return score;
   }, [password, passwordCriteria]);
 
@@ -657,11 +662,15 @@ export function RegisterWizard({
     }
 
     if (!canProceedStep4) {
-      setError(
-        ar
-          ? "يرجى التحقق من معايير كلمة المرور وتطابقها والموافقة على الشروط."
-          : "Veuillez vérifier les critères du mot de passe et accepter les conditions générales.",
-      );
+      if (!passwordPolicyResult.valid) {
+        setError(getPasswordPolicyErrorMessage(passwordPolicyResult.errors, ar ? "ar" : "fr"));
+      } else {
+        setError(
+          ar
+            ? "يرجى التحقق من تطابق كلمة المرور والموافقة على الشروط."
+            : "Veuillez vérifier la confirmation du mot de passe et accepter les conditions générales.",
+        );
+      }
       return;
     }
 
@@ -748,11 +757,17 @@ export function RegisterWizard({
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        throw new Error(
-          data.message ||
-            data.error ||
-            (ar ? "حدث خطأ أثناء إنشاء الحساب." : "Une erreur est survenue lors de l'inscription."),
-        );
+        const serverCode = typeof data.error === "string" ? data.error : undefined;
+        const reasons = Array.isArray(data.reasons) ? (data.reasons as string[]) : passwordPolicyResult.errors;
+        const fallbackMessage =
+          serverCode === "INVALID_INPUT" || serverCode === "WEAK_PASSWORD"
+            ? getPasswordPolicyErrorMessage(reasons, ar ? "ar" : "fr", serverCode)
+            : serverCode && serverCode !== "INVALID_INPUT"
+            ? serverCode
+            : ar
+            ? "حدث خطأ أثناء إنشاء الحساب."
+            : "Une erreur est survenue lors de l'inscription.";
+        throw new Error(data.message || fallbackMessage);
       }
 
       // Successful registration
@@ -1903,13 +1918,27 @@ export function RegisterWizard({
                 <span className="absolute inset-y-0 start-0 flex items-center ps-3.5 pointer-events-none text-slate-400">
                   <Lock className="w-4 h-4" />
                 </span>
-                <input id="register-password" autoComplete="new-password"
+                <input
+                  id="register-password"
+                  autoComplete="new-password"
                   type={showPassword ? "text" : "password"}
                   required
+                  minLength={MIN_PASSWORD_LENGTH}
+                  maxLength={MAX_PASSWORD_LENGTH}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="•••••••••••••••"
-                  className="w-full h-12 auth-input-with-icon auth-input-with-toggle !ps-11 !pe-11 rounded-xl border border-slate-300 bg-white text-sm focus:border-[#0A192F] focus:ring-1 focus:ring-[#0A192F] outline-hidden transition-colors dir-ltr text-left"
+                  aria-invalid={password.length > 0 && !passwordPolicyResult.valid ? "true" : "false"}
+                  aria-describedby={
+                    password.length > 0 && !passwordPolicyResult.valid
+                      ? "register-password-policy register-password-error"
+                      : "register-password-policy"
+                  }
+                  className={`w-full h-12 auth-input-with-icon auth-input-with-toggle !ps-11 !pe-11 rounded-xl border bg-white text-sm outline-hidden transition-colors dir-ltr text-left ${
+                    password.length > 0 && !passwordPolicyResult.valid
+                      ? "border-red-400 focus:border-red-600 focus:ring-1 focus:ring-red-600"
+                      : "border-slate-300 focus:border-[#0A192F] focus:ring-1 focus:ring-[#0A192F]"
+                  }`}
                 />
                 <button
                   type="button"
@@ -1945,24 +1974,30 @@ export function RegisterWizard({
                     }`}
                   />
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p id="register-password-policy" className="text-[11px] text-slate-500">
                   {passwordCriteria.length ? (
                     <span className="text-emerald-700 font-medium">
-                      {ar ? "الطول مطابق (10 أحرف فأكثر)" : "Longueur conforme (10 caractères ou plus)"}
+                      {ar
+                        ? `الطول مطابق (${MIN_PASSWORD_LENGTH} حرفًا فأكثر)`
+                        : `Longueur conforme (${MIN_PASSWORD_LENGTH} caractères ou plus)`}
                     </span>
                   ) : (
                     <span>
-                      {ar ? "مطلوب 10 أحرف على الأقل لضمان أمان الحساب." : "10 caractères minimum requis par la sécurité ANEI."}
+                      {ar
+                        ? `مطلوب ${MIN_PASSWORD_LENGTH} حرفًا على الأقل لضمان أمان الحساب (${password.length}/${MIN_PASSWORD_LENGTH}).`
+                        : `${MIN_PASSWORD_LENGTH} caractères minimum requis par la sécurité ANEI (${password.length}/${MIN_PASSWORD_LENGTH}).`}
                     </span>
                   )}
                 </p>
-                {password && passwordPolicyResult.errors.includes("PASSWORD_CONTAINS_PERSONAL_INFO") && (
-                  <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1 font-medium">
-                    <AlertCircle className="w-3.5 h-3.5" />
+                {password.length > 0 && !passwordPolicyResult.valid && (
+                  <p
+                    id="register-password-error"
+                    role="alert"
+                    className="text-xs text-red-600 mt-1.5 flex items-center gap-1.5 font-medium"
+                  >
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      {ar
-                        ? "يجب ألا تحتوي كلمة المرور على اسمك، بريدك أو رقم هاتفك."
-                        : "Le mot de passe ne doit pas contenir votre nom, prénom, e-mail ou téléphone."}
+                      {getPasswordPolicyErrorMessage(passwordPolicyResult.errors, ar ? "ar" : "fr")}
                     </span>
                   </p>
                 )}

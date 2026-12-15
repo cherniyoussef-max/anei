@@ -24,6 +24,7 @@ import { validateAndNormalizeTunisianPhone } from "@/lib/auth/canonical-identity
 import { getDelegationsForGovernorate } from "@/lib/tunisia/locations";
 import { AuthWizardProgress } from "@/components/auth/AuthWizardProgress";
 import { RegisterRoleSelectionStep } from "@/components/auth/RegisterRoleSelectionStep";
+import { CheckboxField } from "@/components/ui/FormControls";
 import {
   PROFILE_DEFINITIONS,
   TUNISIA_GOVERNORATES_BILINGUAL,
@@ -1157,33 +1158,27 @@ export function CompleteProfileForm({
                 </dl>
 
                 <div className="space-y-3">
-                  <label className="flex items-start gap-3 text-sm text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={termsAccepted}
-                      onChange={(e) => setTermsAccepted(e.target.checked)}
-                      className="mt-1 h-4 w-4 rounded border-slate-300 text-[#0A192F]"
-                    />
-                    <span>
-                      {ar
+                  <CheckboxField
+                    id="complete-profile-terms"
+                    checked={termsAccepted}
+                    onChange={(e) => setTermsAccepted(e.target.checked)}
+                    label={
+                      ar
                         ? "أوافق على الشروط العامة لاستخدام منصة الأكاديمية الوطنية للتربية الدامجة."
-                        : "J’accepte les conditions générales d’utilisation d’ANEI."}
-                    </span>
-                  </label>
+                        : "J’accepte les conditions générales d’utilisation d’ANEI."
+                    }
+                  />
 
-                  <label className="flex items-start gap-3 text-sm text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={privacyAccepted}
-                      onChange={(e) => setPrivacyAccepted(e.target.checked)}
-                      className="mt-1 h-4 w-4 rounded border-slate-300 text-[#0A192F]"
-                    />
-                    <span>
-                      {ar
+                  <CheckboxField
+                    id="complete-profile-privacy"
+                    checked={privacyAccepted}
+                    onChange={(e) => setPrivacyAccepted(e.target.checked)}
+                    label={
+                      ar
                         ? "أوافق على سياسة الخصوصية ومعالجة بياناتي وفق الإطار القانوني."
-                        : "J’accepte la politique de confidentialité et le traitement de mes données."}
-                    </span>
-                  </label>
+                        : "J’accepte la politique de confidentialité et le traitement de mes données."
+                    }
+                  />
                 </div>
               </div>
             )}

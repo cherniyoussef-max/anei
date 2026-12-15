@@ -173,16 +173,16 @@
   color: var(--public-brand-navy);
 }
 
-.public-experience :is(input, select, textarea),
-.public-auth-experience :is(input, select, textarea) {
+.public-experience :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]), select, textarea),
+.public-auth-experience :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]), select, textarea) {
   border-color: var(--public-border-strong);
   border-radius: var(--public-radius-control);
   background: var(--public-surface-card);
   color: var(--public-text-primary);
 }
 
-.public-experience :is(input, select, textarea):focus,
-.public-auth-experience :is(input, select, textarea):focus {
+.public-experience :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]), select, textarea):focus,
+.public-auth-experience :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]), select, textarea):focus {
   border-color: var(--public-brand-navy-soft);
   box-shadow: 0 0 0 3px rgb(8 45 85 / 10%);
 }
@@ -543,9 +543,9 @@
   color: var(--public-danger);
 }
 
-/* Route transition feedback: immediate and low-cost. */
+/* Route transition feedback: immediate and layout-stable (reserves viewport height so footer never jumps). */
 .public-route-loading {
-  min-height: 55dvh;
+  min-height: calc(100dvh - 76px);
   background: var(--public-surface-page);
 }
 
@@ -567,27 +567,54 @@
 
 .public-route-loading-shell {
   display: grid;
-  gap: 18px;
-  padding-block: 84px;
+  gap: 20px;
+  padding-block: 64px 84px;
 }
 
-.public-route-loading-shell > * {
+.public-route-loading-kicker,
+.public-route-loading-title,
+.public-route-loading-copy,
+.public-route-loading-card {
   display: block;
-  border-radius: var(--public-radius-control);
-  background: var(--public-surface-muted);
+  border-radius: 14px;
+  background: linear-gradient(90deg, #e7edf6 25%, #f3f7fc 50%, #e7edf6 75%);
+  background-size: 200% 100%;
+  animation: public-route-shimmer 1.4s ease-in-out infinite;
 }
 
-.public-route-loading-shell span { width: 112px; height: 12px; }
-.public-route-loading-shell strong { width: min(620px, 80%); height: 54px; }
-.public-route-loading-shell p { width: min(540px, 70%); height: 22px; }
+.public-route-loading-kicker { width: 140px; height: 14px; border-radius: 999px; }
+.public-route-loading-title { width: min(620px, 85%); height: 52px; }
+.public-route-loading-copy { width: min(540px, 72%); height: 22px; }
+
+.public-route-loading-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 18px;
+}
+
+.public-route-loading-card {
+  height: 290px;
+  border-radius: 16px;
+}
 
 @keyframes public-route-progress {
   from { transform: translateX(-110%); }
   to { transform: translateX(330%); }
 }
 
+@keyframes public-route-shimmer {
+  to { background-position: -200% 0; }
+}
+
 [dir="rtl"] .public-route-loading-bar::after {
   animation-direction: reverse;
+}
+
+@media (max-width: 1024px) {
+  .public-route-loading-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 767px) {
@@ -609,7 +636,11 @@
   }
 
   .public-route-loading-shell {
-    padding-block: 58px;
+    padding-block: 44px 64px;
+  }
+
+  .public-route-loading-grid {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -617,6 +648,14 @@
   .public-route-loading-bar::after {
     width: 100%;
     animation: none;
+  }
+
+  .public-route-loading-kicker,
+  .public-route-loading-title,
+  .public-route-loading-copy,
+  .public-route-loading-card {
+    animation: none;
+    background: var(--public-surface-muted);
   }
 
   .public-experience :is(.btn, .course-card, .resource-card, .avs-card, .news-card),

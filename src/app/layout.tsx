@@ -8,30 +8,40 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   variable: "--font-sans",
   weight: ["400", "500", "600", "700", "800"],
   display: "swap",
+  adjustFontFallback: true,
+  fallback: ["system-ui", "-apple-system", "Segoe UI", "Arial", "sans-serif"],
 });
 const ibmPlexSansArabic = IBM_Plex_Sans_Arabic({
   subsets: ["arabic"],
   variable: "--font-arabic",
   weight: ["400", "500", "600", "700"],
   display: "swap",
+  adjustFontFallback: true,
+  fallback: ["Tahoma", "Arial", "sans-serif"],
 });
 const playfairDisplay = Playfair_Display({
   subsets: ["latin"],
   variable: "--font-playfair",
   weight: ["600", "700"],
   display: "swap",
+  adjustFontFallback: true,
+  fallback: ["Georgia", "serif"],
 });
 const poppins = Poppins({
   subsets: ["latin"],
   variable: "--font-poppins",
   weight: ["400", "500", "600"],
   display: "swap",
+  adjustFontFallback: true,
+  fallback: ["system-ui", "-apple-system", "Segoe UI", "sans-serif"],
 });
 const cairo = Cairo({
   subsets: ["arabic"],
   variable: "--font-cairo",
   weight: ["600", "700"],
   display: "swap",
+  adjustFontFallback: true,
+  fallback: ["Tahoma", "Arial", "sans-serif"],
 });
 
 const tajawal = Tajawal({
@@ -39,7 +49,8 @@ const tajawal = Tajawal({
   variable: "--font-public-arabic",
   weight: ["400", "500", "700", "800"],
   display: "swap",
-  preload: false,
+  adjustFontFallback: true,
+  fallback: ["Cairo", "Tahoma", "Arial", "sans-serif"],
 });
 
 function getMetadataBase(): URL {

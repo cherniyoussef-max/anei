@@ -34,7 +34,7 @@
   min-height: 100dvh;
   background: var(--surface-page);
   color: var(--text-primary);
-  font-family: Inter, "Segoe UI", Tahoma, Arial, sans-serif;
+  font-family: var(--font-sans), "Plus Jakarta Sans", "Segoe UI", Tahoma, Arial, sans-serif;
 }
 
 [dir="rtl"] .student-app {
@@ -1704,8 +1704,8 @@
 .learner-course-card .student-primary-action { width: auto; }
 .learner-filter-bar { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(180px, 0.45fr) auto; align-items: end; gap: 14px; padding: 18px; border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--surface-card); }
 .learner-filter-bar label, .learner-profile-form label { display: grid; gap: 7px; color: var(--text-secondary); font-size: 0.82rem; font-weight: 700; }
-.learner-filter-bar input, .learner-filter-bar select, .learner-profile-form input, .learner-profile-form select { min-width: 0; min-height: 44px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); padding-inline: 12px; background: white; color: var(--text-primary); font: inherit; }
-.learner-filter-bar :where(input, select):focus-visible, .learner-profile-form :where(input, select):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.learner-filter-bar input:not([type="checkbox"]):not([type="radio"]), .learner-filter-bar select, .learner-profile-form input:not([type="checkbox"]):not([type="radio"]), .learner-profile-form select { min-width: 0; min-height: 44px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); padding-inline: 12px; background: white; color: var(--text-primary); font: inherit; }
+.learner-filter-bar :where(input:not([type="checkbox"]):not([type="radio"]), select):focus-visible, .learner-profile-form :where(input:not([type="checkbox"]):not([type="radio"]), select):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .learner-resource-list { display: grid; gap: 12px; }
 .learner-resource-list article { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 18px 20px; border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--surface-card); }
 .learner-resource-icon { width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--radius-control); background: var(--surface-warm); color: var(--brand-gold-600, #a97828); }
@@ -1854,10 +1854,17 @@
 }
 
 .student-skeleton-heading { width: min(460px, 74%); height: 72px; }
+.student-skeleton-banner { height: 76px; border-radius: var(--radius-panel); }
 .student-skeleton-continue { height: 320px; border-radius: var(--radius-feature); }
+.student-skeleton-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.student-skeleton-kpi { height: 92px; border-radius: var(--radius-panel); }
 .student-skeleton-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .student-skeleton-panel { height: 230px; }
 .student-skeleton-list { height: 270px; }
+
+@media (max-width: 1024px) {
+  .student-skeleton-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 @keyframes student-skeleton-pulse {
   from { opacity: 0.72; }

@@ -152,57 +152,12 @@ export function normalizeTunisianPhoneStrict(raw: string): string | null {
   return res.success ? res.canonicalPhone : null;
 }
 
-/**
- * Password Policy Enforcement.
- * Criteria:
- * - Minimum 10 chars (15 recommended)
- * - Contains uppercase, lowercase, digit, special character
- * - Does not contain user's name, email local-part, or phone
- */
-export function validatePasswordPolicy(
-  password: string,
-  context?: {
-    firstName?: string;
-    lastName?: string;
-    email?: string;
-    phone?: string;
-  },
-): { valid: boolean; errors: string[] } {
-  const errors: string[] = [];
-  const pwd = password || "";
+export {
+  MIN_PASSWORD_LENGTH,
+  MAX_PASSWORD_LENGTH,
+  validatePasswordPolicy,
+  getPasswordPolicyErrorMessage,
+  type PasswordPolicyErrorCode,
+  type PasswordPolicyContext,
+} from "./password-policy";
 
-  if (pwd.length < 10) {
-    errors.push("PASSWORD_TOO_SHORT");
-  }
-  if (!/[A-Z]/.test(pwd)) {
-    errors.push("PASSWORD_NO_UPPERCASE");
-  }
-  if (!/[a-z]/.test(pwd)) {
-    errors.push("PASSWORD_NO_LOWERCASE");
-  }
-  if (!/\d/.test(pwd)) {
-    errors.push("PASSWORD_NO_DIGIT");
-  }
-  if (!/[^a-zA-Z0-9\s]/.test(pwd)) {
-    errors.push("PASSWORD_NO_SPECIAL");
-  }
-
-  if (context) {
-    const lowerPwd = pwd.toLowerCase();
-    const checks = [
-      context.firstName?.trim().toLowerCase(),
-      context.lastName?.trim().toLowerCase(),
-      context.email ? context.email.split("@")[0]?.toLowerCase() : undefined,
-      context.phone?.replace(/\D/g, "").slice(-8),
-    ].filter((val): val is string => Boolean(val && val.length >= 3));
-
-    for (const token of checks) {
-      if (lowerPwd.includes(token)) {
-        errors.push("PASSWORD_CONTAINS_PERSONAL_INFO");
-        break;
-      }
-    }
-  }
-
-  return { valid: errors.length === 0, errors };
-}

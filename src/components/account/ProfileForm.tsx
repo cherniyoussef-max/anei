@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
 import type { Locale } from "@/types";
 
 export function ProfileForm({
@@ -93,9 +94,9 @@ export function ChangePasswordForm({ locale }: { locale: Locale }) {
     const newPassword = String(f.get("newPassword") ?? "");
     const confirm = String(f.get("confirm") ?? "");
 
-    if (newPassword.length < 15) {
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
       setState("error");
-      setErrorMsg(ar ? "يجب أن تتكون كلمة المرور الجديدة من 15 حرفًا على الأقل." : "Le nouveau mot de passe doit contenir au moins 15 caractères.");
+      setErrorMsg(ar ? `يجب أن تتكون كلمة المرور الجديدة من ${MIN_PASSWORD_LENGTH} حرفًا على الأقل.` : `Le nouveau mot de passe doit contenir au moins ${MIN_PASSWORD_LENGTH} caractères.`);
       return;
     }
     if (newPassword !== confirm) {
@@ -127,12 +128,12 @@ export function ChangePasswordForm({ locale }: { locale: Locale }) {
         <input id="sec-current-password" name="currentPassword" type="password" autoComplete="current-password" required />
       </label>
       <label htmlFor="sec-new-password">
-        <span>{ar ? "كلمة المرور الجديدة (15 حرفًا على الأقل)" : "Nouveau mot de passe (15 caractères min.)"}</span>
-        <input id="sec-new-password" name="newPassword" type="password" minLength={15} autoComplete="new-password" required />
+        <span>{ar ? `كلمة المرور الجديدة (${MIN_PASSWORD_LENGTH} حرفًا على الأقل)` : `Nouveau mot de passe (${MIN_PASSWORD_LENGTH} caractères min.)`}</span>
+        <input id="sec-new-password" name="newPassword" type="password" minLength={MIN_PASSWORD_LENGTH} maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" required />
       </label>
       <label htmlFor="sec-confirm-password">
         <span>{ar ? "تأكيد كلمة المرور" : "Confirmation"}</span>
-        <input id="sec-confirm-password" name="confirm" type="password" minLength={15} autoComplete="new-password" required />
+        <input id="sec-confirm-password" name="confirm" type="password" minLength={MIN_PASSWORD_LENGTH} maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" required />
       </label>
       <button className="btn btn-secondary min-h-[44px]" type="submit" disabled={state === "saving"}>
         {state === "saving"

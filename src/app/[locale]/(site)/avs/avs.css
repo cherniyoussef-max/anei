@@ -101,8 +101,8 @@
   border-radius: 8px;
   font: inherit;
 }
-.anei-avs-filter-panel .anei-avs-certified-filter { display: flex; align-items: center; gap: .65rem; min-block-size: 44px; }
-.anei-avs-certified-filter input { inline-size: 1.1rem; block-size: 1.1rem; accent-color: var(--prototype-ink); }
+.anei-avs-filter-panel .anei-avs-certified-filter { display: flex; align-items: center; gap: .65rem; min-block-size: 44px; cursor: pointer; }
+.anei-avs-certified-filter input { flex: none; }
 .anei-avs-topics {
   display: flex;
   flex-wrap: wrap;

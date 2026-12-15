@@ -20,6 +20,7 @@ import { recordAuthEvent } from "@/server/auth/events";
 import { sendResetEmail } from "@/server/services/mailer";
 import { env } from "@/server/env";
 import type { Locale } from "@/types";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
 
 export const PASSWORD_RESET_TOKEN_TTL_MINUTES = 30;
 
@@ -168,7 +169,7 @@ export async function resetPasswordWithToken(input: {
   token: string;
   newPassword: string;
 }) {
-  if (input.newPassword.length < 15) {
+  if (input.newPassword.length < MIN_PASSWORD_LENGTH) {
     return { ok: false as const, error: "PASSWORD_TOO_SHORT" };
   }
 
