@@ -11,21 +11,23 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
+  ArrowLeft,
   ArrowRight,
-  ChevronLeft,
-  ChevronRight,
+  Award,
   Clock,
   FileText,
   Focus,
   Layers,
+  Minimize2,
   PlayCircle,
-  RotateCcw,
   Sparkles,
-  X,
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { LessonStageContext, type LessonStageId } from "./LessonStageContext";
+import { useStageFullscreen } from "./useStageFullscreen";
+import { isEditableKeyboardTarget } from "./useLessonVideoControls";
 
 type StageDefinition = {
   id: LessonStageId;
@@ -57,10 +59,10 @@ function prefersReducedMotion(): boolean {
 function isInteractiveInputTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "OPTION" || tag === "VIDEO") {
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "OPTION") {
     return true;
   }
-  return Boolean(target.closest('[role="slider"], [contenteditable="true"]'));
+  return Boolean(target.closest('[role="slider"], [contenteditable="true"], [data-player-settings-sheet]'));
 }
 
 function getStickyHeaderOffset(): number {
@@ -70,12 +72,13 @@ function getStickyHeaderOffset(): number {
     '.student-topbar-shell, .student-app > aside[role="alert"]',
   );
   stickyCandidates.forEach((node) => {
-    const pos = getComputedStyle(node).position;
-    if (pos === "sticky" || pos === "fixed") {
+    const style = getComputedStyle(node);
+    if (style.display === "none") return;
+    if (style.position === "sticky" || style.position === "fixed") {
       stickyHeight += node.getBoundingClientRect().height;
     }
   });
-  const desiredOffset = stickyHeight > 0 ? Math.ceil(stickyHeight + 6) : 70;
+  const desiredOffset = stickyHeight > 0 ? Math.ceil(stickyHeight + 6) : 8;
   const rootScrollPadding = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
   return Math.max(0, desiredOffset - rootScrollPadding);
 }
@@ -95,6 +98,12 @@ export function LessonStageWorkspace({
   hasTranscript,
   recallCount = 0,
   quizCount = 0,
+  nextLessonHref,
+  nextLessonTitle,
+  previousLessonHref,
+  previousLessonTitle,
+  assessmentHref,
+  extraLessonActions,
   videoPanel,
   recallPanel,
   quizPanel,
@@ -114,11 +123,18 @@ export function LessonStageWorkspace({
   hasTranscript: boolean;
   recallCount?: number;
   quizCount?: number;
+  nextLessonHref?: string;
+  nextLessonTitle?: string;
+  previousLessonHref?: string;
+  previousLessonTitle?: string;
+  assessmentHref?: string;
+  extraLessonActions?: ReactNode;
   videoPanel: ReactNode;
   recallPanel: ReactNode;
   quizPanel: ReactNode;
   placeholderPanel: ReactNode;
 }) {
+  const router = useRouter();
   const ar = locale === "ar";
   const en = locale === "en";
 
@@ -130,8 +146,8 @@ export function LessonStageWorkspace({
         tabId: "tab-lesson-video",
         panelId: "lesson-video",
         hash: "#lesson-video",
-        label: ar ? "شاهد الفيديو" : en ? "Watch the video" : "Regarder la vidéo",
-        shortLabel: ar ? "الفيديو" : en ? "Video" : "Vidéo",
+        label: ar ? "فيديو" : en ? "Video" : "Vidéo",
+        shortLabel: ar ? "فيديو" : en ? "Video" : "Vidéo",
       });
     }
     if (hasRecall) {
@@ -140,8 +156,8 @@ export function LessonStageWorkspace({
         tabId: "tab-lesson-recall",
         panelId: "stage-panel-recall",
         hash: "#lesson-recall",
-        label: ar ? "استرجع" : en ? "Recall" : "Se rappeler",
-        shortLabel: ar ? "البطاقات" : en ? "Flashcards" : "Se rappeler",
+        label: ar ? "بطاقات" : en ? "Flashcards" : "Cartes",
+        shortLabel: ar ? "بطاقات" : en ? "Flashcards" : "Cartes",
         count: recallCount > 0 ? recallCount : undefined,
       });
     }
@@ -151,8 +167,8 @@ export function LessonStageWorkspace({
         tabId: "tab-validation-quiz",
         panelId: "stage-panel-quiz",
         hash: "#validation-quiz",
-        label: ar ? "تدرّب" : en ? "Practice" : "S’exercer",
-        shortLabel: ar ? "الاختبار" : en ? "Quiz" : "S’exercer",
+        label: ar ? "اختبار" : en ? "Quiz" : "Quiz",
+        shortLabel: ar ? "اختبار" : en ? "Quiz" : "Quiz",
         count: quizCount > 0 ? quizCount : undefined,
       });
     }
@@ -160,7 +176,7 @@ export function LessonStageWorkspace({
   }, [ar, en, hasPractice, hasRecall, hasVideo, quizCount, recallCount]);
 
   const [activeStage, setActiveStage] = useState<LessonStageId>(() => stages[0]?.id ?? "video");
-  const [videoEndedPrompt, setVideoEndedPrompt] = useState(false);
+  const [videoEndedOpen, setVideoEndedOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
   const shellRef = useRef<HTMLDivElement>(null);
@@ -170,17 +186,13 @@ export function LessonStageWorkspace({
   const tabRefs = useRef<Partial<Record<LessonStageId, HTMLButtonElement | null>>>({});
   const swipeRef = useRef<SwipeSession | null>(null);
 
-  useEffect(() => {
-    if (!videoEndedPrompt) return;
-    const panel = videoPanelRef.current;
-    if (!panel) return;
-    requestAnimationFrame(() => {
-      panel.scrollTo({
-        top: panel.scrollHeight,
-        behavior: prefersReducedMotion() ? "instant" : "smooth",
-      });
-    });
-  }, [videoEndedPrompt]);
+  const {
+    isFullscreen,
+    isImmersive,
+    enterFullscreen,
+    exitFullscreen,
+    toggleFullscreen,
+  } = useStageFullscreen(shellRef);
 
   const activeIndex = Math.max(
     0,
@@ -214,6 +226,7 @@ export function LessonStageWorkspace({
   }, []);
 
   const scrollStageToTop = useCallback(() => {
+    if (isFullscreen) return;
     const shell = shellRef.current;
     if (!shell) return;
     shell.style.scrollMarginTop = `${getStickyHeaderOffset()}px`;
@@ -223,18 +236,17 @@ export function LessonStageWorkspace({
         behavior: prefersReducedMotion() ? "instant" : "smooth",
       });
     });
-  }, []);
+  }, [isFullscreen]);
 
   const goToStage = useCallback(
     (stage: LessonStageId, options?: { focusPanel?: boolean; scrollIntoView?: boolean }) => {
       if (!stages.some((s) => s.id === stage)) return;
       if (stage !== "video") {
         pauseActiveVideo();
-      }
-      if (stage !== "video") {
-        setVideoEndedPrompt(false);
+        setVideoEndedOpen(false);
       }
       setActiveStage(stage);
+      window.dispatchEvent(new CustomEvent("anei:stage-change", { detail: { stage } }));
       if (options?.scrollIntoView !== false) {
         scrollStageToTop();
       }
@@ -252,16 +264,40 @@ export function LessonStageWorkspace({
   }, [hasPractice, hasRecall]);
 
   const notifyVideoEnded = useCallback(() => {
-    if (nextStageAfterVideo) {
-      setVideoEndedPrompt(true);
+    if (nextStageAfterVideo || nextLessonHref || assessmentHref) {
+      setVideoEndedOpen(true);
     }
-  }, [nextStageAfterVideo]);
+  }, [assessmentHref, nextLessonHref, nextStageAfterVideo]);
+
+  const dismissVideoEnded = useCallback(() => {
+    setVideoEndedOpen(false);
+  }, []);
 
   const skipVideoToNextStage = useCallback(() => {
+    setVideoEndedOpen(false);
     if (nextStageAfterVideo) {
       goToStage(nextStageAfterVideo, { focusPanel: true, scrollIntoView: true });
+    } else if (nextLessonHref) {
+      if (isFullscreen) void exitFullscreen({ restoreFocus: false });
+      router.push(nextLessonHref);
+    } else if (assessmentHref) {
+      if (isFullscreen) void exitFullscreen({ restoreFocus: false });
+      router.push(assessmentHref);
     }
-  }, [goToStage, nextStageAfterVideo]);
+  }, [assessmentHref, exitFullscreen, goToStage, isFullscreen, nextLessonHref, nextStageAfterVideo, router]);
+
+  const goToNextStep = useCallback(() => {
+    const nextStage = stages[activeIndex + 1];
+    if (nextStage) {
+      goToStage(nextStage.id, { focusPanel: true, scrollIntoView: true });
+      return;
+    }
+    const targetHref = nextLessonHref || assessmentHref;
+    if (targetHref) {
+      if (isFullscreen) void exitFullscreen({ restoreFocus: false });
+      router.push(targetHref);
+    }
+  }, [activeIndex, assessmentHref, exitFullscreen, goToStage, isFullscreen, nextLessonHref, router, stages]);
 
   const resolveHashToStage = useCallback(
     (hash: string): LessonStageId | null => {
@@ -322,12 +358,42 @@ export function LessonStageWorkspace({
     if (!hasVideo) return;
     const onSeekVideo = () => {
       setActiveStage("video");
-      setVideoEndedPrompt(false);
+      setVideoEndedOpen(false);
       scrollStageToTop();
     };
     window.addEventListener("anei:seek-video", onSeekVideo);
     return () => window.removeEventListener("anei:seek-video", onSeekVideo);
   }, [hasVideo, scrollStageToTop]);
+
+  // Preload next stage resources gently while video plays
+  useEffect(() => {
+    if (resolvedStage === "video" && (nextLessonHref || assessmentHref)) {
+      router.prefetch(nextLessonHref || assessmentHref!);
+    } else if (resolvedStage !== "video" && (nextLessonHref || assessmentHref)) {
+      router.prefetch(nextLessonHref || assessmentHref!);
+    }
+  }, [assessmentHref, nextLessonHref, resolvedStage, router]);
+
+  // Unified global stage keyboard shortcuts (F = fullscreen, Shift+N = next step)
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (isEditableKeyboardTarget(event.target)) return;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+
+      if (event.shiftKey && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        goToNextStep();
+        return;
+      }
+
+      if (!event.shiftKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        void toggleFullscreen();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [goToNextStep, toggleFullscreen]);
 
   // Keep track transform synchronized when activeIndex or locale changes
   useEffect(() => {
@@ -335,15 +401,6 @@ export function LessonStageWorkspace({
     if (!track || isDragging) return;
     track.style.transform = `translate3d(${baseTranslatePercent(activeIndex)}%, 0, 0)`;
   }, [activeIndex, baseTranslatePercent, isDragging]);
-
-  const handleReplayVideo = useCallback(() => {
-    setVideoEndedPrompt(false);
-    const videoEl = viewportRef.current?.querySelector("video");
-    if (videoEl) {
-      videoEl.currentTime = 0;
-      void videoEl.play().catch(() => undefined);
-    }
-  }, []);
 
   const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIdx: number) => {
     if (stages.length <= 1) return;
@@ -359,6 +416,7 @@ export function LessonStageWorkspace({
     }
     if (nextIdx === null) return;
     event.preventDefault();
+    event.stopPropagation();
     const wrapped = (nextIdx + stages.length) % stages.length;
     const nextStage = stages[wrapped];
     if (!nextStage) return;
@@ -369,11 +427,12 @@ export function LessonStageWorkspace({
   const handleStageKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (stages.length <= 1) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    if (isInteractiveInputTarget(event.target)) return;
+    if (isEditableKeyboardTarget(event.target) || isInteractiveInputTarget(event.target)) return;
+    // Video stage uses ArrowLeft / ArrowRight for ±10s seek
+    if (resolvedStage === "video") return;
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
 
-    const delta =
-      event.key === "ArrowRight" ? (ar ? -1 : 1) : ar ? 1 : -1;
+    const delta = event.key === "ArrowRight" ? (ar ? -1 : 1) : ar ? 1 : -1;
     const targetIdx = activeIndex + delta;
     if (targetIdx < 0 || targetIdx >= stages.length) return;
     event.preventDefault();
@@ -495,15 +554,44 @@ export function LessonStageWorkspace({
       stages: stages.map((s) => s.id),
       hasRecall,
       hasPractice,
+      nextStageAfterVideo,
+      nextLessonHref,
+      nextLessonTitle,
+      assessmentHref,
       goToStage,
+      goToNextStep,
       notifyVideoEnded,
       skipVideoToNextStage,
+      videoEndedOpen,
+      dismissVideoEnded,
+      isFullscreen,
+      isImmersive,
+      enterFullscreen,
+      exitFullscreen: (opts?: { restoreFocus?: boolean }) => exitFullscreen(opts),
+      toggleFullscreen,
     }),
-    [goToStage, hasPractice, hasRecall, notifyVideoEnded, resolvedStage, skipVideoToNextStage, stages],
+    [
+      assessmentHref,
+      dismissVideoEnded,
+      enterFullscreen,
+      exitFullscreen,
+      goToNextStep,
+      goToStage,
+      hasPractice,
+      hasRecall,
+      isFullscreen,
+      isImmersive,
+      nextLessonHref,
+      nextLessonTitle,
+      nextStageAfterVideo,
+      notifyVideoEnded,
+      resolvedStage,
+      skipVideoToNextStage,
+      stages,
+      toggleFullscreen,
+      videoEndedOpen,
+    ],
   );
-
-  const prevStage = activeIndex > 0 ? stages[activeIndex - 1] : null;
-  const nextStage = activeIndex < stages.length - 1 ? stages[activeIndex + 1] : null;
 
   const getStageIcon = (id: LessonStageId) => {
     if (id === "video") return <PlayCircle size={15} aria-hidden="true" />;
@@ -511,27 +599,59 @@ export function LessonStageWorkspace({
     return <Sparkles size={15} aria-hidden="true" />;
   };
 
+  // Single primary bottom CTA computation
+  const nextStage = activeIndex < stages.length - 1 ? stages[activeIndex + 1] : null;
+  const primaryAction = useMemo(() => {
+    if (nextStage) {
+      if (nextStage.id === "recall") {
+        return {
+          kind: "stage" as const,
+          stage: "recall" as const,
+          label: ar ? "المتابعة إلى البطاقات" : en ? "Continue to flashcards" : "Continuer vers les cartes",
+          ariaLabel: undefined,
+        };
+      }
+      return {
+        kind: "stage" as const,
+        stage: "quiz" as const,
+        label: ar ? "المتابعة إلى الاختبار" : en ? "Continue to quiz" : "Continuer vers le quiz",
+        ariaLabel: undefined,
+      };
+    }
+    if (nextLessonHref) {
+      return {
+        kind: "link" as const,
+        href: nextLessonHref,
+        label: ar ? "الدرس التالي" : en ? "Next lesson" : "Leçon suivante",
+        ariaLabel: nextLessonTitle
+          ? `${ar ? "الدرس التالي" : en ? "Next lesson" : "Leçon suivante"} : ${nextLessonTitle}`
+          : undefined,
+      };
+    }
+    if (assessmentHref) {
+      return {
+        kind: "link" as const,
+        href: assessmentHref,
+        label: ar ? "بدء التقييم النهائي" : en ? "Final assessment" : "Passer à l’évaluation finale",
+        ariaLabel: undefined,
+      };
+    }
+    return null;
+  }, [ar, assessmentHref, en, nextLessonHref, nextLessonTitle, nextStage]);
+
   return (
     <LessonStageContext.Provider value={contextValue}>
-      <header className="course-lesson-header course-lesson-intro">
-        <div className="course-lesson-header-top">
-          <span className="course-lesson-module-tag" title={moduleTag}>
-            <span className="course-lesson-module-tag-full">{moduleTag}</span>
-            <span className="course-lesson-module-tag-compact">{shortModuleTag ?? moduleTag}</span>
-          </span>
-          {durationMinutes > 0 && (
-            <span className="course-lesson-duration-badge">
-              <Clock size={13} aria-hidden="true" />
-              <span>
-                {durationMinutes} {ar ? "د" : "min"}
-              </span>
-            </span>
-          )}
-        </div>
-        <h1 className="course-lesson-heading">{lessonTitle}</h1>
-
-        {(stages.length > 0 || hasTranscript || focusHref) && (
-          <div className="course-lesson-flow-bar">
+      <div
+        ref={shellRef}
+        className={`lesson-stage-shell${isFullscreen ? " is-fullscreen" : ""}${isImmersive ? " is-immersive" : ""}`}
+        data-lesson-id={lessonId}
+        data-active-stage={resolvedStage}
+        data-fullscreen={isFullscreen ? "true" : "false"}
+        onKeyDown={handleStageKeyDown}
+      >
+        {/* Top of Stage: single-line stage tabs + Exit Fullscreen when active */}
+        {(stages.length > 0 || isFullscreen) && (
+          <div className="lesson-stage-topbar">
             {stages.length > 0 && (
               <div
                 className="course-lesson-flow"
@@ -561,7 +681,7 @@ export function LessonStageWorkspace({
                         {idx + 1}
                       </span>
                       {getStageIcon(stage.id)}
-                      <span>{stage.label}</span>
+                      <span className="course-lesson-tab-label">{stage.label}</span>
                       {typeof stage.count === "number" && (
                         <span className="course-lesson-tab-count" dir="ltr">
                           {stage.count}
@@ -573,50 +693,27 @@ export function LessonStageWorkspace({
               </div>
             )}
 
-            {(hasTranscript || focusHref) && (
-              <div className="course-lesson-toolbar-actions">
-                {hasTranscript && (
-                  <a href="#transcript" className="course-lesson-transcript-jump">
-                    <FileText size={14} aria-hidden="true" />
-                    <span>{ar ? "النص" : en ? "Transcript" : "Transcription"}</span>
-                  </a>
-                )}
-                {focusHref && (
-                  <Link className="course-focus-toggle" scroll={false} href={focusHref}>
-                    <Focus size={15} aria-hidden="true" />
-                    <span>
-                      {focused
-                        ? ar
-                          ? "إظهار البرنامج"
-                          : en
-                            ? "Show course outline"
-                            : "Afficher le programme"
-                        : ar
-                          ? "وضع التركيز"
-                          : en
-                            ? "Focus mode"
-                            : "Mode concentration"}
-                    </span>
-                  </Link>
-                )}
-              </div>
+            {isFullscreen && (
+              <button
+                type="button"
+                className="lesson-stage-exit-fs"
+                data-stage-exit-fullscreen
+                onClick={() => void exitFullscreen()}
+                aria-label={ar ? "الخروج من ملء الشاشة" : en ? "Exit full screen" : "Quitter le plein écran"}
+              >
+                <Minimize2 size={16} aria-hidden="true" />
+                <span>{ar ? "خروج" : en ? "Exit" : "Quitter"}</span>
+              </button>
             )}
           </div>
         )}
-      </header>
 
-      {stages.length === 0 ? (
-        <div id="lesson-video" className="course-player-container">
-          {placeholderPanel}
-        </div>
-      ) : (
-        <div
-          ref={shellRef}
-          className="lesson-stage-shell"
-          data-lesson-id={lessonId}
-          data-active-stage={resolvedStage}
-          onKeyDown={handleStageKeyDown}
-        >
+        {/* Stage Viewport */}
+        {stages.length === 0 ? (
+          <div id="lesson-video" className="course-player-container">
+            {placeholderPanel}
+          </div>
+        ) : (
           <div
             ref={viewportRef}
             className="lesson-stage-viewport"
@@ -653,76 +750,6 @@ export function LessonStageWorkspace({
                 >
                   <div className="lesson-stage-video-inner">
                     <div className="course-player-container">{videoPanel}</div>
-
-                    {videoEndedPrompt && nextStageAfterVideo && (
-                      <div
-                        className="lesson-video-ended-prompt"
-                        role="status"
-                        aria-live="polite"
-                        data-testid="video-ended-next-prompt"
-                      >
-                        <div className="lesson-video-ended-copy">
-                          <strong>
-                            {ar
-                              ? "انتهى الفيديو"
-                              : en
-                                ? "Video complete"
-                                : "Vidéo terminée"}
-                          </strong>
-                          <span>
-                            {nextStageAfterVideo === "recall"
-                              ? ar
-                                ? "ثبّت المفاهيم الأساسية عبر بطاقات المراجعة."
-                                : en
-                                  ? "Lock in the key concepts with active recall flashcards."
-                                  : "Ancrez les notions clés avec les cartes mémo."
-                              : ar
-                                ? "اختبر فهمك في التمرين التطبيقي."
-                                : en
-                                  ? "Check your understanding with the practice quiz."
-                                  : "Vérifiez vos acquis avec le quiz d’entraînement."}
-                          </span>
-                        </div>
-                        <div className="lesson-video-ended-actions">
-                          <button
-                            type="button"
-                            className="lesson-video-ended-replay"
-                            onClick={handleReplayVideo}
-                          >
-                            <RotateCcw size={14} aria-hidden="true" />
-                            <span>{ar ? "إعادة" : en ? "Replay" : "Revoir"}</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="lesson-video-ended-cta"
-                            onClick={skipVideoToNextStage}
-                          >
-                            <span>
-                              {nextStageAfterVideo === "recall"
-                                ? ar
-                                  ? "الانتقال إلى البطاقات"
-                                  : en
-                                    ? "Continue to flashcards"
-                                    : "Continuer vers les cartes"
-                                : ar
-                                  ? "الانتقال إلى الاختبار"
-                                  : en
-                                    ? "Continue to quiz"
-                                    : "Passer au quiz"}
-                            </span>
-                            <ArrowRight size={15} className="rtl:rotate-180" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            className="lesson-video-ended-dismiss"
-                            aria-label={ar ? "إغلاق التنبيه" : en ? "Dismiss prompt" : "Fermer"}
-                            onClick={() => setVideoEndedPrompt(false)}
-                          >
-                            <X size={15} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    )}
                   </div>
                 </div>
               )}
@@ -762,70 +789,105 @@ export function LessonStageWorkspace({
               )}
             </div>
           </div>
+        )}
 
-          {stages.length > 1 && (
-            <div
-              className="lesson-stage-nav"
-              aria-label={
-                ar ? "التنقل بين مراحل الدرس" : en ? "Lesson stage navigation" : "Navigation des étapes de la leçon"
-              }
-            >
+        {/* Single Sticky Primary Action Bar */}
+        <div className="lesson-stage-primary-bar">
+          {primaryAction ? (
+            primaryAction.kind === "stage" ? (
               <button
                 type="button"
-                className="lesson-stage-nav-btn"
-                disabled={!prevStage}
-                data-stage-nav="prev"
-                onClick={() => prevStage && goToStage(prevStage.id, { focusPanel: true })}
+                data-stage-primary-cta
+                className="lesson-stage-primary-cta"
+                onClick={() => goToStage(primaryAction.stage, { focusPanel: true })}
               >
-                <ChevronLeft size={16} className="rtl:rotate-180" aria-hidden="true" />
-                {prevStage ? (
-                  <>
-                    <span className="lg:hidden">{prevStage.shortLabel}</span>
-                    <span className="hidden lg:inline">
-                      {`${ar ? "السابق:" : en ? "Previous:" : "Précédent :"} ${prevStage.shortLabel}`}
-                    </span>
-                  </>
-                ) : (
-                  <span>{ar ? "السابق" : en ? "Previous" : "Précédent"}</span>
-                )}
+                <span>{primaryAction.label}</span>
+                <ArrowRight size={16} className="rtl:rotate-180 flex-none" aria-hidden="true" />
               </button>
-
-              <div className="lesson-stage-nav-status">
-                <span className="lesson-stage-nav-step" dir="ltr">
-                  {activeIndex + 1} / {stages.length}
-                </span>
-                <span className="lesson-stage-nav-hint">
-                  {ar
-                    ? "اسحب أفقياً أو استخدم الأسهم للتنقل"
-                    : en
-                      ? "Swipe or use arrow keys to switch"
-                      : "Glissez ou utilisez ← → pour changer d’étape"}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                className="lesson-stage-nav-btn is-primary"
-                disabled={!nextStage}
-                data-stage-nav="next"
-                onClick={() => nextStage && goToStage(nextStage.id, { focusPanel: true })}
+            ) : (
+              <Link
+                href={primaryAction.href}
+                data-stage-primary-cta
+                aria-label={primaryAction.ariaLabel}
+                title={nextLessonTitle}
+                onClick={() => {
+                  if (isFullscreen) void exitFullscreen({ restoreFocus: false });
+                }}
+                className="lesson-stage-primary-cta"
               >
-                {nextStage ? (
-                  <>
-                    <span className="lg:hidden">{nextStage.shortLabel}</span>
-                    <span className="hidden lg:inline">
-                      {`${ar ? "التالي:" : en ? "Next:" : "Suivant :"} ${nextStage.shortLabel}`}
-                    </span>
-                  </>
-                ) : (
-                  <span>{ar ? "التالي" : en ? "Next" : "Suivant"}</span>
-                )}
-                <ChevronRight size={16} className="rtl:rotate-180" aria-hidden="true" />
-              </button>
-            </div>
+                <span>{primaryAction.label}</span>
+                <ArrowRight size={16} className="rtl:rotate-180 flex-none" aria-hidden="true" />
+              </Link>
+            )
+          ) : (
+            <span className="lesson-stage-primary-end" data-stage-primary-cta>
+              <Award size={16} aria-hidden="true" />
+              <span>{ar ? "نهاية الدورة" : en ? "End of course" : "Fin du parcours"}</span>
+            </span>
           )}
         </div>
-      )}
+      </div>
+
+      {/* Lesson metadata, Transcript jump, Focus mode & previous lesson link sit BELOW the stage */}
+      <header className="course-lesson-header course-lesson-intro">
+        <div className="course-lesson-header-top">
+          <span className="course-lesson-module-tag" title={moduleTag}>
+            <span className="course-lesson-module-tag-full">{moduleTag}</span>
+            <span className="course-lesson-module-tag-compact">{shortModuleTag ?? moduleTag}</span>
+          </span>
+          {durationMinutes > 0 && (
+            <span className="course-lesson-duration-badge">
+              <Clock size={13} aria-hidden="true" />
+              <span dir="ltr">
+                {durationMinutes} {ar ? "د" : "min"}
+              </span>
+            </span>
+          )}
+        </div>
+        <h1 className="course-lesson-heading">{lessonTitle}</h1>
+
+        {(previousLessonHref || hasTranscript || focusHref || extraLessonActions) && (
+          <div className="course-lesson-below-actions">
+            <div className="course-lesson-toolbar-actions">
+              {previousLessonHref && (
+                <Link
+                  href={previousLessonHref}
+                  className="course-lesson-prev-link"
+                  title={previousLessonTitle}
+                >
+                  <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" />
+                  <span>{ar ? "الدرس السابق" : en ? "Previous lesson" : "Leçon précédente"}</span>
+                </Link>
+              )}
+              {hasTranscript && (
+                <a href="#transcript" className="course-lesson-transcript-jump">
+                  <FileText size={14} aria-hidden="true" />
+                  <span>{ar ? "النص" : en ? "Transcript" : "Transcription"}</span>
+                </a>
+              )}
+              {focusHref && (
+                <Link className="course-focus-toggle" scroll={false} href={focusHref}>
+                  <Focus size={15} aria-hidden="true" />
+                  <span>
+                    {focused
+                      ? ar
+                        ? "إظهار البرنامج"
+                        : en
+                          ? "Show course outline"
+                          : "Afficher le programme"
+                      : ar
+                        ? "وضع التركيز"
+                        : en
+                          ? "Focus mode"
+                          : "Mode concentration"}
+                  </span>
+                </Link>
+              )}
+            </div>
+            {extraLessonActions}
+          </div>
+        )}
+      </header>
     </LessonStageContext.Provider>
   );
 }

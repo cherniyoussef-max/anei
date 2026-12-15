@@ -2,7 +2,6 @@
 
 import {
   useCallback,
-  useEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -15,9 +14,7 @@ import {
   ChevronRight,
   Layers,
   Maximize2,
-  Minimize2,
   RotateCw,
-  X,
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { useLessonStageOptional } from "./LessonStageContext";
@@ -41,15 +38,6 @@ type CardSwipeSession = {
   startTime: number;
   lock: "pending" | "horizontal" | "vertical" | "passthrough";
   lastDx: number;
-};
-
-type FullscreenElementWithWebkit = HTMLElement & {
-  webkitRequestFullscreen?: () => Promise<void> | void;
-};
-
-type DocumentWithWebkitFullscreen = Document & {
-  webkitFullscreenElement?: Element | null;
-  webkitExitFullscreen?: () => Promise<void> | void;
 };
 
 function prefersReducedMotion(): boolean {
@@ -77,16 +65,13 @@ export function LessonRecall({
   const [showAll, setShowAll] = useState(false);
   const [statuses, setStatuses] = useState<Record<string, CardStatus>>({});
   const [flippedAllIds, setFlippedAllIds] = useState<Record<string, boolean>>({});
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isCssFullscreen, setIsCssFullscreen] = useState(false);
   const [isCardDragging, setIsCardDragging] = useState(false);
 
-  const sectionRef = useRef<HTMLElement>(null);
-  const fullscreenBtnRef = useRef<HTMLButtonElement>(null);
   const flipCardRef = useRef<HTMLButtonElement>(null);
   const swipeRef = useRef<CardSwipeSession | null>(null);
   const suppressNextFlipClick = useRef(false);
 
+  const isFullscreen = stageCtx?.isFullscreen ?? false;
   const activeIndex = Math.min(index, Math.max(0, cards.length - 1));
   const currentCard = cards[activeIndex];
   const understoodCount = cards.filter((card) => statuses[card.id] === "understood").length;
@@ -100,112 +85,21 @@ export function LessonRecall({
     [cards.length],
   );
 
-  const exitFullscreen = useCallback(async () => {
-    const doc = document as DocumentWithWebkitFullscreen;
-    const nativeFsEl = doc.fullscreenElement || doc.webkitFullscreenElement;
-    if (nativeFsEl) {
-      try {
-        if (doc.exitFullscreen) {
-          await doc.exitFullscreen();
-        } else if (doc.webkitExitFullscreen) {
-          await doc.webkitExitFullscreen();
-        }
-      } catch {
-        // Fallback below handles state cleanup
-      }
-    }
-    setIsCssFullscreen(false);
-    setIsFullscreen(false);
-    requestAnimationFrame(() => {
-      fullscreenBtnRef.current?.focus({ preventScroll: true });
-    });
-  }, []);
-
-  const enterFullscreen = useCallback(async () => {
-    setShowAll(false);
-    const el = sectionRef.current as FullscreenElementWithWebkit | null;
-    if (!el) return;
-
-    const canTryNative = Boolean(
-      document.fullscreenEnabled && (el.requestFullscreen || el.webkitRequestFullscreen),
-    );
-
-    if (canTryNative) {
-      try {
-        if (el.requestFullscreen) {
-          await el.requestFullscreen();
-        } else if (el.webkitRequestFullscreen) {
-          await el.webkitRequestFullscreen();
-        }
-        const doc = document as DocumentWithWebkitFullscreen;
-        if (doc.fullscreenElement === el || doc.webkitFullscreenElement === el) {
-          setIsCssFullscreen(false);
-          setIsFullscreen(true);
-          requestAnimationFrame(() => {
-            flipCardRef.current?.focus({ preventScroll: true });
-          });
-          return;
-        }
-      } catch {
-        // Fall through to CSS fullscreen fallback (e.g. iOS Safari or permission restriction)
-      }
-    }
-
-    setIsCssFullscreen(true);
-    setIsFullscreen(true);
-    requestAnimationFrame(() => {
-      flipCardRef.current?.focus({ preventScroll: true });
-    });
-  }, []);
-
-  // Sync native fullscreen exits (Escape or browser UI)
-  useEffect(() => {
-    const onFullscreenChange = () => {
-      const doc = document as DocumentWithWebkitFullscreen;
-      const nativeActive =
-        doc.fullscreenElement === sectionRef.current ||
-        doc.webkitFullscreenElement === sectionRef.current;
-      if (nativeActive) {
-        setIsFullscreen(true);
-        setIsCssFullscreen(false);
-      } else if (!isCssFullscreen) {
-        setIsFullscreen(false);
-      }
-    };
-    document.addEventListener("fullscreenchange", onFullscreenChange);
-    document.addEventListener("webkitfullscreenchange", onFullscreenChange);
-    return () => {
-      document.removeEventListener("fullscreenchange", onFullscreenChange);
-      document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
-    };
-  }, [isCssFullscreen]);
-
-  // Lock page scroll in CSS fallback and handle Escape in both native & CSS fullscreen
-  useEffect(() => {
-    if (!isFullscreen) return;
-    const prevOverflow = isCssFullscreen ? document.documentElement.style.overflow : null;
-    if (isCssFullscreen) {
-      document.documentElement.style.overflow = "hidden";
-    }
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        void exitFullscreen();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      if (prevOverflow !== null) {
-        document.documentElement.style.overflow = prevOverflow;
-      }
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [exitFullscreen, isCssFullscreen, isFullscreen]);
-
   if (!cards.length || !currentCard) return null;
 
+  function persistCardReview(cardId: string, status: "review" | "understood") {
+    const grade = status === "understood" ? 3 : 1;
+    void fetch("/api/learning/reviews", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cardId, grade }),
+    }).catch(() => undefined);
+  }
+
   function markCard(status: "review" | "understood") {
-    setStatuses((prev) => ({ ...prev, [currentCard.id]: status }));
+    const cardId = currentCard.id;
+    setStatuses((prev) => ({ ...prev, [cardId]: status }));
+    persistCardReview(cardId, status);
     if (activeIndex + 1 < cards.length) {
       setIndex(activeIndex + 1);
       setFlipped(false);
@@ -213,9 +107,6 @@ export function LessonRecall({
   }
 
   function handleContinueToQuiz(event: React.MouseEvent<HTMLAnchorElement>) {
-    if (isFullscreen) {
-      void exitFullscreen();
-    }
     if (onContinueToQuiz) {
       event.preventDefault();
       onContinueToQuiz();
@@ -227,14 +118,8 @@ export function LessonRecall({
     }
   }
 
-  function handleFullscreenKeyDown(event: KeyboardEvent<HTMLElement>) {
+  function handleDeckKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (!isFullscreen) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      void exitFullscreen();
-      return;
-    }
     const target = event.target as HTMLElement | null;
     if (event.key === " " || event.code === "Space") {
       if (target && (target.tagName === "BUTTON" || target.tagName === "A")) {
@@ -245,6 +130,7 @@ export function LessonRecall({
       return;
     }
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      if (target?.closest('[role="tab"]')) return;
       event.preventDefault();
       event.stopPropagation();
       const wantsNext = event.key === "ArrowRight" ? !ar : ar;
@@ -355,13 +241,12 @@ export function LessonRecall({
 
   return (
     <section
-      ref={sectionRef}
-      className={`lesson-recall${isFullscreen ? " is-fullscreen" : ""}`}
+      className={`lesson-recall${isFullscreen ? " is-stage-fullscreen" : ""}`}
       id="lesson-recall"
       tabIndex={-1}
       aria-labelledby="lesson-recall-title"
       data-fullscreen={isFullscreen ? "true" : "false"}
-      onKeyDown={handleFullscreenKeyDown}
+      onKeyDown={handleDeckKeyDown}
     >
       <div className="lesson-recall-head">
         <div>
@@ -418,46 +303,32 @@ export function LessonRecall({
             </button>
           )}
 
-          <button
-            ref={fullscreenBtnRef}
-            type="button"
-            className="lesson-recall-mode-btn lesson-recall-fullscreen-btn"
-            data-recall-fullscreen-toggle
-            aria-pressed={isFullscreen}
-            aria-label={
-              isFullscreen
-                ? ar
-                  ? "إغلاق وضع ملء الشاشة"
-                  : en
-                    ? "Exit full screen"
-                    : "Quitter le plein écran"
-                : ar
+          {stageCtx && !isFullscreen && (
+            <button
+              type="button"
+              className="lesson-recall-mode-btn lesson-recall-fullscreen-btn"
+              data-recall-fullscreen-toggle
+              aria-pressed={false}
+              aria-label={
+                ar
                   ? "فتح البطاقات في وضع ملء الشاشة"
                   : en
                     ? "Open flashcards in full screen"
                     : "Afficher les cartes en plein écran"
-            }
-            onClick={() => {
-              if (isFullscreen) {
-                void exitFullscreen();
-              } else {
-                void enterFullscreen();
               }
-            }}
-          >
-            {isFullscreen ? (
-              <>
-                <Minimize2 size={14} aria-hidden="true" />
-                <span>{ar ? "خروج" : en ? "Exit" : "Quitter"}</span>
-                <X size={14} aria-hidden="true" className="hidden sm:inline" />
-              </>
-            ) : (
-              <>
-                <Maximize2 size={14} aria-hidden="true" />
-                <span>{ar ? "ملء الشاشة" : en ? "Full screen" : "Plein écran"}</span>
-              </>
-            )}
-          </button>
+              onClick={() => {
+                setShowAll(false);
+                void stageCtx.toggleFullscreen().then(() => {
+                  requestAnimationFrame(() => {
+                    flipCardRef.current?.focus({ preventScroll: true });
+                  });
+                });
+              }}
+            >
+              <Maximize2 size={14} aria-hidden="true" />
+              <span>{ar ? "ملء الشاشة" : en ? "Full screen" : "Plein écran"}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -582,149 +453,153 @@ export function LessonRecall({
             </button>
           </div>
 
-          <div className="lesson-recall-controls">
-            <div className="lesson-recall-nav-group">
-              <button
-                type="button"
-                className="lesson-recall-nav-btn"
-                disabled={activeIndex === 0}
-                onClick={() => goToCard(activeIndex - 1)}
-              >
-                <ChevronLeft size={16} className="rtl:rotate-180" aria-hidden="true" />
-                <span>{ar ? "السابق" : en ? "Previous" : "Précédente"}</span>
-              </button>
-              <button
-                type="button"
-                className="lesson-recall-nav-btn"
-                disabled={activeIndex >= cards.length - 1}
-                onClick={() => goToCard(activeIndex + 1)}
-              >
-                <span>{ar ? "التالي" : en ? "Next" : "Suivante"}</span>
-                <ChevronRight size={16} className="rtl:rotate-180" aria-hidden="true" />
-              </button>
+          {/* Stable single-row controls: flip never moves Previous; Know it / Review again replaces Next */}
+          <div className="lesson-recall-controls" data-recall-controls>
+            <button
+              type="button"
+              className="lesson-recall-nav-btn lesson-recall-prev-btn"
+              disabled={activeIndex === 0}
+              onClick={() => goToCard(activeIndex - 1)}
+              aria-label={ar ? "البطاقة السابقة" : en ? "Previous card" : "Carte précédente"}
+            >
+              <ChevronLeft size={16} className="rtl:rotate-180" aria-hidden="true" />
+              <span className="lesson-recall-nav-label">{ar ? "السابق" : en ? "Previous" : "Précédente"}</span>
+            </button>
+
+            <div className="lesson-recall-right-slot">
+              {flipped ? (
+                <div className="lesson-recall-selfcheck">
+                  <button
+                    type="button"
+                    className="lesson-recall-check-btn is-review"
+                    onClick={() => markCard("review")}
+                  >
+                    {ar ? "تحتاج مراجعة" : en ? "Review again" : "À revoir"}
+                  </button>
+                  <button
+                    type="button"
+                    className="lesson-recall-check-btn is-understood"
+                    onClick={() => markCard("understood")}
+                  >
+                    <CheckCircle2 size={15} aria-hidden="true" />
+                    <span>{ar ? "فهمتها جيداً" : en ? "Know it" : "Compris"}</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="lesson-recall-nav-btn lesson-recall-next-btn"
+                  disabled={activeIndex >= cards.length - 1}
+                  onClick={() => goToCard(activeIndex + 1)}
+                  aria-label={ar ? "البطاقة التالية" : en ? "Next card" : "Carte suivante"}
+                >
+                  <span className="lesson-recall-nav-label">{ar ? "التالي" : en ? "Next" : "Suivante"}</span>
+                  <ChevronRight size={16} className="rtl:rotate-180" aria-hidden="true" />
+                </button>
+              )}
             </div>
-
-            {flipped && (
-              <div className="lesson-recall-selfcheck">
-                <button
-                  type="button"
-                  className="lesson-recall-check-btn is-review"
-                  onClick={() => markCard("review")}
-                >
-                  {ar ? "تحتاج مراجعة" : en ? "Review again" : "À revoir"}
-                </button>
-                <button
-                  type="button"
-                  className="lesson-recall-check-btn is-understood"
-                  onClick={() => markCard("understood")}
-                >
-                  <CheckCircle2 size={15} aria-hidden="true" />
-                  <span>{ar ? "فهمتها جيداً" : en ? "Got it" : "Compris"}</span>
-                </button>
-              </div>
-            )}
-
-            {hasPractice && (
-              <div className="lesson-recall-next-cta">
-                <a
-                  href="#validation-quiz"
-                  className="lesson-recall-quiz-link"
-                  onClick={handleContinueToQuiz}
-                >
-                  <span>
-                    {ar
-                      ? "الانتقال إلى الاختبار"
-                      : en
-                        ? "Continue to quiz"
-                        : "Passer au quiz"}
-                  </span>
-                  <ArrowRight size={15} className="rtl:rotate-180" aria-hidden="true" />
-                </a>
-              </div>
-            )}
           </div>
+
+          {!stageCtx && hasPractice && (
+            <div className="lesson-recall-next-cta">
+              <a
+                href="#validation-quiz"
+                className="lesson-recall-quiz-link"
+                onClick={handleContinueToQuiz}
+              >
+                <span>
+                  {ar
+                    ? "الانتقال إلى الاختبار"
+                    : en
+                      ? "Continue to quiz"
+                      : "Passer au quiz"}
+                </span>
+                <ArrowRight size={15} className="rtl:rotate-180" aria-hidden="true" />
+              </a>
+            </div>
+          )}
         </div>
       ) : (
         <>
-        <ul className="lesson-recall-grid">
-          {cards.map((card, cardIdx) => {
-            const isCardFlipped = Boolean(flippedAllIds[card.id]);
-            const scenario = ar ? card.contextScenarioAr : card.contextScenarioFr;
-            return (
-              <li key={card.id}>
-                <button
-                  type="button"
-                  data-recall-flip
-                  aria-pressed={isCardFlipped}
-                  onClick={() =>
-                    setFlippedAllIds((prev) => ({ ...prev, [card.id]: !prev[card.id] }))
-                  }
-                  className={`lesson-recall-mini-card ${isCardFlipped ? "is-flipped" : ""}`}
-                >
-                  <div className="lesson-recall-face-top">
-                    <span className="lesson-recall-face-badge">
-                      {isCardFlipped
-                        ? ar
-                          ? `البطاقة ${cardIdx + 1} · الإجابة`
-                          : en
-                            ? `Card ${cardIdx + 1} · Answer`
-                            : `Fiche ${cardIdx + 1} · Verso`
-                        : ar
-                          ? `البطاقة ${cardIdx + 1} · سؤال`
-                          : en
-                            ? `Card ${cardIdx + 1} · Question`
-                            : `Fiche ${cardIdx + 1} · Recto`}
-                    </span>
-                    <span className="lesson-recall-flip-cue-inline">
-                      <RotateCw size={13} aria-hidden="true" />
-                      <span>
+          <ul className="lesson-recall-grid">
+            {cards.map((card, cardIdx) => {
+              const isCardFlipped = Boolean(flippedAllIds[card.id]);
+              const scenario = ar ? card.contextScenarioAr : card.contextScenarioFr;
+              return (
+                <li key={card.id}>
+                  <button
+                    type="button"
+                    data-recall-flip
+                    aria-pressed={isCardFlipped}
+                    onClick={() =>
+                      setFlippedAllIds((prev) => ({ ...prev, [card.id]: !prev[card.id] }))
+                    }
+                    className={`lesson-recall-mini-card ${isCardFlipped ? "is-flipped" : ""}`}
+                  >
+                    <div className="lesson-recall-face-top">
+                      <span className="lesson-recall-face-badge">
                         {isCardFlipped
                           ? ar
-                            ? "السؤال"
+                            ? `البطاقة ${cardIdx + 1} · الإجابة`
                             : en
-                              ? "Question"
-                              : "Recto"
+                              ? `Card ${cardIdx + 1} · Answer`
+                              : `Fiche ${cardIdx + 1} · Verso`
                           : ar
-                            ? "إظهار الإجابة"
+                            ? `البطاقة ${cardIdx + 1} · سؤال`
                             : en
-                              ? "Show answer"
-                              : "Voir la réponse"}
+                              ? `Card ${cardIdx + 1} · Question`
+                              : `Fiche ${cardIdx + 1} · Recto`}
                       </span>
-                    </span>
-                  </div>
-                  {!isCardFlipped ? (
-                    <strong className="lesson-recall-mini-question">
-                      {ar ? card.conceptAr : card.conceptFr}
-                    </strong>
-                  ) : (
-                    <div className="lesson-recall-mini-answer">
-                      <p>{ar ? card.definitionAr : card.definitionFr}</p>
-                      {scenario && <p className="recall-example">{scenario}</p>}
+                      <span className="lesson-recall-flip-cue-inline">
+                        <RotateCw size={13} aria-hidden="true" />
+                        <span>
+                          {isCardFlipped
+                            ? ar
+                              ? "السؤال"
+                              : en
+                                ? "Question"
+                                : "Recto"
+                            : ar
+                              ? "إظهار الإجابة"
+                              : en
+                                ? "Show answer"
+                                : "Voir la réponse"}
+                        </span>
+                      </span>
                     </div>
-                  )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        {hasPractice && (
-          <div className="lesson-recall-next-cta">
-            <a
-              href="#validation-quiz"
-              className="lesson-recall-quiz-link"
-              onClick={handleContinueToQuiz}
-            >
-              <span>
-                {ar
-                  ? "الانتقال إلى الاختبار"
-                  : en
-                    ? "Continue to quiz"
-                    : "Passer au quiz"}
-              </span>
-              <ArrowRight size={15} className="rtl:rotate-180" aria-hidden="true" />
-            </a>
-          </div>
-        )}
+                    {!isCardFlipped ? (
+                      <strong className="lesson-recall-mini-question">
+                        {ar ? card.conceptAr : card.conceptFr}
+                      </strong>
+                    ) : (
+                      <div className="lesson-recall-mini-answer">
+                        <p>{ar ? card.definitionAr : card.definitionFr}</p>
+                        {scenario && <p className="recall-example">{scenario}</p>}
+                      </div>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {!stageCtx && hasPractice && (
+            <div className="lesson-recall-next-cta">
+              <a
+                href="#validation-quiz"
+                className="lesson-recall-quiz-link"
+                onClick={handleContinueToQuiz}
+              >
+                <span>
+                  {ar
+                    ? "الانتقال إلى الاختبار"
+                    : en
+                      ? "Continue to quiz"
+                      : "Passer au quiz"}
+                </span>
+                <ArrowRight size={15} className="rtl:rotate-180" aria-hidden="true" />
+              </a>
+            </div>
+          )}
         </>
       )}
     </section>

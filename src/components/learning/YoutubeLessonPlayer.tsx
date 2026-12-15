@@ -1,47 +1,152 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { FastForward } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { FastForward, Maximize, Minimize } from "lucide-react";
 import type { Locale } from "@/types";
 import { YoutubePlayer } from "@/components/learning/YoutubePlayer";
 import { useLessonStageOptional } from "./LessonStageContext";
+import {
+  isEditableKeyboardTarget,
+  isInteractiveControlTarget,
+  useDoubleTapSeek,
+} from "./useLessonVideoControls";
+import { PlayerDoubleTapRipple } from "./PlayerDoubleTapRipple";
+import { PlayerSettingsMenu } from "./PlayerSettingsMenu";
+import { VideoEndOverlay } from "./VideoEndOverlay";
+
+const YOUTUBE_ORIGIN = "https://www.youtube-nocookie.com";
 
 /** Public/preview lessons only. videoId is already validated/canonicalized server-side (canonicalYoutubeId) before it reaches this component. */
 export function YoutubeLessonPlayer({
   videoId,
   title,
   locale,
+  nextLessonHref,
+  nextLessonTitle,
+  assessmentHref,
   onVideoEnded,
   onSkipVideo,
 }: {
   videoId: string;
   title: string;
   locale: Locale;
+  nextLessonHref?: string;
+  nextLessonTitle?: string;
+  assessmentHref?: string;
   onVideoEnded?: () => void;
   onSkipVideo?: () => void;
 }) {
+  const router = useRouter();
   const ar = locale === "ar";
   const en = locale === "en";
   const stageCtx = useLessonStageOptional();
+  const containerRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const canSkip = Boolean(stageCtx?.hasRecall || stageCtx?.hasPractice || onSkipVideo);
-  const shouldListen = Boolean(stageCtx || onVideoEnded);
+
+  const [rate, setRate] = useState(1);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [localVideoEnded, setLocalVideoEnded] = useState(false);
+  const currentTimeRef = useRef(0);
+  const durationRef = useRef(0);
+
+  const isFullscreen = stageCtx ? stageCtx.isFullscreen : false;
+  const videoEndedOpen = stageCtx ? stageCtx.videoEndedOpen : localVideoEnded;
+  const effectiveNextHref = nextLessonHref || assessmentHref;
+  const canSkip = Boolean(stageCtx?.hasRecall || stageCtx?.hasPractice || effectiveNextHref || onSkipVideo);
+  const shouldListen = Boolean(stageCtx || onVideoEnded || effectiveNextHref);
+
+  const sendYoutubeCommand = useCallback((func: string, args: unknown[] = []) => {
+    try {
+      iframeRef.current?.contentWindow?.postMessage(
+        JSON.stringify({ event: "command", func, args }),
+        YOUTUBE_ORIGIN,
+      );
+    } catch {
+      // Ignore cross-origin postMessage failures
+    }
+  }, []);
+
+  const dismissEndOverlay = useCallback(() => {
+    if (stageCtx) stageCtx.dismissVideoEnded();
+    else setLocalVideoEnded(false);
+  }, [stageCtx]);
+
+  const seekBy = useCallback(
+    (delta: number) => {
+      dismissEndOverlay();
+      const maxDuration = durationRef.current > 0 ? durationRef.current : Infinity;
+      const target = Math.max(0, Math.min(maxDuration, currentTimeRef.current + delta));
+      currentTimeRef.current = target;
+      sendYoutubeCommand("seekTo", [target, true]);
+    },
+    [dismissEndOverlay, sendYoutubeCommand],
+  );
+
+  const setSpeed = useCallback(
+    (nextRate: number) => {
+      setRate(nextRate);
+      sendYoutubeCommand("setPlaybackRate", [nextRate]);
+    },
+    [sendYoutubeCommand],
+  );
+
+  const togglePlay = useCallback(() => {
+    dismissEndOverlay();
+    if (isPlaying) {
+      sendYoutubeCommand("pauseVideo");
+    } else {
+      sendYoutubeCommand("playVideo");
+    }
+  }, [dismissEndOverlay, isPlaying, sendYoutubeCommand]);
+
+  const doubleTap = useDoubleTapSeek({
+    enabled: !videoEndedOpen,
+    onSeekDelta: (delta) => seekBy(delta),
+    onSingleTap: togglePlay,
+  });
 
   useEffect(() => {
     if (!shouldListen) return;
     const onMessage = (event: MessageEvent) => {
-      if (event.origin !== "https://www.youtube-nocookie.com") return;
-      let payload: { event?: string; info?: number | { playerState?: number } } | null = null;
+      if (event.origin !== YOUTUBE_ORIGIN) return;
+      let payload: {
+        event?: string;
+        info?: number | { playerState?: number; currentTime?: number; duration?: number; playbackRate?: number };
+      } | null = null;
       if (typeof event.data === "string") {
         try {
-          payload = JSON.parse(event.data) as { event?: string; info?: number | { playerState?: number } };
+          payload = JSON.parse(event.data);
         } catch {
           return;
         }
       } else if (event.data && typeof event.data === "object") {
-        payload = event.data as { event?: string; info?: number | { playerState?: number } };
+        payload = event.data as typeof payload;
       }
       if (!payload) return;
+
+      if (payload.event === "infoDelivery" && typeof payload.info === "object" && payload.info !== null) {
+        if (typeof payload.info.currentTime === "number" && Number.isFinite(payload.info.currentTime)) {
+          currentTimeRef.current = payload.info.currentTime;
+        }
+        if (typeof payload.info.duration === "number" && Number.isFinite(payload.info.duration)) {
+          durationRef.current = payload.info.duration;
+        }
+        if (typeof payload.info.playbackRate === "number" && Number.isFinite(payload.info.playbackRate)) {
+          setRate(payload.info.playbackRate);
+        }
+        if (typeof payload.info.playerState === "number") {
+          setIsPlaying(payload.info.playerState === 1);
+          if (payload.info.playerState === 1) {
+            dismissEndOverlay();
+          }
+        }
+      }
+
+      if (payload.event === "onStateChange" && typeof payload.info === "number") {
+        setIsPlaying(payload.info === 1);
+      }
+
       const ended =
         (payload.event === "onStateChange" && payload.info === 0) ||
         (payload.event === "infoDelivery" &&
@@ -49,54 +154,181 @@ export function YoutubeLessonPlayer({
           payload.info !== null &&
           payload.info.playerState === 0);
       if (ended) {
+        setIsPlaying(false);
         onVideoEnded?.();
-        stageCtx?.notifyVideoEnded();
+        if (stageCtx) stageCtx.notifyVideoEnded();
+        else if (effectiveNextHref) setLocalVideoEnded(true);
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [onVideoEnded, shouldListen, stageCtx]);
+  }, [dismissEndOverlay, effectiveNextHref, onVideoEnded, shouldListen, stageCtx]);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (stageCtx && stageCtx.activeStage !== "video") return;
+      const activeEl = document.activeElement;
+      if (!stageCtx && (!activeEl || !containerRef.current?.contains(activeEl))) return;
+      if (isEditableKeyboardTarget(e.target) || isEditableKeyboardTarget(activeEl)) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+      if (e.key === " " || e.key === "k" || e.key === "K") {
+        if (e.key === " " && isInteractiveControlTarget(e.target) && e.target !== containerRef.current) {
+          return;
+        }
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === "j" || e.key === "J" || e.key === "ArrowLeft") {
+        if (e.key === "ArrowLeft" && activeEl instanceof HTMLElement && activeEl.closest('[role="tab"], [data-player-settings-sheet]')) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        seekBy(-10);
+      } else if (e.key === "l" || e.key === "L" || e.key === "ArrowRight") {
+        if (e.key === "ArrowRight" && activeEl instanceof HTMLElement && activeEl.closest('[role="tab"], [data-player-settings-sheet]')) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        seekBy(10);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [seekBy, stageCtx, togglePlay]);
 
   const handleLoad = () => {
     if (!shouldListen) return;
     try {
       iframeRef.current?.contentWindow?.postMessage(
         JSON.stringify({ event: "listening" }),
-        "https://www.youtube-nocookie.com",
+        YOUTUBE_ORIGIN,
       );
+      sendYoutubeCommand("addEventListener", ["onStateChange"]);
     } catch {
       // Ignore cross-origin postMessage readiness failures
     }
   };
 
+  const replayVideo = () => {
+    dismissEndOverlay();
+    currentTimeRef.current = 0;
+    sendYoutubeCommand("seekTo", [0, true]);
+    sendYoutubeCommand("playVideo");
+  };
+
+  const upNextTitle = stageCtx?.nextStageAfterVideo === "recall"
+    ? ar ? "البطاقات" : en ? "Flashcards" : "Cartes"
+    : stageCtx?.nextStageAfterVideo === "quiz"
+      ? ar ? "الاختبار" : en ? "Quiz" : "Quiz"
+      : nextLessonTitle
+        ? `${ar ? "الدرس التالي:" : en ? "Next lesson:" : "Leçon suivante :"} ${nextLessonTitle}`
+        : ar ? "التقييم النهائي" : en ? "Final assessment" : "Évaluation finale";
+
   return (
     <div className="lesson-player">
-      <YoutubePlayer
-        videoId={videoId}
-        title={title}
-        enableJsApi={shouldListen}
-        iframeRef={iframeRef}
-        onLoad={handleLoad}
-      />
-      <div className="lesson-player-meta">
-        <div>
-          <strong>{title}</strong>
-          <small>{ar ? "معاينة يوتيوب" : en ? "YouTube preview" : "Aperçu YouTube"}</small>
-        </div>
-        {canSkip && (
-          <button
-            type="button"
-            className="lesson-video-skip"
-            onClick={() => {
-              onSkipVideo?.();
-              stageCtx?.skipVideoToNextStage();
-            }}
-          >
-            <FastForward size={15} aria-hidden="true" />
-            <span>{ar ? "تجاوز الفيديو" : en ? "Skip video" : "Passer la vidéo"}</span>
-          </button>
+      <div
+        ref={containerRef}
+        tabIndex={0}
+        role="group"
+        aria-label={title}
+        dir="ltr"
+        className="lesson-video-stage relative overflow-hidden bg-black"
+      >
+        <YoutubePlayer
+          videoId={videoId}
+          title={title}
+          enableJsApi={shouldListen}
+          iframeRef={iframeRef}
+          onLoad={handleLoad}
+        />
+
+        {/* Physical left & right third double-tap overlays (center unobstructed for native play button) */}
+        {!videoEndedOpen && (
+          <>
+            <div
+              aria-hidden="true"
+              className="lesson-yt-doubletap-zone is-left"
+              onPointerDown={doubleTap.surfaceHandlers.onPointerDown}
+              onPointerMove={doubleTap.surfaceHandlers.onPointerMove}
+              onClick={doubleTap.surfaceHandlers.onClick}
+              onDoubleClick={(e) => e.stopPropagation()}
+            />
+            <div
+              aria-hidden="true"
+              className="lesson-yt-doubletap-zone is-right"
+              onPointerDown={doubleTap.surfaceHandlers.onPointerDown}
+              onPointerMove={doubleTap.surfaceHandlers.onPointerMove}
+              onClick={doubleTap.surfaceHandlers.onClick}
+              onDoubleClick={(e) => e.stopPropagation()}
+            />
+          </>
         )}
+
+        <PlayerDoubleTapRipple ripple={doubleTap.ripple} />
+
+        {/* Player controls corner: Settings + Stage Fullscreen + Skip */}
+        {!videoEndedOpen && (
+          <div dir={ar ? "rtl" : "ltr"} className="absolute top-2.5 inset-x-2.5 flex items-center justify-end gap-1.5 pointer-events-none z-20">
+            <div className="pointer-events-auto flex items-center gap-1.5">
+              <PlayerSettingsMenu
+                locale={locale}
+                rate={rate}
+                onRateChange={setSpeed}
+                hasCaptions={false}
+              />
+              {stageCtx && (
+                <button
+                  type="button"
+                  onClick={() => void stageCtx.toggleFullscreen()}
+                  data-player-fullscreen-toggle
+                  className="lesson-player-hud-btn"
+                  aria-label={isFullscreen ? (ar ? "الخروج من ملء الشاشة" : en ? "Exit full screen" : "Quitter le plein écran") : ar ? "ملء الشاشة" : en ? "Full screen" : "Plein écran"}
+                >
+                  {isFullscreen ? <Minimize size={17} /> : <Maximize size={17} />}
+                </button>
+              )}
+              {canSkip && (
+                <button
+                  type="button"
+                  className="lesson-video-skip"
+                  onClick={() => {
+                    sendYoutubeCommand("pauseVideo");
+                    dismissEndOverlay();
+                    onSkipVideo?.();
+                    stageCtx?.skipVideoToNextStage();
+                  }}
+                >
+                  <FastForward size={15} className="rtl:rotate-180" aria-hidden="true" />
+                  <span>{ar ? "تجاوز الفيديو" : en ? "Skip video" : "Passer la vidéo"}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <VideoEndOverlay
+          locale={locale}
+          open={videoEndedOpen}
+          upNextTitle={upNextTitle}
+          onContinue={() => {
+            if (stageCtx) stageCtx.skipVideoToNextStage();
+            else if (effectiveNextHref) router.push(effectiveNextHref);
+          }}
+          onReplay={replayVideo}
+          onCancel={dismissEndOverlay}
+        />
       </div>
+
+      {!stageCtx && (
+        <div className="lesson-player-meta">
+          <div>
+            <strong>{title}</strong>
+            <small>{ar ? "معاينة يوتيوب" : en ? "YouTube preview" : "Aperçu YouTube"}</small>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

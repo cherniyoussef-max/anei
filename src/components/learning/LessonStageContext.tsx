@@ -9,9 +9,21 @@ export type LessonStageContextValue = {
   stages: LessonStageId[];
   hasRecall: boolean;
   hasPractice: boolean;
-  goToStage: (stage: LessonStageId, options?: { focusPanel?: boolean }) => void;
+  nextStageAfterVideo: LessonStageId | null;
+  nextLessonHref?: string;
+  nextLessonTitle?: string;
+  assessmentHref?: string;
+  goToStage: (stage: LessonStageId, options?: { focusPanel?: boolean; scrollIntoView?: boolean }) => void;
+  goToNextStep: () => void;
   notifyVideoEnded: () => void;
   skipVideoToNextStage: () => void;
+  videoEndedOpen: boolean;
+  dismissVideoEnded: () => void;
+  isFullscreen: boolean;
+  isImmersive: boolean;
+  enterFullscreen: () => Promise<void>;
+  exitFullscreen: (options?: { restoreFocus?: boolean }) => Promise<void>;
+  toggleFullscreen: () => Promise<void>;
 };
 
 export const LessonStageContext = createContext<LessonStageContextValue | null>(null);
