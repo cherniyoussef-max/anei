@@ -12,6 +12,11 @@ import { isImpersonationActive } from "@/server/auth/impersonation";
 import { consumeRateLimit } from "@/server/security/rate-limit";
 
 export async function GET(_request: Request) {
+  const session = await getSession();
+  if (!session?.user) {
+    return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
+  }
+
   try {
     const tips = await db
       .select()
