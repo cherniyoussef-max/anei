@@ -46,47 +46,71 @@ export async function POST(request: Request) {
   } catch (error) {
     return NextResponse.json({ error: error instanceof InvalidLessonMediaError ? error.message : "INVALID_MEDIA" }, { status: 400 });
   }
-  try {
-    const lesson = await db.transaction(async (tx) => {
-      // Serialize auto-position assignment across concurrent batch lesson creates for the same course.
-      await tx
-        .select({ id: courses.id })
-        .from(courses)
-        .where(eq(courses.id, parsed.data.courseId))
-        .for("update");
-      const matchedAsset = await findReadyVideoAssetInTx(tx, {
-        adminId: session.user.id,
-        mediaProvider: parsed.data.mediaProvider,
-        videoUrl: parsed.data.videoUrl,
-        mediaRef,
-      });
-      const trustedDuration =
-        matchedAsset && matchedAsset.durationSeconds > 0
-          ? matchedAsset.durationSeconds
-          : parsed.data.durationSeconds;
-      let resolvedPosition = parsed.data.position;
-      if (resolvedPosition === undefined) {
-        const [{ maxPos }] = await tx
-          .select({ maxPos: max(lessons.position) })
-          .from(lessons)
-          .where(eq(lessons.courseId, parsed.data.courseId));
-        resolvedPosition = Math.min(1000, (maxPos ?? 0) + 1);
-      }
-      const [created] = await tx
-        .insert(lessons)
-        .values({ ...parsed.data, position: resolvedPosition, mediaRef, durationSeconds: trustedDuration })
-        .returning();
-      await linkLessonVideoAssetInTx(tx, {
-        lessonId: created.id,
-        courseId: created.courseId,
-        matchedAssetId: matchedAsset?.id ?? null,
-        unlinkPrevious: false,
-      });
-      return created;
+  const outcome = await db.transaction(async (tx) => {
+    // Serialize position assignment across concurrent lesson creates for the same course.
+    const [lockedCourse] = await tx
+      .select({ id: courses.id })
+      .from(courses)
+      .where(eq(courses.id, parsed.data.courseId))
+      .for("update");
+    if (!lockedCourse) {
+      return { status: 404 as const, error: "COURSE_NOT_FOUND" as const };
+    }
+
+    const matchedAsset = await findReadyVideoAssetInTx(tx, {
+      adminId: session.user.id,
+      mediaProvider: parsed.data.mediaProvider,
+      videoUrl: parsed.data.videoUrl,
+      mediaRef,
     });
-    await db.insert(auditLogs).values({ actorUserId: session.user.id, action: "lesson.create", entityType: "lesson", entityId: lesson.id, metadata: { courseId: lesson.courseId } });
-    return NextResponse.json({ lesson }, { status: 201 });
-  } catch {
-    return NextResponse.json({ error: "POSITION_ALREADY_USED" }, { status: 409 });
+    const trustedDuration =
+      matchedAsset && matchedAsset.durationSeconds > 0
+        ? matchedAsset.durationSeconds
+        : parsed.data.durationSeconds;
+
+    let resolvedPosition = parsed.data.position;
+    if (resolvedPosition !== undefined) {
+      const [duplicate] = await tx
+        .select({ id: lessons.id })
+        .from(lessons)
+        .where(and(eq(lessons.courseId, parsed.data.courseId), eq(lessons.position, resolvedPosition)))
+        .limit(1);
+      if (duplicate) {
+        return { status: 409 as const, error: "POSITION_ALREADY_USED" as const };
+      }
+    } else {
+      const [{ maxPos }] = await tx
+        .select({ maxPos: max(lessons.position) })
+        .from(lessons)
+        .where(eq(lessons.courseId, parsed.data.courseId));
+      if ((maxPos ?? 0) >= 1000) {
+        return { status: 409 as const, error: "POSITION_LIMIT_REACHED" as const };
+      }
+      resolvedPosition = (maxPos ?? 0) + 1;
+    }
+
+    const [created] = await tx
+      .insert(lessons)
+      .values({ ...parsed.data, position: resolvedPosition, mediaRef, durationSeconds: trustedDuration })
+      .returning();
+    await linkLessonVideoAssetInTx(tx, {
+      lessonId: created.id,
+      courseId: created.courseId,
+      matchedAssetId: matchedAsset?.id ?? null,
+      unlinkPrevious: false,
+    });
+    await tx.insert(auditLogs).values({
+      actorUserId: session.user.id,
+      action: "lesson.create",
+      entityType: "lesson",
+      entityId: created.id,
+      metadata: { courseId: created.courseId },
+    });
+    return { status: 201 as const, lesson: created };
+  });
+
+  if ("error" in outcome) {
+    return NextResponse.json({ error: outcome.error }, { status: outcome.status });
   }
+  return NextResponse.json({ lesson: outcome.lesson }, { status: 201 });
 }

@@ -296,6 +296,83 @@ test("guided course studio works end-to-end on 375px AR (RTL) and 1440px FR (LTR
     expect((await cpNudge).status()).toBe(200);
     await expect(page.locator("#checkpoints").getByText("0:01").first()).toBeVisible();
 
+    // Live API checks for Round 1 invariants (subset reorder rejection, concurrent modules, checkpoint bounds)
+    const lesson1Id = lesson1Url.split("/lessons/")[1]!;
+    const reqOrigin = new URL(page.url()).origin;
+    const cardsInDb = await db.query<{ id: string }>(
+      "select id from lesson_flashcards where lesson_id = $1 and is_draft = false order by position asc",
+      [lesson1Id],
+    );
+    expect(cardsInDb.rows.length).toBe(2);
+    const mismatchCardRes = await page.request.patch(`/api/admin/lessons/${lesson1Id}/learning-material`, {
+      headers: { origin: reqOrigin },
+      data: { kind: "reorder-flashcards", cardIds: [cardsInDb.rows[0]!.id] },
+    });
+    expect(mismatchCardRes.status()).toBe(400);
+    expect((await mismatchCardRes.json()).error).toBe("SET_MISMATCH");
+
+    const questionsInDb = await db.query<{ id: string }>(
+      "select id from lesson_quiz_questions where lesson_id = $1 and is_draft = false order by position asc",
+      [lesson1Id],
+    );
+    expect(questionsInDb.rows.length).toBe(3);
+    const mismatchQRes = await page.request.patch(`/api/admin/lessons/${lesson1Id}/learning-material`, {
+      headers: { origin: reqOrigin },
+      data: { kind: "reorder-questions", questionIds: [questionsInDb.rows[0]!.id] },
+    });
+    expect(mismatchQRes.status()).toBe(400);
+    expect((await mismatchQRes.json()).error).toBe("SET_MISMATCH");
+
+    const [modResA, modResB] = await Promise.all([
+      page.request.post("/api/admin/modules", {
+        headers: { origin: reqOrigin },
+        data: { courseId, titleFr: "Module parallèle A", titleAr: "وحدة متوازية أ" },
+      }),
+      page.request.post("/api/admin/modules", {
+        headers: { origin: reqOrigin },
+        data: { courseId, titleFr: "Module parallèle B", titleAr: "وحدة متوازية ب" },
+      }),
+    ]);
+    expect(modResA.status()).toBe(201);
+    expect(modResB.status()).toBe(201);
+    const modPosA = (await modResA.json()).module.position as number;
+    const modPosB = (await modResB.json()).module.position as number;
+    expect(new Set([modPosA, modPosB]).size).toBe(2);
+
+    const cpAfterEndPost = await page.request.post(`/api/admin/lessons/${lesson1Id}/checkpoints`, {
+      headers: { origin: reqOrigin },
+      data: {
+        triggerSeconds: 99,
+        kind: "REFLECTION",
+        promptFr: "Question après la fin",
+        promptAr: "سؤال بعد نهاية الفيديو",
+      },
+    });
+    expect(cpAfterEndPost.status()).toBe(400);
+    expect((await cpAfterEndPost.json()).error).toBe("TRIGGER_AFTER_END");
+
+    const existingCp = await db.query<{ id: string }>(
+      "select id from video_checkpoint where lesson_id = $1 limit 1",
+      [lesson1Id],
+    );
+    const cpAfterEndPatch = await page.request.patch(
+      `/api/admin/lessons/${lesson1Id}/checkpoints/${existingCp.rows[0]!.id}`,
+      { headers: { origin: reqOrigin }, data: { triggerSeconds: 99 } },
+    );
+    expect(cpAfterEndPatch.status()).toBe(400);
+    expect((await cpAfterEndPatch.json()).error).toBe("TRIGGER_AFTER_END");
+
+    const draftNoLesson = await page.request.post(
+      `/api/admin/lessons/00000000-0000-4000-8000-000000000000/learning-material/draft-from-transcript`,
+      { headers: { origin: reqOrigin }, data: { target: "flashcards" } },
+    );
+    expect([403, 404]).toContain(draftNoLesson.status());
+    const draftNoTranscript = await page.request.post(
+      `/api/admin/lessons/${lesson1Id}/learning-material/draft-from-transcript`,
+      { headers: { origin: reqOrigin }, data: { target: "flashcards" } },
+    );
+    expect([403, 409]).toContain(draftNoTranscript.status());
+
     // Preview on the active stage opens preview page cleanly
     await page.getByRole("link", { name: "معاينة كمتعلّم" }).click();
     await expect(page).toHaveURL(/\/preview\?stage=/);

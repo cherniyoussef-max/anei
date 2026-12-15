@@ -1,6 +1,7 @@
-import { and, count, eq, inArray, max } from "drizzle-orm";
+import { and, count, eq, max } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { hasExactIdSet } from "@/components/admin/AdminCourseStudioUtils";
 import { parseLessonTranscript } from "@/lib/lesson-transcript";
 import { adminMutationRateLimit, getAdminSessionFor } from "@/server/auth/admin";
 import { db } from "@/server/db";
@@ -29,6 +30,12 @@ const schema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("withdraw-flashcard"), cardId: z.string().min(1).max(64) }).strict(),
   z.object({ kind: z.literal("reorder-flashcards"), cardIds: z.array(z.string().min(1).max(64)).min(1).max(100) }).strict(),
 ]);
+
+type MutationOutcome =
+  | { status: 200 }
+  | { status: 400; error: "SET_MISMATCH" }
+  | { status: 404; error: "NOT_FOUND" }
+  | { status: 409; error: "CONFLICT" };
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
@@ -62,9 +69,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
 
-  const status = await db.transaction(async tx => {
+  const outcome = await db.transaction(async (tx): Promise<MutationOutcome> => {
     const [lesson] = await tx.select({ id: lessons.id }).from(lessons).where(eq(lessons.id, lessonId)).for("update");
-    if (!lesson) return 404;
+    if (!lesson) return { status: 404, error: "NOT_FOUND" };
     if (input.kind === "transcript") {
       if (cues) {
         await tx.insert(lessonTranscripts).values({ lessonId, language: input.language, cues }).onConflictDoUpdate({
@@ -77,8 +84,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const existingCards = await tx
         .select({ id: lessonFlashcards.id })
         .from(lessonFlashcards)
-        .where(and(eq(lessonFlashcards.lessonId, lessonId), inArray(lessonFlashcards.id, input.cardIds)));
-      if (existingCards.length !== input.cardIds.length) return 404;
+        .where(and(eq(lessonFlashcards.lessonId, lessonId), eq(lessonFlashcards.isDraft, false)));
+      if (!hasExactIdSet(existingCards.map((c) => c.id), input.cardIds)) {
+        return { status: 400, error: "SET_MISMATCH" };
+      }
       for (let i = 0; i < input.cardIds.length; i += 1) {
         await tx
           .update(lessonFlashcards)
@@ -89,8 +98,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const existingQuestions = await tx
         .select({ id: lessonQuizQuestions.id })
         .from(lessonQuizQuestions)
-        .where(and(eq(lessonQuizQuestions.lessonId, lessonId), inArray(lessonQuizQuestions.id, input.questionIds)));
-      if (existingQuestions.length !== input.questionIds.length) return 404;
+        .where(and(eq(lessonQuizQuestions.lessonId, lessonId), eq(lessonQuizQuestions.isDraft, false)));
+      if (!hasExactIdSet(existingQuestions.map((q) => q.id), input.questionIds)) {
+        return { status: 400, error: "SET_MISMATCH" };
+      }
       for (let i = 0; i < input.questionIds.length; i += 1) {
         await tx
           .update(lessonQuizQuestions)
@@ -101,7 +112,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const card = and(eq(lessonFlashcards.lessonId, lessonId), eq(lessonFlashcards.id, input.cardId ?? ""));
       if (input.kind === "withdraw-flashcard") {
         const rows = await tx.update(lessonFlashcards).set({ isDraft: true }).where(card).returning({ id: lessonFlashcards.id });
-        if (!rows.length) return 404;
+        if (!rows.length) return { status: 404, error: "NOT_FOUND" };
       } else {
         const fields = {
           conceptFr: input.conceptFr, conceptAr: input.conceptAr,
@@ -110,13 +121,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         };
         if (input.cardId) {
           const rows = await tx.update(lessonFlashcards).set(fields).where(card).returning({ id: lessonFlashcards.id });
-          if (!rows.length) return 404;
+          if (!rows.length) return { status: 404, error: "NOT_FOUND" };
         } else {
           const [{ position }] = await tx.select({ position: max(lessonFlashcards.position) })
             .from(lessonFlashcards).where(eq(lessonFlashcards.lessonId, lessonId));
           const [{ active }] = await tx.select({ active: count() }).from(lessonFlashcards)
             .where(and(eq(lessonFlashcards.lessonId, lessonId), eq(lessonFlashcards.isDraft, false)));
-          if (active >= 30) return 409;
+          if (active >= 30) return { status: 409, error: "CONFLICT" };
           await tx.insert(lessonFlashcards).values({ lessonId, ...fields, position: (position ?? 0) + 1 });
         }
       }
@@ -124,12 +135,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const rows = await tx.update(lessonQuizQuestions).set({ isDraft: true })
         .where(and(eq(lessonQuizQuestions.id, input.questionId), eq(lessonQuizQuestions.lessonId, lessonId)))
         .returning({ id: lessonQuizQuestions.id });
-      if (!rows.length) return 404;
+      if (!rows.length) return { status: 404, error: "NOT_FOUND" };
     } else {
       const [previous] = input.questionId ? await tx.select().from(lessonQuizQuestions)
         .where(and(eq(lessonQuizQuestions.id, input.questionId), eq(lessonQuizQuestions.lessonId, lessonId))) : [];
-      if (input.questionId && !previous) return 404;
-      if (previous && previous.type !== "SINGLE_CHOICE") return 409;
+      if (input.questionId && !previous) return { status: 404, error: "NOT_FOUND" };
+      if (previous && previous.type !== "SINGLE_CHOICE") return { status: 409, error: "CONFLICT" };
       const options = input.options.map((option, index) => ({ ...option, id: previous?.options[index]?.id ?? crypto.randomUUID() }));
       const fields = {
         promptFr: input.promptFr, promptAr: input.promptAr, explanationFr: input.explanationFr,
@@ -141,7 +152,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       } else {
         const [{ position }] = await tx.select({ position: max(lessonQuizQuestions.position) })
           .from(lessonQuizQuestions).where(eq(lessonQuizQuestions.lessonId, lessonId));
-        if ((position ?? 0) >= 100) return 409;
+        if ((position ?? 0) >= 100) return { status: 409, error: "CONFLICT" };
         await tx.insert(lessonQuizQuestions).values({ ...fields, lessonId, position: (position ?? 0) + 1 });
       }
     }
@@ -149,7 +160,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       actorUserId: session.user.id, action: `lesson.material.${input.kind}`,
       entityType: "lesson", entityId: lessonId,
     });
-    return 200;
+    return { status: 200 };
   });
-  return NextResponse.json(status === 200 ? { ok: true } : { error: status === 404 ? "NOT_FOUND" : "CONFLICT" }, { status });
+
+  if (outcome.status === 200) {
+    return NextResponse.json({ ok: true }, { status: 200 });
+  }
+  return NextResponse.json({ error: outcome.error }, { status: outcome.status });
 }
