@@ -8,6 +8,7 @@ import { LocaleSwitcher } from "@/components/interactive/LocaleSwitcher";
 
 const PAGE_LABELS = {
   formations: { en: "My courses", fr: "Mes formations", ar: "دوراتي" },
+  live: { en: "Live & Webinars", fr: "Directs & Webinaires", ar: "البث المباشر والندوات" },
   "rendez-vous": { en: "My appointments", fr: "Mes rendez-vous", ar: "مواعيدي" },
   ressources: { en: "My resources", fr: "Mes ressources", ar: "مواردي" },
   certificats: { en: "My certificates", fr: "Mes certificats", ar: "شهاداتي" },

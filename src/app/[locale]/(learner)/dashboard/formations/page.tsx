@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Search, X, BookOpen } from "lucide-react";
 import { isLocale } from "@/lib/i18n";
-import { requireUser } from "@/server/auth/session";
+import { requireLearnerSpaceAccess } from "@/server/auth/session";
 import { getLearnerCoursesPage } from "@/server/queries/account";
 import { LearnerCourseList, LearnerEmptyState, LearnerPageHeader } from "@/components/student/LearnerPages";
 
@@ -13,7 +13,7 @@ type Filter = "toutes" | "encours" | "terminees";
 export default async function LearnerCoursesPage({ params, searchParams }: { params: Promise<{ locale: string }>; searchParams: Promise<{ etat?: string; q?: string; categorie?: string }> }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  const session = await requireUser(locale);
+  const session = await requireLearnerSpaceAccess(locale, { targetPath: `/${locale}/dashboard/formations` });
   const ar = locale === "ar";
   const query = await searchParams;
   const filter: Filter = query.etat === "terminees" ? "terminees" : query.etat === "encours" ? "encours" : "toutes";

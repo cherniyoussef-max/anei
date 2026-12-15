@@ -35,7 +35,7 @@ export default async function WorkspaceOverview({ params }: { params: Promise<{ 
       <h1 className="text-3xl font-bold">{ar ? "فضاء المعلّم" : "Espace enseignant"}</h1>
       <ol className="list-decimal space-y-2 ps-6">{steps.map(step => <li key={step}>{step}</li>)}</ol>
       <Link className="inline-flex min-h-11 items-center rounded-lg bg-[#0b1f4b] px-4 font-semibold text-white"
-        href={session ? `/${locale}/dashboard` : `/${locale}/connexion?callbackUrl=${encodeURIComponent(target)}`}>
+        href={session ? `/${locale}/portal` : `/${locale}/connexion?callbackUrl=${encodeURIComponent(target)}`}>
         {session ? ar ? "فتح مساحتي" : "Ouvrir mon espace" : ar ? "تسجيل الدخول" : "Se connecter"}
       </Link>
     </main>

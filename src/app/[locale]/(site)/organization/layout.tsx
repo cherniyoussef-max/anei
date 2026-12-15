@@ -1,8 +1,8 @@
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
-import { requireOrganizationAccess } from "@/server/auth/session";
+import { getUserAvailableSpaces, requireOrganizationAccess } from "@/server/auth/session";
+import { getPersonaNavItems } from "@/modules/personas/domain/permissions";
 import { PersonaShell } from "@/modules/personas/components/PersonaShell";
-import type { PersonaNavItem } from "@/modules/personas/components/PersonaNavigation";
 import "../../(learner)/dashboard/student-dashboard.css";
 
 export const dynamic = "force-dynamic";
@@ -13,13 +13,11 @@ export default async function OrganizationLayout({ children, params }: {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const { session, hasOrganizationPersona, profileHref } = await requireOrganizationAccess(locale);
+  const availableSpaces = await getUserAvailableSpaces(locale, session.user.id, "ORGANIZATION");
   const ar = locale === "ar";
-  const items: PersonaNavItem[] = [
-    { href: `/${locale}/organization`, icon: "LayoutDashboard", fr: "Vue d’ensemble", ar: "نظرة عامة" },
-    ...(hasOrganizationPersona
-      ? [{ href: `/${locale}/organization/partenariat`, icon: "Contact" as const, fr: "Partenariat", ar: "الشراكة" }]
-      : []),
-  ];
+  const items = getPersonaNavItems(locale, "ORGANIZATION", {
+    hasOrganizationPersona: hasOrganizationPersona ? true : false,
+  });
   return <PersonaShell
     locale={locale}
     roleLabel={ar ? "مساحة المؤسسة" : "Espace organisation"}
@@ -27,5 +25,6 @@ export default async function OrganizationLayout({ children, params }: {
     profileHref={profileHref}
     base={`/${locale}/organization`}
     items={items}
+    availableSpaces={availableSpaces}
   >{children}</PersonaShell>;
 }

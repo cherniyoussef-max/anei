@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
-import { requireUser } from "@/server/auth/session";
+import { getUserAvailableSpaces, requireUser } from "@/server/auth/session";
 import { StudentShell } from "@/components/student/StudentShell";
 import { getUnreadNotificationCount } from "@/server/queries/account";
 import { getPointsBalance } from "@/server/services/points";
@@ -17,9 +17,10 @@ export default async function LearnerLayout({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const session = await requireUser(locale);
-  const [notificationCount, pointsBalance] = await Promise.all([
+  const [notificationCount, pointsBalance, availableSpaces] = await Promise.all([
     getUnreadNotificationCount(session.user.id),
     getPointsBalance(session.user.id),
+    getUserAvailableSpaces(locale, session.user.id, "STUDENT"),
   ]);
 
   const impersonation = (session as unknown as {
@@ -36,6 +37,8 @@ export default async function LearnerLayout({
       notificationCount={notificationCount}
       assistantEnabled={assistantEnabled}
       impersonation={impersonation}
+      activePersona="STUDENT"
+      availableSpaces={availableSpaces}
     >
       <main id="main-content" tabIndex={-1}>{children}</main>
     </StudentShell>

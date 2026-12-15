@@ -89,7 +89,16 @@ export function AccountActions({ locale, initialUser = null, publicStyle }: { lo
   const firstName = user.name?.trim().split(/\s+/)[0] || (ar ? "حسابي" : en ? "Account" : "Compte");
   const initial = firstName.charAt(0).toLocaleUpperCase(locale);
   const isAdmin = ["ADMIN", "SUPER_ADMIN"].includes(String(user.role));
-  const portalPath = isAdmin ? `/${locale}/admin` : `/${locale}/dashboard`;
+  const resolvedPortal = initialUser?.portalHref;
+  const portalPath = isAdmin
+    ? `/${locale}/admin`
+    : resolvedPortal || `/${locale}/portal`;
+  const profilePath =
+    resolvedPortal &&
+    !resolvedPortal.endsWith("/pending-review") &&
+    !resolvedPortal.endsWith("/admin")
+      ? `${resolvedPortal}/profil`
+      : `/${locale}/dashboard/profil`;
   const portalLabel = isAdmin
     ? (ar ? "لوحة الإدارة" : en ? "Admin Console" : "Console d’administration")
     : (ar ? "مساحتي" : en ? "My space" : "Mon espace");
@@ -126,7 +135,7 @@ export function AccountActions({ locale, initialUser = null, publicStyle }: { lo
               <Icon name="graduation" size={17} />
               {portalLabel}
             </Link>
-            <Link href={`/${locale}/dashboard/profil`}>
+            <Link href={profilePath}>
               <Icon name="user" size={17} />
               {ar ? "ملفي الشخصي" : en ? "My profile" : "Mon profil"}
             </Link>

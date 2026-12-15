@@ -2,12 +2,14 @@ import Link from "next/link";
 import { AneiLogo } from "@/components/brand/AneiLogo";
 import { Globe } from "lucide-react";
 import type { Locale } from "@/types";
+import type { PersonaSpaceOption } from "@/modules/personas/domain/permissions";
+import { PersonaSpaceSwitcher } from "@/modules/personas/components/PersonaSpaceSwitcher";
 import { StudentSignOutButton } from "@/components/student/StudentSignOutButton";
 import { PersonaNavigation, type PersonaNavItem } from "@/modules/personas/components/PersonaNavigation";
 import { PersonaLocaleSwitch } from "@/modules/personas/components/PersonaLocaleSwitch";
 import { CareNotificationCenter } from "@/components/care/CareNotificationCenter";
 
-export function PersonaShell({ children, locale, roleLabel, user, items, profileHref, base }: {
+export function PersonaShell({ children, locale, roleLabel, user, items, profileHref, base, availableSpaces = [] }: {
   children: React.ReactNode;
   locale: Locale;
   roleLabel: string;
@@ -15,6 +17,7 @@ export function PersonaShell({ children, locale, roleLabel, user, items, profile
   items: PersonaNavItem[];
   profileHref?: string;
   base: string;
+  availableSpaces?: PersonaSpaceOption[];
 }) {
   const ar = locale === "ar";
   const initial = user.name.trim().charAt(0).toUpperCase() || "A";
@@ -55,6 +58,7 @@ export function PersonaShell({ children, locale, roleLabel, user, items, profile
         </div>
 
         <div className="border-t border-[#E2E8F0] p-3 bg-[#F8FAFC]">
+          <PersonaSpaceSwitcher locale={locale} spaces={availableSpaces} variant="sidebar" />
           {profileHref ? (
             <Link
               href={profileHref}
@@ -94,6 +98,11 @@ export function PersonaShell({ children, locale, roleLabel, user, items, profile
         </header>
 
         <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
+        {availableSpaces.length > 1 ? (
+          <div className="px-4 pb-3 md:hidden">
+            <PersonaSpaceSwitcher locale={locale} spaces={availableSpaces} variant="sidebar" />
+          </div>
+        ) : null}
         <div className="persona-mobile-signout md:hidden">
           <StudentSignOutButton locale={locale} />
         </div>
