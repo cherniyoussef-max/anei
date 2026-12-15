@@ -20,7 +20,7 @@ import {
   requireOrgMembership as checkOrgMembership,
 } from "@/server/queries/organizations";
 import { getSessionAssurance } from "@/server/auth/assurance";
-import { getImpersonationSession, getImpersonatedTargetUser } from "@/server/auth/impersonation";
+import { resolveAssuredSessionState } from "@/server/auth/api-session";
 
 /**
  * Request-scoped memoization of getSessionAssurance, keyed implicitly by
@@ -36,75 +36,10 @@ import { getImpersonationSession, getImpersonatedTargetUser } from "@/server/aut
 const getCachedSessionAssurance = cache((sessionId: string) => getSessionAssurance(sessionId));
 
 const getAssuredSessionState = cache(async () => {
-  let reqHeaders: Headers;
-  try {
-    reqHeaders = await headers();
-  } catch {
-    return { session: null, assurance: null };
-  }
-
-  const impersonation = await getImpersonationSession(reqHeaders);
-  if (impersonation) {
-    const targetUser = await getImpersonatedTargetUser(impersonation.targetUserId);
-
-    if (targetUser) {
-      const syntheticSession = {
-        session: {
-          id: `impersonated-${targetUser.id}`,
-          userId: targetUser.id,
-          expiresAt: new Date(impersonation.expiresAt),
-          createdAt: new Date(impersonation.startedAt),
-          updatedAt: new Date(),
-          token: "impersonated",
-          ipAddress: null,
-          userAgent: null,
-        },
-        user: {
-          id: targetUser.id,
-          name: targetUser.name,
-          email: targetUser.email,
-          emailVerified: targetUser.emailVerified,
-          role: targetUser.role ?? "USER",
-          locale: targetUser.locale ?? "fr",
-          profileType: targetUser.profileType ?? "learner",
-          createdAt: targetUser.createdAt,
-          updatedAt: targetUser.updatedAt,
-        },
-        impersonation: {
-          active: true,
-          impersonatorId: impersonation.impersonatorId,
-          impersonatorName: impersonation.impersonatorName,
-          impersonatorEmail: impersonation.impersonatorEmail,
-        },
-      };
-
-      return {
-        session: syntheticSession as unknown as (typeof auth.$Infer.Session) & {
-          impersonation?: {
-            active: boolean;
-            impersonatorId: string;
-            impersonatorName: string;
-            impersonatorEmail: string;
-          };
-        },
-        assurance: {
-          id: "impersonated-assurance",
-          sessionId: `impersonated-${targetUser.id}`,
-          userId: targetUser.id,
-          method: "EMAIL" as const,
-          verifiedAt: new Date(impersonation.startedAt),
-          completedAt: new Date(impersonation.startedAt),
-          expiresAt: new Date(impersonation.expiresAt),
-          createdAt: new Date(impersonation.startedAt),
-          updatedAt: new Date(impersonation.startedAt),
-        },
-      };
-    }
-  }
-
-  const current = await auth.api.getSession({ headers: reqHeaders });
-  if (!current) return { session: null, assurance: null };
-  const assurance = await getCachedSessionAssurance(current.session.id);
+  const { session: current, assurance } = await resolveAssuredSessionState(
+    undefined,
+    getCachedSessionAssurance,
+  );
   return { session: current, assurance };
 });
 

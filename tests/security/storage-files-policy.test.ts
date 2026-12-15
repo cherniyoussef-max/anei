@@ -8,12 +8,21 @@ import {
 import { validateUpload } from "@/server/storage";
 
 test("F2: storage files route policy is private by default with explicit public allowlist", () => {
-  // Course documents must be gated on lesson enrollment
+  // Course documents (PDFs) must be gated on lesson enrollment; uploaded cover images (webp/png/jpeg) are public; SVG/HTML in course/ stay denied
   assert.deepEqual(classifyStorageObjectAccess("course/2026-12-15/lesson.pdf", "application/pdf"), {
     access: "course_document",
   });
-  assert.deepEqual(classifyStorageObjectAccess("course/2026-12-15/diagram.png", "image/png"), {
-    access: "course_document",
+  assert.deepEqual(classifyStorageObjectAccess("course/2026-12-15/cover.webp", "image/webp"), {
+    access: "public",
+  });
+  assert.deepEqual(classifyStorageObjectAccess("course/2026-12-15/cover.png", "image/png"), {
+    access: "public",
+  });
+  assert.deepEqual(classifyStorageObjectAccess("course/2026-12-15/xss.svg", "image/svg+xml"), {
+    access: "deny",
+  });
+  assert.deepEqual(classifyStorageObjectAccess("course/2026-12-15/payload.html", "text/html"), {
+    access: "deny",
   });
 
   // Videos must be gated on video entitlement

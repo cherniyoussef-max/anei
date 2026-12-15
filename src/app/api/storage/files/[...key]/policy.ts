@@ -28,11 +28,22 @@ export function normalizeMimeType(contentType: string | null | undefined): strin
   return (contentType ?? "").split(";")[0].trim().toLowerCase();
 }
 
+const ACTIVE_DENIED_MIME_TYPES = new Set([
+  "image/svg+xml",
+  "text/html",
+  "application/xhtml+xml",
+  "text/javascript",
+  "application/javascript",
+  "application/x-javascript",
+]);
+
 /**
  * Private-by-default authorization classification for /api/storage/files/[...key].
- * Only safe raster images and explicit public image prefixes (course-cover/, news/)
- * are public; course/, video/, and non-image resource/ keys require entitlement;
- * everything else (including care/, certificate/, SVG, HTML) is denied by default.
+ * Active/scriptable MIME types (SVG, HTML, JS) are always denied; safe raster
+ * images uploaded as cover images or avatars (course/, resource/, course-cover/,
+ * news/, avatar/, general/) are public; course/ documents (e.g. PDF), video/,
+ * and non-image resource/ keys require entitlement; care/ and certificate/ are
+ * always denied.
  */
 export function classifyStorageObjectAccess(
   objectKey: string,
@@ -40,12 +51,18 @@ export function classifyStorageObjectAccess(
 ): StorageAccessPolicy {
   const mime = normalizeMimeType(contentType);
 
+  if (ACTIVE_DENIED_MIME_TYPES.has(mime)) {
+    return { access: "deny" };
+  }
+
   if (objectKey.startsWith("video/") || mime.startsWith("video/")) {
     return { access: "video" };
   }
 
   if (objectKey.startsWith("course/")) {
-    return { access: "course_document" };
+    return SAFE_PUBLIC_IMAGE_MIME_TYPES.has(mime)
+      ? { access: "public" }
+      : { access: "course_document" };
   }
 
   if (objectKey.startsWith("resource/")) {
