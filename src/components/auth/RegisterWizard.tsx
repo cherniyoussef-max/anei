@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { Locale } from "@/types";
 import { authClient } from "@/lib/auth-client";
+import { googleAuthErrorMessage } from "@/lib/auth-errors";
+import { safeAppRedirect } from "@/lib/security/safe-redirect";
 import { AuthWizardProgress } from "@/components/auth/AuthWizardProgress";
 import { RegisterRoleSelectionStep } from "@/components/auth/RegisterRoleSelectionStep";
 import { getDelegationsForGovernorate } from "@/lib/tunisia/locations";
@@ -175,7 +177,9 @@ export function RegisterWizard({
   }, [step]);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    googleAuthErrorMessage(locale, search.get("error")),
+  );
 
   async function handleGoogle() {
     if (googleLoading || loading) return;
@@ -183,14 +187,24 @@ export function RegisterWizard({
     setError(null);
 
     try {
-      const destination = `/${locale}/complete-profile`;
+      const callbackParams = new URLSearchParams({
+        locale,
+        intent: "register",
+        persona: profileType,
+      });
+      const refCode = search.get("ref")?.trim();
+      if (refCode) callbackParams.set("ref", refCode);
+      const nextParam = search.get("next");
+      const safeNext = nextParam ? safeAppRedirect(nextParam, locale, "") : "";
+      if (safeNext) callbackParams.set("next", safeNext);
+
       const errorCallbackURL = `/${locale}/inscription?${new URLSearchParams({
         error: "google_auth_failed",
       })}`;
 
       const res = await authClient.signIn.social({
         provider: "google",
-        callbackURL: destination,
+        callbackURL: `/api/auth/post-login?${callbackParams.toString()}`,
         errorCallbackURL,
       });
 

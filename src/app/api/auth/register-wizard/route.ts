@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/server/db";
-import { personaMembership, user, userOnboardingAnalytics } from "@/server/db/schema";
+import { personaMembership, user } from "@/server/db/schema";
 import { auth } from "@/server/auth";
+import { upsertOnboardingAnalyticsTx } from "@/server/auth/analytics";
 import { completeUserProfileTx } from "@/server/auth/profile";
 import {
   checkIdentityAvailability,
@@ -300,6 +301,7 @@ export async function POST(request: Request) {
           now,
           null,
           false,
+          { skipAnalytics: true },
         );
         await tx
           .update(personaMembership)
@@ -316,6 +318,7 @@ export async function POST(request: Request) {
           now,
           null,
           false,
+          { skipAnalytics: true },
         );
         await tx
           .update(personaMembership)
@@ -336,6 +339,7 @@ export async function POST(request: Request) {
           now,
           null,
           false,
+          { skipAnalytics: true },
         );
         await tx
           .update(personaMembership)
@@ -361,6 +365,7 @@ export async function POST(request: Request) {
           now,
           null,
           false,
+          { skipAnalytics: true },
         );
 
         // Auto-activate practitioner persona for seamless dashboard access
@@ -390,6 +395,7 @@ export async function POST(request: Request) {
           now,
           null,
           false,
+          { skipAnalytics: true },
         );
 
         // Auto-activate practitioner persona for seamless dashboard access
@@ -411,6 +417,7 @@ export async function POST(request: Request) {
           now,
           null,
           false,
+          { skipAnalytics: true },
         );
         await tx
           .update(personaMembership)
@@ -427,58 +434,43 @@ export async function POST(request: Request) {
         ? data.interests
         : [];
 
-      await tx
-        .insert(userOnboardingAnalytics)
-        .values({
-          userId: createdUserId,
-          category: data.category,
-          subRole: isStudent
-            ? data.subRole
-            : isParent
-            ? "Parent d'élève"
-            : isTeacher
-            ? data.discipline || "Enseignant"
-            : isOrg
-            ? data.organizationType || "Établissement"
-            : data.specialty,
-          specialty: isSpecialist
-            ? (data.specialty || "Orthophoniste")
-            : isAvs
-            ? "AVS"
-            : null,
-          governorate: data.governorate,
-          city: data.city,
-          acquisitionSource: data.acquisitionSource || "DIRECT",
-          ageGroup: data.ageGroup,
-          pathologies: recordedPathologies,
-          lastLoginAt: now,
-          lastLoginDevice: request.headers.get("user-agent")?.slice(0, 255) || null,
-          lastLoginLocale: data.locale,
-          loginCount: 1,
-          metadata: {
-            schoolsCovered: data.schoolsCovered,
-            workplaceName: data.workplaceName,
-            licenseNumber: data.licenseOrOrderNumber,
-            childCycle: data.childCycle,
-            childSchool: data.childSchool,
-            teachingCycle: data.teachingCycle,
-            organizationName: data.organizationName,
-            organizationType: data.organizationType,
-            representativeRole: data.representativeRole,
-          },
-          createdAt: now,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: userOnboardingAnalytics.userId,
-          set: {
-            category: data.category,
-            governorate: data.governorate,
-            city: data.city,
-            acquisitionSource: data.acquisitionSource || "DIRECT",
-            updatedAt: now,
-          },
-        });
+      await upsertOnboardingAnalyticsTx(tx, {
+        userId: createdUserId,
+        category: data.category,
+        subRole: isStudent
+          ? data.subRole
+          : isParent
+          ? "Parent d'élève"
+          : isTeacher
+          ? data.discipline || "Enseignant"
+          : isOrg
+          ? data.organizationType || "Établissement"
+          : data.specialty,
+        specialty: isSpecialist
+          ? (data.specialty || "Orthophoniste")
+          : isAvs
+          ? "AVS"
+          : null,
+        governorate: data.governorate,
+        city: data.city,
+        acquisitionSource: data.acquisitionSource || "DIRECT",
+        ageGroup: data.ageGroup,
+        pathologies: recordedPathologies,
+        userAgent: request.headers.get("user-agent"),
+        locale: data.locale,
+        now,
+        metadata: {
+          schoolsCovered: data.schoolsCovered,
+          workplaceName: data.workplaceName,
+          licenseNumber: data.licenseOrOrderNumber,
+          childCycle: data.childCycle,
+          childSchool: data.childSchool,
+          teachingCycle: data.teachingCycle,
+          organizationName: data.organizationName,
+          organizationType: data.organizationType,
+          representativeRole: data.representativeRole,
+        },
+      });
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

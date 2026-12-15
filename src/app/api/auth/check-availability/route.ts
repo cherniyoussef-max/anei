@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/server/db";
+import { auth } from "@/server/auth";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import { consumeRateLimit } from "@/server/security/rate-limit";
@@ -42,10 +43,12 @@ export async function POST(request: Request) {
     );
   }
 
+  const session = await auth.api.getSession({ headers: request.headers }).catch(() => null);
   const { email, phone } = parsed.data;
   const result = await checkIdentityAvailability(db, {
     email: email || undefined,
     phone: phone || undefined,
+    excludeUserId: session?.user?.id ?? undefined,
   });
 
   return NextResponse.json(result);

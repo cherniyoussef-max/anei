@@ -55,7 +55,7 @@ export default async function VerifyEmailPage({
             <div className="pt-2">
               <Link
                 className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#0A192F] hover:bg-[#112240] text-white text-sm font-semibold transition-all shadow-xs"
-                href={`/${locale}/login`}
+                href={`/${locale}/connexion`}
               >
                 <span>{ar ? "العودة إلى تسجيل الدخول" : "Retour à la connexion"}</span>
                 <ArrowIcon className="w-4 h-4" />
@@ -70,7 +70,7 @@ export default async function VerifyEmailPage({
   const state = await resolveOnboardingState();
   if (state.state !== "UNAUTHENTICATED") redirect(onboardingPathFor(locale, state));
 
-  if (!email) redirect(`/${locale}/login`);
+  if (!email) redirect(`/${locale}/connexion`);
 
   return (
     <AuthShell locale={locale} mode="register">

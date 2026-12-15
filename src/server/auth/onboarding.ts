@@ -68,19 +68,22 @@ export async function resolveOnboardingState(): Promise<OnboardingState> {
   return { state: "READY", persona: (primary?.persona as Persona | undefined) ?? null, admin: false };
 }
 
-/** Maps a resolved state to the correct in-app path. `next` is only ever used for the UNAUTHENTICATED->login case, and always goes through safeAppRedirect. */
+/** Maps a resolved state to the correct in-app path. `next` always goes through safeAppRedirect before reuse. */
 export function onboardingPathFor(locale: Locale, result: OnboardingState, next?: string | null): string {
+  const safeNext = next ? safeAppRedirect(next, locale, "") : "";
+  const nextQuery = safeNext ? `?next=${encodeURIComponent(safeNext)}` : "";
+
   switch (result.state) {
     case "UNAUTHENTICATED": {
-      const target = next ? safeAppRedirect(next, locale) : `/${locale}/dashboard`;
-      return `/${locale}/login?next=${encodeURIComponent(target)}`;
+      const target = safeNext || `/${locale}/dashboard`;
+      return `/${locale}/connexion?next=${encodeURIComponent(target)}`;
     }
     case "EMAIL_VERIFICATION_REQUIRED":
-      return `/${locale}/login`;
+      return `/${locale}/connexion`;
     case "PROFILE_INCOMPLETE":
-      return `/${locale}/complete-profile`;
+      return `/${locale}/complete-profile${nextQuery}`;
     case "ASSURANCE_REQUIRED":
-      return `/${locale}/verification-channel`;
+      return `/${locale}/verification-channel${nextQuery}`;
     case "PERSONA_PENDING_APPROVAL":
       return `/${locale}/pending-review`;
     case "READY":

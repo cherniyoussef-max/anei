@@ -16,6 +16,8 @@ import { env, whatsappAutoWelcomeConfigured } from "@/server/env";
 import { logger } from "@/server/security/logger";
 import { normalizeTunisiaPhone } from "@/lib/tunisia/phone";
 import { TUNISIA_GOVERNORATE_NAMES, isValidGovernorateDelegation } from "@/lib/tunisia/locations";
+import { checkIdentityAvailability } from "@/server/auth/identity-normalizer";
+import { upsertOnboardingAnalyticsTx } from "@/server/auth/analytics";
 
 const namePattern = /^[\p{L}\p{M}' -]{1,80}$/u;
 
@@ -71,6 +73,8 @@ const commonFieldsSchema = z.object({
   governorate: governorateField,
   city: cityField,
   preferredLocale: z.enum(["fr", "ar"]),
+  acquisitionSource: z.string().trim().max(100).optional(),
+  ageGroup: z.string().trim().max(50).optional(),
   termsAccepted: z.literal(true),
   privacyAccepted: z.literal(true),
 });
@@ -256,6 +260,7 @@ export async function completeUserProfileTx(
   now: Date,
   birthDate: Date | null,
   onboardingAlreadyCompleted: boolean,
+  analyticsOptions?: { skipAnalytics?: boolean; userAgent?: string | null },
 ): Promise<CompleteProfileTxResult> {
   // Persona reconciliation happens BEFORE the profile is persisted, and the
   // whole completion is aborted if it is rejected. Both this call and the
@@ -499,10 +504,71 @@ export async function completeUserProfileTx(
     }
   }
 
+  if (!analyticsOptions?.skipAnalytics) {
+    const pathologies =
+      data.requestedPersona === "AVS" || data.requestedPersona === "SPECIALIST"
+        ? data.interventionDomains ?? []
+        : data.requestedPersona === "STUDENT"
+        ? data.interests ?? []
+        : [];
+    const subRole =
+      data.requestedPersona === "STUDENT"
+        ? data.subRole ?? "Étudiant / Apprenant"
+        : data.requestedPersona === "PARENT"
+        ? "Parent d'élève"
+        : data.requestedPersona === "TEACHER"
+        ? data.discipline ?? "Enseignant"
+        : data.requestedPersona === "ORGANIZATION"
+        ? data.organizationType ?? "Établissement"
+        : data.requestedPersona === "SPECIALIST"
+        ? data.specialty ?? "Spécialiste"
+        : "AVS";
+    const specialty =
+      data.requestedPersona === "SPECIALIST"
+        ? data.specialty ?? "Orthophoniste"
+        : data.requestedPersona === "AVS"
+        ? "AVS"
+        : null;
+    const metadata: Record<string, unknown> =
+      data.requestedPersona === "AVS"
+        ? { schoolsCovered: data.schoolsCovered, availability: data.availability }
+        : data.requestedPersona === "SPECIALIST"
+        ? { workplaceName: data.workplaceName, licenseNumber: data.licenseOrOrderNumber }
+        : data.requestedPersona === "ORGANIZATION"
+        ? {
+            organizationName: data.organizationName,
+            organizationType: data.organizationType,
+            representativeRole: data.representativeRole,
+          }
+        : data.requestedPersona === "TEACHER"
+        ? { discipline: data.discipline, professionalInstitution: data.professionalInstitution }
+        : {};
+
+    await upsertOnboardingAnalyticsTx(tx, {
+      userId,
+      category: data.requestedPersona,
+      subRole,
+      specialty,
+      governorate: data.governorate,
+      city: data.city,
+      acquisitionSource: data.acquisitionSource ?? "GOOGLE_OAUTH",
+      ageGroup: data.ageGroup,
+      pathologies,
+      userAgent: analyticsOptions?.userAgent ?? null,
+      locale: data.preferredLocale,
+      now,
+      metadata,
+    });
+  }
+
   return { ok: true as const };
 }
 
-export async function completeUserProfile(userId: string, raw: unknown) {
+export async function completeUserProfile(
+  userId: string,
+  raw: unknown,
+  options?: { userAgent?: string | null },
+) {
   const parsed = profileSchema.safeParse(raw);
   if (!parsed.success) return { ok: false as const, error: "INVALID_PROFILE", details: parsed.error.flatten() };
   const data = parsed.data;
@@ -512,10 +578,40 @@ export async function completeUserProfile(userId: string, raw: unknown) {
     return { ok: false as const, error: "INVALID_BIRTH_DATE" };
   }
 
+  const availability = await checkIdentityAvailability(db, {
+    phone: data.phoneNumber,
+    excludeUserId: userId,
+  });
+  if (!availability.phoneAvailable) {
+    return {
+      ok: false as const,
+      error: "PHONE_ALREADY_EXISTS",
+      details: { fieldErrors: { phoneNumber: ["phone_taken"] } },
+    };
+  }
+
   const priorProfile = await getUserProfile(userId);
   const isFirstCompletion = !isOnboardingCompleted(priorProfile);
 
-  const result = await db.transaction((tx) => completeUserProfileTx(tx, userId, data, now, birthDate, !isFirstCompletion));
+  let result: CompleteProfileTxResult;
+  try {
+    result = await db.transaction((tx) =>
+      completeUserProfileTx(tx, userId, data, now, birthDate, !isFirstCompletion, {
+        userAgent: options?.userAgent ?? null,
+      }),
+    );
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("user_phone_unique") || message.includes("23505")) {
+      return {
+        ok: false as const,
+        error: "PHONE_ALREADY_EXISTS",
+        details: { fieldErrors: { phoneNumber: ["phone_taken"] } },
+      };
+    }
+    throw error;
+  }
+
   if (!result.ok) {
     return { ok: false as const, error: result.error };
   }

@@ -314,3 +314,65 @@ test("completeUserProfile: rejects switching persona once onboarding is already 
     await client.query('delete from "user" where id = $1', [userId]);
   });
 });
+
+test("completeUserProfile records userOnboardingAnalytics and recordUserLoginAnalytics increments loginCount", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    const { completeUserProfile } = await import("../../src/server/auth/profile");
+    const { recordUserLoginAnalytics } = await import("../../src/server/auth/analytics");
+
+    const userId = await seedStudentPrimaryUser(client);
+    const data = {
+      ...(await buildTeacherProfileData()),
+      phoneNumber: `+21629${String(Math.floor(100000 + Math.random() * 899999))}`,
+      acquisitionSource: "google_search",
+      ageGroup: "25_34",
+    };
+
+    const completed = await completeUserProfile(userId, data);
+    assert.equal(completed.ok, true);
+
+    const { rows: analyticsBefore } = await client.query(
+      `select category, governorate, city, acquisition_source, age_group, login_count, last_login_at
+       from user_onboarding_analytics where user_id = $1`,
+      [userId],
+    );
+    assert.equal(analyticsBefore.length, 1);
+    assert.equal(analyticsBefore[0].category, "TEACHER");
+    assert.equal(analyticsBefore[0].governorate, "Tunis");
+    assert.equal(analyticsBefore[0].city, "Carthage");
+    assert.equal(analyticsBefore[0].acquisition_source, "google_search");
+    assert.equal(analyticsBefore[0].age_group, "25_34");
+    assert.equal(Number(analyticsBefore[0].login_count), 1);
+    assert.notEqual(analyticsBefore[0].last_login_at, null);
+
+    await recordUserLoginAnalytics({ userId, locale: "fr", userAgent: null });
+    const { rows: analyticsAfter } = await client.query(
+      `select login_count from user_onboarding_analytics where user_id = $1`,
+      [userId],
+    );
+    assert.equal(Number(analyticsAfter[0].login_count), 2);
+
+    await deleteUserAndCrmContact(client, userId);
+  });
+});
+
+test("completeUserProfile rejects a duplicate phone number cleanly with PHONE_ALREADY_EXISTS", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    const { completeUserProfile } = await import("../../src/server/auth/profile");
+
+    const sharedPhone = `+21628${String(Math.floor(100000 + Math.random() * 899999))}`;
+    const firstUserId = await seedStudentPrimaryUser(client);
+    const secondUserId = await seedStudentPrimaryUser(client);
+
+    const firstData = { ...(await buildTeacherProfileData()), phoneNumber: sharedPhone };
+    const firstResult = await completeUserProfile(firstUserId, firstData);
+    assert.equal(firstResult.ok, true);
+
+    const secondResult = await completeUserProfile(secondUserId, firstData);
+    assert.equal(secondResult.ok, false);
+    assert.equal((secondResult as { error: string }).error, "PHONE_ALREADY_EXISTS");
+
+    await deleteUserAndCrmContact(client, firstUserId);
+    await deleteUserAndCrmContact(client, secondUserId);
+  });
+});

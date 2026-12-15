@@ -89,8 +89,59 @@ test("Google secret is never referenced from client-side modules", async () => {
     "src/lib/auth-client.ts",
     "src/components/interactive/AuthForm.tsx",
     "src/components/auth/GoogleOneTap.tsx",
+    "src/components/auth/LoginWizard.tsx",
+    "src/components/auth/RegisterWizard.tsx",
+    "src/components/auth/CompleteProfileForm.tsx",
+    "src/components/auth/VerificationChannelForm.tsx",
   ];
   for (const file of files) {
     assert.equal((await readFile(file, "utf8")).includes("GOOGLE_CLIENT_SECRET"), false, file);
   }
+});
+
+test("onboardingPathFor preserves validated next across PROFILE_INCOMPLETE and ASSURANCE_REQUIRED", async () => {
+  const { onboardingPathFor } = await import("../../src/server/auth/onboarding");
+  assert.equal(
+    onboardingPathFor("fr", { state: "PROFILE_INCOMPLETE" } as never, "/fr/formations"),
+    "/fr/complete-profile?next=%2Ffr%2Fformations",
+  );
+  assert.equal(
+    onboardingPathFor("ar", { state: "ASSURANCE_REQUIRED" } as never, "/ar/dashboard"),
+    "/ar/verification-channel?next=%2Far%2Fdashboard",
+  );
+  assert.equal(
+    onboardingPathFor("fr", { state: "PROFILE_INCOMPLETE" } as never, "https://evil.example/fr/admin"),
+    "/fr/complete-profile",
+  );
+  assert.equal(
+    onboardingPathFor("fr", { state: "ASSURANCE_REQUIRED" } as never, "/ar/admin"),
+    "/fr/verification-channel",
+  );
+});
+
+test("Google login and signup share the same pipeline, OTP UI, and role-selection experience", async () => {
+  const [postLogin, loginWizard, registerWizard, completeProfile] = await Promise.all([
+    readFile("src/app/api/auth/post-login/route.ts", "utf8"),
+    readFile("src/components/auth/LoginWizard.tsx", "utf8"),
+    readFile("src/components/auth/RegisterWizard.tsx", "utf8"),
+    readFile("src/components/auth/CompleteProfileForm.tsx", "utf8"),
+  ]);
+
+  assert.match(postLogin, /recordUserLoginAnalytics/);
+  assert.match(postLogin, /PROFILE_INCOMPLETE/);
+  assert.match(postLogin, /complete-profile/);
+  assert.match(postLogin, /persona/);
+  assert.match(postLogin, /ref/);
+
+  assert.match(loginWizard, /VerificationChannelForm/);
+  assert.match(loginWizard, /googleAuthErrorMessage/);
+  assert.match(loginWizard, /\/api\/auth\/post-login/);
+
+  assert.match(registerWizard, /googleAuthErrorMessage/);
+  assert.match(registerWizard, /\/api\/auth\/post-login/);
+  assert.match(registerWizard, /persona/);
+
+  assert.match(completeProfile, /RegisterRoleSelectionStep/);
+  assert.match(completeProfile, /AuthWizardProgress/);
+  assert.match(completeProfile, /anei-auth-stage-layout/);
 });

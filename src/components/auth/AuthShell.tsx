@@ -3,28 +3,45 @@
 import Link from "next/link";
 import Image from "next/image";
 import "./auth-experience.css";
-import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useState, type ReactNode } from "react";
 import type { Locale } from "@/types";
+import { authClient } from "@/lib/auth-client";
 import { AneiLogo } from "@/components/brand/AneiLogo";
-import { ArrowLeft, X } from "lucide-react";
+import { ArrowLeft, LogOut, X } from "lucide-react";
 
 interface AuthShellProps {
   locale: Locale;
   mode: "login" | "register" | "recovery";
   children: ReactNode;
+  authenticatedEmail?: string | null;
 }
 
-export function AuthShell({ locale, mode, children }: AuthShellProps) {
+export function AuthShell({ locale, mode, children, authenticatedEmail = null }: AuthShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const ar = locale === "ar";
+  const [signingOut, setSigningOut] = useState(false);
 
+  const isAuthenticated = Boolean(authenticatedEmail);
   const switchHref = mode === "login" ? `/${locale}/inscription` : `/${locale}/connexion`;
   const switchLabel = mode === "register"
     ? (ar ? "لديك حساب بالفعل؟ تسجيل الدخول ←" : "Déjà un compte ? Se connecter →")
     : mode === "recovery"
     ? (ar ? "تذكرت كلمة المرور؟ تسجيل الدخول ←" : "Mot de passe retrouvé ? Se connecter →")
     : (ar ? "جديد في الأكاديمية؟ إنشاء حساب ←" : "Nouveau sur ANEI ? Créer un compte →");
+
+  async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await authClient.signOut();
+    } catch {
+      // Proceed cleanly back to connexion
+    }
+    router.replace(`/${locale}/connexion`);
+    router.refresh();
+  }
 
   return (
     <div data-auth-mode={mode} className="anei-auth-shell min-h-screen bg-white text-[#0A192F] flex flex-col selection:bg-[#0A192F] selection:text-white">
@@ -51,14 +68,31 @@ export function AuthShell({ locale, mode, children }: AuthShellProps) {
           </Link>
         </div>
 
-        {/* End: Language Toggle & Contextual Link */}
-        <div className="flex items-center gap-5 sm:gap-7 text-sm font-medium">
-          <Link
-            href={switchHref}
-            className="text-slate-600 hover:text-[#0A192F] font-semibold transition-colors hidden sm:inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-[#0056D2] rounded-md"
-          >
-            {switchLabel}
-          </Link>
+        {/* End: Language Toggle & Contextual Link / Account Switch */}
+        <div className="flex items-center gap-4 sm:gap-7 text-sm font-medium">
+          {isAuthenticated ? (
+            <div className="hidden sm:inline-flex items-center gap-3">
+              <span className="text-xs text-slate-600 font-mono truncate max-w-[200px]" title={authenticatedEmail || undefined}>
+                {authenticatedEmail}
+              </span>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={signingOut}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#0A192F] transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>{ar ? "تبديل الحساب" : "Changer de compte"}</span>
+              </button>
+            </div>
+          ) : (
+            <Link
+              href={switchHref}
+              className="text-slate-600 hover:text-[#0A192F] font-semibold transition-colors hidden sm:inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-[#0056D2] rounded-md"
+            >
+              {switchLabel}
+            </Link>
+          )}
 
           {/* Minimalist Language Switcher */}
           <div className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-slate-600" role="group" aria-label={ar ? "اللغة" : "Langue"}>
@@ -108,9 +142,21 @@ export function AuthShell({ locale, mode, children }: AuthShellProps) {
 
       {/* Discreet Bottom Bar on Mobile */}
       <footer className="sm:hidden border-t border-slate-100 py-4 px-6 text-center text-xs text-slate-500">
-        <Link href={switchHref} className="font-semibold text-[#0056D2]">
-          {switchLabel}
-        </Link>
+        {isAuthenticated ? (
+          <button
+            type="button"
+            onClick={handleSignOut}
+            disabled={signingOut}
+            className="font-semibold text-[#0056D2] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{ar ? "تبديل الحساب" : "Changer de compte"}</span>
+          </button>
+        ) : (
+          <Link href={switchHref} className="font-semibold text-[#0056D2]">
+            {switchLabel}
+          </Link>
+        )}
       </footer>
     </div>
   );

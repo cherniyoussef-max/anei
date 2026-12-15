@@ -169,7 +169,7 @@ export async function requireUser(locale: Locale, targetPath?: string) {
   const { session: current, assurance } = await getSessionWithAssurance();
   const target = await resolveCurrentProtectedPath(locale, targetPath);
   const nextParam = `?next=${encodeURIComponent(target)}`;
-  if (!current) redirect(`/${locale}/login${nextParam}`);
+  if (!current) redirect(`/${locale}/connexion${nextParam}`);
   if (!assurance) redirect(`/${locale}/verification-channel${nextParam}`);
   return current;
 }
@@ -178,13 +178,13 @@ export async function requirePrimaryUser(locale: Locale, targetPath?: string) {
   const current = await auth.api.getSession({ headers: await headers() });
   const target = await resolveCurrentProtectedPath(locale, targetPath);
   const nextParam = `?next=${encodeURIComponent(target)}`;
-  if (!current) redirect(`/${locale}/login${nextParam}`);
+  if (!current) redirect(`/${locale}/connexion${nextParam}`);
   return current;
 }
 
 export async function requireAdmin(locale: Locale) {
   const current = await getFreshSession();
-  if (!current) redirect(`/${locale}/login?next=${encodeURIComponent(`/${locale}/admin`)}`);
+  if (!current) redirect(`/${locale}/connexion?next=${encodeURIComponent(`/${locale}/admin`)}`);
   const assurance = await getCachedSessionAssurance(current.session.id);
   if (!assurance) redirect(`/${locale}/verification-channel?next=${encodeURIComponent(`/${locale}/admin`)}`);
   const role = current.user.role as string | undefined;
@@ -194,7 +194,7 @@ export async function requireAdmin(locale: Locale) {
 
 export async function requireAdminPermission(locale: Locale, permission: AdminPermission) {
   const current = await getFreshSession();
-  if (!current) redirect(`/${locale}/login?next=${encodeURIComponent(`/${locale}/admin`)}`);
+  if (!current) redirect(`/${locale}/connexion?next=${encodeURIComponent(`/${locale}/admin`)}`);
   const assurance = await getCachedSessionAssurance(current.session.id);
   if (!assurance) redirect(`/${locale}/verification-channel?next=${encodeURIComponent(`/${locale}/admin`)}`);
   if (!hasAdminPermission(String(current.user.role), permission)) redirect(`/${locale}/dashboard`);

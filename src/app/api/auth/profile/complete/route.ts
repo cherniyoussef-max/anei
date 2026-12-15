@@ -15,8 +15,16 @@ export async function POST(request: Request) {
   if (!rate.allowed) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });
 
   const body = await readLimitedJson(request).catch(() => null);
-  const result = await completeUserProfile(session.user.id, body);
-  if (!result.ok) return NextResponse.json({ error: result.error, details: "details" in result ? result.details : null }, { status: 400 });
+  const result = await completeUserProfile(session.user.id, body, {
+    userAgent: request.headers.get("user-agent"),
+  });
+  if (!result.ok) {
+    const status = result.error === "PHONE_ALREADY_EXISTS" ? 409 : 400;
+    return NextResponse.json(
+      { error: result.error, details: "details" in result ? result.details : null },
+      { status },
+    );
+  }
 
   await recordAuthEvent({ requestId: getRequestId(request), userId: session.user.id, eventType: "PROFILE_COMPLETED" });
   return NextResponse.json({ ok: true });
