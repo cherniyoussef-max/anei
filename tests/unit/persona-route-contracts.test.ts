@@ -67,7 +67,9 @@ test("portal layouts never authorize from client-suppliable state (profileType, 
 
 test("AVS portal is placed at /avs/espace, distinct from the public /avs directory, and links back to it rather than duplicating it", async () => {
   const source = await readFile("src/app/[locale]/(site)/avs/espace/layout.tsx", "utf8");
-  assert.equal(source.includes("/${locale}/avs`"), true, "the AVS portal must link to the existing public directory, not reimplement it");
+  const permissions = await readFile("src/modules/personas/domain/permissions.ts", "utf8");
+  assert.equal(source.includes('getPersonaNavItems(locale, "AVS")'), true, "AVS layout must derive its nav items from permissions");
+  assert.equal(permissions.includes('path: "/avs"'), true, "the AVS portal nav must link to the existing public directory, not reimplement it");
   const publicDirectory = await readFile("src/app/[locale]/(site)/avs/page.tsx", "utf8");
   assert.equal(publicDirectory.includes("requireActivePersona"), false, "the public AVS directory must remain unauthenticated/unchanged");
 });
