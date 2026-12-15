@@ -7,7 +7,7 @@ import { hasAdminPermission } from "@/modules/admin/domain/permissions";
 import { isSudoModeActive } from "@/server/auth/sudo";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
-import { liveSessionUpdateSchema } from "@/lib/live-validation";
+import { liveSessionUpdateSchema, validateLiveMeetingUrl } from "@/lib/live-validation";
 import { getLiveSessionAttendees, getLiveSessionById } from "@/server/queries/live";
 
 export async function GET(
@@ -66,6 +66,16 @@ export async function PATCH(
 
   const [existing] = await db.select().from(liveSessions).where(eq(liveSessions.id, id)).limit(1);
   if (!existing) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+
+  const nextProvider = parsed.data.provider ?? existing.provider;
+  const nextMeetingUrl = parsed.data.externalMeetingUrl ?? existing.externalMeetingUrl;
+  const nextEmbedMode = parsed.data.embedMode ?? existing.embedMode;
+  if (!validateLiveMeetingUrl(nextMeetingUrl, nextProvider).valid) {
+    return NextResponse.json({ error: "INVALID_LIVE_URL" }, { status: 400 });
+  }
+  if (nextEmbedMode === "IFRAME_EMBED" && nextProvider !== "JITSI") {
+    return NextResponse.json({ error: "INVALID_EMBED_MODE" }, { status: 400 });
+  }
 
   const [updated] = await db
     .update(liveSessions)

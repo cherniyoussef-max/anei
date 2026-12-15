@@ -16,10 +16,13 @@ const BASE32_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 /**
  * Generates an unforgeable, human-readable unique AVS identifier:
- * Format: ANEI-AVS-YYYY-XXXXX (e.g., ANEI-AVS-2026-9842K)
+ * Format: ANEI-AVS-YYYY-XXXXXX (e.g., ANEI-AVS-2026-9842KM)
  */
-export function generateAvsUniqueIdentifier(year = new Date().getFullYear()): string {
-  const bytes = crypto.randomBytes(6);
+export function generateAvsUniqueIdentifier(
+  year = new Date().getFullYear(),
+  options?: { randomBytes?: (size: number) => Uint8Array },
+): string {
+  const bytes = (options?.randomBytes ?? crypto.randomBytes)(6);
   let suffix = "";
   for (let i = 0; i < 6; i++) {
     suffix += BASE32_ALPHABET[bytes[i] % BASE32_ALPHABET.length];

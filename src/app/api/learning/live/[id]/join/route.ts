@@ -87,9 +87,15 @@ export async function POST(
     userAgent: request.headers.get("user-agent"),
   });
 
+  const { validateLiveMeetingUrl } = await import("@/lib/live-validation");
+  const validatedUrl = validateLiveMeetingUrl(liveSession.externalMeetingUrl, liveSession.provider);
+  if (!validatedUrl.valid || !validatedUrl.normalizedUrl) {
+    return NextResponse.json({ error: "INVALID_LIVE_URL" }, { status: 502 });
+  }
+
   return NextResponse.json({
     ok: true,
-    externalMeetingUrl: liveSession.externalMeetingUrl,
+    externalMeetingUrl: validatedUrl.normalizedUrl,
     embedMode: liveSession.embedMode,
     provider: liveSession.provider,
   });

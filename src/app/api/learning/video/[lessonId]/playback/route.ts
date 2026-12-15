@@ -6,6 +6,11 @@ import { generateSignedPlaybackToken } from "@/server/media/cloudflare-stream";
 import { consumeRateLimit } from "@/server/security/rate-limit";
 import { isTrustedMutation } from "@/server/security/origin";
 import { logger } from "@/server/security/logger";
+import {
+  sanitizeDirectVideoUrl,
+  sanitizeStreamHlsUrl,
+  sanitizeStreamIframeUrl,
+} from "@/lib/security/url-allowlist";
 
 const noStore = { "Cache-Control": "private, no-store" } as const;
 
@@ -53,20 +58,24 @@ export async function GET(
   if (lesson.mediaProvider === "cloudflare_stream" && lesson.mediaRef) {
     try {
       const tokenResult = await generateSignedPlaybackToken(lesson.mediaRef, userId || "preview-user");
-      const isExternalIframe =
-        tokenResult.provider === "cloudflare_stream" &&
-        Boolean(tokenResult.iframeUrl && tokenResult.iframeUrl.startsWith("https://"));
+      const safeIframeUrl =
+        tokenResult.provider === "cloudflare_stream"
+          ? sanitizeStreamIframeUrl(tokenResult.iframeUrl)
+          : null;
+      const safeHlsUrl = sanitizeStreamHlsUrl(tokenResult.hlsUrl);
+      const localUrl = "localUrl" in tokenResult ? (tokenResult as { localUrl?: string }).localUrl : null;
+      const safeVideoUrl =
+        sanitizeDirectVideoUrl(lesson.videoUrl) ??
+        sanitizeDirectVideoUrl(localUrl) ??
+        "/demo/video.mp4";
 
       return NextResponse.json(
         {
           provider: tokenResult.provider,
           mediaRef: lesson.mediaRef,
-          iframeUrl: isExternalIframe ? tokenResult.iframeUrl : undefined,
-          hlsUrl: tokenResult.hlsUrl,
-          videoUrl:
-            lesson.videoUrl ||
-            ("localUrl" in tokenResult ? (tokenResult as { localUrl?: string }).localUrl : null) ||
-            "/demo/video.mp4",
+          iframeUrl: safeIframeUrl ?? undefined,
+          hlsUrl: safeHlsUrl ?? undefined,
+          videoUrl: safeVideoUrl,
           token: tokenResult.token,
           durationSeconds: lesson.durationSeconds,
           expiresAt: tokenResult.expiresAt,
@@ -85,10 +94,14 @@ export async function GET(
 
   // Standard video url
   if (lesson.videoUrl) {
+    const safeVideoUrl = sanitizeDirectVideoUrl(lesson.videoUrl);
+    if (!safeVideoUrl) {
+      return NextResponse.json({ error: "INVALID_VIDEO_REFERENCE" }, { status: 400, headers: noStore });
+    }
     return NextResponse.json(
       {
         provider: "internal",
-        videoUrl: lesson.videoUrl,
+        videoUrl: safeVideoUrl,
         durationSeconds: lesson.durationSeconds,
       },
       { headers: noStore },

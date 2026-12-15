@@ -15,6 +15,20 @@ describe("Care notes and documents unit tests", () => {
     assert.equal(cleaned, "تحسن ملحوظ في النطق والتواصل");
   });
 
+  it("sanitizePlainText: strips nested multi-character tags and unclosed markup without leaving executable fragments", () => {
+    assert.equal(sanitizePlainText("<scr<script>ipt>alert(1)</scr</script>ipt>"), "alert(1)");
+    assert.equal(sanitizePlainText("<<script>alert('xss')</script>>Note"), "Note");
+    assert.equal(sanitizePlainText('Texte <img title="1>2" src=x onerror=alert(1)> fin'), "Texte  fin");
+    assert.equal(sanitizePlainText("Avant <svg onload=alert(1)"), "Avant");
+    assert.equal(sanitizePlainText("&lt;script&gt;alert(1)&lt;/script&gt;"), "script alert(1) /script");
+  });
+
+  it("sanitizePlainText: preserves quotes, apostrophes, ampersands, newlines, math angle brackets, and Arabic Unicode without double-escaping", () => {
+    const plain = "Note d'évolution & suivi \"urgent\"\nScore < 80 & x > 10 — متابعة دقيقة";
+    assert.equal(sanitizePlainText(plain), plain);
+    assert.equal(sanitizePlainText("A\u0000B\u0007C"), "ABC");
+  });
+
   it("sanitizePlainText: returns empty string when only tags/empty space provided", () => {
     assert.equal(sanitizePlainText("<p>   <br/> </p>"), "");
     assert.equal(sanitizePlainText(""), "");

@@ -65,6 +65,7 @@ export const DEFAULT_WEBINAR_FORM_FIELDS: WebinarFormField[] = [
 ];
 
 import crypto from "node:crypto";
+import { parseStrictHttpsUrl } from "@/lib/security/url-allowlist";
 
 /**
  * Generates a unique, cryptographically secure one-time access pass code.
@@ -183,6 +184,25 @@ export function getProviderLabel(provider?: string | null, locale: "fr" | "ar" =
   return locale === "ar" ? meta.nameAr : meta.name;
 }
 
+const ICS_CONTROL_REGEX = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+/**
+ * Escapes RFC 5545 Section 3.3.11 TEXT values cleanly without double-escaping:
+ * backslashes first, then semicolons, commas, and line breaks.
+ */
+export function escapeIcsText(value: string): string {
+  return value
+    .replace(ICS_CONTROL_REGEX, "")
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r\n|\r|\n/g, "\\n");
+}
+
+function sanitizeSafeMeetingUrl(meetingUrl?: string | null): string | undefined {
+  return parseStrictHttpsUrl(meetingUrl)?.toString();
+}
+
 /**
  * Generates an instant Google Calendar event creation URL.
  */
@@ -199,8 +219,7 @@ export function buildGoogleCalendarUrl(input: {
 
   const formatGCalDate = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 
-  const safeMeetingUrl =
-    input.meetingUrl && input.meetingUrl.startsWith("https://") ? input.meetingUrl : undefined;
+  const safeMeetingUrl = sanitizeSafeMeetingUrl(input.meetingUrl);
 
   const safeLocation = (input.location || safeMeetingUrl || "En ligne (Webinaire ANEI)").slice(0, 250);
 
@@ -235,17 +254,14 @@ export function generateIcsCalendar(input: {
 
   const formatIcsDate = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 
-  const safeMeetingUrl =
-    input.meetingUrl && input.meetingUrl.startsWith("https://") ? input.meetingUrl : undefined;
+  const safeMeetingUrl = sanitizeSafeMeetingUrl(input.meetingUrl);
+  const safeId = input.id.replace(/[^a-zA-Z0-9._-]/g, "-");
 
-  const cleanSummary = input.title.replace(/\r?\n/g, " ");
-  const cleanDescription = (
-    input.description + (safeMeetingUrl ? `\\n\\nLien de connexion : ${safeMeetingUrl}` : "")
-  )
-    .replace(/\r?\n/g, "\\n")
-    .replace(/,/g, "\\,")
-    .replace(/;/g, "\\;");
-  const cleanLocation = (input.location || safeMeetingUrl || "En ligne (Webinaire ANEI)").replace(/,/g, "\\,");
+  const cleanSummary = escapeIcsText(input.title.replace(/\r?\n|\r/g, " "));
+  const cleanDescription = escapeIcsText(
+    input.description + (safeMeetingUrl ? `\n\nLien de connexion : ${safeMeetingUrl}` : ""),
+  );
+  const cleanLocation = escapeIcsText(input.location || safeMeetingUrl || "En ligne (Webinaire ANEI)");
 
   return [
     "BEGIN:VCALENDAR",
@@ -254,7 +270,7 @@ export function generateIcsCalendar(input: {
     "CALSCALE:GREGORIAN",
     "METHOD:REQUEST",
     "BEGIN:VEVENT",
-    `UID:webinar-${input.id}@anei.education`,
+    `UID:webinar-${safeId}@anei.education`,
     `DTSTAMP:${formatIcsDate(now)}`,
     `DTSTART:${formatIcsDate(start)}`,
     `DTEND:${formatIcsDate(end)}`,

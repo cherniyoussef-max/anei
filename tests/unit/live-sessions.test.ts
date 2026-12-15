@@ -38,9 +38,20 @@ test("Live Provider Detection: correctly detects Meet, Zoom, and Jitsi with appr
 
   const custom = detectProviderAndEmbedMode("https://example.com/stream");
   assert.equal(custom.provider, "CUSTOM_EMBED");
+
+  // Bypass / lookalike hostnames must never match official live providers
+  assert.equal(detectProviderAndEmbedMode("https://meet.google.com.attacker.test/abc").provider, "CUSTOM_EMBED");
+  assert.equal(detectProviderAndEmbedMode("https://attacker-meet.google.com/abc").provider, "CUSTOM_EMBED");
+  assert.equal(detectProviderAndEmbedMode("https://zoom.us.attacker.test/j/1").provider, "CUSTOM_EMBED");
+  assert.equal(detectProviderAndEmbedMode("https://attacker-zoom.us/j/1").provider, "CUSTOM_EMBED");
+  assert.equal(detectProviderAndEmbedMode("https://jitsi.attacker.example/room").provider, "CUSTOM_EMBED");
+  assert.equal(detectProviderAndEmbedMode("https://meet.jit.si.attacker.test/room").provider, "CUSTOM_EMBED");
+  assert.equal(detectProviderAndEmbedMode("https://evil@meet.jit.si/room").provider, "CUSTOM_EMBED");
+  assert.equal(detectProviderAndEmbedMode("http://meet.jit.si/room").provider, "CUSTOM_EMBED");
+  assert.equal(detectProviderAndEmbedMode("https://meet.jit.si:8443/room").provider, "CUSTOM_EMBED");
 });
 
-test("Live Validation: validates required bilingual titles, start date, and limits durations", () => {
+test("Live Validation: validates required bilingual titles, start date, limits durations, and rejects bypass meeting URLs", () => {
   const validData = {
     titleFr: "Atelier Inclusion Scolaire",
     titleAr: "ورشة الإدماج المدرسي",
@@ -57,9 +68,30 @@ test("Live Validation: validates required bilingual titles, start date, and limi
   const parsed = liveSessionCreateSchema.safeParse(validData);
   assert.equal(parsed.success, true);
 
-  // Rejects invalid URL
-  const invalidUrl = liveSessionCreateSchema.safeParse({ ...validData, externalMeetingUrl: "not-a-url" });
-  assert.equal(invalidUrl.success, false);
+  // Rejects invalid URL and bypass attempts
+  assert.equal(liveSessionCreateSchema.safeParse({ ...validData, externalMeetingUrl: "not-a-url" }).success, false);
+  assert.equal(
+    liveSessionCreateSchema.safeParse({ ...validData, externalMeetingUrl: "http://meet.google.com/abc" }).success,
+    false,
+  );
+  assert.equal(
+    liveSessionCreateSchema.safeParse({ ...validData, externalMeetingUrl: "https://meet.google.com.attacker.test/abc" })
+      .success,
+    false,
+  );
+  assert.equal(
+    liveSessionCreateSchema.safeParse({ ...validData, externalMeetingUrl: "https://user:pass@meet.google.com/abc" })
+      .success,
+    false,
+  );
+  assert.equal(
+    liveSessionCreateSchema.safeParse({ ...validData, externalMeetingUrl: "https://meet.google.com:8443/abc" }).success,
+    false,
+  );
+  assert.equal(
+    liveSessionCreateSchema.safeParse({ ...validData, embedMode: "IFRAME_EMBED" }).success,
+    false,
+  );
 
   // Rejects missing Arabic title
   const missingAr = liveSessionCreateSchema.safeParse({ ...validData, titleAr: "" });

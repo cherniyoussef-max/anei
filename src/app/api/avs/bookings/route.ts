@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
+import crypto from "node:crypto";
 import { z } from "zod";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/server/db";
@@ -152,7 +153,7 @@ export async function POST(request: Request) {
   let liveSessionId: string | null = null;
   if (isOnline) {
     try {
-      const meetingCode = `anei-visio-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
+      const meetingCode = `anei-visio-${crypto.randomBytes(8).toString("hex")}`;
       const [sessionRow] = await db
         .insert(liveSessions)
         .values({
@@ -176,7 +177,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const escrowRef = `ESC-2026-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+  const escrowRef = `ESC-2026-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
 
   const parentName = parsed.data.parentName || session.user.name || "Parent";
   const parentEmail = parsed.data.parentEmail || session.user.email || "";

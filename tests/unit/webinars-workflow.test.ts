@@ -92,3 +92,38 @@ test("DEFAULT_WEBINAR_FORM_FIELDS provides standard required and optional fields
   assert.ok(roleField);
   assert.equal(roleField?.required, true);
 });
+
+test("generateIcsCalendar properly escapes backslashes, semicolons, commas, CRLF, quotes, and Unicode without line injection", () => {
+  const ics = generateIcsCalendar({
+    id: "webinar-1\r\nMETHOD:CANCEL",
+    title: 'Atelier; DYS, Inclusion & "Suivi" \\ ندوة',
+    description: "Ligne 1\\chemin; virgule, apostrophe l'élève\r\nTRIGGER:-PT0M\nFin & أكثر",
+    startsAt: new Date("2026-11-20T10:00:00.000Z"),
+    durationMinutes: 45,
+    location: "Salle A\\B, Tunis; Tunisie",
+    meetingUrl: "https://user:pass@meet.google.com/abc",
+  });
+
+  // Backslashes escaped before commas/semicolons/newlines; CRLF cannot inject extra ICS properties
+  assert.ok(ics.includes("UID:webinar-webinar-1--METHOD-CANCEL@anei.education"));
+  assert.ok(ics.includes('SUMMARY:Atelier\\; DYS\\, Inclusion & "Suivi" \\\\ ندوة'));
+  assert.ok(
+    ics.includes(
+      "DESCRIPTION:Ligne 1\\\\chemin\\; virgule\\, apostrophe l'élève\\nTRIGGER:-PT0M\\nFin & أكثر",
+    ),
+  );
+  assert.ok(ics.includes("LOCATION:Salle A\\\\B\\, Tunis\\; Tunisie"));
+  // Credentialed meetingUrl must be rejected (neither leaked in DESCRIPTION nor URL property)
+  assert.equal(ics.includes("user:pass@"), false);
+  assert.equal(ics.includes("\r\nTRIGGER:-PT0M\r\n"), false);
+  assert.equal(ics.includes("\r\nMETHOD:CANCEL\r\n"), false);
+
+  const gcal = buildGoogleCalendarUrl({
+    title: "Test",
+    description: "Desc",
+    startsAt: new Date("2026-11-20T10:00:00.000Z"),
+    durationMinutes: 60,
+    meetingUrl: "https://meet.google.com:8443/abc",
+  });
+  assert.equal(gcal.includes("8443"), false);
+});

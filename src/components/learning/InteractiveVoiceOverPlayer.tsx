@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { Volume2, Play, Pause, RotateCcw, Gauge } from "lucide-react";
 import type { Locale } from "@/types";
+import { sanitizePlainText } from "@/lib/security/plain-text";
 
 export interface VoiceOverPlayerProps {
   locale: Locale;
@@ -48,10 +49,7 @@ export function InteractiveVoiceOverPlayer({
 
   // Derive semantic sentences/paragraphs
   const sentences = useMemo(() => {
-    const cleaned = activeText
-      .replace(/<[^>]+>/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
+    const cleaned = sanitizePlainText(activeText, { collapseSpaces: true });
     const rawSentences = cleaned.split(/(?<=[.!?؟;؛\n])\s+/).filter((s) => s.trim().length > 0);
     return rawSentences.length > 0 ? rawSentences : [cleaned];
   }, [activeText]);

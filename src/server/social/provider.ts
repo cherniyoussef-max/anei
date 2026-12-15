@@ -42,7 +42,7 @@ export async function sendSocialTextMessage(
 
   // Mock mode for development, smoke tests, and deployments without Meta credentials
   if (!isConfigured || !token) {
-    const mockId = `mock_meta_${channel.toLowerCase()}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const mockId = `mock_meta_${channel.toLowerCase()}_${Date.now()}_${globalThis.crypto.randomUUID().slice(0, 8)}`;
     return {
       providerMessageId: mockId,
       recipientId,

@@ -21,6 +21,18 @@ test("sanitizePlainText: handles Arabic text correctly", () => {
   assert.equal(clean, "السلام عليكم، هل يمكن تعديل الموعد؟");
 });
 
+test("sanitizePlainText: strips nested multi-character tags and unclosed markup safely", () => {
+  assert.equal(sanitizePlainText("<scr<script>ipt>alert(1)</scr</script>ipt>Bonjour"), "alert(1)Bonjour");
+  assert.equal(sanitizePlainText('Salut <svg/onload="a>b">équipe'), "Salut équipe");
+  assert.equal(sanitizePlainText("Message <iframe src='evil'"), "Message");
+});
+
+test("sanitizePlainText: preserves quotes, apostrophes, ampersands, newlines, math expressions, and Arabic without double-escaping", () => {
+  const plain = "L'élève & sa famille \"confirmé\"\nScore < 90 et 5 > 2 — شكراً";
+  assert.equal(sanitizePlainText(plain), plain);
+  assert.equal(sanitizePlainText("Text\u0000With\u0008Controls"), "TextWithControls");
+});
+
 test("sanitizePlainText: returns empty string when only tags and whitespace provided", () => {
   assert.equal(sanitizePlainText("   <div><br><span></span></div>  "), "");
 });

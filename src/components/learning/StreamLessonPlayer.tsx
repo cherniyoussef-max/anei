@@ -10,6 +10,12 @@ import {
   Sparkles,
   ArrowRight,
 } from "lucide-react";
+import {
+  buildStreamIframeUrl,
+  sanitizeDirectVideoUrl,
+  sanitizeStreamHlsUrl,
+  sanitizeStreamIframeUrl,
+} from "@/lib/security/url-allowlist";
 import type { Locale } from "@/types";
 
 type PlaybackState =
@@ -91,32 +97,26 @@ export function StreamLessonPlayer({
           token?: string;
         };
 
-        const isCloudflare =
-          Boolean(data.iframeUrl) &&
-          (data.iframeUrl!.startsWith("https://customer-") ||
-            data.iframeUrl!.includes("cloudflarestream.com") ||
-            data.iframeUrl!.includes("videodelivery.net"));
+        const safeIframeUrl = buildStreamIframeUrl(data.iframeUrl, initialSeconds);
+        const safeHlsUrl = sanitizeStreamHlsUrl(data.hlsUrl);
+        const isCloudflare = Boolean(safeIframeUrl);
 
         const directVideoUrl =
-          data.videoUrl || data.localUrl || (!isCloudflare ? "/demo/video.mp4" : undefined);
+          sanitizeDirectVideoUrl(data.videoUrl) ??
+          sanitizeDirectVideoUrl(data.localUrl) ??
+          (!isCloudflare && !safeHlsUrl ? "/demo/video.mp4" : undefined);
 
         if (!isCloudflare && !directVideoUrl) {
           return setState({ status: "unavailable" });
-        }
-
-        let finalUrl = data.iframeUrl;
-        if (finalUrl && initialSeconds > 0) {
-          const sep = finalUrl.includes("?") ? "&" : "?";
-          finalUrl = `${finalUrl}${sep}startTime=${Math.floor(initialSeconds)}s`;
         }
 
         const dur = data.durationSeconds || 120;
         setDuration(dur);
         setState({
           status: "ready",
-          iframeUrl: isCloudflare ? finalUrl : undefined,
+          iframeUrl: isCloudflare ? safeIframeUrl ?? undefined : undefined,
           videoUrl: directVideoUrl,
-          hlsUrl: data.hlsUrl,
+          hlsUrl: safeHlsUrl ?? undefined,
           durationSeconds: dur,
           token: data.token,
           isDirectVideo: !isCloudflare,
@@ -163,9 +163,22 @@ export function StreamLessonPlayer({
     [completed, lessonId, router, watchedSeconds],
   );
 
-  // Listen for Cloudflare Stream Player postMessage events
+  // Listen for Cloudflare Stream Player postMessage events strictly from the validated iframe origin
+  const activeIframeOrigin = (() => {
+    if (state.status !== "ready" || !state.iframeUrl) return null;
+    const verified = sanitizeStreamIframeUrl(state.iframeUrl);
+    return verified ? new URL(verified).origin : null;
+  })();
+
   useEffect(() => {
+    if (!activeIframeOrigin) return;
+
     function handleMessage(event: MessageEvent) {
+      if (event.origin !== activeIframeOrigin) return;
+      if (iframeRef.current?.contentWindow && event.source !== iframeRef.current.contentWindow) {
+        return;
+      }
+
       // Cloudflare Stream messages
       const data = event.data as {
         event?: string;
@@ -196,7 +209,7 @@ export function StreamLessonPlayer({
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [completed, saveProgress]);
+  }, [activeIframeOrigin, completed, saveProgress]);
 
   // Adjust playback rate via postMessage or native video element
   function cyclePlaybackRate() {
@@ -206,11 +219,11 @@ export function StreamLessonPlayer({
 
     if (state.status === "ready" && state.isDirectVideo && videoRef.current) {
       videoRef.current.playbackRate = nextRate;
-    } else if (iframeRef.current?.contentWindow) {
-      // Send command to Cloudflare Stream iframe
+    } else if (iframeRef.current?.contentWindow && activeIframeOrigin) {
+      // Send command strictly to validated Cloudflare Stream origin
       iframeRef.current.contentWindow.postMessage(
         JSON.stringify({ method: "playbackRate", value: nextRate }),
-        "*",
+        activeIframeOrigin,
       );
     }
   }

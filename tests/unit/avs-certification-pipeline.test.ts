@@ -27,6 +27,13 @@ describe("AVS Zero-Trust Certification & Habilitation Pipeline", () => {
       }
       assert.equal(generated.size, 500);
     });
+
+    it("supports deterministic testing through dependency injection without altering default CSPRNG format", () => {
+      const id = generateAvsUniqueIdentifier(2026, {
+        randomBytes: () => Uint8Array.from([0, 1, 2, 3, 30, 31]),
+      });
+      assert.equal(id, "ANEI-AVS-2026-2345YZ");
+    });
   });
 
   describe("Cryptographic SHA-256 HMAC Signature", () => {

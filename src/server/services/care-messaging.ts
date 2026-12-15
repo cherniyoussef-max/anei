@@ -7,6 +7,7 @@ import {
   careMessage,
 } from "@/server/db/schema";
 import { dispatchCareNotification } from "@/server/services/care-notifications";
+import { sanitizePlainText as sanitizePlainTextCore } from "@/lib/security/plain-text";
 
 export type SendCareMessageInput = {
   callerUserId: string;
@@ -23,10 +24,10 @@ export type SendCareMessageResult =
   | { kind: "invalid_content" };
 
 /**
- * Strips HTML markup and collapses extra whitespace to ensure safe plain text.
+ * Strips HTML markup and control characters to ensure safe plain text.
  */
 export function sanitizePlainText(input: string): string {
-  return input.replace(/<[^>]*>/g, "").trim();
+  return sanitizePlainTextCore(input);
 }
 
 /**

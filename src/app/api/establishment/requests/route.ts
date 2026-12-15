@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
+import crypto from "node:crypto";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { establishmentServiceRequests, serviceRequestMessages } from "@/server/db/schema";
@@ -44,8 +45,8 @@ export async function POST(request: Request) {
 
   const { establishment } = await getOrCreatePartnerEstablishment(session.user.id);
 
-  // Generate unique reference code like D-2026-0XX
-  const randomSuffix = Math.floor(100 + Math.random() * 900);
+  // Generate unpredictable unique reference code D-2026-XXXXXX
+  const randomSuffix = crypto.randomBytes(3).toString("hex").toUpperCase();
   const referenceCode = `D-2026-${randomSuffix}`;
 
   const [createdRequest] = await db

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import crypto from "node:crypto";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { getSession } from "@/server/auth/session";
@@ -138,7 +139,7 @@ export async function POST(request: Request) {
         const cleanFirst = firstName.trim();
         const cleanLast = lastName.trim();
         const fullName = `${cleanFirst} ${cleanLast}`;
-        const randomHex = Math.random().toString(36).slice(2, 8);
+        const randomHex = crypto.randomBytes(4).toString("hex");
         const syntheticEmail = `enfant.${cleanFirst.toLowerCase().replace(/[^a-z0-9]/g, "")}.${randomHex}@famille.anei.local`;
 
         const [createdChild] = await tx
