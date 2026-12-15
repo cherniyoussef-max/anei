@@ -5,6 +5,7 @@ import { env } from "@/server/env";
 import { signedMediaUrl } from "@/server/storage";
 import { getRedis } from "@/server/cache/redis";
 import { avsNameMap } from "@/lib/arabic-locale";
+import { normalizeSearchText, tokenizeSearchText } from "@/lib/search/normalize";
 
 const DEFAULT_PAGE_SIZE = 12;
 const MAX_PAGE_SIZE = 48;
@@ -109,8 +110,34 @@ export async function searchPublishedCourses(input: CourseSearchInput = {}): Pro
 
   const { page, pageSize, offset } = pageBounds(input.page, input.pageSize);
   const q = normalizedQuery(input.q);
+  const normQ = q ? normalizeSearchText(q) : "";
+  const normTokens = q ? tokenizeSearchText(q, { maxTokens: 8 }) : [];
   const filters: SQL[] = [publicCourseFilter];
-  if (q) {
+  const courseTitleNormExpr = sql`public.anei_normalize_search(${courses.titleFr} || ' ' || ${courses.titleAr})`;
+  const courseNormExpr = sql`public.anei_normalize_search(
+    ${courses.titleFr} || ' ' || ${courses.titleAr} || ' ' ||
+    ${courses.summaryFr} || ' ' || ${courses.summaryAr} || ' ' ||
+    ${courses.trainerName} || ' ' || ${courses.category}
+  )`;
+  const moduleNormExpr = sql`public.anei_normalize_search(
+    cm.title_fr || ' ' || cm.title_ar || ' ' || cm.description_fr || ' ' || cm.description_ar
+  )`;
+
+  if (q && normQ && normTokens.length > 0) {
+    const courseTokenClauses = normTokens.map((tok) => sql`${courseNormExpr} LIKE ${`%${escapeLike(tok)}%`}`);
+    const moduleTokenClauses = normTokens.map((tok) => sql`${moduleNormExpr} LIKE ${`%${escapeLike(tok)}%`}`);
+    const courseAllTokens = courseTokenClauses.length === 1 ? courseTokenClauses[0] : and(...courseTokenClauses)!;
+    const moduleAllTokens = moduleTokenClauses.length === 1 ? moduleTokenClauses[0] : and(...moduleTokenClauses)!;
+    const moduleMatch = sql`EXISTS (
+      SELECT 1 FROM course_modules cm
+      WHERE cm.course_id = ${courses.id}
+        AND (${moduleAllTokens})
+    )`;
+    const fuzzyMatch = normQ.length >= 3
+      ? sql`(word_similarity(${normQ}, ${courseNormExpr}) >= 0.28 OR similarity(${normQ}, ${courseTitleNormExpr}) >= 0.16)`
+      : sql`false`;
+    filters.push(or(courseAllTokens, moduleMatch, fuzzyMatch)!);
+  } else if (q) {
     for (const term of searchTerms(q)) {
       const pattern = `%${escapeLike(term)}%`;
       filters.push(or(
@@ -131,17 +158,24 @@ export async function searchPublishedCourses(input: CourseSearchInput = {}): Pro
   if (input.price === "paid") filters.push(gt(courses.priceMillimes, 0));
   const where = and(...filters)!;
 
-  const exact = q ?? "";
-  const prefix = `${escapeLike(q ?? "")}%`;
-  const contains = `%${escapeLike(q ?? "")}%`;
+  const exactNorm = normQ || (q ?? "").toLowerCase();
+  const prefixNorm = `${escapeLike(exactNorm)}%`;
+  const containsNorm = `%${escapeLike(exactNorm)}%`;
+  const summaryNormExpr = sql`public.anei_normalize_search(${courses.summaryFr} || ' ' || ${courses.summaryAr})`;
   const relevance = sql<number>`case
-    when lower(${courses.titleFr}) = lower(${exact}) or lower(${courses.titleAr}) = lower(${exact}) then 100
-    when ${courses.titleFr} ilike ${prefix} or ${courses.titleAr} ilike ${prefix} then 70
-    when ${courses.titleFr} ilike ${contains} or ${courses.titleAr} ilike ${contains} then 50
-    when ${courses.trainerName} ilike ${contains} then 30
-    when ${courses.summaryFr} ilike ${contains} or ${courses.summaryAr} ilike ${contains} then 20
-    else 10 end`;
-  let order = q && input.sort === "relevance"
+    when public.anei_normalize_search(${courses.titleFr}) = ${exactNorm}
+      or public.anei_normalize_search(${courses.titleAr}) = ${exactNorm} then 100
+    when public.anei_normalize_search(${courses.titleFr}) like ${prefixNorm}
+      or public.anei_normalize_search(${courses.titleAr}) like ${prefixNorm} then 80
+    when ${courseTitleNormExpr} like ${containsNorm} then 65
+    when word_similarity(${exactNorm}, ${courseTitleNormExpr}) >= 0.5 then 50
+    when ${summaryNormExpr} like ${containsNorm} then 35
+    when exists (
+      select 1 from course_modules cm
+      where cm.course_id = ${courses.id} and ${moduleNormExpr} like ${containsNorm}
+    ) then 25
+    else greatest(10, round(word_similarity(${exactNorm}, ${courseNormExpr}) * 20)::int) end`;
+  let order = q && (!input.sort || input.sort === "relevance")
     ? [desc(relevance), desc(courses.featured), asc(courses.startAt)]
     : [desc(courses.featured), asc(courses.startAt), desc(courses.createdAt)];
   if (input.sort === "newest") order = [desc(courses.createdAt)];
