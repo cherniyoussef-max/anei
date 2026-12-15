@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   certificates,
@@ -400,86 +400,13 @@ export async function updateLessonProgress(input: {
       });
     }
 
-    const [{ total }] = await tx.select({ total: sql<number>`count(*)::int` }).from(lessons).where(eq(lessons.courseId, owned.lesson.courseId));
-    const [{ done }] = await tx
-      .select({ done: sql<number>`count(*)::int` })
-      .from(lessonProgress)
-      .innerJoin(lessons, eq(lessonProgress.lessonId, lessons.id))
-      .where(and(eq(lessonProgress.enrollmentId, owned.enrollment.id), eq(lessonProgress.completed, true)));
-
-    const [course] = await tx
-      .select({ qualifies: courses.qualifiesForProfessionalPromotion, target: courses.qualifyingTargetType })
-      .from(courses)
-      .where(eq(courses.id, owned.lesson.courseId));
-    const [finalAssessment] = await tx
-      .select({ id: learningAssessment.id })
-      .from(learningAssessment)
-      .where(and(eq(learningAssessment.courseId, owned.lesson.courseId), eq(learningAssessment.published, true), isNull(learningAssessment.moduleId)))
-      .limit(1);
-    const [passedAttempt] = finalAssessment
-      ? await tx
-          .select({ percentage: learningAttempt.percentage })
-          .from(learningAttempt)
-          .where(
-            and(
-              eq(learningAttempt.assessmentId, finalAssessment.id),
-              eq(learningAttempt.enrollmentId, owned.enrollment.id),
-              eq(learningAttempt.passed, true),
-            ),
-          )
-          .orderBy(desc(learningAttempt.percentage))
-          .limit(1)
-      : [];
-
-    const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
-    const allLessonsDone = done === total && total > 0;
-    const needsFinalAssessment = Boolean(finalAssessment || course?.qualifies);
-    const courseCompleted =
-      owned.enrollment.status === "completed" ||
-      (allLessonsDone && (!needsFinalAssessment || Boolean(passedAttempt)));
-    const progressPercent = courseCompleted ? 100 : allLessonsDone ? 95 : Math.min(99, percent);
-
-    await tx
-      .update(enrollments)
-      .set({
-        progressPercent,
-        status: courseCompleted ? "completed" : "active",
-        completedAt: courseCompleted ? (owned.enrollment.completedAt ?? nowDate) : null,
-      })
-      .where(eq(enrollments.id, owned.enrollment.id));
-
-    let certificateCode: string | null = null;
-    if (courseCompleted) {
-      const code = `ANEI-${new Date().getFullYear()}-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
-      const [inserted] = await tx
-        .insert(certificates)
-        .values({ userId: input.userId, courseId: owned.lesson.courseId, code })
-        .onConflictDoNothing({ target: [certificates.userId, certificates.courseId] })
-        .returning({ code: certificates.code });
-      if (inserted) {
-        certificateCode = inserted.code;
-        await grantPoints(tx, {
-          userId: input.userId,
-          reason: "COURSE_COMPLETE",
-          delta: POINT_VALUES.COURSE_COMPLETE,
-          referenceType: "course",
-          referenceId: owned.lesson.courseId,
-        });
-      } else {
-        const [existing] = await tx
-          .select({ code: certificates.code })
-          .from(certificates)
-          .where(and(eq(certificates.userId, input.userId), eq(certificates.courseId, owned.lesson.courseId)))
-          .limit(1);
-        certificateCode = existing?.code ?? null;
-      }
-    }
+    const completion = await evaluateCourseCompletion(tx, owned.enrollment.id, nowDate);
 
     const response: ProgressUpdateResponse = {
-      percent: progressPercent,
+      percent: completion.progressPercent,
       lessonCompleted,
-      courseCompleted,
-      certificateCode,
+      courseCompleted: completion.courseCompleted,
+      certificateCode: completion.certificateCode,
       watchedSeconds,
       resumeSeconds,
       acceptedBudgetMs: nextBudgetMs,
@@ -514,12 +441,208 @@ export async function updateLessonProgress(input: {
 
     return {
       response,
-      professionalGrade: courseCompleted && course?.qualifies && course.target === "AVS" ? passedAttempt?.percentage : null,
-      courseId: owned.lesson.courseId,
+      professionalGrade: completion.professionalGrade,
+      courseId: completion.courseId,
     };
   });
   if (typeof result.professionalGrade === "number" && result.professionalGrade >= 80) {
     await checkAndGrantAvsCertification(input.userId, result.courseId, result.professionalGrade);
   }
   return result.response;
+}
+
+export type CourseCompletionInput = {
+  alreadyCompleted: boolean;
+  totalLessons: number;
+  doneLessons: number;
+  qualifiesForPromotion: boolean;
+  hasPublishedFinalAssessment: boolean;
+  passedFinalAttemptPercentage: number | null;
+};
+
+export type CourseCompletionOutcome = {
+  courseCompleted: boolean;
+  progressPercent: number;
+};
+
+/**
+ * Pure completion rules shared across lesson-progress and assessment-submission paths.
+ * - Completed enrollments never downgrade.
+ * - Zero-lesson courses complete only when a published final assessment exists and is passed
+ *   (or the enrollment was already completed).
+ * - Qualifying courses always require a passed published final assessment.
+ */
+export function computeCourseCompletionState(input: CourseCompletionInput): CourseCompletionOutcome {
+  const allLessonsDone =
+    input.totalLessons > 0
+      ? input.doneLessons >= input.totalLessons
+      : input.hasPublishedFinalAssessment;
+  const needsFinalAssessment = input.hasPublishedFinalAssessment || input.qualifiesForPromotion;
+  const passedFinal = input.passedFinalAttemptPercentage !== null;
+  const courseCompleted =
+    input.alreadyCompleted || (allLessonsDone && (!needsFinalAssessment || passedFinal));
+  const percent =
+    input.totalLessons > 0
+      ? Math.min(100, Math.round((input.doneLessons / input.totalLessons) * 100))
+      : 0;
+  const progressPercent = courseCompleted
+    ? 100
+    : input.totalLessons > 0 && input.doneLessons >= input.totalLessons
+      ? 95
+      : Math.min(99, percent);
+
+  return { courseCompleted, progressPercent };
+}
+
+type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export type EvaluatedCourseCompletion = {
+  courseCompleted: boolean;
+  progressPercent: number;
+  certificateCode: string | null;
+  professionalGrade: number | null;
+  courseId: string;
+};
+
+/**
+ * Authoritative transactional course-completion evaluator shared by progress tracking
+ * and assessment submission. Selects the canonical published final assessment
+ * deterministically by (createdAt ASC, id ASC) and never downgrades completed enrollments.
+ */
+export async function evaluateCourseCompletion(
+  tx: DbTx,
+  enrollmentId: string,
+  nowDate: Date = new Date(),
+): Promise<EvaluatedCourseCompletion> {
+  const [enrollment] = await tx
+    .select({
+      id: enrollments.id,
+      userId: enrollments.userId,
+      courseId: enrollments.courseId,
+      status: enrollments.status,
+      completedAt: enrollments.completedAt,
+    })
+    .from(enrollments)
+    .where(eq(enrollments.id, enrollmentId))
+    .limit(1)
+    .for("update");
+
+  if (!enrollment) {
+    throw new LessonAccessDeniedError("ENROLLMENT_NOT_FOUND");
+  }
+
+  const [{ total }] = await tx
+    .select({ total: sql<number>`count(*)::int` })
+    .from(lessons)
+    .where(eq(lessons.courseId, enrollment.courseId));
+
+  const [{ done }] = await tx
+    .select({ done: sql<number>`count(*)::int` })
+    .from(lessonProgress)
+    .innerJoin(lessons, eq(lessonProgress.lessonId, lessons.id))
+    .where(
+      and(
+        eq(lessonProgress.enrollmentId, enrollment.id),
+        eq(lessons.courseId, enrollment.courseId),
+        eq(lessonProgress.completed, true),
+      ),
+    );
+
+  const [course] = await tx
+    .select({
+      qualifies: courses.qualifiesForProfessionalPromotion,
+      target: courses.qualifyingTargetType,
+    })
+    .from(courses)
+    .where(eq(courses.id, enrollment.courseId))
+    .limit(1);
+
+  const [finalAssessment] = await tx
+    .select({ id: learningAssessment.id })
+    .from(learningAssessment)
+    .where(
+      and(
+        eq(learningAssessment.courseId, enrollment.courseId),
+        eq(learningAssessment.published, true),
+        isNull(learningAssessment.moduleId),
+      ),
+    )
+    .orderBy(asc(learningAssessment.createdAt), asc(learningAssessment.id))
+    .limit(1);
+
+  const [passedAttempt] = finalAssessment
+    ? await tx
+        .select({ percentage: learningAttempt.percentage })
+        .from(learningAttempt)
+        .where(
+          and(
+            eq(learningAttempt.assessmentId, finalAssessment.id),
+            eq(learningAttempt.enrollmentId, enrollment.id),
+            eq(learningAttempt.passed, true),
+          ),
+        )
+        .orderBy(desc(learningAttempt.percentage), desc(learningAttempt.submittedAt))
+        .limit(1)
+    : [];
+
+  const outcome = computeCourseCompletionState({
+    alreadyCompleted: enrollment.status === "completed",
+    totalLessons: total,
+    doneLessons: done,
+    qualifiesForPromotion: Boolean(course?.qualifies),
+    hasPublishedFinalAssessment: Boolean(finalAssessment),
+    passedFinalAttemptPercentage: passedAttempt?.percentage ?? null,
+  });
+
+  await tx
+    .update(enrollments)
+    .set({
+      progressPercent: outcome.progressPercent,
+      status: outcome.courseCompleted ? "completed" : "active",
+      completedAt: outcome.courseCompleted ? (enrollment.completedAt ?? nowDate) : null,
+    })
+    .where(eq(enrollments.id, enrollment.id));
+
+  let certificateCode: string | null = null;
+  if (outcome.courseCompleted) {
+    const code = `ANEI-${nowDate.getFullYear()}-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
+    const [inserted] = await tx
+      .insert(certificates)
+      .values({ userId: enrollment.userId, courseId: enrollment.courseId, code })
+      .onConflictDoNothing({ target: [certificates.userId, certificates.courseId] })
+      .returning({ code: certificates.code });
+    if (inserted) {
+      certificateCode = inserted.code;
+      await grantPoints(tx, {
+        userId: enrollment.userId,
+        reason: "COURSE_COMPLETE",
+        delta: POINT_VALUES.COURSE_COMPLETE,
+        referenceType: "course",
+        referenceId: enrollment.courseId,
+      });
+    } else {
+      const [existing] = await tx
+        .select({ code: certificates.code })
+        .from(certificates)
+        .where(
+          and(
+            eq(certificates.userId, enrollment.userId),
+            eq(certificates.courseId, enrollment.courseId),
+          ),
+        )
+        .limit(1);
+      certificateCode = existing?.code ?? null;
+    }
+  }
+
+  return {
+    courseCompleted: outcome.courseCompleted,
+    progressPercent: outcome.progressPercent,
+    certificateCode,
+    professionalGrade:
+      outcome.courseCompleted && course?.qualifies && course.target === "AVS"
+        ? (passedAttempt?.percentage ?? null)
+        : null,
+    courseId: enrollment.courseId,
+  };
 }
