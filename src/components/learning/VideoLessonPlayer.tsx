@@ -22,6 +22,8 @@ import {
 } from "lucide-react";
 import { useLessonStageOptional } from "./LessonStageContext";
 import {
+  clearNextLessonVideoAutoplay,
+  hasPendingNextLessonAutoplay,
   isEditableKeyboardTarget,
   isInteractiveControlTarget,
   useDoubleTapSeek,
@@ -120,6 +122,8 @@ export function VideoLessonPlayer({
   const [resumedAtSeconds, setResumedAtSeconds] = useState<number | null>(null);
   const [hudVisible, setHudVisible] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
+  const [tapForSoundHint, setTapForSoundHint] = useState(false);
+  const autoplayAttemptedRef = useRef(false);
   const [playbackError, setPlaybackError] = useState(false);
   const [progressError, setProgressError] = useState(false);
   const [progressErrorInfo, setProgressErrorInfo] = useState<TelemetryErrorInfo | null>(null);
@@ -228,6 +232,9 @@ export function VideoLessonPlayer({
     if (!video.current) return;
     video.current.muted = !video.current.muted;
     setIsMuted(video.current.muted);
+    if (!video.current.muted) {
+      setTapForSoundHint(false);
+    }
   }, []);
 
   const skipTime = useCallback(
@@ -289,6 +296,7 @@ export function VideoLessonPlayer({
   useEffect(() => {
     const media = video.current;
     if (!media) return;
+    let clearTimer: ReturnType<typeof setTimeout> | null = null;
     const applyInitialRestore = () => {
       const mediaDuration = Number.isFinite(media.duration) ? media.duration : 0;
       if (mediaDuration <= 0 || media.readyState < 1) return;
@@ -303,10 +311,25 @@ export function VideoLessonPlayer({
           setResumedAtSeconds(Math.floor(initialSeconds));
         }
       }
+      if (!autoplayAttemptedRef.current && hasPendingNextLessonAutoplay()) {
+        autoplayAttemptedRef.current = true;
+        clearTimer = setTimeout(() => clearNextLessonVideoAutoplay(), 800);
+        void media.play().catch(() => {
+          media.muted = true;
+          setIsMuted(true);
+          setTapForSoundHint(true);
+          void media.play().catch(() => {
+            setTapForSoundHint(false);
+          });
+        });
+      }
     };
     applyInitialRestore();
     media.addEventListener("loadedmetadata", applyInitialRestore);
-    return () => media.removeEventListener("loadedmetadata", applyInitialRestore);
+    return () => {
+      media.removeEventListener("loadedmetadata", applyInitialRestore);
+      if (clearTimer) clearTimeout(clearTimer);
+    };
   }, [initialSeconds]);
 
   useEffect(() => {
@@ -635,6 +658,25 @@ export function VideoLessonPlayer({
             }`}
           >
             <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+              {tapForSoundHint && isMuted && (
+                <button
+                  type="button"
+                  data-testid="video-tap-for-sound"
+                  className="lesson-tap-for-sound-btn"
+                  onClick={() => {
+                    if (video.current) {
+                      video.current.muted = false;
+                      setIsMuted(false);
+                    }
+                    setTapForSoundHint(false);
+                  }}
+                >
+                  <Volume2 size={14} aria-hidden="true" />
+                  <span>
+                    {ar ? "انقر لتشغيل الصوت" : en ? "Tap for sound" : "Appuyez pour activer le son"}
+                  </span>
+                </button>
+              )}
               {resumedAtSeconds !== null ? (
                 <div className="lesson-resume-pill" data-testid="video-resume-pill">
                   <span>

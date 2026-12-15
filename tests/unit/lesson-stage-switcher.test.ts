@@ -13,7 +13,20 @@ test("course room stage switcher wires video, recall, and quiz panels side-by-si
   ]);
 
   assert.equal(existsSync("src/components/learning/LessonPlaybackToolbar.tsx"), false);
+  assert.equal(existsSync("src/app/[locale]/(learner)/apprendre/[slug]/layout.tsx"), true);
+  assert.equal(existsSync("src/components/learning/CourseFullscreenHost.tsx"), true);
   assert.equal(cssSrc.includes(".lesson-playback-toolbar"), false);
+
+  const [layoutSrc, hostSrc, videoPlayerSrc] = await Promise.all([
+    readFile("src/app/[locale]/(learner)/apprendre/[slug]/layout.tsx", "utf8"),
+    readFile("src/components/learning/CourseFullscreenHost.tsx", "utf8"),
+    readFile("src/components/learning/VideoLessonPlayer.tsx", "utf8"),
+  ]);
+
+  assert.equal(layoutSrc.includes("<CourseFullscreenHost"), true);
+  assert.equal(hostSrc.includes("COURSE_FULLSCREEN_STORAGE_KEY"), true);
+  assert.equal(videoPlayerSrc.includes("hasPendingNextLessonAutoplay"), true);
+  assert.equal(videoPlayerSrc.includes("video-tap-for-sound"), true);
 
   assert.equal(workspaceSrc.includes('role="tablist"'), true);
   assert.equal(workspaceSrc.includes('role="tab"'), true);
@@ -31,6 +44,7 @@ test("course room stage switcher wires video, recall, and quiz panels side-by-si
   assert.equal(fullscreenSrc.includes("isImmersive"), true);
   assert.equal(fullscreenSrc.includes("pushState"), true);
   assert.equal(fullscreenSrc.includes('event.key === "Escape"'), true);
+  assert.equal(fullscreenSrc.includes("clearCourseFullscreenPersisted"), true);
 
   assert.equal(recallSrc.includes("requestFullscreen"), false);
   assert.equal(recallSrc.includes("{activeIndex + 1} / {cards.length}"), true);
@@ -41,5 +55,6 @@ test("course room stage switcher wires video, recall, and quiz panels side-by-si
 
   assert.equal(cssSrc.includes(".lesson-stage-track"), true);
   assert.equal(cssSrc.includes(".lesson-stage-shell.is-fullscreen"), true);
+  assert.equal(cssSrc.includes(".course-fullscreen-host:fullscreen"), true);
   assert.equal(cssSrc.includes("prefers-reduced-motion: reduce"), true);
 });

@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import {
+  clearCourseFullscreenPersisted,
+  emitCourseFullscreenChange,
+  hasPersistedCourseFullscreen,
+  markCourseFullscreenPersisted,
+  subscribeCourseFullscreen,
+  useCourseFullscreenHostOptional,
+} from "./CourseFullscreenHost";
 
 type FullscreenElementWithWebkit = HTMLElement & {
   webkitRequestFullscreen?: () => Promise<void> | void;
@@ -12,11 +20,40 @@ type DocumentWithWebkitFullscreen = Document & {
   webkitFullscreenEnabled?: boolean;
 };
 
+type FullscreenMode = "none" | "native" | "immersive";
+
+// Shared across LessonStageWorkspace remounts within the same course session
+// so scroll-lock restore and Escape/back handling remain exact across Lesson 1 -> Lesson 2.
+let savedOverflow: { html: string; body: string } | null = null;
+let pushedHistoryHref: string | null = null;
+let nativeFullscreenActiveFlag = false;
+
+function lockBodyScroll(): void {
+  if (typeof document === "undefined") return;
+  if (!savedOverflow) {
+    savedOverflow = {
+      html: document.documentElement.style.overflow,
+      body: document.body.style.overflow,
+    };
+  }
+  document.documentElement.style.overflow = "hidden";
+  document.body.style.overflow = "hidden";
+}
+
+function restoreBodyScroll(): void {
+  if (typeof document === "undefined") return;
+  if (savedOverflow) {
+    document.documentElement.style.overflow = savedOverflow.html;
+    document.body.style.overflow = savedOverflow.body;
+    savedOverflow = null;
+  }
+}
+
 /**
- * Manages unified full-screen state on the lesson stage container.
- * Uses native Fullscreen API when supported, and falls back to a CSS
- * immersive mode (with scroll lock and history back-button handling) when
- * element fullscreen is unavailable (e.g. iOS Safari).
+ * Manages unified full-screen state on the lesson stage container (and its persistent
+ * course wrapper when inside `[slug]/layout.tsx`).
+ * Uses native Fullscreen API when supported, falls back to a CSS immersive mode on iOS/mobile,
+ * and preserves the full-screen state seamlessly across lesson-to-lesson navigation.
  */
 export function useStageFullscreen(
   stageRef: RefObject<HTMLElement | null>,
@@ -24,24 +61,45 @@ export function useStageFullscreen(
     onExitReturnFocusTo?: RefObject<HTMLElement | null>;
   },
 ) {
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isImmersive, setIsImmersive] = useState(false);
-  const isImmersiveRef = useRef(false);
-  const pushedHistoryRef = useRef(false);
-  const savedOverflowRef = useRef<{ html: string; body: string } | null>(null);
-
+  const hostCtx = useCourseFullscreenHostOptional();
+  const courseSlug = hostCtx?.courseSlug;
   const returnFocusRef = options?.onExitReturnFocusTo;
 
-  const restoreScrollLock = useCallback(() => {
-    if (savedOverflowRef.current) {
-      document.documentElement.style.overflow = savedOverflowRef.current.html;
-      document.body.style.overflow = savedOverflowRef.current.body;
-      savedOverflowRef.current = null;
+  const getModeSnapshot = useCallback((): FullscreenMode => {
+    if (typeof document === "undefined") return "none";
+    const doc = document as DocumentWithWebkitFullscreen;
+    const nativeEl = doc.fullscreenElement || doc.webkitFullscreenElement;
+    const hostEl = hostCtx ? hostCtx.hostRef.current : null;
+    const stageEl = stageRef.current;
+    if (nativeEl && (nativeEl === hostEl || nativeEl === stageEl)) {
+      return "native";
     }
-  }, []);
+    if (hasPersistedCourseFullscreen(courseSlug)) {
+      return "immersive";
+    }
+    return "none";
+  }, [courseSlug, hostCtx, stageRef]);
+
+  const mode = useSyncExternalStore<FullscreenMode>(
+    subscribeCourseFullscreen,
+    getModeSnapshot,
+    () => "none",
+  );
+
+  const isFullscreen = mode !== "none";
+  const isImmersive = mode === "immersive";
+  const isImmersiveRef = useRef(isImmersive);
+  useEffect(() => {
+    isImmersiveRef.current = isImmersive;
+  }, [isImmersive]);
 
   const exitFullscreen = useCallback(
     async (opts?: { fromPopState?: boolean; restoreFocus?: boolean }) => {
+      const wasImmersive = isImmersiveRef.current;
+      nativeFullscreenActiveFlag = false;
+      clearCourseFullscreenPersisted();
+      restoreBodyScroll();
+
       const doc = document as DocumentWithWebkitFullscreen;
       const nativeEl = doc.fullscreenElement || doc.webkitFullscreenElement;
       if (nativeEl) {
@@ -56,22 +114,27 @@ export function useStageFullscreen(
         }
       }
 
-      const wasImmersive = isImmersiveRef.current;
-      isImmersiveRef.current = false;
-      setIsImmersive(false);
-      setIsFullscreen(false);
-      restoreScrollLock();
-
-      if (wasImmersive && pushedHistoryRef.current) {
-        pushedHistoryRef.current = false;
-        if (!opts?.fromPopState) {
+      if (wasImmersive && pushedHistoryHref) {
+        const canPopCurrentEntry =
+          !opts?.fromPopState &&
+          typeof window !== "undefined" &&
+          pushedHistoryHref === window.location.href &&
+          Boolean(
+            (window.history.state as { aneiStageFullscreen?: boolean } | null)?.aneiStageFullscreen,
+          );
+        pushedHistoryHref = null;
+        if (canPopCurrentEntry) {
           try {
             window.history.back();
           } catch {
             // Ignore history failures
           }
         }
+      } else {
+        pushedHistoryHref = null;
       }
+
+      emitCourseFullscreenChange();
 
       if (opts?.restoreFocus !== false && returnFocusRef?.current) {
         const focusEl = returnFocusRef.current;
@@ -80,60 +143,55 @@ export function useStageFullscreen(
         });
       }
     },
-    [restoreScrollLock, returnFocusRef],
+    [returnFocusRef],
   );
 
   const enterImmersive = useCallback(() => {
-    if (!savedOverflowRef.current) {
-      savedOverflowRef.current = {
-        html: document.documentElement.style.overflow,
-        body: document.body.style.overflow,
-      };
-    }
-    document.documentElement.style.overflow = "hidden";
-    document.body.style.overflow = "hidden";
+    nativeFullscreenActiveFlag = false;
+    lockBodyScroll();
 
-    if (!pushedHistoryRef.current) {
-      try {
-        const currentState =
-          window.history.state && typeof window.history.state === "object"
-            ? window.history.state
-            : {};
-        window.history.pushState(
-          { ...currentState, aneiStageFullscreen: true },
-          "",
-          window.location.href,
-        );
-        pushedHistoryRef.current = true;
-      } catch {
-        pushedHistoryRef.current = false;
+    if (typeof window !== "undefined") {
+      const currentState =
+        window.history.state && typeof window.history.state === "object"
+          ? (window.history.state as Record<string, unknown>)
+          : {};
+      if (!currentState.aneiStageFullscreen || pushedHistoryHref !== window.location.href) {
+        try {
+          window.history.pushState(
+            { ...currentState, aneiStageFullscreen: true },
+            "",
+            window.location.href,
+          );
+          pushedHistoryHref = window.location.href;
+        } catch {
+          pushedHistoryHref = null;
+        }
       }
     }
 
-    isImmersiveRef.current = true;
-    setIsImmersive(true);
-    setIsFullscreen(true);
-  }, []);
+    markCourseFullscreenPersisted(courseSlug);
+  }, [courseSlug]);
 
   const enterFullscreen = useCallback(async () => {
-    const el = stageRef.current as FullscreenElementWithWebkit | null;
-    if (!el) return;
+    const hostEl = hostCtx ? hostCtx.hostRef.current : null;
+    const targetEl = (hostEl ?? stageRef.current) as FullscreenElementWithWebkit | null;
+    if (!targetEl) return;
 
     const doc = document as DocumentWithWebkitFullscreen;
     const canStandard = Boolean(
-      doc.fullscreenEnabled && typeof el.requestFullscreen === "function",
+      doc.fullscreenEnabled && typeof targetEl.requestFullscreen === "function",
     );
     const canWebkit = Boolean(
-      doc.webkitFullscreenEnabled && typeof el.webkitRequestFullscreen === "function",
+      doc.webkitFullscreenEnabled && typeof targetEl.webkitRequestFullscreen === "function",
     );
 
     if (canStandard) {
       try {
-        await el.requestFullscreen!();
-        if (doc.fullscreenElement === el) {
-          isImmersiveRef.current = false;
-          setIsImmersive(false);
-          setIsFullscreen(true);
+        await targetEl.requestFullscreen!();
+        if (doc.fullscreenElement === targetEl) {
+          nativeFullscreenActiveFlag = true;
+          restoreBodyScroll();
+          markCourseFullscreenPersisted(courseSlug);
           return;
         }
       } catch {
@@ -143,15 +201,14 @@ export function useStageFullscreen(
 
     if (canWebkit) {
       try {
-        await el.webkitRequestFullscreen!();
-        // WebKit/Blink may populate webkitFullscreenElement on the next frame
+        await targetEl.webkitRequestFullscreen!();
         await new Promise<void>((resolve) => {
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
         });
-        if (doc.webkitFullscreenElement === el || doc.fullscreenElement === el) {
-          isImmersiveRef.current = false;
-          setIsImmersive(false);
-          setIsFullscreen(true);
+        if (doc.webkitFullscreenElement === targetEl || doc.fullscreenElement === targetEl) {
+          nativeFullscreenActiveFlag = true;
+          restoreBodyScroll();
+          markCourseFullscreenPersisted(courseSlug);
           return;
         }
       } catch {
@@ -160,7 +217,7 @@ export function useStageFullscreen(
     }
 
     enterImmersive();
-  }, [enterImmersive, stageRef]);
+  }, [courseSlug, enterImmersive, hostCtx, stageRef]);
 
   const toggleFullscreen = useCallback(async () => {
     if (isFullscreen) {
@@ -170,23 +227,39 @@ export function useStageFullscreen(
     }
   }, [enterFullscreen, exitFullscreen, isFullscreen]);
 
-  // Keep state synced with native fullscreenchange (e.g. user presses Esc in browser)
+  // Ensure document attributes and scroll lock match restored fullscreen mode on mount / lesson change
+  useEffect(() => {
+    if (mode === "immersive") {
+      document.documentElement.dataset.lessonFullscreen = "true";
+      lockBodyScroll();
+    } else if (mode === "native") {
+      document.documentElement.dataset.lessonFullscreen = "true";
+      restoreBodyScroll();
+    } else {
+      delete document.documentElement.dataset.lessonFullscreen;
+      restoreBodyScroll();
+    }
+  }, [mode]);
+
+  // Keep state synced with browser native fullscreen exit (e.g. pressing native browser Esc)
   useEffect(() => {
     const onFullscreenChange = () => {
       const doc = document as DocumentWithWebkitFullscreen;
-      const el = stageRef.current;
-      const nativeActive =
-        Boolean(el) &&
-        (doc.fullscreenElement === el || doc.webkitFullscreenElement === el);
-      if (nativeActive) {
-        if (isImmersiveRef.current) {
-          isImmersiveRef.current = false;
-          setIsImmersive(false);
-          restoreScrollLock();
-        }
-        setIsFullscreen(true);
-      } else if (!isImmersiveRef.current) {
-        setIsFullscreen(false);
+      const nativeEl = doc.fullscreenElement || doc.webkitFullscreenElement;
+      const hostEl = hostCtx ? hostCtx.hostRef.current : null;
+      const stageEl = stageRef.current;
+      const isOurs = Boolean(nativeEl && (nativeEl === hostEl || nativeEl === stageEl));
+
+      if (isOurs) {
+        nativeFullscreenActiveFlag = true;
+        restoreBodyScroll();
+        markCourseFullscreenPersisted(courseSlug);
+      } else if (nativeFullscreenActiveFlag) {
+        nativeFullscreenActiveFlag = false;
+        clearCourseFullscreenPersisted();
+        restoreBodyScroll();
+        pushedHistoryHref = null;
+        emitCourseFullscreenChange();
       }
     };
     document.addEventListener("fullscreenchange", onFullscreenChange);
@@ -195,12 +268,12 @@ export function useStageFullscreen(
       document.removeEventListener("fullscreenchange", onFullscreenChange);
       document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
     };
-  }, [restoreScrollLock, stageRef]);
+  }, [courseSlug, hostCtx, stageRef]);
 
   // Handle browser / Android back button while in immersive mode
   useEffect(() => {
     const onPopState = () => {
-      if (isImmersiveRef.current && pushedHistoryRef.current) {
+      if (isImmersiveRef.current) {
         void exitFullscreen({ fromPopState: true });
       }
     };
@@ -220,13 +293,6 @@ export function useStageFullscreen(
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [exitFullscreen, isFullscreen]);
-
-  // Clean up scroll lock on unmount
-  useEffect(() => {
-    return () => {
-      restoreScrollLock();
-    };
-  }, [restoreScrollLock]);
 
   return {
     isFullscreen,

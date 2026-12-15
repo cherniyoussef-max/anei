@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import { useLessonStageOptional } from "./LessonStageContext";
 import {
+  clearNextLessonVideoAutoplay,
+  hasPendingNextLessonAutoplay,
   isEditableKeyboardTarget,
   isInteractiveControlTarget,
   useDoubleTapSeek,
@@ -93,6 +95,8 @@ export function StreamLessonPlayer({
   const [quality, setQuality] = useState(-1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [tapForSoundHint, setTapForSoundHint] = useState(false);
+  const autoplayAttemptedRef = useRef(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [resumedAtSeconds, setResumedAtSeconds] = useState<number | null>(null);
@@ -218,6 +222,7 @@ export function StreamLessonPlayer({
   useEffect(() => {
     const media = videoRef.current;
     if (!media) return;
+    let clearTimer: ReturnType<typeof setTimeout> | null = null;
     const applyRestore = () => {
       if (media.readyState < 1) return;
       const mediaDuration = Number.isFinite(media.duration) ? media.duration : 0;
@@ -233,10 +238,25 @@ export function StreamLessonPlayer({
           setResumedAtSeconds(Math.floor(target));
         }
       }
+      if (!autoplayAttemptedRef.current && hasPendingNextLessonAutoplay()) {
+        autoplayAttemptedRef.current = true;
+        clearTimer = setTimeout(() => clearNextLessonVideoAutoplay(), 800);
+        void media.play().catch(() => {
+          media.muted = true;
+          setIsMuted(true);
+          setTapForSoundHint(true);
+          void media.play().catch(() => {
+            setTapForSoundHint(false);
+          });
+        });
+      }
     };
     applyRestore();
     media.addEventListener("loadedmetadata", applyRestore);
-    return () => media.removeEventListener("loadedmetadata", applyRestore);
+    return () => {
+      media.removeEventListener("loadedmetadata", applyRestore);
+      if (clearTimer) clearTimeout(clearTimer);
+    };
   }, [playback, fallback]);
 
   useEffect(() => {
@@ -273,6 +293,9 @@ export function StreamLessonPlayer({
     if (!media) return;
     media.muted = !media.muted;
     setIsMuted(media.muted);
+    if (!media.muted) {
+      setTapForSoundHint(false);
+    }
   }, []);
 
   const seekBy = useCallback(
@@ -561,6 +584,25 @@ export function StreamLessonPlayer({
             {!videoEndedOpen && (
               <div dir={ar ? "rtl" : "ltr"} className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none">
                 <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+                  {tapForSoundHint && isMuted && (
+                    <button
+                      type="button"
+                      data-testid="video-tap-for-sound"
+                      className="lesson-tap-for-sound-btn"
+                      onClick={() => {
+                        if (videoRef.current) {
+                          videoRef.current.muted = false;
+                          setIsMuted(false);
+                        }
+                        setTapForSoundHint(false);
+                      }}
+                    >
+                      <Volume2 size={14} aria-hidden="true" />
+                      <span>
+                        {ar ? "انقر لتشغيل الصوت" : en ? "Tap for sound" : "Appuyez pour activer le son"}
+                      </span>
+                    </button>
+                  )}
                   {resumedAtSeconds !== null && (
                     <div className="lesson-resume-pill" data-testid="video-resume-pill">
                       <span>
