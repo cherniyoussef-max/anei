@@ -24,6 +24,7 @@ import {
   Subtitles,
 } from "lucide-react";
 import { LessonPlaybackToolbar } from "./LessonPlaybackToolbar";
+import { useLessonStageOptional } from "./LessonStageContext";
 import { useLessonVideoControls } from "./useLessonVideoControls";
 import {
   LessonPlaybackTelemetry,
@@ -65,6 +66,8 @@ type Props = {
   hideMetaBar?: boolean;
   transcript?: { language: string; cues: TranscriptCue[] } | null;
   practiceHref?: string;
+  onVideoEnded?: () => void;
+  onSkipVideo?: () => void;
 };
 
 export function VideoLessonPlayer({
@@ -83,9 +86,12 @@ export function VideoLessonPlayer({
   hideMetaBar = false,
   transcript,
   practiceHref,
+  onVideoEnded,
+  onSkipVideo,
 }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const controls = useLessonVideoControls(video, transcript);
+  const stageCtx = useLessonStageOptional();
   const telemetry = useRef(new LessonPlaybackTelemetry(lessonId));
   const container = useRef<HTMLDivElement>(null);
   const hudTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -358,6 +364,11 @@ export function VideoLessonPlayer({
 
   function skipVideo() {
     video.current?.pause();
+    onSkipVideo?.();
+    if (stageCtx && (stageCtx.hasRecall || stageCtx.hasPractice)) {
+      stageCtx.skipVideoToNextStage();
+      return;
+    }
     if (practiceHref) {
       const practice = document.getElementById(practiceHref.slice(1));
       practice?.focus();
@@ -370,9 +381,7 @@ export function VideoLessonPlayer({
   // When video reaches end naturally: save telemetry, preserve post-video quiz, celebrate ONLY on server confirmation
   async function onEnded() {
     setIsPlaying(false);
-    const saved = !completed
-      ? await applyProgressRequest(telemetry.current.onEnded(video.current?.currentTime ?? duration ?? 0))
-      : null;
+    onVideoEnded?.();
     if (checkpointState.length > 0) {
       setPostVideo({
         started: true,
@@ -382,7 +391,13 @@ export function VideoLessonPlayer({
         total: checkpointState.filter((cp) => cp.kind === "QUIZ").length,
         done: false,
       });
-    } else if (saved?.lessonCompleted) {
+    } else {
+      stageCtx?.notifyVideoEnded();
+    }
+    const saved = !completed
+      ? await applyProgressRequest(telemetry.current.onEnded(video.current?.currentTime ?? duration ?? 0))
+      : null;
+    if (checkpointState.length === 0 && saved?.lessonCompleted) {
       confetti({ particleCount: 140, spread: 75, origin: { y: 0.6 } });
     }
   }
@@ -444,7 +459,7 @@ export function VideoLessonPlayer({
 
   const hudHidden = isFullscreen && !hudVisible && isPlaying;
   const effectiveNextHref = nextLessonHref || assessmentHref;
-  const canSkip = Boolean(practiceHref || nextLessonHref || assessmentHref);
+  const canSkip = Boolean(stageCtx?.hasRecall || stageCtx?.hasPractice || practiceHref || nextLessonHref || assessmentHref);
 
   return (
     <div className="lesson-player">
@@ -880,6 +895,29 @@ export function VideoLessonPlayer({
             hasNextLesson={Boolean(nextLessonHref)}
             practiceHref={practiceHref}
             saveError={checkpointError}
+            nextStageLabel={
+              stageCtx?.hasRecall
+                ? ar
+                  ? "الانتقال إلى البطاقات"
+                  : en
+                    ? "Continue to flashcards"
+                    : "Continuer vers les cartes"
+                : stageCtx?.hasPractice
+                  ? ar
+                    ? "الانتقال إلى الاختبار"
+                    : en
+                      ? "Continue to quiz"
+                      : "Passer au quiz"
+                  : undefined
+            }
+            onNextStage={
+              stageCtx && (stageCtx.hasRecall || stageCtx.hasPractice)
+                ? () => {
+                    setPostVideo((prev) => ({ ...prev, started: false }));
+                    stageCtx.skipVideoToNextStage();
+                  }
+                : undefined
+            }
           />
         ) : null}
 
@@ -1137,6 +1175,8 @@ function PostVideoQuizPanel({
   hasNextLesson,
   practiceHref,
   saveError,
+  nextStageLabel,
+  onNextStage,
 }: {
   locale: Locale;
   lessonCompleted: boolean;
@@ -1156,6 +1196,8 @@ function PostVideoQuizPanel({
   hasNextLesson?: boolean;
   practiceHref?: string;
   saveError: boolean;
+  nextStageLabel?: string;
+  onNextStage?: () => void;
 }) {
   const ar = locale === "ar";
   const en = locale === "en";
@@ -1202,7 +1244,16 @@ function PostVideoQuizPanel({
           </p>
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            {nextHref ? (
+            {onNextStage && nextStageLabel ? (
+              <button
+                type="button"
+                onClick={onNextStage}
+                className="inline-flex items-center gap-2 rounded-xl border border-[#C9913F] bg-[#C9913F] px-5 py-2.5 text-sm font-semibold text-[#082D55] shadow-lg transition hover:bg-[#e2bd7d]"
+              >
+                <span>{nextStageLabel}</span>
+                <ArrowRight size={16} className="rtl:rotate-180" />
+              </button>
+            ) : nextHref ? (
               <a
                 href={nextHref}
                 className="inline-flex items-center gap-2 rounded-xl border border-[#C9913F] bg-[#C9913F] px-5 py-2.5 text-sm font-semibold text-[#082D55] shadow-lg transition hover:bg-[#e2bd7d]"

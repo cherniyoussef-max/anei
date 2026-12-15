@@ -12,13 +12,11 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
-  Clock,
   PlayCircle,
   Check,
   BookOpen,
   Download,
   Award,
-  Focus,
 } from "lucide-react";
 import { courses as courseTranslations } from "@/lib/data";
 import { isLocale } from "@/lib/i18n";
@@ -32,6 +30,7 @@ import { LessonTranscriptViewer } from "@/components/learning/LessonTranscriptVi
 import { LessonTakeawaysSection } from "@/components/learning/LessonTakeawaysSection";
 import { LessonNotesDrawer } from "@/components/learning/LessonNotesDrawer";
 import { LessonPracticeAction } from "@/components/learning/LessonPracticeAction";
+import { LessonStageWorkspace } from "@/components/learning/LessonStageWorkspace";
 import { LessonValidationQuiz } from "@/components/learning/LessonValidationQuiz";
 import type { Locale } from "@/types";
 import "./course-room.css";
@@ -179,8 +178,9 @@ export default async function CourseRoomPage({
   const activeLesson = orderedLessons.find(lesson => lesson.id === requestedLessonId) ?? firstIncomplete;
   const courseUrl = `/${locale}/apprendre/${slug}`;
   const lessonUrl = (lessonId: string, focus: boolean) => `${courseUrl}?lesson=${lessonId}${focus ? "&mode=focus" : ""}`;
-  // Keep the open lesson in the URL when progress refreshes the server view.
-  if (activeLesson && requestedLessonId !== activeLesson.id) {
+  // Redirect only when an explicit ?lesson= query param is invalid/missing from this course;
+  // when omitted, LessonStageWorkspace preserves window.location.hash while syncing ?lesson= client-side.
+  if (activeLesson && requestedLessonId && requestedLessonId !== activeLesson.id) {
     redirect(lessonUrl(activeLesson.id, focused));
   }
   const activeLessonIndex = activeLesson ? orderedLessons.findIndex((lesson) => lesson.id === activeLesson.id) : -1;
@@ -190,6 +190,10 @@ export default async function CourseRoomPage({
   const activeGroup = activeLesson
     ? groups.find((group) => group.lessons.some((lesson) => lesson.id === activeLesson.id))
     : null;
+  const activeGroupIndex = activeGroup ? groups.indexOf(activeGroup) : -1;
+  const shortModuleTag = activeGroup?.module
+    ? `${ar ? "الوحدة" : "Module"} ${activeGroupIndex + 1} · ${c.lesson} ${activeLessonIndex + 1}/${data.lessons.length}`
+    : `${c.lesson} ${activeLessonIndex + 1}/${data.lessons.length}`;
   const activeProgress = activeLesson ? progress.get(activeLesson.id) : null;
   const lessonHref = (lessonId: string) => `${lessonUrl(lessonId, focused)}#lessons`;
   const finalAssessments = data.assessments.filter(({ assessment }) => assessment.moduleId === null);
@@ -235,11 +239,6 @@ export default async function CourseRoomPage({
           </span>
         </div>
         <div className="course-top-strip-right">
-          {activeLesson && <Link className="course-focus-toggle" scroll={false} href={lessonUrl(activeLesson.id, !focused)}>
-            <Focus size={16} aria-hidden="true" />
-            {focused ? (ar ? "إظهار البرنامج" : en ? "Show course outline" : "Afficher le programme")
-              : (ar ? "وضع التركيز" : en ? "Focus mode" : "Mode concentration")}
-          </Link>}
           <div className="course-top-progress-info">
             <span className="course-top-progress-text">
               {c.lesson} {activeLessonIndex + 1}/{data.lessons.length} • {progressPercent}% {c.completed}
@@ -336,115 +335,112 @@ export default async function CourseRoomPage({
 
           {activeLesson ? (
             <article className="course-player-card">
-              <header className="course-lesson-header course-lesson-intro">
-                <div className="course-lesson-header-top">
-                  <span className="course-lesson-module-tag">{activeGroup?.module
-                    ? (ar ? activeGroup.module.titleAr : activeGroup.module.titleFr)
-                    : c.programme} · {c.lesson} {activeLessonIndex + 1}/{data.lessons.length}</span>
-                  {activeLesson.durationSeconds > 0 && <span className="course-lesson-duration-badge">
-                    <Clock size={13} aria-hidden="true" /><span>{Math.ceil(activeLesson.durationSeconds / 60)} {ar ? "د" : "min"}</span>
-                  </span>}
-                </div>
-                <h1 className="course-lesson-heading">{ar ? activeLesson.titleAr : activeLesson.titleFr}</h1>
-                {(hasVideo || hasPractice || hasRecall) && <nav className="course-lesson-flow" aria-label={ar ? "خطوات الدرس" : en ? "Lesson steps" : "Étapes de la leçon"}>
-                  {hasVideo && <a href="#lesson-video">{ar ? "شاهد الفيديو" : en ? "Watch the video" : "Regarder la vidéo"}</a>}
-                  {learningData?.transcript && <a href="#transcript">{ar ? "النص" : en ? "Transcript" : "Transcription"}</a>}
-                  {hasRecall && <a href="#lesson-recall">{ar ? "استرجع" : en ? "Recall" : "Se rappeler"}</a>}
-                  {hasPractice && <a href="#validation-quiz">{ar ? "تدرّب" : en ? "Practice" : "S’exercer"}</a>}
-                </nav>}
-              </header>
-              <div id="lesson-video" className="course-player-container">
-                {activeLesson.mediaProvider === "youtube" && activeLesson.mediaRef ? (
-                  <YoutubeLessonPlayer
-                    videoId={activeLesson.mediaRef}
-                    title={ar ? activeLesson.titleAr : activeLesson.titleFr}
-                    locale={locale}
-                  />
-                ) : activeLesson.mediaProvider === "cloudflare_stream" && activeLesson.mediaRef ? (
-                  <StreamLessonPlayer
-                    key={activeLesson.id}
-                    lessonId={activeLesson.id}
-                    title={ar ? activeLesson.titleAr : activeLesson.titleFr}
-                    locale={locale}
-                    initialSeconds={activeProgress?.resumeSeconds ?? 0}
-                    initialWatchedSeconds={
-                      activeProgress?.completed
-                        ? activeProgress.watchedSeconds
-                        : Math.floor((activeProgress?.watchedBudgetMs ?? 0) / 1000)
-                    }
-                    initiallyCompleted={activeProgress?.completed ?? false}
-                    transcript={learningData?.transcript}
-                  />
-                ) : activeLesson.videoUrl ? (
-                  <VideoLessonPlayer
-                    key={activeLesson.id}
-                    lessonId={activeLesson.id}
-                    videoUrl={activeLesson.videoUrl}
-                    title={ar ? activeLesson.titleAr : activeLesson.titleFr}
-                    initialSeconds={activeProgress?.resumeSeconds ?? 0}
-                    initialWatchedSeconds={
-                      activeProgress?.completed
-                        ? activeProgress.watchedSeconds
-                        : Math.floor((activeProgress?.watchedBudgetMs ?? 0) / 1000)
-                    }
-                    initiallyCompleted={activeProgress?.completed ?? false}
-                    locale={locale}
-                    checkpoints={checkpoints}
-                    chapters={learningData?.chapters ?? []}
-                    nextLessonHref={nextLesson ? lessonHref(nextLesson.id) : undefined}
-                    previousLessonHref={previousLesson ? lessonHref(previousLesson.id) : undefined}
-                    assessmentHref={assessmentHref}
-                    transcript={learningData?.transcript}
-                    practiceHref={hasPractice ? "#validation-quiz" : undefined}
-                    hideMetaBar={true}
-                  />
-                ) : (
+              <LessonStageWorkspace
+                key={`stage-${activeLesson.id}`}
+                lessonId={activeLesson.id}
+                locale={locale}
+                moduleTag={`${
+                  activeGroup?.module
+                    ? ar
+                      ? activeGroup.module.titleAr
+                      : activeGroup.module.titleFr
+                    : c.programme
+                } · ${c.lesson} ${activeLessonIndex + 1}/${data.lessons.length}`}
+                shortModuleTag={shortModuleTag}
+                durationMinutes={activeLesson.durationSeconds > 0 ? Math.ceil(activeLesson.durationSeconds / 60) : 0}
+                lessonTitle={ar ? activeLesson.titleAr : activeLesson.titleFr}
+                focusHref={lessonUrl(activeLesson.id, !focused)}
+                focused={focused}
+                hasVideo={hasVideo}
+                hasRecall={hasRecall}
+                hasPractice={hasPractice}
+                hasTranscript={Boolean(learningData?.transcript)}
+                recallCount={learningData?.flashcards.length ?? 0}
+                quizCount={learningData?.quizQuestions.length ?? 0}
+                videoPanel={
+                  activeLesson.mediaProvider === "youtube" && activeLesson.mediaRef ? (
+                    <YoutubeLessonPlayer
+                      videoId={activeLesson.mediaRef}
+                      title={ar ? activeLesson.titleAr : activeLesson.titleFr}
+                      locale={locale}
+                    />
+                  ) : activeLesson.mediaProvider === "cloudflare_stream" && activeLesson.mediaRef ? (
+                    <StreamLessonPlayer
+                      key={activeLesson.id}
+                      lessonId={activeLesson.id}
+                      title={ar ? activeLesson.titleAr : activeLesson.titleFr}
+                      locale={locale}
+                      initialSeconds={activeProgress?.resumeSeconds ?? 0}
+                      initialWatchedSeconds={
+                        activeProgress?.completed
+                          ? activeProgress.watchedSeconds
+                          : Math.floor((activeProgress?.watchedBudgetMs ?? 0) / 1000)
+                      }
+                      initiallyCompleted={activeProgress?.completed ?? false}
+                      transcript={learningData?.transcript}
+                    />
+                  ) : activeLesson.videoUrl ? (
+                    <VideoLessonPlayer
+                      key={activeLesson.id}
+                      lessonId={activeLesson.id}
+                      videoUrl={activeLesson.videoUrl}
+                      title={ar ? activeLesson.titleAr : activeLesson.titleFr}
+                      initialSeconds={activeProgress?.resumeSeconds ?? 0}
+                      initialWatchedSeconds={
+                        activeProgress?.completed
+                          ? activeProgress.watchedSeconds
+                          : Math.floor((activeProgress?.watchedBudgetMs ?? 0) / 1000)
+                      }
+                      initiallyCompleted={activeProgress?.completed ?? false}
+                      locale={locale}
+                      checkpoints={checkpoints}
+                      chapters={learningData?.chapters ?? []}
+                      nextLessonHref={nextLesson ? lessonHref(nextLesson.id) : undefined}
+                      previousLessonHref={previousLesson ? lessonHref(previousLesson.id) : undefined}
+                      assessmentHref={assessmentHref}
+                      transcript={learningData?.transcript}
+                      practiceHref={hasPractice ? "#validation-quiz" : undefined}
+                      hideMetaBar={true}
+                    />
+                  ) : null
+                }
+                recallPanel={
+                  hasRecall && learningData ? (
+                    <LessonRecall
+                      key={`recall-${activeLesson.id}`}
+                      cards={learningData.flashcards}
+                      locale={locale}
+                      hasPractice={Boolean(hasPractice)}
+                    />
+                  ) : null
+                }
+                quizPanel={
+                  hasPractice && learningData ? (
+                    <section className="lesson-practice-section" id="validation-quiz" tabIndex={-1} aria-labelledby="course-validation-quiz-title">
+                      <header>
+                        <h2 id="course-validation-quiz-title">{ar ? "تدرّب بعد الفيديو" : en ? "Practice after the video" : "S’exercer après la vidéo"}</h2>
+                        <p>{ar ? "أجب عن الأسئلة وراجع تفسير الإجابات قبل المتابعة. يمكنك إعادة التدريب." : en ? "Answer the questions and read the explanations before moving on. You can try again." : "Répondez aux questions et lisez les explications avant de continuer. Vous pouvez recommencer."}</p>
+                      </header>
+                      <LessonValidationQuiz
+                        key={activeLesson.id}
+                        lessonId={activeLesson.id}
+                        questions={learningData.quizQuestions}
+                        bestAttempt={learningData.bestQuizAttempt}
+                        locale={locale}
+                        nextLessonHref={nextLesson ? lessonHref(nextLesson.id) : undefined}
+                        nextLessonTitle={nextLesson ? (ar ? nextLesson.titleAr : nextLesson.titleFr) : undefined}
+                        assessmentHref={assessmentHref}
+                      />
+                    </section>
+                  ) : null
+                }
+                placeholderPanel={
                   <div className="course-room-placeholder">
                     <BookOpen size={36} strokeWidth={1.5} className="text-[#0056D2]" />
                     <span>{c.textLesson}</span>
                   </div>
-                )}
-              </div>
-
-              {learningData?.transcript && (
-                <details id="transcript" className="lesson-transcript-disclosure" open>
-                  <summary>{ar ? "النص المزامن" : en ? "Transcript" : "Transcription synchronisée"}{ar && learningData.transcript.language === "fr" ? " · Français" : ""}</summary>
-                  <LessonTranscriptViewer
-                    key={activeLesson.id}
-                    cues={learningData.transcript.cues}
-                    language={learningData.transcript.language}
-                    canSeek={isNativeVideoLesson || activeLesson.mediaProvider === "cloudflare_stream"}
-                    locale={locale}
-                    lessonTitle={ar ? activeLesson.titleAr : activeLesson.titleFr}
-                  />
-                </details>
-              )}
-              {hasRecall && learningData && (
-                <LessonRecall
-                  key={`recall-${activeLesson.id}`}
-                  cards={learningData.flashcards}
-                  locale={locale}
-                  hasPractice={Boolean(hasPractice)}
-                />
-              )}
-              {hasPractice && learningData && (
-                <section className="lesson-practice-section" id="validation-quiz" tabIndex={-1} aria-labelledby="course-validation-quiz-title">
-                  <header>
-                    <h2 id="course-validation-quiz-title">{ar ? "تدرّب بعد الفيديو" : en ? "Practice after the video" : "S’exercer après la vidéo"}</h2>
-                    <p>{ar ? "أجب عن الأسئلة وراجع تفسير الإجابات قبل المتابعة. يمكنك إعادة التدريب." : en ? "Answer the questions and read the explanations before moving on. You can try again." : "Répondez aux questions et lisez les explications avant de continuer. Vous pouvez recommencer."}</p>
-                  </header>
-                  <LessonValidationQuiz
-                    key={activeLesson.id}
-                    lessonId={activeLesson.id}
-                    questions={learningData.quizQuestions}
-                    bestAttempt={learningData.bestQuizAttempt}
-                    locale={locale}
-                    nextLessonHref={nextLesson ? lessonHref(nextLesson.id) : undefined}
-                    nextLessonTitle={nextLesson ? (ar ? nextLesson.titleAr : nextLesson.titleFr) : undefined}
-                    assessmentHref={assessmentHref}
-                  />
-                </section>
-              )}
+                }
+              />
 
               {/* Lesson completion and navigation */}
               <div className="course-step-action-bar">
@@ -486,6 +482,20 @@ export default async function CourseRoomPage({
                   )}
                 </div>
               </div>
+
+              {learningData?.transcript && (
+                <details id="transcript" className="lesson-transcript-disclosure" open>
+                  <summary>{ar ? "النص المزامن" : en ? "Transcript" : "Transcription synchronisée"}{ar && learningData.transcript.language === "fr" ? " · Français" : ""}</summary>
+                  <LessonTranscriptViewer
+                    key={activeLesson.id}
+                    cues={learningData.transcript.cues}
+                    language={learningData.transcript.language}
+                    canSeek={isNativeVideoLesson || activeLesson.mediaProvider === "cloudflare_stream"}
+                    locale={locale}
+                    lessonTitle={ar ? activeLesson.titleAr : activeLesson.titleFr}
+                  />
+                </details>
+              )}
 
               <div className="course-lesson-header">
                 {data.course.slug === "trouble-spectre-autisme-accompagnement-scolaire" ? (
