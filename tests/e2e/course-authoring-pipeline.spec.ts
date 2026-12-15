@@ -324,7 +324,11 @@ test("a bilingual course goes from draft and real video upload to practice and a
     // A passed practice quiz auto-advances to the next lesson after its 5 s countdown.
     await expect(learner.getByRole("heading", { name: "Choisir une adaptation" })).toBeVisible({ timeout: 15_000 });
     await expect(learner).toHaveURL(new RegExp(`lesson=${second.id}`));
-    await learner.getByRole("button", { name: "Lire la vidéo" }).click();
+    // The auto-advanced lesson starts its video on its own (muted fallback if sound is blocked).
+    await expect.poll(() => learner.locator("#lesson-video video").evaluate(el => {
+      const v = el as HTMLVideoElement;
+      return !v.paused || v.ended;
+    })).toBe(true);
     await expect.poll(async () => (await db.query(
       `select lp.completed from lesson_progress lp join enrollments e on e.id=lp.enrollment_id where e.user_id=$1 and lp.lesson_id=$2`,
       [learnerId, second.id],
