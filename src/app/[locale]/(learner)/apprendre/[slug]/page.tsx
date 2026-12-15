@@ -29,6 +29,7 @@ import { LessonNotesDrawer } from "@/components/learning/LessonNotesDrawer";
 import { LessonPracticeAction } from "@/components/learning/LessonPracticeAction";
 import { LessonStageWorkspace } from "@/components/learning/LessonStageWorkspace";
 import { LessonValidationQuiz } from "@/components/learning/LessonValidationQuiz";
+import { LessonDocumentStage } from "@/components/learning/LessonDocumentStage";
 import type { Locale } from "@/types";
 import "./course-room.css";
 
@@ -453,10 +454,12 @@ export default async function CourseRoomPage({
                   ) : null
                 }
                 placeholderPanel={
-                  <div className="course-room-placeholder">
-                    <BookOpen size={36} strokeWidth={1.5} className="text-[#0056D2]" />
-                    <span>{c.textLesson}</span>
-                  </div>
+                  <LessonDocumentStage
+                    locale={locale}
+                    lessonTitle={ar ? activeLesson.titleAr : activeLesson.titleFr}
+                    documentUrl={activeLesson.documentUrl}
+                    description={ar ? activeLesson.descriptionAr : activeLesson.descriptionFr}
+                  />
                 }
               />
 
@@ -491,7 +494,7 @@ export default async function CourseRoomPage({
                   </p>
                 ) : null}
 
-                {activeLesson.documentUrl ? (
+                {activeLesson.videoUrl && activeLesson.documentUrl ? (
                   <div className="course-lesson-attachment">
                     <a className="course-btn-document" href={activeLesson.documentUrl} target="_blank" rel="noreferrer">
                       <Download size={15} />

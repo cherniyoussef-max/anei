@@ -20,6 +20,7 @@ import {
   FileText,
   Focus,
   Layers,
+  Maximize2,
   Minimize2,
   PlayCircle,
   Sparkles,
@@ -146,6 +147,8 @@ export function LessonStageWorkspace({
   const ar = locale === "ar";
   const en = locale === "en";
 
+  const hasDocumentStage = !hasVideo && Boolean(placeholderPanel);
+
   const stages = useMemo<StageDefinition[]>(() => {
     const list: StageDefinition[] = [];
     if (hasVideo) {
@@ -156,6 +159,15 @@ export function LessonStageWorkspace({
         hash: "#lesson-video",
         label: ar ? "فيديو" : en ? "Video" : "Vidéo",
         shortLabel: ar ? "فيديو" : en ? "Video" : "Vidéo",
+      });
+    } else if (hasDocumentStage) {
+      list.push({
+        id: "document",
+        tabId: "tab-lesson-document",
+        panelId: "lesson-document",
+        hash: "#lesson-video",
+        label: ar ? "المحتوى" : en ? "Reading" : "Contenu",
+        shortLabel: ar ? "المحتوى" : en ? "Reading" : "Contenu",
       });
     }
     if (hasRecall) {
@@ -181,9 +193,9 @@ export function LessonStageWorkspace({
       });
     }
     return list;
-  }, [ar, en, hasPractice, hasRecall, hasVideo, quizCount, recallCount]);
+  }, [ar, en, hasDocumentStage, hasPractice, hasRecall, hasVideo, quizCount, recallCount]);
 
-  const [activeStage, setActiveStage] = useState<LessonStageId>(() => stages[0]?.id ?? "video");
+  const [activeStage, setActiveStage] = useState<LessonStageId>(() => stages[0]?.id ?? "document");
   const [videoEndedOpen, setVideoEndedOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -208,7 +220,7 @@ export function LessonStageWorkspace({
     0,
     stages.findIndex((s) => s.id === activeStage),
   );
-  const resolvedStage = stages[activeIndex]?.id ?? stages[0]?.id ?? "video";
+  const resolvedStage = stages[activeIndex]?.id ?? stages[0]?.id ?? "document";
 
   const baseTranslatePercent = useCallback(
     (idx: number) => (ar ? idx * 100 : -idx * 100),
@@ -229,7 +241,9 @@ export function LessonStageWorkspace({
           ? "validation-quiz"
           : stage === "recall"
             ? "lesson-recall"
-            : "lesson-video";
+            : stage === "document"
+              ? "lesson-document"
+              : "lesson-video";
       const el = document.getElementById(targetId);
       el?.focus({ preventScroll: true });
     });
@@ -329,12 +343,15 @@ export function LessonStageWorkspace({
 
   const resolveHashToStage = useCallback(
     (hash: string): LessonStageId | null => {
-      if (hash === "#lesson-video" && hasVideo) return "video";
+      if (hash === "#lesson-video") {
+        if (hasVideo) return "video";
+        if (hasDocumentStage) return "document";
+      }
       if (hash === "#lesson-recall" && hasRecall) return "recall";
       if (hash === "#validation-quiz" && hasPractice) return "quiz";
       return null;
     },
-    [hasPractice, hasRecall, hasVideo],
+    [hasDocumentStage, hasPractice, hasRecall, hasVideo],
   );
 
   // Keep ?lesson=<id> in the URL for router.refresh() without losing #hash deep links
@@ -623,6 +640,7 @@ export function LessonStageWorkspace({
 
   const getStageIcon = (id: LessonStageId) => {
     if (id === "video") return <PlayCircle size={15} aria-hidden="true" />;
+    if (id === "document") return <FileText size={15} aria-hidden="true" />;
     if (id === "recall") return <Layers size={15} aria-hidden="true" />;
     return <Sparkles size={15} aria-hidden="true" />;
   };
@@ -677,10 +695,10 @@ export function LessonStageWorkspace({
         data-fullscreen={isFullscreen ? "true" : "false"}
         onKeyDown={handleStageKeyDown}
       >
-        {/* Top of Stage: single-line stage tabs + Exit Fullscreen when active */}
+        {/* Top of Stage: single-line stage tabs + Fullscreen toggle / Exit Fullscreen */}
         {(stages.length > 0 || isFullscreen) && (
           <div className="lesson-stage-topbar">
-            {stages.length > 0 && (
+            {stages.length > 1 || (stages.length === 1 && stages[0].id !== "document") ? (
               <div
                 className="course-lesson-flow"
                 role="tablist"
@@ -719,9 +737,14 @@ export function LessonStageWorkspace({
                   );
                 })}
               </div>
-            )}
+            ) : stages.length === 1 ? (
+              <span className="lesson-doc-topbar-badge">
+                <FileText size={15} aria-hidden="true" />
+                <span>{stages[0].label}</span>
+              </span>
+            ) : null}
 
-            {isFullscreen && (
+            {isFullscreen ? (
               <button
                 type="button"
                 className="lesson-stage-exit-fs"
@@ -732,7 +755,18 @@ export function LessonStageWorkspace({
                 <Minimize2 size={16} aria-hidden="true" />
                 <span>{ar ? "خروج" : en ? "Exit" : "Quitter"}</span>
               </button>
-            )}
+            ) : resolvedStage === "document" ? (
+              <button
+                type="button"
+                className="lesson-stage-enter-fs"
+                data-player-fullscreen-toggle
+                onClick={() => void enterFullscreen()}
+                aria-label={ar ? "ملء الشاشة" : en ? "Full screen" : "Plein écran"}
+              >
+                <Maximize2 size={15} aria-hidden="true" />
+                <span>{ar ? "ملء الشاشة" : en ? "Full screen" : "Plein écran"}</span>
+              </button>
+            ) : null}
           </div>
         )}
 
@@ -779,6 +813,23 @@ export function LessonStageWorkspace({
                   <div className="lesson-stage-video-inner">
                     <div className="course-player-container">{videoPanel}</div>
                   </div>
+                </div>
+              )}
+
+              {hasDocumentStage && (
+                <div
+                  id="lesson-document"
+                  role={stages.length > 1 ? "tabpanel" : undefined}
+                  aria-labelledby={stages.length > 1 ? "tab-lesson-document" : undefined}
+                  tabIndex={-1}
+                  inert={resolvedStage !== "document" ? true : undefined}
+                  aria-hidden={resolvedStage !== "document"}
+                  data-stage-panel="document"
+                  className={`lesson-stage-panel lesson-stage-panel-document${
+                    resolvedStage === "document" ? " is-active" : ""
+                  }`}
+                >
+                  {placeholderPanel}
                 </div>
               )}
 

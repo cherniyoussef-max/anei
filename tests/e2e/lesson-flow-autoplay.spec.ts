@@ -61,6 +61,7 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
   let learner: IsolatedUser | null = null;
   let lesson1Id = "";
   let lesson2Id = "";
+  let lesson3Id = "";
   let lesson2OrigVideoUrl: string | null = null;
   let updatedLesson2Video = false;
 
@@ -95,6 +96,7 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
       lesson1Id = lessonRows.rows.find((r) => r.position === 1)?.id ?? "";
       const l2 = lessonRows.rows.find((r) => r.position === 2);
       lesson2Id = l2?.id ?? "";
+      lesson3Id = lessonRows.rows.find((r) => r.position === 3 && !r.video_url)?.id ?? "";
       if (l2 && !l2.video_url) {
         lesson2OrigVideoUrl = l2.video_url;
         await client.query(`UPDATE lessons SET video_url = '/demo/inclusion-intro.mp4' WHERE id = $1`, [l2.id]);
@@ -609,4 +611,171 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
       await context.close();
     }
   });
+
+  test("375px hung requestFullscreen promise falls back to CSS .is-immersive within 1.5s and cleans up scroll lock on exit", async ({
+    browser,
+  }) => {
+    expect(learner).toBeTruthy();
+    expect(lesson1Id).toBeTruthy();
+
+    const context = await browser.newContext({
+      viewport: { width: 375, height: 812 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+
+    try {
+      await signInWithIsolatedUser(page, learner!, "DemoLearner!2026");
+      await page.goto(
+        `/fr/apprendre/trouble-spectre-autisme-accompagnement-scolaire?lesson=${lesson1Id}`,
+      );
+      await waitForVideoHydrated(page);
+
+      await page.evaluate(() => {
+        Object.defineProperty(document, "fullscreenEnabled", {
+          value: true,
+          configurable: true,
+        });
+        Object.defineProperty(Element.prototype, "requestFullscreen", {
+          value: () => new Promise<void>(() => {}),
+          configurable: true,
+        });
+        Object.defineProperty(HTMLElement.prototype, "requestFullscreen", {
+          value: () => new Promise<void>(() => {}),
+          configurable: true,
+        });
+        Object.defineProperty(HTMLElement.prototype, "webkitRequestFullscreen", {
+          value: undefined,
+          configurable: true,
+        });
+      });
+
+      const t0 = Date.now();
+      await page.locator("[data-player-fullscreen-toggle]").click();
+      await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-immersive/, {
+        timeout: 1500,
+      });
+      await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-fullscreen/, {
+        timeout: 1500,
+      });
+      expect(Date.now() - t0).toBeLessThan(1500);
+
+      // Exit fullscreen -> scroll lock is restored cleanly
+      await page.locator("[data-stage-exit-fullscreen]").click();
+      await expect(page.locator(".lesson-stage-shell")).not.toHaveClass(/is-fullscreen/);
+      await expect(page.locator(".lesson-stage-shell")).not.toHaveClass(/is-immersive/);
+      const bodyPos = await page.evaluate(() => document.body.style.position);
+      expect(bodyPos).toBe("");
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("1440px & 375px FR & AR no-video lesson shows actionable document stage, no empty dark box, fills fullscreen cleanly with bottom-pinned CTA", async ({
+    browser,
+  }) => {
+    expect(learner).toBeTruthy();
+    expect(lesson3Id).toBeTruthy();
+
+    const viewports = [
+      { width: 375, height: 812, isMobile: true, tag: "375" as const },
+      { width: 1440, height: 900, isMobile: false, tag: "1440" as const },
+    ];
+
+    for (const vp of viewports) {
+      const context = await browser.newContext({
+        viewport: { width: vp.width, height: vp.height },
+        isMobile: vp.isMobile,
+        hasTouch: vp.isMobile,
+      });
+      const page = await context.newPage();
+
+      try {
+        await signInWithIsolatedUser(page, learner!, "DemoLearner!2026");
+
+        for (const locale of ["fr", "ar"] as const) {
+          await page.goto(
+            `/${locale}/apprendre/trouble-spectre-autisme-accompagnement-scolaire?lesson=${lesson3Id}`,
+          );
+          const shell = page.locator(".lesson-stage-shell");
+          await expect(shell).toBeVisible();
+          await expect(shell).toHaveAttribute("data-active-stage", "document");
+
+          // No empty decorative placeholder box
+          await expect(page.locator(".course-room-placeholder")).toHaveCount(0);
+
+          const docStage = page.locator('[data-testid="lesson-document-stage"]');
+          await expect(docStage).toBeVisible();
+
+          const docAction = page.locator("[data-lesson-document-action]");
+          await expect(docAction).toBeVisible();
+          await expect(docAction).toHaveAttribute("target", "_blank");
+          const relAttr = await docAction.getAttribute("rel");
+          expect(relAttr ?? "").toContain("noreferrer");
+
+          const primaryCta = page.locator("[data-stage-primary-cta]");
+          await expect(primaryCta).toBeVisible();
+
+          // Check no horizontal overflow and compact document stage fit in initial viewport
+          const normalMetrics = await page.evaluate(() => {
+            const overflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+            const actionRect = document
+              .querySelector("[data-lesson-document-action]")
+              ?.getBoundingClientRect();
+            const docStageRect = document
+              .querySelector('[data-testid="lesson-document-stage"]')
+              ?.getBoundingClientRect();
+            return {
+              overflow,
+              innerHeight: window.innerHeight,
+              actionBottom: actionRect ? actionRect.bottom : -1,
+              docStageHeight: docStageRect ? docStageRect.height : 0,
+            };
+          });
+          expect(normalMetrics.overflow, `${vp.tag} ${locale} horizontal overflow`).toBeLessThanOrEqual(2);
+          expect(normalMetrics.docStageHeight).toBeGreaterThan(60);
+          expect(normalMetrics.actionBottom).toBeLessThanOrEqual(normalMetrics.innerHeight);
+
+          if (vp.tag === "375") {
+            await maybeSaveReportScreenshot(page, `375-${locale}-novideo.png`);
+          }
+
+          // Enter fullscreen (native or immersive) -> light background, fills height, CTA pinned to bottom
+          await page.locator("[data-player-fullscreen-toggle]").click();
+          await expect(shell).toHaveAttribute("data-fullscreen", "true");
+          await expect(docAction).toBeVisible();
+
+          const fsMetrics = await page.evaluate(() => {
+            const shellEl = document.querySelector(".lesson-stage-shell") as HTMLElement | null;
+            const viewportEl = document.querySelector(".lesson-stage-viewport") as HTMLElement | null;
+            const ctaEl = document.querySelector("[data-stage-primary-cta]") as HTMLElement | null;
+            return {
+              shellBg: shellEl ? getComputedStyle(shellEl).backgroundColor : "",
+              viewportHeight: viewportEl ? viewportEl.getBoundingClientRect().height : 0,
+              innerHeight: window.innerHeight,
+              ctaBottom: ctaEl ? ctaEl.getBoundingClientRect().bottom : -1,
+              overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            };
+          });
+
+          expect(fsMetrics.shellBg).not.toBe("rgb(11, 23, 42)");
+          expect(fsMetrics.viewportHeight).toBeGreaterThanOrEqual(fsMetrics.innerHeight * 0.5);
+          expect(fsMetrics.ctaBottom).toBeLessThanOrEqual(fsMetrics.innerHeight);
+          expect(fsMetrics.innerHeight - fsMetrics.ctaBottom).toBeLessThanOrEqual(24);
+          expect(fsMetrics.overflow).toBeLessThanOrEqual(2);
+
+          if (vp.tag === "375") {
+            await maybeSaveReportScreenshot(page, `375-${locale}-novideo-fullscreen.png`);
+          }
+
+          await page.locator("[data-stage-exit-fullscreen]").click();
+          await expect(shell).toHaveAttribute("data-fullscreen", "false");
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  });
 });
+
