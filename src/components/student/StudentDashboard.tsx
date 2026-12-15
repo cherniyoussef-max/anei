@@ -178,6 +178,8 @@ export function StudentDashboard({
   certificates,
   completedLessonsTotal = 0,
   dailyReview,
+  hasParentBookings = false,
+  recommendedCourse,
 }: {
   locale: Locale;
   userName: string;
@@ -190,6 +192,8 @@ export function StudentDashboard({
   certificates: StudentCertificateItem[];
   pointsBalance?: number;
   dailyReview?: DailyReviewSummaryProp;
+  hasParentBookings?: boolean;
+  recommendedCourse?: { slug: string; title: string; summary: string };
 }) {
   const ar = locale === "ar";
   const en = locale === "en";
@@ -377,6 +381,50 @@ export function StudentDashboard({
               </div>
             </div>
           </article>
+        ) : completedCourses.length > 0 ? (
+          <article className="student-hero-cockpit is-empty-hero">
+            <div className="student-empty-hero-copy">
+              <div className="student-hero-eyebrow">
+                <span className="student-active-tag">
+                  <Award size={15} className="text-[#0056D2]" />
+                  {ar ? "مسار مكتمل بنجاح" : en ? "Path Completed" : "Parcours validé"}
+                </span>
+              </div>
+              <h2 id="continue-hero-title" className="student-hero-heading">
+                {ar
+                  ? `أتممت ${completedCourses.length} دورة تدريبية بنجاح`
+                  : en
+                    ? `You completed ${completedCourses.length} course(s)`
+                    : `Vous avez validé ${completedCourses.length} formation(s)`}
+              </h2>
+              <p className="student-empty-hero-desc">
+                {ar
+                  ? "راجع شهاداتك الموثقة أو اختر دورة جديدة لمواصلة تطوير مهاراتك المهنية."
+                  : en
+                    ? "Access your verified certificates or browse the catalog for your next learning goal."
+                    : "Consultez vos certificats vérifiables ou explorez le catalogue pour choisir votre prochaine formation."}
+              </p>
+              <div className="student-hero-actions">
+                <Link className="student-hero-btn-primary" href={`/${locale}/dashboard/certificats`}>
+                  <span>{ar ? "عرض شهاداتي" : en ? "View my certificates" : "Consulter mes certificats"}</span>
+                  <ArrowRight size={17} className="student-directional-icon" />
+                </Link>
+                <Link className="student-hero-btn-secondary" href={`/${locale}/formations`}>
+                  <span>{ar ? "استكشف دورات أخرى" : en ? "Browse catalog" : "Explorer le catalogue"}</span>
+                </Link>
+              </div>
+            </div>
+            <div className="student-hero-media">
+              <Image
+                src={getCourseVisual(completedCourses[0].slug)}
+                alt=""
+                width={800}
+                height={540}
+                priority
+                className="student-hero-img"
+              />
+            </div>
+          </article>
         ) : (
           <article className="student-hero-cockpit is-empty-hero">
             <div className="student-empty-hero-copy">
@@ -403,7 +451,7 @@ export function StudentDashboard({
             </div>
             <div className="student-hero-media">
               <Image
-                src="/images/heroes/hero-documentary.webp"
+                src="/media/anei-hero-learning.webp"
                 alt=""
                 width={800}
                 height={540}
@@ -650,36 +698,36 @@ export function StudentDashboard({
                     </div>
                   </article>
 
-                  {/* Coursera-style Recommended Next Specialization Card */}
-                  <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <div className="h-9 w-9 rounded-lg bg-[#F0F6FF] text-[#0056D2] border border-[#BFDBFE] flex items-center justify-center flex-none mt-0.5">
-                        <GraduationCap size={18} />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#0056D2] bg-[#EBF3FF] px-2 py-0.5 rounded">
-                            {ar ? "مسار موصى به" : "Spécialisation recommandée"}
-                          </span>
+                  {/* Recommended Next Course from real DB catalog */}
+                  {recommendedCourse ? (
+                    <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="h-9 w-9 rounded-lg bg-[#F0F6FF] text-[#0056D2] border border-[#BFDBFE] flex items-center justify-center flex-none mt-0.5">
+                          <GraduationCap size={18} />
                         </div>
-                        <h4 className="text-xs font-bold text-[#0F172A] mt-1">
-                          {ar ? "طيف التوحّد والقسم الدامج (TSA)" : "TSA et classe inclusive : stratégies concrètes"}
-                        </h4>
-                        <p className="text-[11px] text-[#64748B] mt-0.5 max-w-sm">
-                          {ar
-                            ? "استراتيجيات عملية لتنظيم القسم ودعم التواصل والوقاية من السلوكيات المعقدة."
-                            : "4 modules · Approche pratique en classe ordinaire · Certificat officiel ANEI"}
-                        </p>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#0056D2] bg-[#EBF3FF] px-2 py-0.5 rounded">
+                              {ar ? "دورة مقترحة" : "Formation recommandée"}
+                            </span>
+                          </div>
+                          <h4 className="text-xs font-bold text-[#0F172A] mt-1 truncate">
+                            {recommendedCourse.title}
+                          </h4>
+                          <p className="text-[11px] text-[#64748B] mt-0.5 max-w-sm line-clamp-2">
+                            {recommendedCourse.summary}
+                          </p>
+                        </div>
                       </div>
+                      <Link
+                        href={`/${locale}/formations/${recommendedCourse.slug}`}
+                        className="text-xs font-bold text-[#0056D2] hover:text-[#00419E] bg-white border border-[#CBD5E1] hover:border-[#0056D2] px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap self-end sm:self-auto"
+                      >
+                        <span>{ar ? "استكشاف" : "Explorer"}</span>
+                        <ArrowRight size={12} className="inline ms-1 student-directional-icon" />
+                      </Link>
                     </div>
-                    <Link
-                      href={`/${locale}/formations/tsa-classe-inclusive`}
-                      className="text-xs font-bold text-[#0056D2] hover:text-[#00419E] bg-white border border-[#CBD5E1] hover:border-[#0056D2] px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap self-end sm:self-auto"
-                    >
-                      <span>{ar ? "استكشاف" : "Explorer"}</span>
-                      <ArrowRight size={12} className="inline ms-1 student-directional-icon" />
-                    </Link>
-                  </div>
+                  ) : null}
                 </div>
               ) : (
                 <EmptyState
@@ -823,10 +871,18 @@ export function StudentDashboard({
                 {ar ? "جلساتك التفاعلية ومتابعاتك الميدانية." : "Vos sessions et webinaires programmés."}
               </p>
             </div>
-            <Link href={`/${locale}/learning/live`} className="student-panel-viewall">
-              <span>{ar ? "الندوات والمباشر" : "Directs & Webinaires"}</span>
-              <ArrowRight size={14} className="student-directional-icon" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-3">
+              {hasParentBookings ? (
+                <Link href={`/${locale}/mes-rendez-vous`} className="student-panel-viewall">
+                  <span>{ar ? "مواعيدي" : "Mes rendez-vous"}</span>
+                  <ArrowRight size={14} className="student-directional-icon" />
+                </Link>
+              ) : null}
+              <Link href={`/${locale}/learning/live`} className="student-panel-viewall">
+                <span>{ar ? "الندوات والمباشر" : "Directs & Webinaires"}</span>
+                <ArrowRight size={14} className="student-directional-icon" />
+              </Link>
+            </div>
           </div>
 
           {sessions.length > 0 ? (

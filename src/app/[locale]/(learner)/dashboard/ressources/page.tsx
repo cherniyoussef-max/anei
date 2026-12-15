@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BookOpen, Download, Search } from "lucide-react";
 import { formatDate, isLocale } from "@/lib/i18n";
-import { requireUser } from "@/server/auth/session";
+import { requireLearnerSpaceAccess } from "@/server/auth/session";
 import { getLearnerResourcesPage } from "@/server/queries/account";
 import { LearnerEmptyState, LearnerPageHeader } from "@/components/student/LearnerPages";
 
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function LearnerResourcesPage({ params, searchParams }: { params: Promise<{ locale: string }>; searchParams: Promise<{ q?: string; type?: string }> }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  const session = await requireUser(locale);
+  const session = await requireLearnerSpaceAccess(locale, { targetPath: `/${locale}/dashboard/ressources` });
   const ar = locale === "ar";
   const input = await searchParams;
   const q = input.q?.trim().slice(0, 80).toLocaleLowerCase(locale) ?? "";

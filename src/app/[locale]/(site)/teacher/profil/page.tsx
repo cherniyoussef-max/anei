@@ -26,5 +26,5 @@ export default async function TeacherProfilePage({ params }: { params: Promise<{
     { label: ar ? "سنوات الخبرة" : "Années d’expérience", value: professional?.experienceYears },
     { label: ar ? "المستويات المُدرَّسة" : "Niveaux enseignés", value: professional?.levelsTaught?.join(ar ? "، " : ", ") },
     { label: ar ? "المؤسسة" : "Établissement", value: professional?.professionalInstitution },
-  ]} hasCredential={Boolean(credential)}/>;
+  ]} hasCredential={Boolean(credential)} profilePath={`/${locale}/teacher/profil`}/>;
 }

@@ -728,7 +728,7 @@
 }
 
 .student-empty-hero-desc {
-  color: rgba(255, 255, 255, 0.75);
+  color: #475569;
   font-size: 0.94rem;
   line-height: 1.6;
   margin: 0 0 20px;
@@ -747,7 +747,7 @@
   align-items: center;
   gap: 9px;
   font-size: 0.84rem;
-  color: rgba(255, 255, 255, 0.85);
+  color: #334155;
   font-weight: 600;
 }
 
@@ -1936,6 +1936,7 @@
   .student-primary-nav a span,
   .student-sidebar-footer p,
   .student-signout span { display: none; }
+  .student-mobile-drawer .student-signout span { display: inline; }
   .student-identity { display: block; margin-block: 26px 20px; padding: 16px 0; }
   .student-primary-nav { width: 100%; }
   .student-primary-nav a { justify-content: center; padding-inline: 0; }

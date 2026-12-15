@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { Users, User, CalendarDays, Mail } from "lucide-react";
+import { Users, User, CalendarDays, Mail, ClipboardCheck } from "lucide-react";
 import { and, desc, eq } from "drizzle-orm";
 import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
@@ -7,7 +7,7 @@ import { getAssignedStudentsForAvs } from "@/server/queries/relationships";
 import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointments";
 import { getAvsProfileForUser } from "@/server/services/persona-profiles";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
-import { PersonaMetricCard, PersonaPanel, PersonaRow } from "@/modules/personas/components/PersonaPages";
+import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 import { db } from "@/server/db";
 import { avsBookingRequests, avsProfiles } from "@/server/db/schema";
 import { BookingNotifications } from "@/components/practitioner/BookingNotifications";
@@ -34,6 +34,9 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
         .orderBy(desc(avsBookingRequests.createdAt))
     : [];
 
+  const pendingBookingsCount = bookingRequests.filter(
+    (b) => b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION",
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -51,12 +54,47 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
         </p>
       </div>
 
+      <PersonaPrimaryActionCard
+        icon={pendingBookingsCount > 0 ? Mail : ClipboardCheck}
+        eyebrow={ar ? "الإجراء ذو الأولوية" : "Action prioritaire"}
+        title={
+          pendingBookingsCount > 0
+            ? ar
+              ? `معالجة ${pendingBookingsCount} طلب موعد وارد`
+              : `Traiter ${pendingBookingsCount} demande(s) de rendez-vous`
+            : ar
+              ? "إدارة التوافر وملفك في الدليل العام"
+              : "Mettre à jour vos disponibilités et votre fiche annuaire"
+        }
+        description={
+          pendingBookingsCount > 0
+            ? ar
+              ? "أولياء الأمور ينتظرون ردك لتأكيد مواعيدهم المدرسية."
+              : "Des familles attendent votre réponse pour confirmer leur créneau d'accompagnement."
+            : ar
+              ? "حافظ على تحديث جدول التوافر ومجالات التدخل لتسهيل تواصل العائلات معك."
+              : "Maintenez vos créneaux et informations de contact à jour pour rester visible auprès des familles."
+        }
+        primaryAction={{
+          href: "#avs-booking-manager",
+          label:
+            pendingBookingsCount > 0
+              ? ar ? "مراجعة الطلبات" : "Gérer les demandes"
+              : ar ? "إدارة الجدول والملف" : "Ouvrir le gestionnaire",
+        }}
+        secondaryAction={{
+          href: `/${locale}/avs`,
+          label: ar ? "عرض الدليل العام" : "Voir l'annuaire public",
+        }}
+      />
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <PersonaMetricCard
           icon={Mail}
           tone="gold"
           label={ar ? "طلبات المواعيد الواردة" : "Demandes de RDV"}
           value={bookingRequests.length}
+          sub={pendingBookingsCount > 0 ? (ar ? `${pendingBookingsCount} بانتظار الرد` : `${pendingBookingsCount} en attente`) : undefined}
         />
         <PersonaMetricCard
           icon={Users}
@@ -75,11 +113,13 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
       <BookingNotifications userId={session.user.id} locale={locale} workspace="avs" />
 
       {/* Main Interactive Manager: Incoming Bookings & Public Profile */}
-      <AvsDashboardManager
-        locale={locale}
-        profile={publicProfile ?? null}
-        bookings={bookingRequests}
-      />
+      <div id="avs-booking-manager" className="scroll-mt-20">
+        <AvsDashboardManager
+          locale={locale}
+          profile={publicProfile ?? null}
+          bookings={bookingRequests}
+        />
+      </div>
 
       {/* Existing Operational Panels */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -89,7 +129,8 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
               <LearnerEmptyState
                 icon={Users}
                 title={ar ? "لا يوجد متعلم مسند بعد" : "Aucun apprenant attribué pour le moment"}
-                body={ar ? "لا يوجد متعلم مسند إليك حاليًا." : "Aucun apprenant ne vous est encore attribué."}
+                body={ar ? "لا يوجد متعلم مسند إليك حاليًا. تأكد من اكتمال ملفك في الدليل." : "Aucun apprenant ne vous est encore attribué. Vérifiez que votre fiche annuaire est bien complète."}
+                action={{ href: "#avs-booking-manager", label: ar ? "تحديث ملفي" : "Vérifier ma fiche" }}
               />
             ) : (
               <ul>
@@ -112,7 +153,8 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
               <LearnerEmptyState
                 icon={CalendarDays}
                 title={ar ? "لا يوجد موعد قريب" : "Aucun rendez-vous à venir"}
-                body={ar ? "لا توجد مواعيد قادمة." : "Vos prochains rendez-vous apparaîtront ici."}
+                body={ar ? "ستظهر هنا المواعيد المؤكدة القادمة." : "Vos prochains rendez-vous confirmés apparaîtront ici."}
+                action={{ href: `/${locale}/avs/espace/profil`, label: ar ? "ملفي والأمان" : "Mon profil et sécurité" }}
               />
             ) : (
               <ul>

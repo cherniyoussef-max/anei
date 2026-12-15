@@ -10,6 +10,10 @@ import {
   parseRegistrationProfileType,
   profileTypeToPersona,
   personaPortalPath,
+  hasPersonaFeature,
+  getPersonaNavItems,
+  resolveLearnerSpaceAccessCheck,
+  resolveAvailableSpaces,
 } from "../../src/modules/personas/domain/permissions";
 
 test("isPersona accepts only the six canonical values", () => {
@@ -108,4 +112,78 @@ test("every persona has exactly one portal path, and STUDENT/PARENT paths are di
   for (const persona of personas) assert.equal(typeof personaPortalPath[persona], "string");
   const paths = Object.values(personaPortalPath);
   assert.equal(new Set(paths).size, paths.length, "portal paths must be unique per persona");
+});
+
+test("STUDENT navigation is isolated to learner-only routes and never shows cross-persona links", () => {
+  const nav = getPersonaNavItems("fr", "STUDENT");
+  assert.deepEqual(
+    nav.map((item) => item.href),
+    [
+      "/fr/dashboard",
+      "/fr/dashboard/formations",
+      "/fr/learning/live",
+      "/fr/dashboard/ressources",
+      "/fr/dashboard/certificats",
+      "/fr/dashboard/profil",
+    ],
+  );
+  assert.equal(hasPersonaFeature("STUDENT", "teacher.inclusive_class"), false);
+  assert.equal(hasPersonaFeature("STUDENT", "organization.overview"), false);
+  assert.equal(hasPersonaFeature("STUDENT", "specialist.overview"), false);
+});
+
+test("ORGANIZATION navigation omits partnership when user only has org membership without active ORGANIZATION persona", () => {
+  const membershipOnly = getPersonaNavItems("fr", "ORGANIZATION", { hasOrganizationPersona: false });
+  assert.deepEqual(membershipOnly.map((i) => i.href), ["/fr/organization"]);
+
+  const activePersona = getPersonaNavItems("fr", "ORGANIZATION", { hasOrganizationPersona: true });
+  assert.deepEqual(activePersona.map((i) => i.href), ["/fr/organization", "/fr/organization/partenariat"]);
+});
+
+test("resolveLearnerSpaceAccessCheck enforces STUDENT persona on learner routes while allowing org-staff fallback when requested", () => {
+  assert.deepEqual(
+    resolveLearnerSpaceAccessCheck([{ persona: "STUDENT", status: "ACTIVE", isPrimary: true }]),
+    { allowed: true },
+  );
+  assert.deepEqual(
+    resolveLearnerSpaceAccessCheck([{ persona: "PARENT", status: "ACTIVE", isPrimary: true }]),
+    { allowed: false, redirectPath: "/parent" },
+  );
+  assert.deepEqual(
+    resolveLearnerSpaceAccessCheck([{ persona: "TEACHER", status: "PENDING_REVIEW", isPrimary: true }]),
+    { allowed: false, redirectPath: "/pending-review" },
+  );
+  assert.deepEqual(
+    resolveLearnerSpaceAccessCheck([], { activeOrgMembershipCount: 1 }),
+    { allowed: false, redirectPath: "/organization" },
+  );
+  assert.deepEqual(
+    resolveLearnerSpaceAccessCheck([], { activeOrgMembershipCount: 1, allowNoPersonaFallback: true }),
+    { allowed: true },
+  );
+});
+
+test("resolveAvailableSpaces lists only ACTIVE persona spaces and routes through /portal/*", () => {
+  const single = resolveAvailableSpaces("fr", "STUDENT", [{ persona: "STUDENT", status: "ACTIVE" }]);
+  assert.equal(single.length, 1);
+  assert.equal(single[0]?.href, "/fr/portal/student");
+  assert.equal(single[0]?.isCurrent, true);
+
+  const multi = resolveAvailableSpaces(
+    "ar",
+    "TEACHER",
+    [
+      { persona: "TEACHER", status: "ACTIVE" },
+      { persona: "STUDENT", status: "ACTIVE" },
+      { persona: "SPECIALIST", status: "PENDING_REVIEW" },
+    ],
+    0,
+  );
+  assert.deepEqual(
+    multi.map((s) => ({ persona: s.persona, href: s.href, isCurrent: s.isCurrent })),
+    [
+      { persona: "STUDENT", href: "/ar/portal/student", isCurrent: false },
+      { persona: "TEACHER", href: "/ar/portal/teacher", isCurrent: true },
+    ],
+  );
 });

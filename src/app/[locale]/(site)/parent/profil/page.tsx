@@ -35,6 +35,7 @@ export default async function ParentProfilePage({ params }: { params: Promise<{ 
       professionalTitle={ar ? "معلومات الملف" : "Informations du profil"}
       professionalFacts={[]}
       hasCredential={Boolean(credential)}
+      profilePath={`/${locale}/parent/profil`}
     >
       <div className="space-y-4">
         <CareNotificationPreferencesForm

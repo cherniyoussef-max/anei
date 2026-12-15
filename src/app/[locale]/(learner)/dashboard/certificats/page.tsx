@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Award, Download } from "lucide-react";
 import { formatDate, isLocale } from "@/lib/i18n";
-import { requireUser } from "@/server/auth/session";
+import { requireLearnerSpaceAccess } from "@/server/auth/session";
 import { getLearnerCertificatesPage } from "@/server/queries/account";
 import { LearnerEmptyState, LearnerPageHeader } from "@/components/student/LearnerPages";
 
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function LearnerCertificatesPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  const session = await requireUser(locale);
+  const session = await requireLearnerSpaceAccess(locale, { targetPath: `/${locale}/dashboard/certificats` });
   const ar = locale === "ar";
   const rows = await getLearnerCertificatesPage(session.user.id);
   return <div className="learner-page"><LearnerPageHeader title={ar ? "شهاداتي" : "Mes certificats"} description={ar ? "راجع إنجازاتك وافتح شهاداتك القابلة للتحقق." : "Retrouvez vos réussites et ouvrez vos certificats vérifiables."} />

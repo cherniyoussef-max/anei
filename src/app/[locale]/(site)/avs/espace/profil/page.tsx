@@ -24,5 +24,5 @@ export default async function AvsProfilePage({ params }: { params: Promise<{ loc
     { label: ar ? "المؤهل" : "Qualification", value: professional?.qualification },
     { label: ar ? "سنوات الخبرة" : "Années d’expérience", value: professional?.experienceYears },
     { label: ar ? "مجالات التدخل" : "Domaines d’accompagnement", value: professional?.interventionDomains?.join(ar ? "، " : ", ") },
-  ]} hasCredential={Boolean(credential)}/>;
+  ]} hasCredential={Boolean(credential)} profilePath={`/${locale}/avs/espace/profil`}/>;
 }

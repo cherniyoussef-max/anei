@@ -9,8 +9,11 @@ import { hasAdminPermission, type AdminPermission } from "@/modules/admin/domain
 import {
   requireOrganizationAccessCheck,
   requirePersonaCheck,
+  resolveAvailableSpaces,
+  resolveLearnerSpaceAccessCheck,
   resolveOrganizationShellProfileHref,
   type Persona,
+  type PersonaSpaceOption,
 } from "@/modules/personas/domain/permissions";
 import type { OrganizationRole } from "@/modules/relationships/domain/permissions";
 import { getUserPersonas } from "@/server/queries/personas";
@@ -242,3 +245,45 @@ export async function requireOrganizationAccess(locale: Locale, targetPath?: str
     profileHref: resolveOrganizationShellProfileHref(locale, personaMemberships),
   };
 }
+
+/**
+ * Server-side learner space guard for `/dashboard/*` sub-routes (formations,
+ * ressources, certificats, notifications, profil). Rejects non-STUDENT personas
+ * without an ACTIVE STUDENT persona and redirects non-ACTIVE STUDENT holders
+ * to `/pending-review`.
+ */
+export async function requireLearnerSpaceAccess(
+  locale: Locale,
+  options?: { allowNoPersonaFallback?: boolean; targetPath?: string },
+) {
+  const current = await requireUser(locale, options?.targetPath);
+  if (["ADMIN", "SUPER_ADMIN"].includes(String(current.user.role))) {
+    return current;
+  }
+  const [memberships, orgMemberships] = await Promise.all([
+    getUserPersonas(current.user.id),
+    options?.allowNoPersonaFallback ? Promise.resolve([]) : getUserOrganizationMemberships(current.user.id),
+  ]);
+  const verdict = resolveLearnerSpaceAccessCheck(memberships, {
+    allowNoPersonaFallback: options?.allowNoPersonaFallback,
+    activeOrgMembershipCount: orgMemberships.length,
+  });
+  if (!verdict.allowed) redirect(`/${locale}${verdict.redirectPath}`);
+  return current;
+}
+
+/**
+ * Resolves all active persona spaces a user can switch between in the sidebar/shell.
+ */
+export async function getUserAvailableSpaces(
+  locale: Locale,
+  userId: string,
+  currentPersona: Persona,
+): Promise<PersonaSpaceOption[]> {
+  const [memberships, orgMemberships] = await Promise.all([
+    getUserPersonas(userId),
+    getUserOrganizationMemberships(userId),
+  ]);
+  return resolveAvailableSpaces(locale, currentPersona, memberships, orgMemberships.length);
+}
+

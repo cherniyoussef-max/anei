@@ -207,3 +207,273 @@ export function resolveOrganizationShellProfileHref(
   return undefined;
 }
 
+export type PersonaFeature =
+  | "student.dashboard"
+  | "student.courses"
+  | "student.live"
+  | "student.resources"
+  | "student.certificates"
+  | "student.profile"
+  | "teacher.overview"
+  | "teacher.cohorts"
+  | "teacher.inclusive_class"
+  | "teacher.assistant"
+  | "teacher.profile"
+  | "avs.overview"
+  | "avs.directory"
+  | "avs.profile"
+  | "parent.overview"
+  | "parent.children"
+  | "parent.courses"
+  | "parent.library"
+  | "parent.specialists"
+  | "parent.appointments"
+  | "parent.messages"
+  | "parent.profile"
+  | "specialist.overview"
+  | "specialist.patients"
+  | "specialist.requests"
+  | "specialist.consultations"
+  | "specialist.interventions"
+  | "specialist.messages"
+  | "specialist.profile"
+  | "organization.overview"
+  | "organization.partnership"
+  | "organization.profile";
+
+export const PERSONA_FEATURES: Record<Persona, readonly PersonaFeature[]> = {
+  STUDENT: [
+    "student.dashboard",
+    "student.courses",
+    "student.live",
+    "student.resources",
+    "student.certificates",
+    "student.profile",
+  ],
+  TEACHER: [
+    "teacher.overview",
+    "teacher.cohorts",
+    "teacher.inclusive_class",
+    "teacher.assistant",
+    "teacher.profile",
+  ],
+  AVS: [
+    "avs.overview",
+    "avs.directory",
+    "avs.profile",
+  ],
+  PARENT: [
+    "parent.overview",
+    "parent.children",
+    "parent.courses",
+    "parent.library",
+    "parent.specialists",
+    "parent.appointments",
+    "parent.messages",
+    "parent.profile",
+  ],
+  SPECIALIST: [
+    "specialist.overview",
+    "specialist.patients",
+    "specialist.requests",
+    "specialist.consultations",
+    "specialist.interventions",
+    "specialist.messages",
+    "specialist.profile",
+  ],
+  ORGANIZATION: [
+    "organization.overview",
+    "organization.partnership",
+    "organization.profile",
+  ],
+};
+
+export function hasPersonaFeature(
+  persona: Persona,
+  feature: PersonaFeature,
+  options?: { hasOrganizationPersona?: boolean },
+): boolean {
+  if (persona === "ORGANIZATION") {
+    if (feature === "organization.partnership" || feature === "organization.profile") {
+      return Boolean(options?.hasOrganizationPersona);
+    }
+  }
+  return PERSONA_FEATURES[persona].includes(feature);
+}
+
+export type PersonaPortalIconName =
+  | "LayoutDashboard"
+  | "Users"
+  | "Contact"
+  | "UserCheck"
+  | "Inbox"
+  | "MessageSquare"
+  | "GraduationCap"
+  | "BookOpen";
+
+export type PersonaNavItemDescriptor = {
+  feature: PersonaFeature;
+  path: string;
+  icon: PersonaPortalIconName;
+  fr: string;
+  ar: string;
+};
+
+export const PERSONA_NAV_DESCRIPTORS: Record<Persona, readonly PersonaNavItemDescriptor[]> = {
+  STUDENT: [
+    { feature: "student.dashboard", path: "/dashboard", icon: "LayoutDashboard", fr: "Tableau de bord", ar: "لوحة التحكم" },
+    { feature: "student.courses", path: "/dashboard/formations", icon: "GraduationCap", fr: "Mes formations", ar: "دوراتي" },
+    { feature: "student.live", path: "/learning/live", icon: "MessageSquare", fr: "Directs & Webinaires", ar: "البث المباشر والندوات" },
+    { feature: "student.resources", path: "/dashboard/ressources", icon: "BookOpen", fr: "Mes ressources", ar: "مواردي" },
+    { feature: "student.certificates", path: "/dashboard/certificats", icon: "Contact", fr: "Mes certificats", ar: "شهاداتي" },
+    { feature: "student.profile", path: "/dashboard/profil", icon: "UserCheck", fr: "Profil", ar: "الملف الشخصي" },
+  ],
+  TEACHER: [
+    { feature: "teacher.overview", path: "/teacher", icon: "LayoutDashboard", fr: "Vue d’ensemble", ar: "نظرة عامة" },
+    { feature: "teacher.cohorts", path: "/teacher/cohortes", icon: "BookOpen", fr: "Mes cohortes", ar: "المجموعات" },
+    { feature: "teacher.inclusive_class", path: "/teacher/classe-inclusive", icon: "Users", fr: "Classe inclusive", ar: "القسم الدامج" },
+    { feature: "teacher.assistant", path: "/teacher/assistant", icon: "MessageSquare", fr: "Conseiller IA", ar: "المستشار البيداغوجي" },
+  ],
+  AVS: [
+    { feature: "avs.overview", path: "/avs/espace", icon: "LayoutDashboard", fr: "Vue d’ensemble", ar: "نظرة عامة" },
+    { feature: "avs.directory", path: "/avs", icon: "Contact", fr: "Annuaire public", ar: "الدليل العام" },
+  ],
+  PARENT: [
+    { feature: "parent.overview", path: "/parent", icon: "LayoutDashboard", fr: "Vue d’ensemble", ar: "نظرة عامة" },
+    { feature: "parent.children", path: "/parent/enfants", icon: "Users", fr: "Mes enfants", ar: "أبنائي" },
+    { feature: "parent.courses", path: "/parent/formations", icon: "GraduationCap", fr: "Formations", ar: "الدورات والورشات" },
+    { feature: "parent.library", path: "/parent/bibliotheque", icon: "BookOpen", fr: "Bibliothèque", ar: "المكتبة التربوية" },
+    { feature: "parent.specialists", path: "/parent/specialistes", icon: "Users", fr: "Spécialistes", ar: "المختصون" },
+    { feature: "parent.appointments", path: "/mes-rendez-vous", icon: "Inbox", fr: "Mes rendez-vous", ar: "مواعيدي" },
+    { feature: "parent.messages", path: "/parent/messages", icon: "MessageSquare", fr: "Messagerie", ar: "الرسائل" },
+  ],
+  SPECIALIST: [
+    { feature: "specialist.overview", path: "/specialist", icon: "LayoutDashboard", fr: "Vue d’ensemble", ar: "نظرة عامة" },
+    { feature: "specialist.patients", path: "/specialist/patients", icon: "Users", fr: "Patients", ar: "المتعلّمون" },
+    { feature: "specialist.requests", path: "/specialist/demandes", icon: "Inbox", fr: "Demandes de suivi", ar: "طلبات المتابعة" },
+    { feature: "specialist.consultations", path: "/specialist/consultations", icon: "Inbox", fr: "Consultations", ar: "الاستشارات" },
+    { feature: "specialist.interventions", path: "/specialist/interventions", icon: "Contact", fr: "Interventions", ar: "التدخلات" },
+    { feature: "specialist.messages", path: "/specialist/messages", icon: "MessageSquare", fr: "Messagerie", ar: "الرسائل" },
+  ],
+  ORGANIZATION: [
+    { feature: "organization.overview", path: "/organization", icon: "LayoutDashboard", fr: "Vue d’ensemble", ar: "نظرة عامة" },
+    { feature: "organization.partnership", path: "/organization/partenariat", icon: "Contact", fr: "Partenariat", ar: "الشراكة" },
+  ],
+};
+
+export function getPersonaNavItems(
+  locale: string,
+  persona: Persona,
+  options?: { hasOrganizationPersona?: boolean },
+): Array<{ href: string; icon: PersonaPortalIconName; fr: string; ar: string }> {
+  return PERSONA_NAV_DESCRIPTORS[persona]
+    .filter((item) => hasPersonaFeature(persona, item.feature, options))
+    .map((item) => ({
+      href: `/${locale}${item.path}`,
+      icon: item.icon,
+      fr: item.fr,
+      ar: item.ar,
+    }));
+}
+
+export type LearnerSpaceAccessResult =
+  | { allowed: true }
+  | { allowed: false; redirectPath: string };
+
+/**
+ * Pure server-side access evaluator for learner dashboard routes (`/dashboard/*`).
+ * Allows ACTIVE STUDENT persona holders; redirects non-ACTIVE STUDENT holders to
+ * `/pending-review`; redirects non-STUDENT persona holders without an ACTIVE
+ * STUDENT persona to their own portal. Preserves legacy/org-only fallback when
+ * requested (e.g. for `/dashboard/profil` shared by membership-only org staff).
+ */
+export function resolveLearnerSpaceAccessCheck(
+  memberships: ReadonlyArray<{ persona: string; status: string; isPrimary?: boolean }>,
+  options?: { allowNoPersonaFallback?: boolean; activeOrgMembershipCount?: number },
+): LearnerSpaceAccessResult {
+  const studentRow = memberships.find((row) => row.persona === "STUDENT");
+  if (studentRow) {
+    if (studentRow.status === "ACTIVE") return { allowed: true };
+    return { allowed: false, redirectPath: "/pending-review" };
+  }
+
+  if (memberships.length > 0) {
+    const primary = memberships.find((row) => row.isPrimary);
+    if (primary) {
+      if (primary.status !== "ACTIVE") {
+        return { allowed: false, redirectPath: "/pending-review" };
+      }
+      if (primary.persona !== "STUDENT" && personaPortalPath[primary.persona as Persona]) {
+        return { allowed: false, redirectPath: personaPortalPath[primary.persona as Persona] };
+      }
+    }
+    const anyActive = memberships.find((row) => row.status === "ACTIVE" && row.persona !== "STUDENT");
+    if (anyActive && personaPortalPath[anyActive.persona as Persona]) {
+      return { allowed: false, redirectPath: personaPortalPath[anyActive.persona as Persona] };
+    }
+    return { allowed: false, redirectPath: "/pending-review" };
+  }
+
+  if (options?.allowNoPersonaFallback) {
+    return { allowed: true };
+  }
+  if ((options?.activeOrgMembershipCount ?? 0) > 0) {
+    return { allowed: false, redirectPath: "/organization" };
+  }
+  return { allowed: true };
+}
+
+export type PersonaSpaceOption = {
+  persona: Persona;
+  href: string;
+  fr: string;
+  ar: string;
+  en: string;
+  isCurrent: boolean;
+};
+
+const PERSONA_SPACE_LABELS: Record<Persona, { path: string; fr: string; ar: string; en: string }> = {
+  STUDENT: { path: "/portal/student", fr: "Espace Apprenant", ar: "مساحة المتعلّم", en: "Learner Space" },
+  TEACHER: { path: "/portal/teacher", fr: "Espace Formateur", ar: "مساحة المكوّن", en: "Teacher Space" },
+  AVS: { path: "/portal/avs", fr: "Espace AVS", ar: "مساحة المرافق", en: "AVS Space" },
+  PARENT: { path: "/portal/parent", fr: "Espace Parent", ar: "مساحة الوالدين", en: "Parent Space" },
+  SPECIALIST: { path: "/portal/specialist", fr: "Espace Spécialiste", ar: "مساحة الأخصائي", en: "Specialist Space" },
+  ORGANIZATION: { path: "/portal/organization", fr: "Espace Organisation", ar: "مساحة المؤسسة", en: "Organization Space" },
+};
+
+/**
+ * Resolves all active persona spaces a user can switch between via `/portal/*`.
+ * Only returns entries for ACTIVE personas (plus ORGANIZATION if the user holds
+ * at least one active org membership).
+ */
+export function resolveAvailableSpaces(
+  locale: string,
+  currentPersona: Persona,
+  memberships: ReadonlyArray<{ persona: string; status: string }>,
+  activeOrgMembershipCount = 0,
+): PersonaSpaceOption[] {
+  const activeSet = new Set<Persona>();
+  for (const row of memberships) {
+    if (row.status === "ACTIVE" && isPersona(row.persona)) {
+      activeSet.add(row.persona);
+    }
+  }
+  if (activeOrgMembershipCount > 0) {
+    activeSet.add("ORGANIZATION");
+  }
+  // Ensure the active portal itself is represented when user is inside it
+  activeSet.add(currentPersona);
+
+  return personas
+    .filter((p) => activeSet.has(p))
+    .map((p) => ({
+      persona: p,
+      href: `/${locale}${PERSONA_SPACE_LABELS[p].path}`,
+      fr: PERSONA_SPACE_LABELS[p].fr,
+      ar: PERSONA_SPACE_LABELS[p].ar,
+      en: PERSONA_SPACE_LABELS[p].en,
+      isCurrent: p === currentPersona,
+    }));
+}
+
+
