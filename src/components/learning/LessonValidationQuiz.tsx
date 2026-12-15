@@ -119,10 +119,10 @@ export function LessonValidationQuiz({
   }
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-6 space-y-5">
+    <div className="bg-white rounded-xl border border-slate-200 p-3 sm:p-5 space-y-3 sm:space-y-5">
       {/* Quiz Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-        <p className="text-sm font-semibold text-slate-700">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-slate-100 pb-2.5 sm:pb-4">
+        <p className="text-xs sm:text-sm font-semibold text-slate-700">
           {isAr ? `تمت الإجابة عن ${Object.keys(selectedAnswers).length} من ${questions.length}` : `${Object.keys(selectedAnswers).length} sur ${questions.length} réponses`}
         </p>
 
@@ -217,7 +217,7 @@ export function LessonValidationQuiz({
       )}
 
       {/* Questions Form */}
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-6">
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
           {isAr ? "تعذّر إرسال الإجابات. حاول مرة أخرى." : "L’envoi des réponses a échoué. Réessayez."}
         </p>}
@@ -230,7 +230,7 @@ export function LessonValidationQuiz({
           return (
             <div
               key={question.id}
-              className={`p-4 sm:p-5 rounded-xl border transition-all ${
+              className={`p-3 sm:p-5 rounded-xl border transition-all ${
                 result
                   ? isCorrect
                     ? "border-emerald-200 bg-emerald-50/20"
@@ -239,7 +239,7 @@ export function LessonValidationQuiz({
               }`}
             >
               {/* Question title */}
-              <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="flex items-start justify-between gap-2.5 sm:gap-3 mb-2.5 sm:mb-3">
                 <div className="flex items-start gap-2.5">
                   <span className="flex-none h-6 w-6 rounded-md bg-[#0056D2] text-white text-xs font-bold grid place-items-center mt-0.5">
                     {qIdx + 1}
@@ -267,7 +267,7 @@ export function LessonValidationQuiz({
               </div>
 
               {/* Options list */}
-              <div className="space-y-2 ps-0 sm:ps-8">
+              <div className="space-y-1.5 sm:space-y-2 ps-0 sm:ps-8">
                 {question.options.map((opt) => {
                   const optText = isAr ? opt.textAr : opt.textFr;
                   const isChecked = userSelectedOptions.includes(opt.id);
@@ -290,7 +290,7 @@ export function LessonValidationQuiz({
                   return (
                     <label
                       key={opt.id}
-                      className={`flex min-h-11 items-center gap-3 p-3 rounded-xl border text-xs sm:text-sm cursor-pointer transition-all select-none ${optionBorder}`}
+                      className={`flex min-h-11 items-center gap-2.5 sm:gap-3 px-2.5 py-2 sm:p-3 rounded-xl border text-xs sm:text-sm cursor-pointer transition-all select-none ${optionBorder}`}
                     >
                       <input
                         type={question.type === "MULTIPLE_CHOICE" ? "checkbox" : "radio"}

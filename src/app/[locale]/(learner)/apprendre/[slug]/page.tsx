@@ -17,7 +17,6 @@ import {
   BookOpen,
   Download,
   Award,
-  Focus,
 } from "lucide-react";
 import { courses as courseTranslations } from "@/lib/data";
 import { isLocale } from "@/lib/i18n";
@@ -191,6 +190,10 @@ export default async function CourseRoomPage({
   const activeGroup = activeLesson
     ? groups.find((group) => group.lessons.some((lesson) => lesson.id === activeLesson.id))
     : null;
+  const activeGroupIndex = activeGroup ? groups.indexOf(activeGroup) : -1;
+  const shortModuleTag = activeGroup?.module
+    ? `${ar ? "الوحدة" : "Module"} ${activeGroupIndex + 1} · ${c.lesson} ${activeLessonIndex + 1}/${data.lessons.length}`
+    : `${c.lesson} ${activeLessonIndex + 1}/${data.lessons.length}`;
   const activeProgress = activeLesson ? progress.get(activeLesson.id) : null;
   const lessonHref = (lessonId: string) => `${lessonUrl(lessonId, focused)}#lessons`;
   const finalAssessments = data.assessments.filter(({ assessment }) => assessment.moduleId === null);
@@ -236,11 +239,6 @@ export default async function CourseRoomPage({
           </span>
         </div>
         <div className="course-top-strip-right">
-          {activeLesson && <Link className="course-focus-toggle" scroll={false} href={lessonUrl(activeLesson.id, !focused)}>
-            <Focus size={16} aria-hidden="true" />
-            {focused ? (ar ? "إظهار البرنامج" : en ? "Show course outline" : "Afficher le programme")
-              : (ar ? "وضع التركيز" : en ? "Focus mode" : "Mode concentration")}
-          </Link>}
           <div className="course-top-progress-info">
             <span className="course-top-progress-text">
               {c.lesson} {activeLessonIndex + 1}/{data.lessons.length} • {progressPercent}% {c.completed}
@@ -348,8 +346,11 @@ export default async function CourseRoomPage({
                       : activeGroup.module.titleFr
                     : c.programme
                 } · ${c.lesson} ${activeLessonIndex + 1}/${data.lessons.length}`}
+                shortModuleTag={shortModuleTag}
                 durationMinutes={activeLesson.durationSeconds > 0 ? Math.ceil(activeLesson.durationSeconds / 60) : 0}
                 lessonTitle={ar ? activeLesson.titleAr : activeLesson.titleFr}
+                focusHref={lessonUrl(activeLesson.id, !focused)}
+                focused={focused}
                 hasVideo={hasVideo}
                 hasRecall={hasRecall}
                 hasPractice={hasPractice}
