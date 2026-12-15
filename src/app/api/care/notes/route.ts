@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/server/auth";
+import { getFreshSession } from "@/server/auth/session";
 import { hasActivePersona } from "@/server/queries/personas";
 import { createSessionNote } from "@/server/services/care-notes-documents";
 import { isTrustedMutation } from "@/server/security/origin";
@@ -22,10 +22,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
   }
 
-  const session = await auth.api.getSession({
-    headers: request.headers,
-    query: { disableCookieCache: true },
-  });
+  const session = await getFreshSession();
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }

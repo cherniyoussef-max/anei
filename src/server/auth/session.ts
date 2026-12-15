@@ -130,11 +130,34 @@ export async function getSessionWithAssurance() {
  * page both authorizing) only pays for one DB round trip.
  */
 export const getFreshSession = cache(async () => {
-  const current = await auth.api.getSession({ headers: await headers(), query: { disableCookieCache: true } });
+  let reqHeaders: Headers;
+  try {
+    reqHeaders = await headers();
+  } catch {
+    return null;
+  }
+  const current = await auth.api.getSession({ headers: reqHeaders, query: { disableCookieCache: true } });
   if (!current) return null;
   const assurance = await getCachedSessionAssurance(current.session.id);
   return assurance ? current : null;
 });
+
+/**
+ * Reads the primary Better Auth session straight from the database without
+ * enforcing session assurance. Only for routes that explicitly inspect
+ * `getSessionAssurance()` themselves (e.g. to return 403 ASSURANCE_REQUIRED).
+ */
+export async function getFreshPrimarySession(reqHeaders?: Headers) {
+  let resolvedHeaders = reqHeaders;
+  if (!resolvedHeaders) {
+    try {
+      resolvedHeaders = await headers();
+    } catch {
+      return null;
+    }
+  }
+  return auth.api.getSession({ headers: resolvedHeaders, query: { disableCookieCache: true } });
+}
 
 /**
  * Deletes every Better Auth session row for a user via Better Auth's internal

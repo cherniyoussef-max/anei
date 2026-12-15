@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/server/auth";
+import { getSessionFromRequest } from "@/server/auth/api-session";
 import { trackWebinarJoin, type WebinarMeetingProvider } from "@/server/services/webinars";
 import { db } from "@/server/db";
 import { webinars } from "@/server/db/schema";
@@ -102,7 +102,7 @@ export async function GET(
   const { searchParams } = new URL(request.url);
   const token = searchParams.get("token");
   const code = searchParams.get("code");
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await getSessionFromRequest(request.headers);
 
   // Rate limit: per IP AND by webinar (webinar-join:${id}:${ip})
   const clientIp = getClientIp(request);
@@ -226,7 +226,7 @@ export async function POST(
   const { searchParams } = new URL(request.url);
   const token = searchParams.get("token");
   const code = searchParams.get("code");
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await getSessionFromRequest(request.headers);
 
   // Rate limit: per IP AND by webinar (webinar-join:${id}:${ip}), fail closed on Redis outage
   const clientIp = getClientIp(request);

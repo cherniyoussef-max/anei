@@ -21,6 +21,17 @@ async function filesUnder(dir: string): Promise<string[]> {
   return result;
 }
 
+const AUTH_GET_SESSION_ALLOWLIST = new Set([
+  "src/app/api/auth/assurance/channels/route.ts",
+  "src/app/api/auth/assurance/send-otp/route.ts",
+  "src/app/api/auth/assurance/status/route.ts",
+  "src/app/api/auth/assurance/verify-otp/route.ts",
+  "src/app/api/auth/check-availability/route.ts",
+  "src/app/api/auth/login-tracking/route.ts",
+  "src/app/api/auth/post-login/route.ts",
+  "src/app/api/auth/profile/complete/route.ts",
+]);
+
 import { auditAllRoutes } from "./audit-route-handlers";
 
 async function main() {
@@ -35,6 +46,14 @@ async function main() {
     }
     // sql.raw is allowed only with a local security justification comment.
     if (/sql\.raw\s*\(/.test(content) && !/SECURITY:\s*sql\.raw/i.test(content)) findings.push(`unreviewed sql.raw: ${file}`);
+    const normalized = file.replace(/\\/g, "/");
+    if (
+      normalized.startsWith("src/app/api/") &&
+      /\bauth\.api\.getSession\s*\(/.test(content) &&
+      !AUTH_GET_SESSION_ALLOWLIST.has(normalized)
+    ) {
+      findings.push(`direct auth.api.getSession outside auth allowlist: ${file}`);
+    }
   }
 
   const routeAudit = await auditAllRoutes();
