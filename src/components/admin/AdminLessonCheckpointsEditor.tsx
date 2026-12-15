@@ -6,7 +6,11 @@ import { Minus, Pause, Play, Plus, Trash2 } from "lucide-react";
 import type { Locale } from "@/types";
 import { sanitizeMediaPreviewUrl } from "@/lib/security/url-allowlist";
 import { AdminCourseBilingualField } from "@/components/admin/AdminCourseBilingualField";
-import { extractApiErrors, formatTimestamp } from "@/components/admin/AdminCourseStudioUtils";
+import {
+  clampTriggerSecondsToDuration,
+  extractApiErrors,
+  formatTimestamp,
+} from "@/components/admin/AdminCourseStudioUtils";
 
 export type CheckpointItem = {
   id: string;
@@ -85,6 +89,7 @@ export function AdminLessonCheckpointsEditor({
     1,
     durationSeconds > 0 ? durationSeconds : loadedVideoDuration > 0 ? loadedVideoDuration : 60,
   );
+  const maxTriggerSeconds = durationSeconds > 0 ? Math.floor(durationSeconds) : 86400;
   const safeVideoSrc = sanitizeMediaPreviewUrl(playableVideoUrl, { allowBlob: true });
 
   function seekTo(seconds: number) {
@@ -110,7 +115,7 @@ export function AdminLessonCheckpointsEditor({
       videoRef.current.pause();
     }
     setPostVideo(false);
-    setCreatingAt(Math.max(0, Math.floor(currentTime)));
+    setCreatingAt(clampTriggerSecondsToDuration(Math.floor(currentTime), durationSeconds));
     setFieldErrors({});
     setFormError("");
   }
@@ -120,11 +125,11 @@ export function AdminLessonCheckpointsEditor({
     if (!track) return 0;
     const rect = track.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-    return Math.round(ratio * effectiveTimelineMax);
+    return clampTriggerSecondsToDuration(Math.round(ratio * effectiveTimelineMax), durationSeconds);
   }
 
   async function updateCheckpointSeconds(checkpointId: string, nextSeconds: number) {
-    const bounded = Math.max(0, Math.min(86400, Math.round(nextSeconds)));
+    const bounded = clampTriggerSecondsToDuration(nextSeconds, durationSeconds);
     const snapshot = checkpoints;
     setBusyId(checkpointId);
     setCheckpoints((prev) =>
@@ -206,8 +211,8 @@ export function AdminLessonCheckpointsEditor({
     }
 
     const triggerSeconds = postVideo
-      ? Math.max(durationSeconds, effectiveTimelineMax)
-      : Math.max(0, creatingAt ?? Math.floor(currentTime));
+      ? clampTriggerSecondsToDuration(effectiveTimelineMax, durationSeconds)
+      : clampTriggerSecondsToDuration(creatingAt ?? Math.floor(currentTime), durationSeconds);
 
     setSaveState("saving");
     try {
@@ -428,6 +433,7 @@ export function AdminLessonCheckpointsEditor({
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm !min-h-9 !px-2 text-xs"
+                    disabled={(creatingAt ?? 0) <= 0}
                     onClick={() => setCreatingAt((s) => Math.max(0, (s ?? 0) - 1))}
                     aria-label={ar ? "تقديم ثانية للخلف" : "Reculer d’une seconde"}
                   >
@@ -436,7 +442,8 @@ export function AdminLessonCheckpointsEditor({
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm !min-h-9 !px-2 text-xs"
-                    onClick={() => setCreatingAt((s) => Math.min(86400, (s ?? 0) + 1))}
+                    disabled={(creatingAt ?? 0) >= maxTriggerSeconds}
+                    onClick={() => setCreatingAt((s) => Math.min(maxTriggerSeconds, (s ?? 0) + 1))}
                     aria-label={ar ? "تقديم ثانية للأمام" : "Avancer d’une seconde"}
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" /> 1 s
@@ -608,7 +615,7 @@ export function AdminLessonCheckpointsEditor({
                 </button>
                 <button
                   type="button"
-                  disabled={busyId === cp.id}
+                  disabled={busyId === cp.id || cp.triggerSeconds >= maxTriggerSeconds}
                   onClick={() => void updateCheckpointSeconds(cp.id, cp.triggerSeconds + 1)}
                   className="btn btn-ghost btn-sm min-h-10"
                   aria-label={ar ? "تقديم نقطة التفاعل ثانية للأمام" : "Avancer d’1 seconde"}

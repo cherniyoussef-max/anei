@@ -39,10 +39,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!rate.allowed) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });
   const id = idSchema.safeParse((await params).id);
   if (!id.success) return NextResponse.json({ error: "INVALID_REQUEST" }, { status: 400 });
-  const [lesson] = await db.select({ id: lessons.id }).from(lessons).where(eq(lessons.id, id.data)).limit(1);
+  const [lesson] = await db
+    .select({ id: lessons.id, durationSeconds: lessons.durationSeconds })
+    .from(lessons)
+    .where(eq(lessons.id, id.data))
+    .limit(1);
   if (!lesson) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   const parsed = schema.safeParse(await readLimitedJson(request).catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "INVALID_INPUT", issues: parsed.error.flatten() }, { status: 400 });
+  if (lesson.durationSeconds > 0 && parsed.data.triggerSeconds > lesson.durationSeconds) {
+    return NextResponse.json({ error: "TRIGGER_AFTER_END" }, { status: 400 });
+  }
   const checkpoint = await createCheckpoint(id.data, parsed.data);
   await db.insert(auditLogs).values({ actorUserId: session.user.id, action: "admin.lesson.checkpoint.create", entityType: "video_checkpoint", entityId: checkpoint.id, metadata: { lessonId: id.data } });
   return NextResponse.json({ checkpoint }, { status: 201 });

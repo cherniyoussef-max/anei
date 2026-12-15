@@ -75,18 +75,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "INVALID_INPUT", issues: parsed.error.flatten() }, { status: 400 });
   }
 
-  const quota = await checkAndConsumeAiQuota({
-    audience: "TEACHER",
-    userId: session.user.id,
-    estimatedTokens: 1200,
-  });
-  if (!quota.allowed) {
-    return NextResponse.json(
-      { error: "RATE_LIMITED" },
-      { status: 429, headers: { "Retry-After": String(quota.retryAfterSeconds ?? 60) } },
-    );
-  }
-
   const lessonId = id.data;
   const [lesson] = await db
     .select({ id: lessons.id, titleFr: lessons.titleFr, titleAr: lessons.titleAr })
@@ -106,6 +94,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const cuesAr = transcripts.find((t) => t.language === "ar")?.cues ?? [];
   if (!cuesFr.length && !cuesAr.length) {
     return NextResponse.json({ error: "TRANSCRIPT_REQUIRED" }, { status: 409 });
+  }
+
+  const quota = await checkAndConsumeAiQuota({
+    audience: "TEACHER",
+    userId: session.user.id,
+    estimatedTokens: 1200,
+  });
+  if (!quota.allowed) {
+    return NextResponse.json(
+      { error: "RATE_LIMITED" },
+      { status: 429, headers: { "Retry-After": String(quota.retryAfterSeconds ?? 60) } },
+    );
   }
 
   const deterministic = draftMaterialsFromTranscriptCues(cuesFr, cuesAr);

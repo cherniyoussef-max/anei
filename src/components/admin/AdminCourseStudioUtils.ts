@@ -156,6 +156,18 @@ const KNOWN_ERROR_MESSAGES: Record<string, { fr: string; ar: string; field?: str
     fr: "Cette position est déjà occupée. Actualisez la page puis réessayez.",
     ar: "هذا الترتيب مستخدم بالفعل. حدّث الصفحة وأعد المحاولة.",
   },
+  POSITION_LIMIT_REACHED: {
+    fr: "La limite maximale de 1000 éléments pour cette formation est atteinte.",
+    ar: "تم بلوغ الحد الأقصى البالغ 1000 عنصر لهذه الدورة.",
+  },
+  SET_MISMATCH: {
+    fr: "La liste de réorganisation ne correspond pas aux éléments actuels. Actualisez la page.",
+    ar: "قائمة إعادة الترتيب لا تطابق العناصر الحالية. حدّث الصفحة.",
+  },
+  TRIGGER_AFTER_END: {
+    fr: "L’instant choisi dépasse la durée de la vidéo.",
+    ar: "يتجاوز التوقيت المحدد مدة الفيديو.",
+  },
   INVALID_TRANSCRIPT: {
     fr: "Vérifiez le format VTT/SRT et les horodatages de la transcription.",
     ar: "تحقق من تنسيق الملف (VTT/SRT) والتوقيتات الزمنية.",
@@ -323,4 +335,32 @@ export function draftMaterialsFromTranscriptCues(
   });
 
   return { flashcards, questions };
+}
+
+/** Verifies two ID lists represent the exact same non-duplicated set of records. */
+export function hasExactIdSet(
+  existingIds: readonly string[],
+  candidateIds: readonly string[],
+): boolean {
+  const existingSet = new Set(existingIds);
+  const candidateSet = new Set(candidateIds);
+  if (existingSet.size !== existingIds.length || candidateSet.size !== candidateIds.length) {
+    return false;
+  }
+  if (existingSet.size !== candidateSet.size) {
+    return false;
+  }
+  for (const candidate of candidateSet) {
+    if (!existingSet.has(candidate)) return false;
+  }
+  return true;
+}
+
+/** Clamps checkpoint trigger seconds within [0, durationSeconds] when a positive video duration is known. */
+export function clampTriggerSecondsToDuration(
+  seconds: number,
+  durationSeconds: number,
+): number {
+  const upperBound = durationSeconds > 0 ? Math.floor(durationSeconds) : 86400;
+  return Math.max(0, Math.min(upperBound, Math.round(seconds)));
 }

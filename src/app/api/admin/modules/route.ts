@@ -24,27 +24,59 @@ export async function POST(request: Request) {
   if (!rate.allowed) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });
   const parsed = schema.safeParse(await readLimitedJson(request).catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "INVALID_INPUT", issues: parsed.error.flatten() }, { status: 400 });
-  const [course] = await db.select({ id: courses.id }).from(courses).where(eq(courses.id, parsed.data.courseId)).limit(1);
-  if (!course) return NextResponse.json({ error: "COURSE_NOT_FOUND" }, { status: 404 });
-  if (parsed.data.position !== undefined) {
-    const [duplicate] = await db.select({ id: courseModules.id }).from(courseModules).where(and(eq(courseModules.courseId, parsed.data.courseId), eq(courseModules.position, parsed.data.position))).limit(1);
-    if (duplicate) return NextResponse.json({ error: "POSITION_ALREADY_USED" }, { status: 409 });
-  }
-  const moduleRow = await db.transaction(async (tx) => {
+
+  const result = await db.transaction(async (tx) => {
+    const [course] = await tx
+      .select({ id: courses.id })
+      .from(courses)
+      .where(eq(courses.id, parsed.data.courseId))
+      .for("update");
+    if (!course) {
+      return { status: 404 as const, error: "COURSE_NOT_FOUND" as const };
+    }
+
     let resolvedPosition = parsed.data.position;
-    if (resolvedPosition === undefined) {
+    if (resolvedPosition !== undefined) {
+      const [duplicate] = await tx
+        .select({ id: courseModules.id })
+        .from(courseModules)
+        .where(
+          and(
+            eq(courseModules.courseId, parsed.data.courseId),
+            eq(courseModules.position, resolvedPosition),
+          ),
+        )
+        .limit(1);
+      if (duplicate) {
+        return { status: 409 as const, error: "POSITION_ALREADY_USED" as const };
+      }
+    } else {
       const [{ maxPos }] = await tx
         .select({ maxPos: max(courseModules.position) })
         .from(courseModules)
         .where(eq(courseModules.courseId, parsed.data.courseId));
-      resolvedPosition = Math.min(1000, (maxPos ?? 0) + 1);
+      if ((maxPos ?? 0) >= 1000) {
+        return { status: 409 as const, error: "POSITION_LIMIT_REACHED" as const };
+      }
+      resolvedPosition = (maxPos ?? 0) + 1;
     }
+
     const [created] = await tx
       .insert(courseModules)
       .values({ ...parsed.data, position: resolvedPosition })
       .returning();
-    return created;
+    await tx.insert(auditLogs).values({
+      actorUserId: session.user.id,
+      action: "course_module.create",
+      entityType: "course_module",
+      entityId: created.id,
+      metadata: { courseId: created.courseId },
+    });
+    return { status: 201 as const, module: created };
   });
-  await db.insert(auditLogs).values({ actorUserId: session.user.id, action: "course_module.create", entityType: "course_module", entityId: moduleRow.id, metadata: { courseId: moduleRow.courseId } });
-  return NextResponse.json({ module: moduleRow }, { status: 201 });
+
+  if ("error" in result) {
+    return NextResponse.json({ error: result.error }, { status: result.status });
+  }
+  return NextResponse.json({ module: result.module }, { status: 201 });
 }

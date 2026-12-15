@@ -5,7 +5,7 @@ import { getAdminSessionFor, adminMutationRateLimit } from "@/server/auth/admin"
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import { db } from "@/server/db";
-import { auditLogs, videoCheckpoint } from "@/server/db/schema";
+import { auditLogs, lessons, videoCheckpoint } from "@/server/db/schema";
 import { deleteCheckpoint } from "@/server/services/video-checkpoints";
 
 const idSchema = z.string().uuid();
@@ -55,6 +55,17 @@ export async function PATCH(
     .limit(1);
   if (!existing) {
     return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  }
+
+  if (parsed.data.triggerSeconds !== undefined) {
+    const [lesson] = await db
+      .select({ durationSeconds: lessons.durationSeconds })
+      .from(lessons)
+      .where(eq(lessons.id, lessonId.data))
+      .limit(1);
+    if (lesson && lesson.durationSeconds > 0 && parsed.data.triggerSeconds > lesson.durationSeconds) {
+      return NextResponse.json({ error: "TRIGGER_AFTER_END" }, { status: 400 });
+    }
   }
 
   const nextKind = parsed.data.kind ?? existing.kind;
