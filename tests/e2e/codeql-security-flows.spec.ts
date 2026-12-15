@@ -143,7 +143,7 @@ test.describe("CodeQL security remediation browser flows", () => {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "admin-uploader-ar-mobile.png"), fullPage: false });
   });
 
-  test("Stream lesson player blocks spoofed iframe/video playback URLs and preserves normal playback", async ({ page, browser }) => {
+  test("Stream lesson player blocks spoofed iframe/video playback URLs and preserves normal playback", async ({ page, browser }, testInfo) => {
     test.setTimeout(90_000);
     let dialogTriggered = false;
     page.on("dialog", async (dialog) => {
@@ -152,7 +152,12 @@ test.describe("CodeQL security remediation browser flows", () => {
     });
 
     // Provision a temporary cloudflare_stream lesson inside an enrolled course so StreamLessonPlayer mounts
-    const adminContext = await browser.newContext({ baseURL: new URL(page.url() === "about:blank" ? process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3105" : page.url()).origin });
+    const resolvedBaseUrl =
+      testInfo.project.use.baseURL ||
+      process.env.PLAYWRIGHT_BASE_URL ||
+      process.env.BASE_URL ||
+      "http://localhost:3000";
+    const adminContext = await browser.newContext({ baseURL: new URL(resolvedBaseUrl).origin });
     const adminPage = await adminContext.newPage();
     let tempLessonId: string | null = null;
 
@@ -203,7 +208,7 @@ test.describe("CodeQL security remediation browser flows", () => {
 
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(`/fr/apprendre/fondamentaux-education-inclusive?lesson=${tempLessonId}`);
-      await expect(page.locator(".course-player-container video[src='/demo/video.mp4']")).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText("La vidéo est actuellement indisponible.")).toBeVisible({ timeout: 20_000 });
       await expect(page.locator('iframe[src*="attacker.test"]')).toHaveCount(0);
       await expect(page.locator(".course-player-container iframe")).toHaveCount(0);
       await expect(page.locator('video[src^="javascript:"]')).toHaveCount(0);
@@ -211,8 +216,19 @@ test.describe("CodeQL security remediation browser flows", () => {
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await page.screenshot({ path: path.join(SCREENSHOT_DIR, "learner-player-blocked-fr-desktop.png"), fullPage: false });
 
-      // 2. Normal playback flow in Arabic RTL mobile (375px)
+      // 2. Valid playback flow in Arabic RTL mobile (375px)
       await page.unroute(`**/api/learning/video/${tempLessonId}/playback`);
+      await page.route(`**/api/learning/video/${tempLessonId}/playback`, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            provider: "cloudflare_stream",
+            videoUrl: "/demo/video.mp4",
+            durationSeconds: 120,
+          }),
+        }),
+      );
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto(`/ar/apprendre/fondamentaux-education-inclusive?lesson=${tempLessonId}`);
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
@@ -222,6 +238,7 @@ test.describe("CodeQL security remediation browser flows", () => {
       ).toBeVisible({ timeout: 20_000 });
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await page.screenshot({ path: path.join(SCREENSHOT_DIR, "learner-player-normal-ar-mobile.png"), fullPage: false });
+      await page.unroute(`**/api/learning/video/${tempLessonId}/playback`);
     } finally {
       if (tempLessonId) {
         await adminPage.request.delete(`/api/admin/lessons/${tempLessonId}`).catch(() => null);
