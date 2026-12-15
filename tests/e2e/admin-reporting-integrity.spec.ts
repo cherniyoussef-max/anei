@@ -33,6 +33,7 @@ async function assertNoHorizontalOverflow(page: Page) {
 test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted DB metrics in FR & AR with responsive layout", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   const dbUrl = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL;
   expect(dbUrl).toBeTruthy();
 

@@ -76,6 +76,22 @@ test("Direct media preview & upload endpoint validators block DOM/URL injection 
     kind: "remote",
     url: "https://upload.videodelivery.net/abc123",
   });
+  assert.deepEqual(
+    classifyVideoUploadEndpoint("https://acct.r2.cloudflarestorage.com/anei-bucket/course/a.mp4"),
+    { kind: "remote", url: "https://acct.r2.cloudflarestorage.com/anei-bucket/course/a.mp4" },
+  );
+  assert.deepEqual(
+    classifyVideoUploadEndpoint("http://127.0.0.1:9000/anei-bucket/course/a.mp4", "http://127.0.0.1:3000", {
+      allowLoopbackPut: true,
+    }),
+    { kind: "remote", url: "http://127.0.0.1:9000/anei-bucket/course/a.mp4" },
+  );
+  assert.equal(
+    classifyVideoUploadEndpoint("http://user:pass@127.0.0.1:9000/anei-bucket/course/a.mp4", "http://127.0.0.1:3000", {
+      allowLoopbackPut: true,
+    }),
+    null,
+  );
   assert.equal(classifyVideoUploadEndpoint("https://upload.videodelivery.net.attacker.test/local-upload"), null);
   assert.equal(classifyVideoUploadEndpoint("https://evil.test/api/storage/chunked-upload"), null);
   assert.equal(clampVideoDurationSeconds(120.7), 120);

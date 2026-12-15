@@ -310,7 +310,9 @@ export function AdminCloudflareVideoUploader({
 
       const { uploadUrl, assetId, uid } = sessionData;
       const currentOrigin = typeof window !== "undefined" ? window.location.origin : undefined;
-      const endpoint = classifyVideoUploadEndpoint(uploadUrl, currentOrigin);
+      const endpoint = classifyVideoUploadEndpoint(uploadUrl, currentOrigin, {
+        allowLoopbackPut: sessionData.provider === "CLOUDFLARE_R2" || sessionData.method === "PUT",
+      });
       if (!endpoint) {
         throw new Error("UNTRUSTED_UPLOAD_ENDPOINT");
       }

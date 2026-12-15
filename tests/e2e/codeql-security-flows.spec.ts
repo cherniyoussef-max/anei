@@ -80,7 +80,9 @@ test.describe("CodeQL security remediation browser flows", () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/fr/admin/courses");
-    const editorHref = await page.locator('a[href^="/fr/admin/courses/editor/"]').first().getAttribute("href");
+    const editorHref =
+      (await page.locator('tr, article, .admin-card', { hasText: /Fondamentaux/i }).locator('a[href^="/fr/admin/courses/editor/"]').first().getAttribute("href").catch(() => null)) ??
+      (await page.locator('a[href^="/fr/admin/courses/editor/"]').first().getAttribute("href"));
     expect(editorHref).toBeTruthy();
 
     const lessonsUrl = new URL(editorHref!, page.url());

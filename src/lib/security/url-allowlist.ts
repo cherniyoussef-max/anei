@@ -182,6 +182,7 @@ export function sanitizeMediaPreviewUrl(
 export function classifyVideoUploadEndpoint(
   rawUrl: string | null | undefined,
   expectedOrigin?: string,
+  options?: { allowLoopbackPut?: boolean },
 ): { kind: "local"; url: string } | { kind: "remote"; url: string } | null {
   if (!rawUrl || typeof rawUrl !== "string") return null;
   const trimmed = rawUrl.trim();
@@ -203,21 +204,31 @@ export function classifyVideoUploadEndpoint(
 
   const parsedHttps = parseStrictHttpsUrl(trimmed);
   if (!parsedHttps) {
-    // Allow explicit same-origin HTTP local dev endpoint only when origin matches http://localhost or 127.0.0.1
-    if (expectedOrigin) {
-      try {
+    // Allow explicit same-origin HTTP local dev endpoint or isolated loopback MinIO presigned PUT
+    try {
+      const parsedActual = new URL(trimmed);
+      const isLoopbackHttp =
+        parsedActual.protocol === "http:" &&
+        !parsedActual.username &&
+        !parsedActual.password &&
+        (parsedActual.hostname === "localhost" || parsedActual.hostname === "127.0.0.1");
+      if (!isLoopbackHttp) return null;
+
+      if (expectedOrigin) {
         const parsedExpected = new URL(expectedOrigin);
-        const parsedActual = new URL(trimmed);
         if (
           parsedActual.origin === parsedExpected.origin &&
-          (parsedActual.hostname === "localhost" || parsedActual.hostname === "127.0.0.1") &&
           LOCAL_UPLOAD_ENDPOINTS.has(parsedActual.pathname)
         ) {
           return { kind: "local", url: `${parsedActual.pathname}${parsedActual.search}` };
         }
-      } catch {
-        return null;
       }
+
+      if (options?.allowLoopbackPut && !LOCAL_UPLOAD_ENDPOINTS.has(parsedActual.pathname)) {
+        return { kind: "remote", url: parsedActual.toString() };
+      }
+    } catch {
+      return null;
     }
     return null;
   }
