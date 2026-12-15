@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FastForward, Maximize, Minimize } from "lucide-react";
+import { FastForward, Maximize, Minimize, Volume2 } from "lucide-react";
 import type { Locale } from "@/types";
 import { YoutubePlayer } from "@/components/learning/YoutubePlayer";
 import { useLessonStageOptional } from "./LessonStageContext";
 import {
+  clearNextLessonVideoAutoplay,
+  hasPendingNextLessonAutoplay,
   isEditableKeyboardTarget,
   isInteractiveControlTarget,
   useDoubleTapSeek,
@@ -46,9 +48,11 @@ export function YoutubeLessonPlayer({
 
   const [rate, setRate] = useState(1);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [tapForSoundHint, setTapForSoundHint] = useState(false);
   const [localVideoEnded, setLocalVideoEnded] = useState(false);
   const currentTimeRef = useRef(0);
   const durationRef = useRef(0);
+  const autoplayAttemptedRef = useRef(false);
 
   const isFullscreen = stageCtx ? stageCtx.isFullscreen : false;
   const videoEndedOpen = stageCtx ? stageCtx.videoEndedOpen : localVideoEnded;
@@ -206,6 +210,14 @@ export function YoutubeLessonPlayer({
         YOUTUBE_ORIGIN,
       );
       sendYoutubeCommand("addEventListener", ["onStateChange"]);
+      if (!autoplayAttemptedRef.current && hasPendingNextLessonAutoplay()) {
+        autoplayAttemptedRef.current = true;
+        setTimeout(() => clearNextLessonVideoAutoplay(), 800);
+        // YouTube iframes reliably allow muted autoplay after soft transitions; show tap-for-sound hint
+        sendYoutubeCommand("mute");
+        sendYoutubeCommand("playVideo");
+        setTapForSoundHint(true);
+      }
     } catch {
       // Ignore cross-origin postMessage readiness failures
     }
@@ -268,9 +280,27 @@ export function YoutubeLessonPlayer({
 
         <PlayerDoubleTapRipple ripple={doubleTap.ripple} />
 
-        {/* Player controls corner: Settings + Stage Fullscreen + Skip */}
+        {/* Player controls corner: Tap for sound + Settings + Stage Fullscreen + Skip */}
         {!videoEndedOpen && (
-          <div dir={ar ? "rtl" : "ltr"} className="absolute top-2.5 inset-x-2.5 flex items-center justify-end gap-1.5 pointer-events-none z-20">
+          <div dir={ar ? "rtl" : "ltr"} className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none z-20">
+            <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+              {tapForSoundHint && (
+                <button
+                  type="button"
+                  data-testid="video-tap-for-sound"
+                  className="lesson-tap-for-sound-btn"
+                  onClick={() => {
+                    sendYoutubeCommand("unMute");
+                    setTapForSoundHint(false);
+                  }}
+                >
+                  <Volume2 size={14} aria-hidden="true" />
+                  <span>
+                    {ar ? "انقر لتشغيل الصوت" : en ? "Tap for sound" : "Appuyez pour activer le son"}
+                  </span>
+                </button>
+              )}
+            </div>
             <div className="pointer-events-auto flex items-center gap-1.5">
               <PlayerSettingsMenu
                 locale={locale}

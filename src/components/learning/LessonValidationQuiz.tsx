@@ -6,7 +6,16 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, XCircle, RotateCcw, Play, AlertCircle, ArrowRight, X } from "lucide-react";
 import type { Locale } from "@/types";
 import { useLessonStageOptional } from "./LessonStageContext";
-import { useAutoplayNextPreference, usePrefersReducedMotion } from "./useLessonVideoControls";
+import {
+  markCourseFullscreenPersisted,
+  useCourseFullscreenHostOptional,
+} from "./CourseFullscreenHost";
+import {
+  clearNextLessonVideoAutoplay,
+  requestNextLessonVideoAutoplay,
+  useAutoplayNextPreference,
+  usePrefersReducedMotion,
+} from "./useLessonVideoControls";
 
 export type QuizQuestionItem = {
   id: string;
@@ -58,6 +67,7 @@ export function LessonValidationQuiz({
 }: LessonValidationQuizProps) {
   const router = useRouter();
   const stageCtx = useLessonStageOptional();
+  const hostCtx = useCourseFullscreenHostOptional();
   const [autoplayNext] = useAutoplayNextPreference();
   const reducedMotion = usePrefersReducedMotion();
   const isAr = locale === "ar";
@@ -102,8 +112,16 @@ export function LessonValidationQuiz({
   useEffect(() => {
     if (!counting || !nextTargetHref) return;
     if (secondsLeft <= 0) {
-      if (stageCtxRef.current?.isFullscreen) {
-        void stageCtxRef.current.exitFullscreen({ restoreFocus: false });
+      if (nextLessonHref) {
+        if (stageCtxRef.current?.isFullscreen) {
+          markCourseFullscreenPersisted(hostCtx?.courseSlug);
+        }
+        requestNextLessonVideoAutoplay();
+      } else {
+        clearNextLessonVideoAutoplay();
+        if (stageCtxRef.current?.isFullscreen) {
+          void stageCtxRef.current.exitFullscreen({ restoreFocus: false });
+        }
       }
       router.push(nextTargetHref);
       return;
@@ -112,7 +130,7 @@ export function LessonValidationQuiz({
       setSecondsLeft((prev) => prev - 1);
     }, 1000);
     return () => clearTimeout(timer);
-  }, [counting, nextTargetHref, router, secondsLeft]);
+  }, [counting, hostCtx?.courseSlug, nextLessonHref, nextTargetHref, router, secondsLeft]);
 
   const handleSelectOption = (question: QuizQuestionItem, optionId: string) => {
     if (result || submitting) return;
@@ -338,7 +356,17 @@ export function LessonValidationQuiz({
                   href={nextTargetHref}
                   title={nextLessonHref ? nextLessonTitle : undefined}
                   onClick={() => {
-                    if (stageCtx?.isFullscreen) void stageCtx.exitFullscreen({ restoreFocus: false });
+                    if (nextLessonHref) {
+                      if (stageCtx?.isFullscreen) {
+                        markCourseFullscreenPersisted(hostCtx?.courseSlug);
+                      }
+                      requestNextLessonVideoAutoplay();
+                    } else {
+                      clearNextLessonVideoAutoplay();
+                      if (stageCtx?.isFullscreen) {
+                        void stageCtx.exitFullscreen({ restoreFocus: false });
+                      }
+                    }
                   }}
                   className="min-h-11 px-4 py-2 rounded-lg bg-[#2559D6] hover:bg-[#1745B8] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >

@@ -27,7 +27,15 @@ import {
 import type { Locale } from "@/types";
 import { LessonStageContext, type LessonStageId } from "./LessonStageContext";
 import { useStageFullscreen } from "./useStageFullscreen";
-import { isEditableKeyboardTarget } from "./useLessonVideoControls";
+import {
+  markCourseFullscreenPersisted,
+  useCourseFullscreenHostOptional,
+} from "./CourseFullscreenHost";
+import {
+  clearNextLessonVideoAutoplay,
+  isEditableKeyboardTarget,
+  requestNextLessonVideoAutoplay,
+} from "./useLessonVideoControls";
 
 type StageDefinition = {
   id: LessonStageId;
@@ -186,6 +194,8 @@ export function LessonStageWorkspace({
   const tabRefs = useRef<Partial<Record<LessonStageId, HTMLButtonElement | null>>>({});
   const swipeRef = useRef<SwipeSession | null>(null);
 
+  const hostCtx = useCourseFullscreenHostOptional();
+
   const {
     isFullscreen,
     isImmersive,
@@ -263,6 +273,24 @@ export function LessonStageWorkspace({
     return null;
   }, [hasPractice, hasRecall]);
 
+  const prepareExternalNavigation = useCallback(
+    (targetHref: string) => {
+      const isNextLesson = Boolean(nextLessonHref && targetHref === nextLessonHref);
+      if (isNextLesson) {
+        if (isFullscreen) {
+          markCourseFullscreenPersisted(hostCtx?.courseSlug);
+        }
+        requestNextLessonVideoAutoplay();
+      } else {
+        clearNextLessonVideoAutoplay();
+        if (isFullscreen) {
+          void exitFullscreen({ restoreFocus: false });
+        }
+      }
+    },
+    [exitFullscreen, hostCtx?.courseSlug, isFullscreen, nextLessonHref],
+  );
+
   const notifyVideoEnded = useCallback(() => {
     if (nextStageAfterVideo || nextLessonHref || assessmentHref) {
       setVideoEndedOpen(true);
@@ -278,13 +306,13 @@ export function LessonStageWorkspace({
     if (nextStageAfterVideo) {
       goToStage(nextStageAfterVideo, { focusPanel: true, scrollIntoView: true });
     } else if (nextLessonHref) {
-      if (isFullscreen) void exitFullscreen({ restoreFocus: false });
+      prepareExternalNavigation(nextLessonHref);
       router.push(nextLessonHref);
     } else if (assessmentHref) {
-      if (isFullscreen) void exitFullscreen({ restoreFocus: false });
+      prepareExternalNavigation(assessmentHref);
       router.push(assessmentHref);
     }
-  }, [assessmentHref, exitFullscreen, goToStage, isFullscreen, nextLessonHref, nextStageAfterVideo, router]);
+  }, [assessmentHref, goToStage, nextLessonHref, nextStageAfterVideo, prepareExternalNavigation, router]);
 
   const goToNextStep = useCallback(() => {
     const nextStage = stages[activeIndex + 1];
@@ -294,10 +322,10 @@ export function LessonStageWorkspace({
     }
     const targetHref = nextLessonHref || assessmentHref;
     if (targetHref) {
-      if (isFullscreen) void exitFullscreen({ restoreFocus: false });
+      prepareExternalNavigation(targetHref);
       router.push(targetHref);
     }
-  }, [activeIndex, assessmentHref, exitFullscreen, goToStage, isFullscreen, nextLessonHref, router, stages]);
+  }, [activeIndex, assessmentHref, goToStage, nextLessonHref, prepareExternalNavigation, router, stages]);
 
   const resolveHashToStage = useCallback(
     (hash: string): LessonStageId | null => {
@@ -811,7 +839,7 @@ export function LessonStageWorkspace({
                 aria-label={primaryAction.ariaLabel}
                 title={nextLessonTitle}
                 onClick={() => {
-                  if (isFullscreen) void exitFullscreen({ restoreFocus: false });
+                  prepareExternalNavigation(primaryAction.href);
                 }}
                 className="lesson-stage-primary-cta"
               >

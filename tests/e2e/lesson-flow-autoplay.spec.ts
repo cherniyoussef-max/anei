@@ -34,8 +34,35 @@ async function waitForVideoHydrated(page: Page) {
     .toBe(true);
 }
 
+async function passLesson1Quiz(page: Page, isAr: boolean) {
+  const answers = isAr
+    ? [
+        /دمج التواصل والتفاعل الاجتماعي في محور واحد/,
+        /المجال \(ب\): السلوكيات والاهتمامات النمطية/,
+        /فرط استثارة حسية وانزعاج حاد من صوت الجرس المرتفع/,
+        /وفق مستوى المساعدة والدعم الذي يحتاجه الشخص/,
+      ]
+    : [
+        /La fusion de la communication et des interactions sociales en un axe unique/,
+        /Axe B \(Comportements et intérêts restreints\/répétitifs\)/,
+        /Une surcharge auditive intense provoquée par la sonnerie stridente/,
+        /Par le niveau d'aide et de soutien requis par la personne/,
+      ];
+
+  const quiz = page.locator("#validation-quiz");
+  for (const ans of answers) {
+    await quiz.getByText(ans).click();
+  }
+  await quiz.locator('button[type="submit"]').click();
+  await expect(quiz.locator('[data-quiz-autoadvance-cancel]')).toBeVisible({ timeout: 10_000 });
+}
+
 test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First UX", () => {
   let learner: IsolatedUser | null = null;
+  let lesson1Id = "";
+  let lesson2Id = "";
+  let lesson2OrigVideoUrl: string | null = null;
+  let updatedLesson2Video = false;
 
   test.beforeAll(async () => {
     const dbUrl = getTestDbUrl();
@@ -57,6 +84,22 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
           env: { ...process.env, DATABASE_URL: dbUrl },
         });
       }
+
+      const lessonRows = await client.query<{ id: string; position: number; video_url: string | null }>(
+        `SELECT l.id, l.position, l.video_url
+         FROM lessons l
+         JOIN courses c ON c.id = l.course_id
+         WHERE c.slug = 'trouble-spectre-autisme-accompagnement-scolaire'
+         ORDER BY l.position ASC`,
+      );
+      lesson1Id = lessonRows.rows.find((r) => r.position === 1)?.id ?? "";
+      const l2 = lessonRows.rows.find((r) => r.position === 2);
+      lesson2Id = l2?.id ?? "";
+      if (l2 && !l2.video_url) {
+        lesson2OrigVideoUrl = l2.video_url;
+        await client.query(`UPDATE lessons SET video_url = '/demo/inclusion-intro.mp4' WHERE id = $1`, [l2.id]);
+        updatedLesson2Video = true;
+      }
     } finally {
       await client.query(`SELECT pg_advisory_unlock(884423)`).catch(() => undefined);
       await client.end();
@@ -70,6 +113,16 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
   });
 
   test.afterAll(async () => {
+    if (updatedLesson2Video && lesson2Id) {
+      const dbUrl = getTestDbUrl();
+      const client = new Client({ connectionString: dbUrl });
+      await client.connect();
+      try {
+        await client.query(`UPDATE lessons SET video_url = $1 WHERE id = $2`, [lesson2OrigVideoUrl, lesson2Id]);
+      } finally {
+        await client.end();
+      }
+    }
     await learner?.cleanup();
   });
 
@@ -149,13 +202,20 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
       timeout: 8000,
     });
 
-    // 6. Desktop unified fullscreen: document.fullscreenElement is .lesson-stage-shell across Video -> Flashcards -> Quiz
+    // 6. Desktop unified fullscreen: document.fullscreenElement is the stage wrapper or shell across Video -> Flashcards -> Quiz
     await page.locator('[data-stage-tab="video"]').click();
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "video");
     await page.locator("[data-player-fullscreen-toggle]").click();
     await expect
       .poll(() =>
-        page.evaluate(() => document.fullscreenElement?.classList.contains("lesson-stage-shell") ?? false),
+        page.evaluate(() => {
+          const el = document.fullscreenElement;
+          return Boolean(
+            el &&
+              (el.classList.contains("lesson-stage-shell") ||
+                el.classList.contains("course-fullscreen-host")),
+          );
+        }),
       )
       .toBe(true);
 
@@ -164,7 +224,14 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "recall");
     await expect
       .poll(() =>
-        page.evaluate(() => document.fullscreenElement?.classList.contains("lesson-stage-shell") ?? false),
+        page.evaluate(() => {
+          const el = document.fullscreenElement;
+          return Boolean(
+            el &&
+              (el.classList.contains("lesson-stage-shell") ||
+                el.classList.contains("course-fullscreen-host")),
+          );
+        }),
       )
       .toBe(true);
     await page.waitForTimeout(300);
@@ -188,7 +255,14 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "quiz");
     await expect
       .poll(() =>
-        page.evaluate(() => document.fullscreenElement?.classList.contains("lesson-stage-shell") ?? false),
+        page.evaluate(() => {
+          const el = document.fullscreenElement;
+          return Boolean(
+            el &&
+              (el.classList.contains("lesson-stage-shell") ||
+                el.classList.contains("course-fullscreen-host")),
+          );
+        }),
       )
       .toBe(true);
 
@@ -196,6 +270,115 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
     await expect
       .poll(() => page.evaluate(() => document.fullscreenElement === null))
       .toBe(true);
+
+    // 7. 1440px FR & AR: cross-lesson fullscreen continuation (Primary CTA & passed-quiz countdown), autoplay, muted fallback + exit/reload
+    for (const locale of ["fr", "ar"] as const) {
+      const isAr = locale === "ar";
+      await page.goto(`/${locale}/apprendre/trouble-spectre-autisme-accompagnement-scolaire?lesson=${lesson1Id}`);
+      await waitForVideoHydrated(page);
+      await page.evaluate(() => {
+        window.localStorage.setItem("anei:lesson-autoplay-next", "true");
+      });
+
+      // Path A: Enter fullscreen on Lesson 1 -> Quiz -> click Primary CTA -> Lesson 2 opens in fullscreen on Video & autoplays
+      await page.locator("[data-player-fullscreen-toggle]").click();
+      await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-fullscreen/);
+
+      await page.locator('[data-stage-tab="quiz"]').click();
+      await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "quiz");
+      await page.locator("[data-stage-primary-cta]").click();
+
+      await expect(page).toHaveURL(new RegExp(`lesson=${lesson2Id}`), { timeout: 10_000 });
+      await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "video");
+      await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-fullscreen/);
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const el = document.fullscreenElement;
+            const hasHostOrStage = Boolean(
+              el &&
+                (el.classList.contains("lesson-stage-shell") ||
+                  el.classList.contains("course-fullscreen-host")),
+            );
+            const hasImmersive = Boolean(document.querySelector(".lesson-stage-shell.is-immersive"));
+            return hasHostOrStage || hasImmersive;
+          }),
+        )
+        .toBe(true);
+      await waitForVideoHydrated(page);
+      await expect
+        .poll(() => page.locator("#lesson-video video").evaluate((el) => !(el as HTMLVideoElement).paused))
+        .toBe(true);
+
+      // Exit fullscreen on Lesson 2 -> reload -> NOT in fullscreen
+      await page.locator("[data-stage-exit-fullscreen]").click();
+      await expect(page.locator(".lesson-stage-shell")).not.toHaveClass(/is-fullscreen/);
+      await page.reload();
+      await waitForVideoHydrated(page);
+      await expect(page.locator(".lesson-stage-shell")).not.toHaveClass(/is-fullscreen/);
+      await expect
+        .poll(() => page.evaluate(() => document.fullscreenElement === null))
+        .toBe(true);
+
+      // Path B: Enter fullscreen on Lesson 1 -> pass Quiz -> 5s countdown advances to Lesson 2 in fullscreen + muted autoplay fallback & Tap for sound
+      await page.goto(`/${locale}/apprendre/trouble-spectre-autisme-accompagnement-scolaire?lesson=${lesson1Id}`);
+      await waitForVideoHydrated(page);
+      await page.locator("[data-player-fullscreen-toggle]").click();
+      await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-fullscreen/);
+
+      await page.locator('[data-stage-tab="quiz"]').click();
+      await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "quiz");
+
+      // Simulate browser blocking unmuted autoplay once on next video so muted fallback + Tap for sound are verified deterministically
+      await page.evaluate(() => {
+        const origPlay = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function patchedPlay(this: HTMLMediaElement) {
+          if (!this.muted) {
+            HTMLMediaElement.prototype.play = origPlay;
+            return Promise.reject(new DOMException("NotAllowedError", "NotAllowedError"));
+          }
+          return origPlay.call(this);
+        };
+      });
+
+      await passLesson1Quiz(page, isAr);
+
+      await expect(page).toHaveURL(new RegExp(`lesson=${lesson2Id}`), { timeout: 12_000 });
+      await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "video");
+      await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-fullscreen/);
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const el = document.fullscreenElement;
+            const hasHostOrStage = Boolean(
+              el &&
+                (el.classList.contains("lesson-stage-shell") ||
+                  el.classList.contains("course-fullscreen-host")),
+            );
+            const hasImmersive = Boolean(document.querySelector(".lesson-stage-shell.is-immersive"));
+            return hasHostOrStage || hasImmersive;
+          }),
+        )
+        .toBe(true);
+
+      await waitForVideoHydrated(page);
+      await expect
+        .poll(() => page.locator("#lesson-video video").evaluate((el) => !(el as HTMLVideoElement).paused))
+        .toBe(true);
+      await expect(page.locator("#lesson-video video")).toHaveJSProperty("muted", true);
+      const tapForSoundBtn = page.getByTestId("video-tap-for-sound");
+      await expect(tapForSoundBtn).toBeVisible();
+      await tapForSoundBtn.click();
+      await expect(page.locator("#lesson-video video")).toHaveJSProperty("muted", false);
+      await expect(tapForSoundBtn).toHaveCount(0);
+
+      // Exit on Lesson 2 -> reload -> not in fullscreen
+      await page.locator("[data-stage-exit-fullscreen]").click();
+      await expect(page.locator(".lesson-stage-shell")).not.toHaveClass(/is-fullscreen/);
+      await page.reload();
+      await waitForVideoHydrated(page);
+      await expect(page.locator(".lesson-stage-shell")).not.toHaveClass(/is-fullscreen/);
+    }
   });
 
   test("375px FR & AR: video <= 120px from top, single-line tabs, end overlay, immersive fullscreen across stages, RTL arrow & LTR timeline", async ({
@@ -346,7 +529,80 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
         await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "quiz");
         await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-immersive/);
 
+        // Monitor every animation frame across transition to ensure zero flash of normal page layout at 375px
+        await page.evaluate(() => {
+          (window as unknown as { __flashDetected?: boolean; __flashStop?: boolean }).__flashDetected = false;
+          (window as unknown as { __flashStop?: boolean }).__flashStop = false;
+          const watch = () => {
+            if ((window as unknown as { __flashStop?: boolean }).__flashStop) return;
+            const rootFs = document.documentElement.dataset.lessonFullscreen === "true";
+            const shell = document.querySelector(".lesson-stage-shell");
+            if (shell && !shell.classList.contains("is-fullscreen") && !rootFs) {
+              (window as unknown as { __flashDetected?: boolean }).__flashDetected = true;
+            }
+            requestAnimationFrame(watch);
+          };
+          requestAnimationFrame(watch);
+        });
+
+        // Advance from Lesson 1 Quiz -> Lesson 2 via Primary CTA while in immersive fullscreen
+        await page.locator("[data-stage-primary-cta]").click();
+        await expect(page).toHaveURL(new RegExp(`lesson=${lesson2Id}`), { timeout: 10_000 });
+        await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "video");
+        await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-immersive/);
+        await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-fullscreen/);
+        await waitForVideoHydrated(page);
+        await expect
+          .poll(() => page.locator("#lesson-video video").evaluate((el) => !(el as HTMLVideoElement).paused))
+          .toBe(true);
+
+        const flashed = await page.evaluate(() => {
+          (window as unknown as { __flashStop?: boolean }).__flashStop = true;
+          return (window as unknown as { __flashDetected?: boolean }).__flashDetected ?? false;
+        });
+        expect(flashed, `${locale} 375px cross-lesson transition must not flash non-fullscreen layout`).toBe(false);
+        await maybeSaveReportScreenshot(page, `375-${locale}-lesson2-fullscreen.png`);
+
+        // Exit fullscreen on Lesson 2 -> reload -> NOT in fullscreen
         await page.locator("[data-stage-exit-fullscreen]").click();
+        await expect(page.locator(".lesson-stage-shell")).not.toHaveClass(/is-fullscreen/);
+        await page.reload();
+        await waitForVideoHydrated(page);
+        await expect(page.locator(".lesson-stage-shell")).not.toHaveClass(/is-fullscreen/);
+        await expect(page.locator(".lesson-stage-shell")).not.toHaveClass(/is-immersive/);
+
+        // Passed-quiz 5s countdown at 375px -> Lesson 2 opens in immersive fullscreen on Video stage
+        await page.goto(`/${locale}/apprendre/trouble-spectre-autisme-accompagnement-scolaire?lesson=${lesson1Id}`);
+        await waitForVideoHydrated(page);
+        await page.evaluate(() => {
+          Object.defineProperty(HTMLElement.prototype, "requestFullscreen", {
+            value: undefined,
+            configurable: true,
+          });
+          Object.defineProperty(HTMLElement.prototype, "webkitRequestFullscreen", {
+            value: undefined,
+            configurable: true,
+          });
+        });
+        await page.locator("[data-player-fullscreen-toggle]").click();
+        await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-immersive/);
+        await page.locator('[data-stage-tab="quiz"]').click();
+        await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "quiz");
+        await passLesson1Quiz(page, isAr);
+
+        await expect(page).toHaveURL(new RegExp(`lesson=${lesson2Id}`), { timeout: 12_000 });
+        await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "video");
+        await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-immersive/);
+        await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-fullscreen/);
+        await waitForVideoHydrated(page);
+        await expect
+          .poll(() => page.locator("#lesson-video video").evaluate((el) => !(el as HTMLVideoElement).paused))
+          .toBe(true);
+
+        await page.locator("[data-stage-exit-fullscreen]").click();
+        await expect(page.locator(".lesson-stage-shell")).not.toHaveClass(/is-fullscreen/);
+        await page.reload();
+        await waitForVideoHydrated(page);
         await expect(page.locator(".lesson-stage-shell")).not.toHaveClass(/is-fullscreen/);
       }
     } finally {

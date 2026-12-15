@@ -16,6 +16,7 @@ type Transcript = { language: string; cues: TranscriptCue[] };
 
 export const AUTOPLAY_NEXT_STORAGE_KEY = "anei:lesson-autoplay-next";
 const AUTOPLAY_PREF_EVENT = "anei:autoplay-pref-change";
+const AUTOPLAY_NEXT_START_STORAGE_KEY = "anei:lesson-autoplay-start";
 
 export function readAutoplayNextPreference(): boolean {
   if (typeof window === "undefined") return true;
@@ -28,12 +29,54 @@ export function readAutoplayNextPreference(): boolean {
   }
 }
 
+export function clearNextLessonVideoAutoplay(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(AUTOPLAY_NEXT_START_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export function requestNextLessonVideoAutoplay(): void {
+  if (typeof window === "undefined") return;
+  if (!readAutoplayNextPreference()) {
+    clearNextLessonVideoAutoplay();
+    return;
+  }
+  try {
+    window.sessionStorage.setItem(AUTOPLAY_NEXT_START_STORAGE_KEY, String(Date.now()));
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export function hasPendingNextLessonAutoplay(): boolean {
+  if (typeof window === "undefined") return false;
+  if (!readAutoplayNextPreference()) return false;
+  try {
+    const raw = window.sessionStorage.getItem(AUTOPLAY_NEXT_START_STORAGE_KEY);
+    if (!raw) return false;
+    const ts = Number.parseInt(raw, 10);
+    if (!Number.isFinite(ts) || Date.now() - ts > 60_000) {
+      window.sessionStorage.removeItem(AUTOPLAY_NEXT_START_STORAGE_KEY);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function writeAutoplayNextPreference(enabled: boolean): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(AUTOPLAY_NEXT_STORAGE_KEY, enabled ? "true" : "false");
   } catch {
     // Ignore storage quota / privacy mode errors
+  }
+  if (!enabled) {
+    clearNextLessonVideoAutoplay();
   }
   window.dispatchEvent(new CustomEvent(AUTOPLAY_PREF_EVENT, { detail: { enabled } }));
 }
