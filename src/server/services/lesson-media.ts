@@ -2,15 +2,20 @@ import { z } from "zod";
 import { canonicalYoutubeId } from "@/server/media/youtube";
 import { isValidStreamUid } from "@/server/media/cloudflare-stream";
 import { env } from "@/server/env";
+import { sanitizeDirectVideoUrl } from "@/lib/security/url-allowlist";
 
 export const mediaProviderSchema = z.enum(["internal", "youtube", "cloudflare_stream"]);
 export type MediaProvider = z.infer<typeof mediaProviderSchema>;
 
-/** Storage or URL reference for a lesson's own video/document file — accepts direct URLs, native storage paths, or private object keys. */
+/** Storage or URL reference for a lesson's own video/document file — accepts strict HTTPS URLs, safe native storage paths, or private object keys. */
 export const lessonMediaReferenceSchema = z.string().min(1).max(2048).refine((value) => {
-  const localOrHttps = value.startsWith("/") || /^https?:\/\//i.test(value);
-  const privateObjectKey = /^[a-zA-Z0-9._\/-]+$/.test(value) && !value.includes("..");
-  return localOrHttps || privateObjectKey;
+  if (sanitizeDirectVideoUrl(value)) return true;
+  const privateObjectKey =
+    !value.startsWith("/") &&
+    !/^[a-z][a-z0-9+.-]*:/i.test(value) &&
+    /^[a-zA-Z0-9._\/-]+$/.test(value) &&
+    !value.includes("..");
+  return privateObjectKey;
 }, "Use a valid media path, URL, or storage key");
 
 export class InvalidLessonMediaError extends Error {}

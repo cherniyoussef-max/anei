@@ -20,7 +20,7 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -41,7 +41,7 @@ jobs:
         run: npm ci
 
       - name: Dependency Vulnerability Audit
-        run: npm audit --audit-level=high || true
+        run: npm audit --audit-level=high
 
       - name: Static Security Audit & Route Integrity
         run: npm run security:audit

@@ -15,7 +15,7 @@ const PROD_URL = new URL(requiredVerificationEnv("ANEI_VERIFY_URL")).origin;
 const NEON_CONNECTION = requiredVerificationEnv("ANEI_VERIFY_DATABASE_URL");
 const adminEmail = requiredVerificationEnv("ANEI_VERIFY_ADMIN_EMAIL");
 const adminPassword = requiredVerificationEnv("ANEI_VERIFY_ADMIN_PASSWORD");
-const ARTIFACT_DIR = "/home/youssef/.gemini/antigravity/brain/5d213403-e7a7-4dbf-a122-47378099408e";
+const ARTIFACT_DIR = process.env.ANEI_VERIFY_ARTIFACT_DIR ?? path.resolve(process.cwd(), "test-results/verify-final");
 
 const pool = new pg.Pool({ connectionString: NEON_CONNECTION });
 
@@ -31,13 +31,13 @@ async function main() {
   // Step 1: Ensure Admin user exists and has a fresh valid session
   const userRes = await queryNeon("SELECT id, name, email, role FROM \"user\" WHERE email = $1", [adminEmail]);
   if (userRes.rows.length === 0) {
-    throw new Error(`Admin user ${adminEmail} not found in Neon DB`);
+    throw new Error(`Admin user ${adminEmail} not found in DB`);
   }
   const adminUser = userRes.rows[0];
   console.log(`✓ Super Admin verified: ${adminUser.name} (${adminUser.email}), Role: ${adminUser.role}`);
 
   // Sign in via official Better Auth endpoint
-  const clientIp = `127.0.0.${Math.floor(Math.random() * 200) + 10}`;
+  const clientIp = `127.0.0.${crypto.randomInt(10, 210)}`;
   const signInResponse = await fetch(`${PROD_URL}/api/auth/sign-in/email`, {
     method: "POST",
     headers: {

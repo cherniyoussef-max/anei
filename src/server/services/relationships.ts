@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
@@ -85,7 +86,7 @@ export async function createNewChildProfileLink(
   const cleanFirst = input.firstName.trim();
   const cleanLast = input.lastName.trim();
   const fullName = `${cleanFirst} ${cleanLast}`;
-  const randomHex = Math.random().toString(36).slice(2, 8);
+  const randomHex = crypto.randomBytes(4).toString("hex");
   const slugPart = cleanFirst.toLowerCase().replace(/[^a-z0-9]/g, "") || "eleve";
   const syntheticEmail = `enfant.${slugPart}.${randomHex}@famille.anei.local`;
   const now = new Date();

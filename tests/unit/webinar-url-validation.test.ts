@@ -16,10 +16,17 @@ test("Fix 1 TDD: validateWebinarMeetingUrl rejects dangerous protocols, userinfo
   // 3. Userinfo in URL rejected (e.g. https://evil.com@meet.google.com)
   assert.equal(validateWebinarMeetingUrl("google_meet", "https://evil.com@meet.google.com/abc").valid, false);
 
-  // 4. Non-allowlisted host rejected per provider
+  // 4. Non-allowlisted host and host-bypass tricks rejected per provider
   assert.equal(validateWebinarMeetingUrl("google_meet", "https://evil-phishing.com/meet").valid, false);
+  assert.equal(validateWebinarMeetingUrl("google_meet", "https://meet.google.com.attacker.test/abc").valid, false);
+  assert.equal(validateWebinarMeetingUrl("google_meet", "https://attacker-meet.google.com/abc").valid, false);
+  assert.equal(validateWebinarMeetingUrl("google_meet", "https://meet.google.com:8443/abc").valid, false);
+  assert.equal(validateWebinarMeetingUrl("google_meet", "https://meet.google.com./abc").valid, false);
   assert.equal(validateWebinarMeetingUrl("teams", "https://evil-teams.com/l/meetup").valid, false);
+  assert.equal(validateWebinarMeetingUrl("teams", "https://teams.microsoft.com.attacker.test/l/meetup").valid, false);
   assert.equal(validateWebinarMeetingUrl("zoom", "https://notzoom.com/j/123").valid, false);
+  assert.equal(validateWebinarMeetingUrl("zoom", "https://zoom.us.attacker.test/j/123").valid, false);
+  assert.equal(validateWebinarMeetingUrl("zoom", "https://attacker-zoom.us/j/123").valid, false);
 
   // 5. Valid provider URLs accepted
   assert.equal(validateWebinarMeetingUrl("google_meet", "https://meet.google.com/abc-defg-hij").valid, true);

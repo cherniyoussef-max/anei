@@ -3,6 +3,12 @@
 import { useId, useRef, useState, useEffect, type DragEvent } from "react";
 import type { Locale } from "@/types";
 import { Icon } from "@/components/ui/Icon";
+import {
+  clampVideoDurationSeconds,
+  classifyVideoUploadEndpoint,
+  isLocalObjectBlobUrl,
+  sanitizeMediaPreviewUrl,
+} from "@/lib/security/url-allowlist";
 
 type UploaderState = "idle" | "preparing" | "uploading" | "processing" | "ready" | "error";
 
@@ -44,26 +50,62 @@ function formatDuration(seconds: number): string {
   return `${m} min ${s}s`;
 }
 
+function syncDurationField(fileInput: HTMLInputElement | null, durationSeconds: number | null) {
+  const safeDuration = clampVideoDurationSeconds(durationSeconds);
+  if (safeDuration === null || safeDuration <= 0) return;
+  try {
+    const formEl = fileInput?.closest("form");
+    const formDurationInput =
+      formEl?.querySelector<HTMLInputElement>('input[name="durationSeconds"]') ??
+      document.querySelector<HTMLInputElement>('input[name="durationSeconds"]');
+    if (formDurationInput) {
+      formDurationInput.value = String(safeDuration);
+      formDurationInput.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  } catch {
+    // ignore DOM selector error
+  }
+}
+
 function inspectVideoDuration(file: File): Promise<number | null> {
   return new Promise((resolve) => {
     try {
       if (typeof window === "undefined" || !window.URL) return resolve(null);
       const url = URL.createObjectURL(file);
+      if (!isLocalObjectBlobUrl(url)) {
+        URL.revokeObjectURL(url);
+        return resolve(null);
+      }
       const video = document.createElement("video");
       video.preload = "metadata";
-      video.onloadedmetadata = () => {
+      let settled = false;
+      const cleanup = () => {
+        video.onloadedmetadata = null;
+        video.onerror = null;
+        video.removeAttribute("src");
         URL.revokeObjectURL(url);
-        const dur = Math.round(video.duration);
-        resolve(Number.isFinite(dur) && dur > 0 ? dur : null);
       };
-      video.onerror = () => {
-        URL.revokeObjectURL(url);
-        resolve(null);
-      };
-      setTimeout(() => {
-        URL.revokeObjectURL(url);
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
         resolve(null);
       }, 2500);
+      video.onloadedmetadata = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const dur = clampVideoDurationSeconds(Math.round(video.duration));
+        cleanup();
+        resolve(dur && dur > 0 ? dur : null);
+      };
+      video.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        resolve(null);
+      };
       video.src = url;
     } catch {
       resolve(null);
@@ -162,33 +204,23 @@ export function AdminCloudflareVideoUploader({
         }
 
         if (data.isReady || data.status === "READY") {
-          const dur = data.durationSeconds ?? 0;
+          const dur = clampVideoDurationSeconds(data.durationSeconds) ?? 0;
+          const safeThumbnailUrl = sanitizeMediaPreviewUrl(data.thumbnailUrl, {
+            requireCloudflareHost: true,
+          });
           setDurationSeconds(dur);
-          if (data.thumbnailUrl) setThumbnailUrl(data.thumbnailUrl);
+          if (safeThumbnailUrl) setThumbnailUrl(safeThumbnailUrl);
           if (data.cloudflareUid) setMediaRef(data.cloudflareUid);
 
           setState("ready");
-
-          // Auto-populate duration in parent form if input[name="durationSeconds"] exists
-          try {
-            const formEl = fileInputRef.current?.closest("form");
-            const formDurationInput =
-              formEl?.querySelector<HTMLInputElement>('input[name="durationSeconds"]') ??
-              document.querySelector<HTMLInputElement>('input[name="durationSeconds"]');
-            if (formDurationInput) {
-              formDurationInput.value = String(dur);
-              formDurationInput.dispatchEvent(new Event("change", { bubbles: true }));
-            }
-          } catch {
-            // ignore DOM selector error
-          }
+          syncDurationField(fileInputRef.current, dur);
 
           if (onUploaded) {
             onUploaded({
               provider: "cloudflare_stream",
               mediaRef: data.cloudflareUid || mediaRef,
               durationSeconds: dur,
-              thumbnailUrl: data.thumbnailUrl,
+              thumbnailUrl: safeThumbnailUrl ?? undefined,
             });
           }
           return;
@@ -241,18 +273,7 @@ export function AdminCloudflareVideoUploader({
       const detectedDuration = await inspectVideoDuration(file);
       if (detectedDuration && detectedDuration > 0) {
         setDurationSeconds(detectedDuration);
-        try {
-          const formEl = fileInputRef.current?.closest("form");
-          const formDurationInput =
-            formEl?.querySelector<HTMLInputElement>('input[name="durationSeconds"]') ??
-            document.querySelector<HTMLInputElement>('input[name="durationSeconds"]');
-          if (formDurationInput) {
-            formDurationInput.value = String(detectedDuration);
-            formDurationInput.dispatchEvent(new Event("change", { bubbles: true }));
-          }
-        } catch {
-          // ignore selector error
-        }
+        syncDurationField(fileInputRef.current, detectedDuration);
       }
 
       // 1. Request direct upload session from ANEI API
@@ -288,6 +309,12 @@ export function AdminCloudflareVideoUploader({
       }
 
       const { uploadUrl, assetId, uid } = sessionData;
+      const currentOrigin = typeof window !== "undefined" ? window.location.origin : undefined;
+      const endpoint = classifyVideoUploadEndpoint(uploadUrl, currentOrigin);
+      if (!endpoint) {
+        throw new Error("UNTRUSTED_UPLOAD_ENDPOINT");
+      }
+
       setCurrentAssetId(assetId);
       if (uid) setMediaRef(uid);
 
@@ -297,7 +324,7 @@ export function AdminCloudflareVideoUploader({
       if (sessionData.provider === "CLOUDFLARE_R2" || sessionData.method === "PUT") {
         await new Promise<void>((resolve, reject) => {
           const putXhr = new XMLHttpRequest();
-          putXhr.open("PUT", uploadUrl);
+          putXhr.open("PUT", endpoint.url);
           for (const [headerName, headerValue] of Object.entries(
             sessionData.headers ?? { "Content-Type": file.type || "video/mp4" },
           )) {
@@ -347,28 +374,19 @@ export function AdminCloudflareVideoUploader({
 
         setUploadPercent(100);
         setBytesUploaded(file.size);
-        const finalDur = completed.durationSeconds || detectedDuration || 0;
+        const finalDur = clampVideoDurationSeconds(completed.durationSeconds || detectedDuration) ?? 0;
         if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
         const localPreview = URL.createObjectURL(file);
         blobUrlRef.current = localPreview;
+        const safePreview =
+          sanitizeMediaPreviewUrl(completed.previewUrl, { allowBlob: true }) ??
+          (isLocalObjectBlobUrl(localPreview) ? localPreview : "");
 
         setMediaRef(completed.uid);
         setVideoUrl(completed.objectKey);
-        setPreviewVideoUrl(completed.previewUrl || localPreview);
+        setPreviewVideoUrl(safePreview);
         setDurationSeconds(finalDur);
-
-        try {
-          const formEl = fileInputRef.current?.closest("form");
-          const formDurationInput =
-            formEl?.querySelector<HTMLInputElement>('input[name="durationSeconds"]') ??
-            document.querySelector<HTMLInputElement>('input[name="durationSeconds"]');
-          if (formDurationInput) {
-            formDurationInput.value = String(finalDur);
-            formDurationInput.dispatchEvent(new Event("change", { bubbles: true }));
-          }
-        } catch {
-          // ignore selector error
-        }
+        syncDurationField(fileInputRef.current, finalDur);
 
         setState("ready");
 
@@ -382,12 +400,7 @@ export function AdminCloudflareVideoUploader({
         return;
       }
 
-      const isLocalEndpoint =
-        uploadUrl.startsWith("/") ||
-        uploadUrl.includes("/local-upload") ||
-        uploadUrl.includes("/mock-stream-upload");
-
-      if (isLocalEndpoint) {
+      if (endpoint.kind === "local") {
         // Upload the REAL video binary to persistent native storage using 3.5MB chunks (bypasses Vercel 4.5MB limit)
         const chunkSize = 3.5 * 1024 * 1024;
         const totalChunks = Math.ceil(file.size / chunkSize);
@@ -432,7 +445,9 @@ export function AdminCloudflareVideoUploader({
           setBytesUploaded(end);
 
           if (chunkData.complete) {
-            finalFileUrl = chunkData.fileUrl ?? "";
+            finalFileUrl =
+              sanitizeMediaPreviewUrl(chunkData.fileUrl) ??
+              `/api/storage/files/video/${uploadId}.mp4`;
           }
         }
 
@@ -446,19 +461,7 @@ export function AdminCloudflareVideoUploader({
         setVideoUrl(finalFileUrl);
         setPreviewVideoUrl(finalFileUrl);
         setDurationSeconds(finalDur);
-
-        try {
-          const formEl = fileInputRef.current?.closest("form");
-          const formDurationInput =
-            formEl?.querySelector<HTMLInputElement>('input[name="durationSeconds"]') ??
-            document.querySelector<HTMLInputElement>('input[name="durationSeconds"]');
-          if (formDurationInput) {
-            formDurationInput.value = String(finalDur);
-            formDurationInput.dispatchEvent(new Event("change", { bubbles: true }));
-          }
-        } catch {
-          // ignore selector error
-        }
+        syncDurationField(fileInputRef.current, finalDur);
 
         setState("ready");
 
@@ -472,9 +475,9 @@ export function AdminCloudflareVideoUploader({
         return;
       }
 
-      // External Cloudflare Direct Upload URL (https://upload.videodelivery.net/...)
+      // External Cloudflare Direct Upload URL (validated https://upload.videodelivery.net/... or Cloudflare host)
       const xhr = new XMLHttpRequest();
-      xhr.open("POST", uploadUrl);
+      xhr.open("POST", endpoint.url);
 
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable) {
@@ -772,33 +775,43 @@ export function AdminCloudflareVideoUploader({
             <div className="p-5 rounded-xl border border-emerald-200 bg-emerald-50/50 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
               <div className="flex items-center gap-4">
                 {/* Playable Video Preview or Thumbnail */}
-                <div className="relative h-20 w-32 rounded-lg overflow-hidden bg-black border border-slate-700 flex-none flex items-center justify-center">
-                  {previewVideoUrl ? (
-                    <video
-                      src={previewVideoUrl}
-                      controls
-                      playsInline
-                      preload="metadata"
-                      className="h-full w-full object-contain"
-                    />
-                  ) : thumbnailUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={thumbnailUrl}
-                      alt="Aperçu vidéo"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="text-white">
-                      <Icon name="play" size={20} />
+                {(() => {
+                  const safePreviewVideoUrl = sanitizeMediaPreviewUrl(previewVideoUrl || videoUrl, {
+                    allowBlob: true,
+                  });
+                  const safeThumbnailUrl = sanitizeMediaPreviewUrl(thumbnailUrl, {
+                    requireCloudflareHost: true,
+                  });
+                  return (
+                    <div className="relative h-20 w-32 rounded-lg overflow-hidden bg-black border border-slate-700 flex-none flex items-center justify-center">
+                      {safePreviewVideoUrl ? (
+                        <video
+                          src={safePreviewVideoUrl}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="h-full w-full object-contain"
+                        />
+                      ) : safeThumbnailUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={safeThumbnailUrl}
+                          alt="Aperçu vidéo"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="text-white">
+                          <Icon name="play" size={20} />
+                        </div>
+                      )}
+                      {durationSeconds > 0 && !safePreviewVideoUrl && (
+                        <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-white">
+                          {formatDuration(durationSeconds)}
+                        </span>
+                      )}
                     </div>
-                  )}
-                  {durationSeconds > 0 && !previewVideoUrl && (
-                    <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-white">
-                      {formatDuration(durationSeconds)}
-                    </span>
-                  )}
-                </div>
+                  );
+                })()}
 
                 {/* Details */}
                 <div className="space-y-1">

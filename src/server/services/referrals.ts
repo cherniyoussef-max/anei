@@ -1,4 +1,5 @@
 import "server-only";
+import crypto from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/server/db";
 import { referralCode, referralConversion, user } from "@/server/db/schema";
@@ -9,10 +10,17 @@ function normalizeReferralCode(value: string) {
 }
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no ambiguous 0/O/1/I
-function generateCode(length = 8) {
+export function generateReferralCode(
+  length = 8,
+  randomInt: (min: number, max: number) => number = crypto.randomInt,
+): string {
   let out = "";
-  for (let i = 0; i < length; i += 1) out += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+  for (let i = 0; i < length; i += 1) out += CODE_ALPHABET[randomInt(0, CODE_ALPHABET.length)];
   return out;
+}
+
+function generateCode(length = 8) {
+  return generateReferralCode(length);
 }
 
 /** Lazily creates the caller's referral code on first visit to the referral page. Idempotent under concurrency via the unique (userId) index + a bounded retry on a code collision. */

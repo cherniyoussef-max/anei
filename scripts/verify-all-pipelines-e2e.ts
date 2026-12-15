@@ -43,7 +43,7 @@ async function main() {
   console.log(`✓ Super Admin verified: ${adminUser.name} (${adminUser.email}), Role: ${adminUser.role}`);
 
   // Setup authentic session using HTTP sign in
-  const clientIp = `127.0.0.${Math.floor(Math.random() * 200) + 10}`;
+  const clientIp = `127.0.0.${crypto.randomInt(10, 210)}`;
   const signInResponse = await fetch(`${BASE_URL}/api/auth/sign-in/email`, {
     method: "POST",
     headers: {
@@ -55,8 +55,7 @@ async function main() {
   });
 
   if (!signInResponse.ok) {
-    const errText = await signInResponse.text();
-    throw new Error(`Failed to sign in as ${targetEmail}: ${signInResponse.status} ${errText}`);
+    throw new Error(`Failed to sign in as ${targetEmail}: ${signInResponse.status}`);
   }
 
   const rawCookies = signInResponse.headers.getSetCookie();
@@ -105,7 +104,7 @@ async function main() {
     "Content-Type": "application/json",
     Origin: BASE_URL,
     Cookie: cookieHeader,
-    "x-sudo-password": "SuperAdmin@Anei2026!",
+    "x-sudo-password": targetPassword,
   };
 
   console.log("✓ Authenticated session & Sudo token established.\n");

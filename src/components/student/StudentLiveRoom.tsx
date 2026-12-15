@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Video, Check, AlertTriangle, Lock, Flag, FileText, Clock } from "lucide-react";
+import { sanitizeLiveIframeUrl, validateLiveMeetingUrl } from "@/lib/live-validation";
 import type { Locale } from "@/types";
 import type { LiveSessionEmbedMode, LiveSessionProvider, LiveSessionStatus } from "@/server/db/schema";
 
@@ -38,7 +39,10 @@ export function StudentLiveRoom({
   const ar = locale === "ar";
   const [session, _setSession] = useState<StudentLiveRoomData>(initialSession);
   const [hasAttended, setHasAttended] = useState(initialHasAttended);
-  const [meetingUrl, setMeetingUrl] = useState<string | null>(initialSession.directEmbedUrl);
+  const initialValidated = validateLiveMeetingUrl(initialSession.directEmbedUrl, initialSession.provider);
+  const [meetingUrl, setMeetingUrl] = useState<string | null>(
+    initialValidated.valid ? (initialValidated.normalizedUrl ?? null) : null,
+  );
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
 
@@ -129,20 +133,26 @@ export function StudentLiveRoom({
         return;
       }
 
-      setHasAttended(true);
-      const url = data.externalMeetingUrl;
-      setMeetingUrl(url);
+      const urlCheck = validateLiveMeetingUrl(data.externalMeetingUrl, session.provider);
+      if (!urlCheck.valid || !urlCheck.normalizedUrl) {
+        setJoinError(ar ? "رابط الجلسة غير صالح." : "L'URL de réunion est invalide.");
+        return;
+      }
 
-      // If Google Meet or Zoom (PORTAL_LAUNCH), launch popup window
+      setHasAttended(true);
+      const safeUrl = urlCheck.normalizedUrl;
+      setMeetingUrl(safeUrl);
+
+      // If Google Meet or Zoom (PORTAL_LAUNCH), launch popup window safely
       if (session.embedMode === "PORTAL_LAUNCH" || session.provider === "GOOGLE_MEET" || session.provider === "ZOOM") {
         const width = 1050;
         const height = 750;
         const left = (window.screen.width - width) / 2;
         const top = (window.screen.height - height) / 2;
         window.open(
-          url,
+          safeUrl,
           `anei_live_${session.id}`,
-          `width=${width},height=${height},top=${top},left=${left},resizable=yes,scrollbars=yes,status=no`
+          `noopener,noreferrer,width=${width},height=${height},top=${top},left=${left},resizable=yes,scrollbars=yes,status=no`
         );
       }
     } catch {
@@ -206,17 +216,22 @@ export function StudentLiveRoom({
         <div className="lg:col-span-2 space-y-4">
           <div className="rounded-xl overflow-hidden border border-[#E2E8F0] bg-white shadow-xs">
             {/* Case 1: Session is LIVE_NOW and IFRAME_EMBED (Jitsi) */}
-            {session.status === "LIVE_NOW" && session.embedMode === "IFRAME_EMBED" && meetingUrl ? (
-              <div className="relative aspect-video w-full bg-black">
-                <iframe
-                  src={meetingUrl}
-                  title="Direct Jitsi ANEI"
-                  allow="camera; microphone; display-capture; autoplay; clipboard-write"
-                  className="w-full h-full border-0"
-                />
-              </div>
-            ) : session.status === "LIVE_NOW" ? (
-              /* Case 2: Session is LIVE_NOW and Google Meet / Zoom (PORTAL_LAUNCH) */
+            {(() => {
+              const safeIframeUrl =
+                session.status === "LIVE_NOW" && session.embedMode === "IFRAME_EMBED"
+                  ? sanitizeLiveIframeUrl(meetingUrl, session.provider)
+                  : null;
+              return safeIframeUrl ? (
+                <div className="relative aspect-video w-full bg-black">
+                  <iframe
+                    src={safeIframeUrl}
+                    title="Direct Jitsi ANEI"
+                    allow="camera; microphone; display-capture; autoplay; clipboard-write"
+                    className="w-full h-full border-0"
+                  />
+                </div>
+              ) : session.status === "LIVE_NOW" ? (
+                /* Case 2: Session is LIVE_NOW and Google Meet / Zoom (PORTAL_LAUNCH) */
               <div className="p-8 md:p-12 text-center bg-linear-to-b from-[#F8FAFC] to-[#EFF6FF] flex flex-col items-center justify-center min-h-[380px]">
                 <div className="h-16 w-16 rounded-full bg-[#0056D2]/10 flex items-center justify-center mb-4 text-[#0056D2]">
                   <Video className="w-8 h-8 text-[#0056D2]" />
@@ -335,7 +350,8 @@ export function StudentLiveRoom({
                   {ar ? "العودة للوحة التحكم" : "Retour au tableau de bord"}
                 </Link>
               </div>
-            )}
+              );
+            })()}
 
             {/* In-page live action status notification */}
             {hasAttended && session.status === "LIVE_NOW" && (
@@ -351,7 +367,12 @@ export function StudentLiveRoom({
                 {meetingUrl && (
                   <button
                     type="button"
-                    onClick={() => window.open(meetingUrl, `live_${session.id}`)}
+                    onClick={() => {
+                      const check = validateLiveMeetingUrl(meetingUrl, session.provider);
+                      if (check.valid && check.normalizedUrl) {
+                        window.open(check.normalizedUrl, `live_${session.id}`, "noopener,noreferrer");
+                      }
+                    }}
                     className="font-semibold underline hover:text-[#15803D]"
                   >
                     {ar ? "إعادة فتح نافذة Meet ↗" : "Rouvrir la fenêtre Meet ↗"}

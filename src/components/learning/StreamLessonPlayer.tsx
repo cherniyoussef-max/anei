@@ -12,6 +12,11 @@ import {
   type TelemetryErrorInfo,
 } from "./lesson-playback-telemetry";
 import type { TranscriptCue } from "@/lib/lesson-transcript";
+import {
+  sanitizeDirectVideoUrl,
+  sanitizeStreamHlsUrl,
+  sanitizeStreamIframeUrl,
+} from "@/lib/security/url-allowlist";
 import type { Locale } from "@/types";
 
 type Playback =
@@ -100,8 +105,11 @@ export function StreamLessonPlayer({
         if (controller.signal.aborted) return;
         if (response.status === 401 || response.status === 403) return setPlayback({ status: "forbidden" });
         if (!response.ok) return setPlayback({ status: "unavailable" });
-        const { hlsUrl, iframeUrl, videoUrl } = await response.json() as Omit<Extract<Playback, { status: "ready" }>, "status">;
+        const raw = await response.json() as Omit<Extract<Playback, { status: "ready" }>, "status">;
         if (controller.signal.aborted) return;
+        const hlsUrl = sanitizeStreamHlsUrl(raw.hlsUrl) ?? undefined;
+        const iframeUrl = sanitizeStreamIframeUrl(raw.iframeUrl) ?? undefined;
+        const videoUrl = sanitizeDirectVideoUrl(raw.videoUrl) ?? undefined;
         setPlayback(hlsUrl || iframeUrl || videoUrl
           ? { status: "ready", hlsUrl, iframeUrl, videoUrl }
           : { status: "unavailable" });

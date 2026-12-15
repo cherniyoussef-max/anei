@@ -6,6 +6,11 @@ import { getStreamPlayback, MediaConfigurationError } from "@/server/media/cloud
 import { consumeRateLimit } from "@/server/security/rate-limit";
 import { isTrustedMutation } from "@/server/security/origin";
 import { logger } from "@/server/security/logger";
+import {
+  sanitizeDirectVideoUrl,
+  sanitizeStreamHlsUrl,
+  sanitizeStreamIframeUrl,
+} from "@/lib/security/url-allowlist";
 
 const noStore = { "Cache-Control": "private, no-store" } as const;
 
@@ -56,10 +61,15 @@ export async function GET(
   if (lesson.mediaProvider === "cloudflare_stream" && lesson.mediaRef) {
     try {
       const result = await getStreamPlayback(lesson.mediaRef);
+      const safeIframeUrl =
+        result.provider === "cloudflare_stream"
+          ? sanitizeStreamIframeUrl(result.iframeUrl)
+          : null;
+      const safeHlsUrl = sanitizeStreamHlsUrl(result.hlsUrl);
       return NextResponse.json({
         provider: result.provider,
-        iframeUrl: result.iframeUrl,
-        hlsUrl: result.hlsUrl,
+        iframeUrl: safeIframeUrl ?? undefined,
+        hlsUrl: safeHlsUrl ?? undefined,
         durationSeconds: lesson.durationSeconds,
         expiresAt: result.expiresAt,
       }, { headers: noStore });
@@ -74,6 +84,22 @@ export async function GET(
       });
       return NextResponse.json({ error: "PLAYBACK_GENERATION_FAILED" }, { status: 502, headers: noStore });
     }
+  }
+
+  // Standard video url
+  if (lesson.videoUrl) {
+    const safeVideoUrl = sanitizeDirectVideoUrl(lesson.videoUrl);
+    if (!safeVideoUrl) {
+      return NextResponse.json({ error: "INVALID_VIDEO_REFERENCE" }, { status: 400, headers: noStore });
+    }
+    return NextResponse.json(
+      {
+        provider: "internal",
+        videoUrl: safeVideoUrl,
+        durationSeconds: lesson.durationSeconds,
+      },
+      { headers: noStore },
+    );
   }
 
   // YouTube preview

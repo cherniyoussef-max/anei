@@ -14,16 +14,13 @@ import {
   hasActiveSpecialistAssignment,
   isParentAuthorizedForCareAssignment,
 } from "@/server/queries/relationships";
+import { sanitizePlainText as sanitizePlainTextCore } from "@/lib/security/plain-text";
 
 /**
- * Sanitizes plain text content by removing all HTML tags and control characters.
+ * Sanitizes plain text content by removing all HTML tags, entities, and control characters.
  */
 export function sanitizePlainText(text: string): string {
-  if (!text) return "";
-  return text
-    .replace(/<[^>]*>/g, "")
-    .replace(/&[a-z0-9]+;/gi, " ")
-    .trim();
+  return sanitizePlainTextCore(text, { stripEntities: true });
 }
 
 /**

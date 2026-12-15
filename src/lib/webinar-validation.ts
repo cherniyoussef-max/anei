@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { WebinarMeetingProvider } from "./webinars";
+import { matchesAllowedDomain, parseStrictHttpsUrl } from "@/lib/security/url-allowlist";
 
 export const ALLOWED_WEBINAR_HOSTS: Record<
   Exclude<WebinarMeetingProvider, "in_person">,
@@ -9,14 +10,14 @@ export const ALLOWED_WEBINAR_HOSTS: Record<
   teams: (host) =>
     host === "teams.microsoft.com" ||
     host === "teams.live.com" ||
-    host.endsWith(".teams.microsoft.com"),
-  zoom: (host) => host === "zoom.us" || host.endsWith(".zoom.us"),
-  custom: () => true, // custom allows any domain as long as protocol is https and no credentials
+    matchesAllowedDomain(host, "teams.microsoft.com"),
+  zoom: (host) => matchesAllowedDomain(host, "zoom.us"),
+  custom: () => true, // custom allows any valid HTTPS hostname without credentials or non-default port
 };
 
 /**
- * Validates webinar meeting URLs with strict protocol, userinfo, and host allowlist checks.
- * Rejects javascript:, data:, vbscript:, http:, and unauthorized hosts.
+ * Validates webinar meeting URLs with strict protocol, userinfo, port, and host allowlist checks.
+ * Rejects javascript:, data:, vbscript:, http:, non-443 ports, encoded host tricks, and unauthorized hosts.
  */
 export function validateWebinarMeetingUrl(
   provider: WebinarMeetingProvider,
@@ -33,48 +34,43 @@ export function validateWebinarMeetingUrl(
     return { valid: false, error: "MEETING_URL_REQUIRED" };
   }
 
-  try {
-    const trimmed = urlStr.trim();
-    const parsed = new URL(trimmed);
-
-    // Protocol must be strictly https:
-    if (parsed.protocol !== "https:") {
-      return { valid: false, error: "HTTPS_REQUIRED" };
+  const parsed = parseStrictHttpsUrl(urlStr);
+  if (!parsed) {
+    try {
+      const candidate = new URL(urlStr.trim());
+      if (candidate.protocol !== "https:") return { valid: false, error: "HTTPS_REQUIRED" };
+      if (candidate.username || candidate.password) return { valid: false, error: "USERINFO_FORBIDDEN" };
+    } catch {
+      return { valid: false, error: "INVALID_URL" };
     }
-
-    // No credentials/userinfo (e.g. https://evil.com@meet.google.com)
-    if (parsed.username || parsed.password) {
-      return { valid: false, error: "USERINFO_FORBIDDEN" };
-    }
-
-    const hostValidator = ALLOWED_WEBINAR_HOSTS[provider];
-    if (!hostValidator || !hostValidator(parsed.hostname.toLowerCase())) {
-      return { valid: false, error: "HOST_NOT_ALLOWLISTED" };
-    }
-
-    return { valid: true };
-  } catch {
     return { valid: false, error: "INVALID_URL" };
   }
+
+  const hostValidator = ALLOWED_WEBINAR_HOSTS[provider];
+  if (!hostValidator || !hostValidator(parsed.hostname.toLowerCase())) {
+    return { valid: false, error: "HOST_NOT_ALLOWLISTED" };
+  }
+
+  return { valid: true };
 }
 
 /**
- * Validates replay URLs: must be https, no userinfo.
+ * Validates replay URLs: strict https, no userinfo, no custom port, no control chars.
  */
 export function validateWebinarReplayUrl(urlStr?: string | null): { valid: boolean; error?: string } {
   if (!urlStr || !urlStr.trim()) return { valid: true };
-  try {
-    const parsed = new URL(urlStr.trim());
-    if (parsed.protocol !== "https:") {
-      return { valid: false, error: "HTTPS_REQUIRED" };
+  const parsed = parseStrictHttpsUrl(urlStr);
+  if (!parsed) {
+    try {
+      const candidate = new URL(urlStr.trim());
+      if (candidate.protocol !== "https:") return { valid: false, error: "HTTPS_REQUIRED" };
+      if (candidate.username || candidate.password) return { valid: false, error: "USERINFO_FORBIDDEN" };
+    } catch {
+      return { valid: false, error: "INVALID_URL" };
     }
-    if (parsed.username || parsed.password) {
-      return { valid: false, error: "USERINFO_FORBIDDEN" };
-    }
-    return { valid: true };
-  } catch {
     return { valid: false, error: "INVALID_URL" };
   }
+  return { valid: true };
 }
 
 const baseWebinarFields = {
