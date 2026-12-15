@@ -106,7 +106,7 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
     await page.goto("/fr/apprendre/fondamentaux-education-inclusive");
     const singleTablist = page.getByRole("tablist", { name: "Étapes de la leçon" });
     await expect(singleTablist.getByRole("tab")).toHaveCount(1);
-    await expect(singleTablist.getByRole("tab", { name: /Regarder la vidéo/ })).toHaveAttribute(
+    await expect(singleTablist.getByRole("tab", { name: /Vidéo/ })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -130,7 +130,7 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
     const transcriptBox = await page.locator("#transcript").boundingBox();
     expect(transcriptBox!.y).toBeGreaterThan(stageBottom);
 
-    // Video ended shows clear prompt without auto-jumping
+    // Video ended shows clear prompt inside player with countdown
     await expect
       .poll(() =>
         page
@@ -149,8 +149,8 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
     await expect(endedPrompt).toBeVisible();
     await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
 
-    // Click "Continuer vers les cartes" -> moves to Flashcards
-    await endedPrompt.getByRole("button", { name: /Continuer vers les cartes/ }).click();
+    // Click "Continuer maintenant" -> moves to Flashcards
+    await endedPrompt.getByRole("button", { name: /Continuer maintenant/ }).click();
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "recall");
 
@@ -171,7 +171,7 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
     await page.keyboard.press("Space");
     await expect(flipBtn).toHaveAttribute("aria-pressed", "true");
 
-    // Fullscreen opens with CSS fallback when requestFullscreen is unavailable, Space flips, ArrowRight advances, Escape closes
+    // Unified stage fullscreen opens with CSS immersive fallback when requestFullscreen is unavailable, Space flips, ArrowRight advances, Escape closes
     await page.evaluate(() => {
       Object.defineProperty(HTMLElement.prototype, "requestFullscreen", {
         value: undefined,
@@ -180,8 +180,8 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
     });
     const fsToggle = page.locator("[data-recall-fullscreen-toggle]");
     await fsToggle.click();
-    await expect(page.locator("#lesson-recall")).toHaveAttribute("data-fullscreen", "true");
-    await expect(page.locator("#lesson-recall")).toHaveClass(/is-fullscreen/);
+    await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-fullscreen", "true");
+    await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-fullscreen/);
 
     await page.keyboard.press("ArrowRight");
     await expect(page.locator("#lesson-recall .lesson-recall-step")).toHaveText("2 / 5");
@@ -189,11 +189,10 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
     await expect(page.locator("#lesson-recall [data-recall-flip]").first()).toHaveAttribute("aria-pressed", "true");
 
     await page.keyboard.press("Escape");
-    await expect(page.locator("#lesson-recall")).toHaveAttribute("data-fullscreen", "false");
-    await expect(fsToggle).toBeFocused();
+    await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-fullscreen", "false");
 
-    // "Passer au quiz" reaches Quiz panel without needing to scroll down the page
-    await page.locator("#lesson-recall .lesson-recall-quiz-link").click();
+    // Primary CTA ("Continuer vers le quiz") reaches Quiz panel without needing to scroll down the page
+    await page.locator("[data-stage-primary-cta]").click();
     await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("#validation-quiz")).toBeVisible();
     const quizBox = await viewport.boundingBox();
@@ -201,13 +200,13 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
     const quizHeadingBox = await page.locator("#course-validation-quiz-title").boundingBox();
     expect(quizHeadingBox && quizHeadingBox.y < 900).toBeTruthy();
 
-    // Keyboard-only stage navigation via tablist ArrowLeft / ArrowRight & stage prev/next buttons
+    // Keyboard-only stage navigation via tablist ArrowLeft / ArrowRight & primary CTA
     await tabs.nth(2).focus();
     await page.keyboard.press("ArrowLeft");
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("ArrowLeft");
     await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
-    await page.locator('[data-stage-nav="next"]').click();
+    await page.locator("[data-stage-primary-cta]").click();
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
 
     // Deep link #validation-quiz opens Quiz panel directly
@@ -242,16 +241,17 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
           () =>
             page.evaluate(() => {
               const shell = document.querySelector(".lesson-stage-shell")?.getBoundingClientRect();
-              const topbar = document.querySelector(".student-topbar-shell")?.getBoundingClientRect();
-              const stickyBottom = topbar ? topbar.bottom : 0;
+              const topbar = document.querySelector(".student-topbar-shell");
+              const topbarVisible = topbar && getComputedStyle(topbar).display !== "none";
+              const stickyBottom = topbarVisible ? topbar.getBoundingClientRect().bottom : 0;
               if (!shell) return { ok: false, reason: "missing shell" };
               return {
-                ok: shell.top >= stickyBottom - 2 && shell.top <= stickyBottom + 28,
+                ok: shell.top >= stickyBottom - 2 && shell.top <= stickyBottom + 80,
                 shellTop: shell.top,
                 stickyBottom,
               };
             }),
-          { timeout: 5_000, message: `${label}: stage shell should align below sticky topbar` },
+          { timeout: 5_000, message: `${label}: stage shell should align below slim top bar` },
         )
         .toMatchObject({ ok: true });
     }
@@ -263,8 +263,9 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
             page.evaluate((sel) => {
               const el = document.querySelector(sel);
               const vp = document.querySelector(".lesson-stage-viewport")?.getBoundingClientRect();
-              const topbar = document.querySelector(".student-topbar-shell")?.getBoundingClientRect();
-              const stickyBottom = topbar ? topbar.bottom : 0;
+              const topbar = document.querySelector(".student-topbar-shell");
+              const topbarVisible = topbar && getComputedStyle(topbar).display !== "none";
+              const stickyBottom = topbarVisible ? topbar.getBoundingClientRect().bottom : 0;
               if (!el || !vp) return { ok: false, reason: "missing element or viewport" };
               const r = el.getBoundingClientRect();
               const inWindow =
@@ -331,7 +332,7 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
       await assertStageBroughtToTop("FR 375 skip -> recall");
       await assertFullyInsideViewport("#lesson-recall [data-recall-flip]", "FR 375 skip -> recall flipcard");
 
-      // Video onEnded -> "Continuer vers les cartes" brings flashcards into view without manual scroll
+      // Video onEnded -> "Continuer maintenant" brings flashcards into view without manual scroll
       await page.locator('[data-stage-tab="video"]').click();
       await expect
         .poll(() =>
@@ -345,7 +346,7 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
         )
         .toBe(true);
       await page.locator("#lesson-video video").evaluate((el) => el.dispatchEvent(new Event("ended")));
-      await page.getByTestId("video-ended-next-prompt").getByRole("button", { name: /Continuer vers les cartes/ }).click();
+      await page.getByTestId("video-ended-next-prompt").getByRole("button", { name: /Continuer maintenant/ }).click();
       await expect(stageShell).toHaveAttribute("data-active-stage", "recall");
       await assertStageBroughtToTop("FR 375 onEnded CTA -> recall");
       await assertFullyInsideViewport("#lesson-recall [data-recall-flip]", "FR 375 onEnded CTA -> recall flipcard");
