@@ -5,6 +5,7 @@ import {
   ANALYTICS_METRIC_DEFINITIONS,
   MAX_ANALYTICS_CUSTOM_DAYS,
   analyticsFilterQuerySchema,
+  analyticsOrgListQuerySchema,
   countCalendarDaysInclusive,
   isValidCalendarDate,
   localMidnightToUtc,
@@ -59,6 +60,27 @@ test("Phase 13 filters: validates presets, custom ranges, calendar dates, bounds
     false,
     "Strict schema must reject unknown query keys",
   );
+  assert.equal(
+    analyticsFilterQuerySchema.safeParse({
+      organizationId: "all",
+      period: "30d",
+      stagePage: "2",
+      orgPage: "3",
+      orgQ: "  Ecole Tunis  ",
+    }).success,
+    true,
+  );
+  assert.equal(analyticsFilterQuerySchema.safeParse({ stagePage: "0" }).success, false);
+  assert.equal(analyticsFilterQuerySchema.safeParse({ orgPage: "0" }).success, false);
+  assert.equal(analyticsFilterQuerySchema.safeParse({ orgQ: "x".repeat(101) }).success, false);
+
+  const orgOnlyOk = analyticsOrgListQuerySchema.safeParse({ orgPage: "2", orgQ: "  Tunis  " });
+  assert.equal(orgOnlyOk.success, true);
+  if (orgOnlyOk.success) {
+    assert.equal(orgOnlyOk.data.orgPage, 2);
+    assert.equal(orgOnlyOk.data.orgQ, "Tunis");
+  }
+  assert.equal(analyticsOrgListQuerySchema.safeParse({ orgPage: "0" }).success, false);
 });
 
 test("Phase 13 window resolution: computes exact half-open [start, end) intervals in Africa/Tunis and UTC", () => {

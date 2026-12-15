@@ -217,22 +217,25 @@ test(
           platformRole: "ADMIN",
         });
         assert.deepEqual(
-          mgrOrgs.map((o) => o.id),
+          mgrOrgs.items.map((o) => o.id),
           [orgAId],
         );
+        assert.equal(mgrOrgs.total, 1);
+        assert.equal(mgrOrgs.truncated, false);
 
         const viewerOrgs = await listAuthorizedAnalyticsOrganizations({
           userId: viewerAId,
           platformRole: "ADMIN",
         });
-        assert.deepEqual(viewerOrgs, []);
+        assert.deepEqual(viewerOrgs.items, []);
+        assert.equal(viewerOrgs.total, 0);
 
         const saOrgs = await listAuthorizedAnalyticsOrganizations({
           userId: superAdminId,
           platformRole: "SUPER_ADMIN",
         });
-        assert.ok(saOrgs.some((o) => o.id === orgAId));
-        assert.ok(saOrgs.some((o) => o.id === orgBId));
+        assert.ok(saOrgs.items.some((o) => o.id === orgAId));
+        assert.ok(saOrgs.items.some((o) => o.id === orgBId));
       } finally {
         await cleanupFixtureData(client, {
           orgIds: [orgAId, orgBId, suspendedOrgId],
@@ -721,6 +724,265 @@ test(
           orgIds: [orgAId, orgBId, emptyOrgId],
           userIds: [staffAId, staffAIdleId, revokedStaffAId, learnerA1Id, learnerA2Id, learnerA3Id, learnerB1Id],
           courseIds: [courseId],
+        });
+      }
+    });
+  },
+);
+
+test(
+  "Phase 13 completeness & scale: 50 vs 51 pipeline stages, cross-org isolation, full-scope invariants, and >200 organization selector search/pagination",
+  { skip: !url },
+  async () => {
+    await withClient(async (client) => {
+      const superAdminId = await seedUser(client, "SUPER_ADMIN", "ScaleSA");
+      const mgrXId = await seedUser(client, "ADMIN", "ScaleMgrX");
+
+      const orgXId = crypto.randomUUID();
+      const orgYId = crypto.randomUUID();
+      const bulkOrgIds: string[] = [];
+      for (let i = 1; i <= 201; i++) {
+        bulkOrgIds.push(crypto.randomUUID());
+      }
+
+      const pipeXId = crypto.randomUUID();
+      const pipeYId = crypto.randomUUID();
+
+      await client.query(
+        `insert into organization (id, name, slug, status, created_at, updated_at) values
+          ($1, 'Scale Stage Org X', $3, 'ACTIVE', now(), now()),
+          ($2, 'Scale Stage Org Y', $4, 'ACTIVE', now(), now())`,
+        [orgXId, orgYId, `p13-scale-x-${orgXId.slice(0, 8)}`, `p13-scale-y-${orgYId.slice(0, 8)}`],
+      );
+
+      // Bulk-insert 201 additional organizations to verify 200-entry selector sentinel and pagination
+      const bulkValues: unknown[] = [];
+      const bulkPlaceholders: string[] = [];
+      for (let i = 0; i < bulkOrgIds.length; i++) {
+        const num = String(i + 1).padStart(3, "0");
+        const base = i * 3;
+        bulkPlaceholders.push(`($${base + 1}, $${base + 2}, $${base + 3}, 'ACTIVE', now(), now())`);
+        bulkValues.push(
+          bulkOrgIds[i],
+          `Scale Bulk Org ${num} ${orgXId.slice(0, 6)}`,
+          `p13-bulk-${num}-${bulkOrgIds[i].slice(0, 8)}`,
+        );
+      }
+      await client.query(
+        `insert into organization (id, name, slug, status, created_at, updated_at) values ${bulkPlaceholders.join(",")}`,
+        bulkValues,
+      );
+
+      // MgrX belongs ONLY to orgXId (not orgYId or any bulk org)
+      await client.query(
+        `insert into organization_membership (id, organization_id, user_id, role, status, created_at, updated_at)
+         values ($1, $2, $3, 'MANAGER', 'ACTIVE', now(), now())`,
+        [crypto.randomUUID(), orgXId, mgrXId],
+      );
+
+      await client.query(
+        `insert into crm_pipeline (id, organization_id, name, created_at, updated_at) values
+          ($1, $3, 'Pipeline X', now(), now()),
+          ($2, $4, 'Pipeline Y', now(), now())`,
+        [pipeXId, pipeYId, orgXId, orgYId],
+      );
+
+      // Seed exactly 50 stages in Org X and 3 stages in Org Y
+      const stageXIds: string[] = [];
+      const stageVals: unknown[] = [];
+      const stagePhs: string[] = [];
+      for (let i = 1; i <= 50; i++) {
+        const sId = crypto.randomUUID();
+        stageXIds.push(sId);
+        const pos = String(i).padStart(2, "0");
+        const base = (i - 1) * 4;
+        stagePhs.push(`($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, ${i}, now(), now())`);
+        stageVals.push(sId, pipeXId, orgXId, `Stage X-${pos}`);
+      }
+      await client.query(
+        `insert into crm_pipeline_stage (id, pipeline_id, organization_id, name, position, created_at, updated_at)
+         values ${stagePhs.join(",")}`,
+        stageVals,
+      );
+      await client.query(
+        `insert into crm_pipeline_stage (id, pipeline_id, organization_id, name, position, created_at, updated_at) values
+          ($1, $4, $5, 'Stage Y-01', 1, now(), now()),
+          ($2, $4, $5, 'Stage Y-02', 2, now(), now()),
+          ($3, $4, $5, 'Stage Y-03', 3, now(), now())`,
+        [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), pipeYId, orgYId],
+      );
+
+      // Seed active contacts inside window (1 on stage #1, 1 on stage #50, 1 without stage, plus 1 in Org Y)
+      const tWin = "2025-08-05T10:00:00.000Z";
+      await client.query(
+        `insert into crm_contact (id, organization_id, first_name, last_name, status, current_stage_id, created_by_user_id, created_at, updated_at) values
+          ($1, $5, 'C1', 'X', 'ACTIVE', $7, $9, $10, $10),
+          ($2, $5, 'C50', 'X', 'ACTIVE', $8, $9, $10, $10),
+          ($3, $5, 'CNoStage', 'X', 'ACTIVE', null, $9, $10, $10),
+          ($4, $6, 'CY', 'Y', 'ACTIVE', null, $9, $10, $10)`,
+        [
+          crypto.randomUUID(),
+          crypto.randomUUID(),
+          crypto.randomUUID(),
+          crypto.randomUUID(),
+          orgXId,
+          orgYId,
+          stageXIds[0],
+          stageXIds[49],
+          mgrXId,
+          tWin,
+        ],
+      );
+
+      const win = resolveAnalyticsWindow({
+        period: "custom",
+        from: "2025-08-01",
+        to: "2025-08-10",
+        timezone: "Africa/Tunis",
+      });
+
+      try {
+        // 1. Exactly 50 stages in Org X -> NOT truncated
+        const res50 = await getCrossDomainFunnelAnalytics(
+          { scope: "organization", organizationId: orgXId },
+          win,
+          { stagePage: 1 },
+        );
+        assert.equal(res50.currentStageSnapshot.totalStages, 50);
+        assert.equal(res50.currentStageSnapshot.stages.length, 50);
+        assert.equal(res50.currentStageSnapshot.stagesTruncated, false);
+        assert.equal(res50.currentStageSnapshot.hasMoreStages, false);
+        assert.equal(
+          res50.currentStageSnapshot.stages.every((s) => s.organizationId === orgXId),
+          true,
+          "Org X stage snapshot must never include Org Y stages",
+        );
+
+        // 2. Add 51st stage + contact in Org X -> 51-row sentinel triggers truncation flag & page 2 reaches row #51
+        const stage51Id = crypto.randomUUID();
+        await client.query(
+          `insert into crm_pipeline_stage (id, pipeline_id, organization_id, name, position, created_at, updated_at)
+           values ($1, $2, $3, 'Stage X-51', 51, now(), now())`,
+          [stage51Id, pipeXId, orgXId],
+        );
+        await client.query(
+          `insert into crm_contact (id, organization_id, first_name, last_name, status, current_stage_id, created_by_user_id, created_at, updated_at)
+           values ($1, $2, 'C51', 'X', 'ACTIVE', $3, $4, $5, $5)`,
+          [crypto.randomUUID(), orgXId, stage51Id, mgrXId, tWin],
+        );
+
+        const res51Page1 = await getCrossDomainAnalyticsOverview(
+          { scope: "organization", organizationId: orgXId },
+          win,
+          { stagePage: 1 },
+        );
+        assert.equal(res51Page1.funnel.currentStageSnapshot.totalStages, 51);
+        assert.equal(res51Page1.funnel.currentStageSnapshot.stages.length, 50);
+        assert.equal(res51Page1.funnel.currentStageSnapshot.stagesTruncated, true);
+        assert.equal(res51Page1.funnel.currentStageSnapshot.hasMoreStages, true);
+        assert.equal(res51Page1.funnel.intakeCohort.activeContactsCreated, 4);
+        assert.equal(res51Page1.funnel.currentStageSnapshot.activeContactsWithoutStage, 1);
+
+        const res51Page2 = await getCrossDomainAnalyticsOverview(
+          { scope: "organization", organizationId: orgXId },
+          win,
+          { stagePage: 2 },
+        );
+        assert.equal(res51Page2.funnel.currentStageSnapshot.totalStages, 51);
+        assert.equal(res51Page2.funnel.currentStageSnapshot.stagePage, 2);
+        assert.equal(res51Page2.funnel.currentStageSnapshot.stages.length, 1);
+        assert.equal(res51Page2.funnel.currentStageSnapshot.stages[0]?.stageName, "Stage X-51");
+        assert.equal(res51Page2.funnel.currentStageSnapshot.stages[0]?.activeContactCount, 1);
+        assert.equal(res51Page2.funnel.currentStageSnapshot.stagesTruncated, true);
+        assert.equal(res51Page2.funnel.currentStageSnapshot.hasMoreStages, false);
+        // Full-scope totals remain identical regardless of stage table page
+        assert.equal(
+          res51Page2.funnel.intakeCohort.activeContactsCreated,
+          res51Page1.funnel.intakeCohort.activeContactsCreated,
+        );
+        assert.equal(
+          res51Page2.funnel.currentStageSnapshot.activeContactsWithoutStage,
+          res51Page1.funnel.currentStageSnapshot.activeContactsWithoutStage,
+        );
+
+        // Global scope sees Org X (51) + Org Y (3) = 54 stages -> truncated on page 1, 4 rows on page 2
+        const globalPage2 = await getCrossDomainFunnelAnalytics(
+          { scope: "global", organizationId: null },
+          win,
+          { stagePage: 2 },
+        );
+        assert.ok(globalPage2.currentStageSnapshot.totalStages >= 54);
+        assert.equal(globalPage2.currentStageSnapshot.stagesTruncated, true);
+        assert.ok(globalPage2.currentStageSnapshot.stages.some((s) => s.organizationId === orgYId));
+
+        // 3. Organization selector pagination & search across > 200 organizations
+        const saBulkPage1 = await listAuthorizedAnalyticsOrganizations({
+          userId: superAdminId,
+          platformRole: "SUPER_ADMIN",
+          search: "p13-bulk-",
+          page: 1,
+          pageSize: 200,
+        });
+        assert.equal(saBulkPage1.total, 201);
+        assert.equal(saBulkPage1.items.length, 200);
+        assert.equal(saBulkPage1.truncated, true);
+        assert.equal(saBulkPage1.hasMore, true);
+
+        const saBulkPage2 = await listAuthorizedAnalyticsOrganizations({
+          userId: superAdminId,
+          platformRole: "SUPER_ADMIN",
+          search: "p13-bulk-",
+          page: 2,
+          pageSize: 200,
+        });
+        assert.equal(saBulkPage2.total, 201);
+        assert.equal(saBulkPage2.items.length, 1);
+        assert.equal(saBulkPage2.truncated, true);
+        assert.equal(saBulkPage2.hasMore, false);
+        assert.equal(saBulkPage2.items[0]?.id, bulkOrgIds[200]);
+
+        // Search reaches 201st org directly on page 1
+        const saSearch201 = await listAuthorizedAnalyticsOrganizations({
+          userId: superAdminId,
+          platformRole: "SUPER_ADMIN",
+          search: `Scale Bulk Org 201 ${orgXId.slice(0, 6)}`,
+          page: 1,
+          pageSize: 200,
+        });
+        assert.equal(saSearch201.total, 1);
+        assert.equal(saSearch201.items[0]?.id, bulkOrgIds[200]);
+        assert.equal(saSearch201.truncated, false);
+
+        // Non-SUPER_ADMIN manager still sees strictly their 1 authorized org
+        const mgrOrgList = await listAuthorizedAnalyticsOrganizations({
+          userId: mgrXId,
+          platformRole: "ADMIN",
+        });
+        assert.equal(mgrOrgList.total, 1);
+        assert.deepEqual(
+          mgrOrgList.items.map((o) => o.id),
+          [orgXId],
+        );
+        assert.equal(mgrOrgList.truncated, false);
+
+        // Delete the 201st bulk organization -> exact 200-entry boundary is NOT truncated
+        await client.query(`delete from organization where id = $1`, [bulkOrgIds[200]]);
+        const saExact200 = await listAuthorizedAnalyticsOrganizations({
+          userId: superAdminId,
+          platformRole: "SUPER_ADMIN",
+          search: "p13-bulk-",
+          page: 1,
+          pageSize: 200,
+        });
+        assert.equal(saExact200.total, 200);
+        assert.equal(saExact200.items.length, 200);
+        assert.equal(saExact200.truncated, false);
+        assert.equal(saExact200.hasMore, false);
+      } finally {
+        await cleanupFixtureData(client, {
+          orgIds: [orgXId, orgYId, ...bulkOrgIds],
+          userIds: [superAdminId, mgrXId],
+          courseIds: [],
         });
       }
     });

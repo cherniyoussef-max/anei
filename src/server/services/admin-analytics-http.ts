@@ -91,7 +91,9 @@ export async function handleAdminAnalyticsRequest(
 
   try {
     if (section === "funnel") {
-      const funnel = await getCrossDomainFunnelAnalytics(queryScope, window);
+      const funnel = await getCrossDomainFunnelAnalytics(queryScope, window, {
+        stagePage: parsed.data.stagePage,
+      });
       return NextResponse.json({ ...baseEnvelope, funnel }, { headers: NO_STORE_HEADERS });
     }
     if (section === "cohorts") {
@@ -104,10 +106,14 @@ export async function handleAdminAnalyticsRequest(
     }
 
     const [overview, authorizedOrganizations] = await Promise.all([
-      getCrossDomainAnalyticsOverview(queryScope, window),
+      getCrossDomainAnalyticsOverview(queryScope, window, {
+        stagePage: parsed.data.stagePage,
+      }),
       listAuthorizedAnalyticsOrganizations({
         userId: session.user.id,
         platformRole: String(session.user.role),
+        search: parsed.data.orgQ,
+        page: parsed.data.orgPage,
       }),
     ]);
 

@@ -112,6 +112,11 @@ export interface CrossDomainFunnelAnalytics {
   currentStageSnapshot: {
     isCurrentSnapshot: true;
     activeContactsWithoutStage: number;
+    totalStages: number;
+    stagePage: number;
+    stagePageSize: number;
+    stagesTruncated: boolean;
+    hasMoreStages: boolean;
     stages: PipelineStageSnapshotRow[];
   };
 }
@@ -215,10 +220,17 @@ const MAX_COHORT_ROWS = 50;
 export async function getCrossDomainFunnelAnalytics(
   scope: AnalyticsQueryScope,
   window: ResolvedAnalyticsWindow,
+  options?: { stagePage?: number; stagePageSize?: number },
 ): Promise<CrossDomainFunnelAnalytics> {
   const startParam = sql`${window.startIso}::timestamptz`;
   const endParam = sql`${window.endIso}::timestamptz`;
   const orgId = scope.organizationId;
+  const stagePage = Math.max(1, Math.min(10_000, Math.trunc(options?.stagePage ?? 1)));
+  const stagePageSize = Math.max(
+    1,
+    Math.min(MAX_STAGE_SNAPSHOT_ROWS, Math.trunc(options?.stagePageSize ?? MAX_STAGE_SNAPSHOT_ROWS)),
+  );
+  const stageOffset = (stagePage - 1) * stagePageSize;
 
   try {
     const [cohortRes, lifecycleRes, stageRes] = await Promise.all([
@@ -344,6 +356,7 @@ export async function getCrossDomainFunnelAnalytics(
         stage_events: number;
         stage_distinct_contacts: number;
         contacts_without_stage: number;
+        total_stages: number;
       }>(sql`
         select
           (select count(*)::int from appointment ap
@@ -425,7 +438,12 @@ export async function getCrossDomainFunnelAnalytics(
           (select count(*)::int from crm_contact c
             where c.status = 'ACTIVE'
               and c.current_stage_id is null
-              ${orgId ? sql`and c.organization_id = ${orgId}` : sql``}) as contacts_without_stage
+              ${orgId ? sql`and c.organization_id = ${orgId}` : sql``}) as contacts_without_stage,
+          (select count(*)::int from crm_pipeline_stage s
+            inner join crm_pipeline p on p.id = s.pipeline_id
+            inner join organization o on o.id = s.organization_id
+            where 1 = 1
+              ${orgId ? sql`and s.organization_id = ${orgId}` : sql``}) as total_stages
       `),
 
       dbExecute<{
@@ -454,8 +472,9 @@ export async function getCrossDomainFunnelAnalytics(
         where 1 = 1
           ${orgId ? sql`and s.organization_id = ${orgId}` : sql``}
         group by o.id, o.name, p.id, p.name, s.id, s.name, s.position
-        order by o.name asc, p.name asc, s.position asc
-        limit ${MAX_STAGE_SNAPSHOT_ROWS}
+        order by o.name asc, p.name asc, s.position asc, s.id asc
+        limit ${stagePageSize + 1}
+        offset ${stageOffset}
       `),
     ]);
 
@@ -572,20 +591,31 @@ export async function getCrossDomainFunnelAnalytics(
           distinctContactsMoved: toNum(lr?.stage_distinct_contacts),
         },
       },
-      currentStageSnapshot: {
-        isCurrentSnapshot: true,
-        activeContactsWithoutStage: toNum(lr?.contacts_without_stage),
-        stages: stageRes.rows.map((row) => ({
-          organizationId: row.organization_id,
-          organizationName: row.organization_name,
-          pipelineId: row.pipeline_id,
-          pipelineName: row.pipeline_name,
-          stageId: row.stage_id,
-          stageName: row.stage_name,
-          position: toNum(row.position),
-          activeContactCount: toNum(row.active_contact_count),
-        })),
-      },
+      currentStageSnapshot: (() => {
+        const hasMoreStages = stageRes.rows.length > stagePageSize;
+        const boundedStages = stageRes.rows.slice(0, stagePageSize);
+        const totalStages = toNum(lr?.total_stages);
+        const stagesTruncated = hasMoreStages || totalStages > stagePageSize || stagePage > 1;
+        return {
+          isCurrentSnapshot: true as const,
+          activeContactsWithoutStage: toNum(lr?.contacts_without_stage),
+          totalStages,
+          stagePage,
+          stagePageSize,
+          stagesTruncated,
+          hasMoreStages,
+          stages: boundedStages.map((row) => ({
+            organizationId: row.organization_id,
+            organizationName: row.organization_name,
+            pipelineId: row.pipeline_id,
+            pipelineName: row.pipeline_name,
+            stageId: row.stage_id,
+            stageName: row.stage_name,
+            position: toNum(row.position),
+            activeContactCount: toNum(row.active_contact_count),
+          })),
+        };
+      })(),
     };
   } catch (error) {
     logger.error("analytics.funnel_query_failed", {
@@ -1117,9 +1147,10 @@ export async function getCrossDomainUsageAnalytics(
 export async function getCrossDomainAnalyticsOverview(
   scope: AnalyticsQueryScope,
   window: ResolvedAnalyticsWindow,
+  options?: { stagePage?: number; stagePageSize?: number },
 ) {
   const [funnel, cohorts, usage] = await Promise.all([
-    getCrossDomainFunnelAnalytics(scope, window),
+    getCrossDomainFunnelAnalytics(scope, window, options),
     getCrossDomainCohortAnalytics(scope, window),
     getCrossDomainUsageAnalytics(scope, window),
   ]);

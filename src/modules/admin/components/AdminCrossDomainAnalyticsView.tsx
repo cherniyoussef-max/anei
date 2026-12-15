@@ -16,6 +16,8 @@ interface AdminCrossDomainAnalyticsViewProps {
   scope: "global" | "organization";
   organizationName: string | null;
   organizationId: string | null;
+  orgSearch?: string;
+  orgPage?: number;
   window: ResolvedAnalyticsWindow;
   funnel: CrossDomainFunnelAnalytics;
   cohorts: CrossDomainCohortAnalytics;
@@ -82,6 +84,8 @@ export function AdminCrossDomainAnalyticsView({
   scope,
   organizationName,
   organizationId,
+  orgSearch,
+  orgPage,
   window,
   funnel,
   cohorts,
@@ -91,6 +95,21 @@ export function AdminCrossDomainAnalyticsView({
   const numFmt = new Intl.NumberFormat(ar ? "ar-TN" : "fr-FR");
   const fmtInt = (val: number) => numFmt.format(val);
   const fmtPct = (val: number | null) => (val === null ? "—" : `${numFmt.format(val)}%`);
+
+  const stagePageHref = (nextStagePage: number) => {
+    const params = new URLSearchParams();
+    params.set("organizationId", scope === "global" ? "all" : (organizationId ?? ""));
+    params.set("period", window.period);
+    params.set("timezone", window.timezone);
+    if (window.period === "custom") {
+      params.set("from", window.fromDate);
+      params.set("to", window.toDate);
+    }
+    if (orgSearch) params.set("orgQ", orgSearch);
+    if (orgPage && orgPage > 1) params.set("orgPage", String(orgPage));
+    if (nextStagePage > 1) params.set("stagePage", String(nextStagePage));
+    return `/${locale}/admin/analytics?${params.toString()}`;
+  };
 
   const maxDailyTotal = Math.max(
     1,
@@ -368,6 +387,44 @@ export function AdminCrossDomainAnalyticsView({
             </span>
           </div>
 
+          {funnel.currentStageSnapshot.stagesTruncated ? (
+            <div
+              role="status"
+              data-testid="analytics-stage-truncation-notice"
+              className="rounded-[8px] border border-[#B45309]/40 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-[#92400E]"
+            >
+              <span>
+                {(() => {
+                  const snap = funnel.currentStageSnapshot;
+                  const totalPages = Math.max(1, Math.ceil(snap.totalStages / snap.stagePageSize));
+                  const startIdx = snap.stages.length > 0 ? (snap.stagePage - 1) * snap.stagePageSize + 1 : 0;
+                  const endIdx = snap.stages.length > 0 ? startIdx + snap.stages.length - 1 : 0;
+                  return ar
+                    ? `عرض جزئي لجدول المراحل: الصفوف ${fmtInt(startIdx)}–${fmtInt(endIdx)} من إجمالي ${fmtInt(snap.totalStages)} مرحلة (صفحة ${fmtInt(snap.stagePage)} / ${fmtInt(totalPages)}). تبقى المؤشرات والمجاميع أعلاه محسوبة على كامل النطاق المخوّل.`
+                    : `Affichage partiel du tableau des étapes : lignes ${fmtInt(startIdx)}–${fmtInt(endIdx)} sur ${fmtInt(snap.totalStages)} au total (page ${fmtInt(snap.stagePage)} / ${fmtInt(totalPages)}). Les totaux agrégés ci-dessus portent sur l’ensemble du périmètre autorisé.`;
+                })()}
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {funnel.currentStageSnapshot.stagePage > 1 ? (
+                  <Link
+                    href={stagePageHref(funnel.currentStageSnapshot.stagePage - 1)}
+                    className="inline-flex min-h-[44px] items-center rounded-[8px] border border-[#C9D2DF] bg-white px-3 py-1.5 text-xs font-semibold text-[#2D3A4F] hover:border-[#2559D6] hover:text-[#2559D6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+                  >
+                    {ar ? "المراحل السابقة" : "Étapes précédentes"}
+                  </Link>
+                ) : null}
+                {funnel.currentStageSnapshot.hasMoreStages ? (
+                  <Link
+                    href={stagePageHref(funnel.currentStageSnapshot.stagePage + 1)}
+                    className="inline-flex min-h-[44px] items-center rounded-[8px] border border-[#C9D2DF] bg-white px-3 py-1.5 text-xs font-semibold text-[#2D3A4F] hover:border-[#2559D6] hover:text-[#2559D6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+                  >
+                    {ar ? "المراحل التالية" : "Étapes suivantes"}
+                  </Link>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
           {funnel.currentStageSnapshot.stages.length > 0 ? (
             <div className="admin-table-surface">
               <div className="admin-table-scroll">
@@ -397,7 +454,13 @@ export function AdminCrossDomainAnalyticsView({
             </div>
           ) : (
             <p className="text-xs text-[#68758A]">
-              {ar ? "لا توجد مراحل مسار مهيأة ضمن هذا النطاق." : "Aucune étape de pipeline configurée dans ce périmètre."}
+              {funnel.currentStageSnapshot.stagePage > 1 && funnel.currentStageSnapshot.totalStages > 0
+                ? ar
+                  ? `لا توجد مراحل في الصفحة ${fmtInt(funnel.currentStageSnapshot.stagePage)} (الإجمالي: ${fmtInt(funnel.currentStageSnapshot.totalStages)}).`
+                  : `Aucune étape sur la page ${fmtInt(funnel.currentStageSnapshot.stagePage)} (total : ${fmtInt(funnel.currentStageSnapshot.totalStages)}).`
+                : ar
+                  ? "لا توجد مراحل مسار مهيأة ضمن هذا النطاق."
+                  : "Aucune étape de pipeline configurée dans ce périmètre."}
             </p>
           )}
         </div>

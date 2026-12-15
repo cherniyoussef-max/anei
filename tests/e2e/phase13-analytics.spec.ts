@@ -223,6 +223,53 @@ test.describe("Phase 13 Cross-Domain Analytics: RBAC, org isolation, HTTP contra
           ($5, $6, $7, $4)`,
         [randomUUID(), cohortAId, enrA, tSeed, randomUUID(), cohortBId, enrB],
       );
+
+      const pipeAId = randomUUID();
+      const pipeBId = randomUUID();
+      await db.query(
+        `INSERT INTO crm_pipeline (id, organization_id, name, created_at, updated_at) VALUES
+          ($1, $3, 'Pipeline Alpha', now(), now()),
+          ($2, $4, 'Pipeline Beta', now(), now())`,
+        [pipeAId, pipeBId, orgAId, orgBId],
+      );
+
+      const stageVals: unknown[] = [];
+      const stagePhs: string[] = [];
+      let firstStageAId = "";
+      for (let i = 1; i <= 51; i++) {
+        const sid = randomUUID();
+        if (i === 1) firstStageAId = sid;
+        const pos = String(i).padStart(2, "0");
+        const base = (i - 1) * 4;
+        stagePhs.push(`($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, ${i}, now(), now())`);
+        stageVals.push(sid, pipeAId, orgAId, `Stage Alpha ${pos}`);
+      }
+      await db.query(
+        `INSERT INTO crm_pipeline_stage (id, pipeline_id, organization_id, name, position, created_at, updated_at)
+         VALUES ${stagePhs.join(",")}`,
+        stageVals,
+      );
+      await db.query(
+        `INSERT INTO crm_pipeline_stage (id, pipeline_id, organization_id, name, position, created_at, updated_at) VALUES
+          ($1, $3, $4, 'Stage Beta 01', 1, now(), now()),
+          ($2, $3, $4, 'Stage Beta 02', 2, now(), now())`,
+        [randomUUID(), randomUUID(), pipeBId, orgBId],
+      );
+      await db.query(`UPDATE crm_contact SET current_stage_id = $1 WHERE id = $2`, [firstStageAId, contactAId]);
+
+      const bulkVals: unknown[] = [];
+      const bulkPhs: string[] = [];
+      for (let i = 1; i <= 201; i++) {
+        const oid = randomUUID();
+        const num = String(i).padStart(3, "0");
+        const base = (i - 1) * 3;
+        bulkPhs.push(`($${base + 1}, $${base + 2}, $${base + 3}, 'ACTIVE', now(), now())`);
+        bulkVals.push(oid, `P13 Bulk Org ${suffix} ${num}`, `p13-e2e-bulk-${suffix}-${num}`);
+      }
+      await db.query(
+        `INSERT INTO organization (id, name, slug, status, created_at, updated_at) VALUES ${bulkPhs.join(",")}`,
+        bulkVals,
+      );
     });
 
     try {
@@ -269,7 +316,7 @@ test.describe("Phase 13 Cross-Domain Analytics: RBAC, org isolation, HTTP contra
         ).status(),
       ).toBe(400);
 
-      // Valid Org A read succeeds with exact Org A counts only
+      // Valid Org A read succeeds with exact Org A counts and 51-stage pagination sentinel
       const mgrOkRes = await page.request.get(
         `/api/admin/analytics?organizationId=${orgAId}&period=custom&from=2025-07-01&to=2025-07-15&timezone=Africa/Tunis`,
       );
@@ -280,9 +327,30 @@ test.describe("Phase 13 Cross-Domain Analytics: RBAC, org isolation, HTTP contra
       expect(mgrBody.organization.id).toBe(orgAId);
       expect(mgrBody.funnel.intakeCohort.activeContactsCreated).toBe(1);
       expect(mgrBody.funnel.intakeCohort.withOrgEnrollment).toBe(1);
+      expect(mgrBody.funnel.currentStageSnapshot.totalStages).toBe(51);
+      expect(mgrBody.funnel.currentStageSnapshot.stages.length).toBe(50);
+      expect(mgrBody.funnel.currentStageSnapshot.stagesTruncated).toBe(true);
+      expect(mgrBody.funnel.currentStageSnapshot.hasMoreStages).toBe(true);
       expect(mgrBody.cohorts.summary.cohortsTotalNonArchived).toBe(1);
       expect(mgrBody.cohorts.summary.completedEnrollments).toBe(1);
+      expect(mgrBody.authorizedOrganizations.total).toBe(1);
+      expect(mgrBody.authorizedOrganizations.truncated).toBe(false);
       expect(JSON.stringify(mgrBody)).not.toContain(orgBId);
+      expect(JSON.stringify(mgrBody)).not.toContain("Stage Beta");
+
+      // Manager A page 2 of stages returns row #51 while keeping aggregate totals exact
+      const mgrStagePage2Res = await page.request.get(
+        `/api/admin/analytics/funnel?organizationId=${orgAId}&period=custom&from=2025-07-01&to=2025-07-15&timezone=Africa/Tunis&stagePage=2`,
+      );
+      expect(mgrStagePage2Res.status()).toBe(200);
+      const mgrStagePage2 = await mgrStagePage2Res.json();
+      expect(mgrStagePage2.funnel.intakeCohort.activeContactsCreated).toBe(1);
+      expect(mgrStagePage2.funnel.currentStageSnapshot.stagePage).toBe(2);
+      expect(mgrStagePage2.funnel.currentStageSnapshot.totalStages).toBe(51);
+      expect(mgrStagePage2.funnel.currentStageSnapshot.stagesTruncated).toBe(true);
+      expect(mgrStagePage2.funnel.currentStageSnapshot.hasMoreStages).toBe(false);
+      expect(mgrStagePage2.funnel.currentStageSnapshot.stages.length).toBe(1);
+      expect(mgrStagePage2.funnel.currentStageSnapshot.stages[0].stageName).toBe("Stage Alpha 51");
 
       // Read-only guarantee: POST must fail with 405
       const mutateRes = await page.request.post(`/api/admin/analytics?organizationId=${orgAId}`);
@@ -317,8 +385,8 @@ test.describe("Phase 13 Cross-Domain Analytics: RBAC, org isolation, HTTP contra
         await userCtx.close();
       }
 
-      // 4. SUPER_ADMIN can inspect global ("all") and unknown UUID returns 404
-      const saCtx = await browser.newContext();
+      // 4. SUPER_ADMIN can inspect global ("all"), >200 org selector truncation/search, and 404 on unknown UUID
+      const saCtx = await browser.newContext({ viewport: testInfo.project.name === "mobile-chromium" ? { width: 375, height: 812 } : { width: 1440, height: 900 } });
       try {
         const saPage = await saCtx.newPage();
         await signInWithIsolatedUser(saPage, superAdmin, SEED_ADMIN_PASSWORD, {
@@ -334,16 +402,55 @@ test.describe("Phase 13 Cross-Domain Analytics: RBAC, org isolation, HTTP contra
         expect(saGlobal.funnel.intakeCohort.activeContactsCreated).toBeGreaterThanOrEqual(2);
         expect(saGlobal.cohorts.cohorts.some((c: { cohortId: string }) => c.cohortId === cohortAId)).toBe(true);
         expect(saGlobal.cohorts.cohorts.some((c: { cohortId: string }) => c.cohortId === cohortBId)).toBe(true);
+        expect(saGlobal.authorizedOrganizations.total).toBeGreaterThanOrEqual(203);
+        expect(saGlobal.authorizedOrganizations.items.length).toBe(200);
+        expect(saGlobal.authorizedOrganizations.truncated).toBe(true);
+        expect(saGlobal.authorizedOrganizations.hasMore).toBe(true);
+
+        const saSearchRes = await saPage.request.get(
+          `/api/admin/analytics?organizationId=all&orgQ=${encodeURIComponent(`P13 Bulk Org ${suffix} 201`)}`,
+        );
+        expect(saSearchRes.status()).toBe(200);
+        const saSearchBody = await saSearchRes.json();
+        expect(saSearchBody.authorizedOrganizations.total).toBe(1);
+        expect(saSearchBody.authorizedOrganizations.items[0].name).toBe(`P13 Bulk Org ${suffix} 201`);
+
+        // Verify Manager A cannot access the 201st bulk org even by supplying its UUID directly
+        const bulk201Id = saSearchBody.authorizedOrganizations.items[0].id;
+        expect(
+          (await page.request.get(`/api/admin/analytics?organizationId=${bulk201Id}`)).status(),
+        ).toBe(403);
 
         const saMissingRes = await saPage.request.get(
           `/api/admin/analytics?organizationId=${randomUUID()}`,
         );
         expect(saMissingRes.status()).toBe(404);
+
+        // SUPER_ADMIN UI: FR & AR org truncation notice + search + page 2 navigation
+        await saPage.goto(`/fr/admin/analytics?organizationId=all&period=custom&from=2025-07-01&to=2025-07-15&timezone=Africa/Tunis`, {
+          waitUntil: "networkidle",
+        });
+        await expect(saPage.getByTestId("analytics-org-truncation-notice")).toContainText(/Liste d’organisations partielle/i);
+        await capturePhase13Screenshot(saPage, testInfo, "analytics-superadmin-orgs-fr");
+
+        await saPage.locator("#analytics-org-search").fill(`P13 Org A ${suffix}`);
+        await saPage.getByRole("button", { name: /Actualiser les indicateurs/i }).click();
+        await saPage.waitForURL((u) => u.searchParams.get("orgQ") === `P13 Org A ${suffix}`);
+        await saPage.locator("#analytics-org-select").selectOption(orgAId);
+        await saPage.getByRole("button", { name: /Actualiser les indicateurs/i }).click();
+        await saPage.waitForURL((u) => u.searchParams.get("organizationId") === orgAId);
+        await expect(saPage.getByText(`Cohorte Alpha ${suffix}`)).toBeVisible();
+
+        await saPage.goto(`/ar/admin/analytics?organizationId=all&period=custom&from=2025-07-01&to=2025-07-15&timezone=Africa/Tunis`, {
+          waitUntil: "networkidle",
+        });
+        await expect(saPage.getByTestId("analytics-org-truncation-notice")).toContainText(/قائمة المؤسسات جزئية/);
+        await capturePhase13Screenshot(saPage, testInfo, "analytics-superadmin-orgs-ar-rtl");
       } finally {
         await saCtx.close();
       }
 
-      // 5. Manager A browser UI journey: FR desktop + mobile + keyboard focus + reduced motion
+      // 5. Manager A browser UI journey: FR desktop + mobile + stage truncation notice + keyboard focus + reduced motion
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(
         `/fr/admin/analytics?organizationId=${orgAId}&period=custom&from=2025-07-01&to=2025-07-15&timezone=Africa/Tunis`,
@@ -352,6 +459,7 @@ test.describe("Phase 13 Cross-Domain Analytics: RBAC, org isolation, HTTP contra
       await expect(page.getByRole("heading", { level: 1, name: /Analytics inter-domaines/i })).toBeVisible();
       await expect(page.getByText(`Cohorte Alpha ${suffix}`)).toBeVisible();
       await expect(page.getByText(`Cohorte Beta ${suffix}`)).toHaveCount(0);
+      await expect(page.getByTestId("analytics-stage-truncation-notice")).toContainText(/Affichage partiel du tableau des étapes : lignes 1–50 sur 51/);
 
       // Expand accessibility daily table & check keyboard focus visibility
       const summaryToggle = page.locator("details summary").first();
@@ -363,12 +471,18 @@ test.describe("Phase 13 Cross-Domain Analytics: RBAC, org isolation, HTTP contra
       await assertNoHorizontalOverflowAcrossWidths(page, testInfo, [375, 768, 1024, 1280, 1440]);
       await capturePhase13Screenshot(page, testInfo, "analytics-fr");
 
+      // Click next stages page and verify Stage Alpha 51 loads while KPIs remain accurate
+      await page.getByRole("link", { name: /Étapes suivantes/i }).click();
+      await page.waitForURL((u) => u.searchParams.get("stagePage") === "2");
+      await expect(page.getByText("Stage Alpha 51")).toBeVisible();
+      await expect(page.getByTestId("analytics-stage-truncation-notice")).toContainText(/lignes 51–51 sur 51/);
+
       // Manager A trying ?organizationId=all in browser hits Next.js not-found boundary with zero global leakage
       await page.goto(`/fr/admin/analytics?organizationId=all`, { waitUntil: "networkidle" });
       await expect(page.getByRole("heading", { level: 1, name: /Page introuvable/i })).toBeVisible();
       await expect(page.getByText(`Cohorte Beta ${suffix}`)).toHaveCount(0);
 
-      // 6. Arabic RTL browser UI journey
+      // 6. Arabic RTL browser UI journey + stage truncation pagination
       await page.goto(
         `/ar/admin/analytics?organizationId=${orgAId}&period=custom&from=2025-07-01&to=2025-07-15&timezone=Africa/Tunis`,
         { waitUntil: "networkidle" },
@@ -376,8 +490,13 @@ test.describe("Phase 13 Cross-Domain Analytics: RBAC, org isolation, HTTP contra
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
       await expect(page.locator("html")).toHaveAttribute("lang", "ar");
       await expect(page.getByRole("heading", { level: 1, name: /التحليلات الشاملة للمؤسسات/ })).toBeVisible();
+      await expect(page.getByTestId("analytics-stage-truncation-notice")).toContainText(/عرض جزئي لجدول المراحل/);
       await assertNoHorizontalOverflowAcrossWidths(page, testInfo, [375, 768, 1024, 1280, 1440]);
       await capturePhase13Screenshot(page, testInfo, "analytics-ar-rtl");
+
+      await page.getByRole("link", { name: /المراحل التالية/ }).click();
+      await page.waitForURL((u) => u.searchParams.get("stagePage") === "2");
+      await expect(page.getByText("Stage Alpha 51")).toBeVisible();
     } finally {
       await withIsolatedDb(async (db) => {
         await db.query(`DELETE FROM cohort WHERE id = ANY($1)`, [[cohortAId, cohortBId]]);
@@ -385,7 +504,7 @@ test.describe("Phase 13 Cross-Domain Analytics: RBAC, org isolation, HTTP contra
         await db.query(`DELETE FROM courses WHERE id = $1`, [courseId]);
         await db.query(`DELETE FROM appointment WHERE organization_id = ANY($1)`, [[orgAId, orgBId]]);
         await db.query(`DELETE FROM crm_contact WHERE organization_id = ANY($1)`, [[orgAId, orgBId]]);
-        await db.query(`DELETE FROM organization WHERE id = ANY($1)`, [[orgAId, orgBId]]);
+        await db.query(`DELETE FROM organization WHERE id = ANY($1) OR slug LIKE $2`, [[orgAId, orgBId], `p13-e2e-bulk-${suffix}-%`]);
       });
       await Promise.allSettled([
         managerA.cleanup(),

@@ -9,12 +9,13 @@ import {
   type AnalyticsPeriod,
   type AnalyticsTimezone,
 } from "@/modules/analytics/domain/filters";
-import type { AuthorizedAnalyticsOrganizationOption } from "@/server/services/admin-analytics-auth";
+import type { AuthorizedOrganizationsPage } from "@/server/services/admin-analytics-auth";
 
 interface AdminAnalyticsFilterBarProps {
   locale: Locale;
   isSuperAdmin: boolean;
-  organizations: AuthorizedAnalyticsOrganizationOption[];
+  authorizedOrganizations: AuthorizedOrganizationsPage;
+  selectedOrganization: { id: string; name: string; status: string } | null;
   selectedOrganizationValue: string;
   period: AnalyticsPeriod;
   fromDate: string;
@@ -38,7 +39,8 @@ const TZ_LABELS: Record<AnalyticsTimezone, { fr: string; ar: string }> = {
 export function AdminAnalyticsFilterBar({
   locale,
   isSuperAdmin,
-  organizations,
+  authorizedOrganizations,
+  selectedOrganization,
   selectedOrganizationValue,
   period: initialPeriod,
   fromDate: initialFrom,
@@ -47,23 +49,54 @@ export function AdminAnalyticsFilterBar({
 }: AdminAnalyticsFilterBarProps) {
   const router = useRouter();
   const ar = locale === "ar";
+  const numFmt = new Intl.NumberFormat(ar ? "ar-TN" : "fr-FR");
+
   const [orgValue, setOrgValue] = useState(selectedOrganizationValue);
+  const [orgSearch, setOrgSearch] = useState(authorizedOrganizations.search);
   const [period, setPeriod] = useState<AnalyticsPeriod>(initialPeriod);
   const [fromDate, setFromDate] = useState(initialFrom);
   const [toDate, setToDate] = useState(initialTo);
   const [timezone, setTimezone] = useState<AnalyticsTimezone>(initialTimezone);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setValidationError(null);
+  const selectedMissingFromPage =
+    Boolean(selectedOrganization) &&
+    selectedOrganizationValue !== "all" &&
+    !authorizedOrganizations.items.some((org) => org.id === selectedOrganization?.id);
 
+  const showOrgNavigator =
+    authorizedOrganizations.truncated ||
+    Boolean(authorizedOrganizations.search) ||
+    authorizedOrganizations.total > 10 ||
+    isSuperAdmin;
+
+  function buildParams(overrides?: { orgPage?: number; orgQ?: string }) {
     const params = new URLSearchParams();
     if (orgValue) {
       params.set("organizationId", orgValue);
     }
     params.set("period", period);
     params.set("timezone", timezone);
+
+    if (period === "custom") {
+      params.set("from", fromDate);
+      params.set("to", toDate);
+    }
+
+    const q = (overrides?.orgQ ?? orgSearch).trim();
+    if (q) {
+      params.set("orgQ", q);
+    }
+    const targetOrgPage = overrides?.orgPage ?? 1;
+    if (targetOrgPage > 1) {
+      params.set("orgPage", String(targetOrgPage));
+    }
+    return params;
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setValidationError(null);
 
     if (period === "custom") {
       if (!fromDate || !toDate) {
@@ -78,12 +111,33 @@ export function AdminAnalyticsFilterBar({
         );
         return;
       }
-      params.set("from", fromDate);
-      params.set("to", toDate);
     }
 
+    const searchChanged = orgSearch.trim() !== authorizedOrganizations.search;
+    const params = buildParams({
+      orgPage: searchChanged ? 1 : authorizedOrganizations.page,
+    });
     router.push(`/${locale}/admin/analytics?${params.toString()}`);
   }
+
+  function navigateOrgListPage(nextOrgPage: number) {
+    setValidationError(null);
+    const params = buildParams({ orgPage: nextOrgPage });
+    router.push(`/${locale}/admin/analytics?${params.toString()}`);
+  }
+
+  const orgStart =
+    authorizedOrganizations.items.length > 0
+      ? (authorizedOrganizations.page - 1) * authorizedOrganizations.pageSize + 1
+      : 0;
+  const orgEnd =
+    authorizedOrganizations.items.length > 0
+      ? orgStart + authorizedOrganizations.items.length - 1
+      : 0;
+  const totalOrgPages = Math.max(
+    1,
+    Math.ceil(authorizedOrganizations.total / authorizedOrganizations.pageSize),
+  );
 
   return (
     <form
@@ -111,7 +165,13 @@ export function AdminAnalyticsFilterBar({
                 {ar ? "جميع المؤسسات (شامل — SUPER_ADMIN)" : "Toutes les organisations (Global — SUPER_ADMIN)"}
               </option>
             ) : null}
-            {organizations.map((org) => (
+            {selectedMissingFromPage && selectedOrganization ? (
+              <option value={selectedOrganization.id}>
+                {selectedOrganization.name}
+                {selectedOrganization.status === "SUSPENDED" ? (ar ? " (معلّقة)" : " (Suspendue)") : ""}
+              </option>
+            ) : null}
+            {authorizedOrganizations.items.map((org) => (
               <option key={org.id} value={org.id}>
                 {org.name}
                 {org.status === "SUSPENDED" ? (ar ? " (معلّقة)" : " (Suspendue)") : ""}
@@ -173,6 +233,86 @@ export function AdminAnalyticsFilterBar({
           </button>
         </div>
       </div>
+
+      {showOrgNavigator ? (
+        <div className="mt-3 border-t border-[#DFE5EE] pt-3 space-y-2.5">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex flex-1 flex-col gap-1.5 min-w-[210px] max-w-md">
+              <label htmlFor="analytics-org-search" className="text-xs font-semibold text-[#2D3A4F]">
+                {ar ? "تصفية قائمة المؤسسات (بالاسم أو المعرف)" : "Rechercher dans les organisations (nom ou slug)"}
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="analytics-org-search"
+                  type="search"
+                  name="orgQ"
+                  value={orgSearch}
+                  onChange={(e) => setOrgSearch(e.target.value)}
+                  placeholder={ar ? "ابحث عن مؤسسة..." : "Filtrer les organisations…"}
+                  className="min-h-[44px] w-full rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-sm text-[#0B172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+                />
+                {authorizedOrganizations.search ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrgSearch("");
+                      const params = buildParams({ orgQ: "", orgPage: 1 });
+                      router.push(`/${locale}/admin/analytics?${params.toString()}`);
+                    }}
+                    className="min-h-[44px] shrink-0 rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-xs font-semibold text-[#2D3A4F] hover:border-[#2559D6] hover:text-[#2559D6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+                  >
+                    {ar ? "مسح" : "Effacer"}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            {authorizedOrganizations.truncated || authorizedOrganizations.page > 1 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={authorizedOrganizations.page <= 1}
+                  onClick={() => navigateOrgListPage(authorizedOrganizations.page - 1)}
+                  className="min-h-[44px] rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-xs font-semibold text-[#2D3A4F] disabled:opacity-45 hover:enabled:border-[#2559D6] hover:enabled:text-[#2559D6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+                >
+                  {ar ? "المؤسسات السابقة" : "Orgs précédentes"}
+                </button>
+                <span className="text-xs font-medium text-[#2D3A4F] tabular-nums">
+                  {ar
+                    ? `صفحة ${numFmt.format(authorizedOrganizations.page)} / ${numFmt.format(totalOrgPages)}`
+                    : `Page ${numFmt.format(authorizedOrganizations.page)} / ${numFmt.format(totalOrgPages)}`}
+                </span>
+                <button
+                  type="button"
+                  disabled={!authorizedOrganizations.hasMore}
+                  onClick={() => navigateOrgListPage(authorizedOrganizations.page + 1)}
+                  className="min-h-[44px] rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-xs font-semibold text-[#2D3A4F] disabled:opacity-45 hover:enabled:border-[#2559D6] hover:enabled:text-[#2559D6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+                >
+                  {ar ? "المؤسسات التالية" : "Orgs suivantes"}
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          {authorizedOrganizations.truncated ? (
+            <div
+              role="status"
+              data-testid="analytics-org-truncation-notice"
+              className="rounded-[8px] border border-[#B45309]/40 bg-amber-50 px-3 py-2 text-xs text-[#92400E]"
+            >
+              {ar
+                ? `قائمة المؤسسات جزئية: عرض ${numFmt.format(orgStart)}–${numFmt.format(orgEnd)} من إجمالي ${numFmt.format(authorizedOrganizations.total)} مؤسسة مخوّلة (صفحة ${numFmt.format(authorizedOrganizations.page)} / ${numFmt.format(totalOrgPages)}). استخدم البحث أو أزرار التصفح للوصول إلى بقية المؤسسات.`
+                : `Liste d’organisations partielle : éléments ${numFmt.format(orgStart)}–${numFmt.format(orgEnd)} sur ${numFmt.format(authorizedOrganizations.total)} au total (page ${numFmt.format(authorizedOrganizations.page)} / ${numFmt.format(totalOrgPages)}). Utilisez la recherche ou la pagination ci-dessus pour accéder aux autres organisations.`}
+            </div>
+          ) : authorizedOrganizations.search && authorizedOrganizations.items.length === 0 ? (
+            <p role="status" className="text-xs text-[#68758A]">
+              {ar
+                ? "لا توجد مؤسسة تطابق عبارة البحث ضمن نطاق صلاحياتك."
+                : "Aucune organisation autorisée ne correspond à cette recherche."}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {period === "custom" ? (
         <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[#DFE5EE] pt-3 sm:grid-cols-2">

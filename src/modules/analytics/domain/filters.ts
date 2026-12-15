@@ -109,6 +109,13 @@ export function localMidnightToUtc(ymd: string, timezone: AnalyticsTimezone): Da
 
 const organizationIdParamSchema = z.union([z.literal("all"), z.string().uuid()]);
 
+export const analyticsOrgListQuerySchema = z
+  .object({
+    orgPage: z.coerce.number().int().min(1).max(10_000).default(1),
+    orgQ: z.string().trim().max(100).optional(),
+  })
+  .strict();
+
 export const analyticsFilterQuerySchema = z
   .object({
     organizationId: organizationIdParamSchema.optional(),
@@ -116,6 +123,8 @@ export const analyticsFilterQuerySchema = z
     from: z.string().optional(),
     to: z.string().optional(),
     timezone: z.enum(analyticsTimezones).default("Africa/Tunis"),
+    stagePage: z.coerce.number().int().min(1).max(10_000).default(1),
+    ...analyticsOrgListQuerySchema.shape,
   })
   .strict()
   .superRefine((val, ctx) => {

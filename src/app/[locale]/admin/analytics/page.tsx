@@ -4,10 +4,12 @@ import { isLocale } from "@/lib/i18n";
 import { requireAdminPermission } from "@/server/auth/session";
 import {
   analyticsFilterQuerySchema,
+  analyticsOrgListQuerySchema,
   resolveAnalyticsWindow,
 } from "@/modules/analytics/domain/filters";
 import {
   authorizeAdminAnalyticsAccess,
+  getDefaultAuthorizedAnalyticsOrganizationId,
   listAuthorizedAnalyticsOrganizations,
 } from "@/server/services/admin-analytics-auth";
 import { getCrossDomainAnalyticsOverview } from "@/server/queries/admin-cross-domain-analytics";
@@ -42,17 +44,38 @@ export default async function AdminCrossDomainAnalyticsPage({
   const rawFrom = firstString(sp.from);
   const rawTo = firstString(sp.to);
   const rawTz = firstString(sp.timezone);
+  const rawStagePage = firstString(sp.stagePage);
+  const rawOrgPage = firstString(sp.orgPage);
+  const rawOrgQ = firstString(sp.orgQ);
 
   if (!isSuperAdmin && rawOrg === "all") {
     notFound();
   }
 
-  let authorizedOrgs;
+  const orgListQueryParse = analyticsOrgListQuerySchema.safeParse({
+    ...(rawOrgPage !== undefined ? { orgPage: rawOrgPage } : {}),
+    ...(rawOrgQ !== undefined ? { orgQ: rawOrgQ } : {}),
+  });
+  const orgPageNum = orgListQueryParse.success ? orgListQueryParse.data.orgPage : 1;
+  const orgSearchQuery = orgListQueryParse.success ? (orgListQueryParse.data.orgQ ?? "") : "";
+
+  let authorizedOrgsPage;
+  let defaultOrgId: string | null = null;
   try {
-    authorizedOrgs = await listAuthorizedAnalyticsOrganizations({
-      userId: session.user.id,
-      platformRole,
-    });
+    [authorizedOrgsPage, defaultOrgId] = await Promise.all([
+      listAuthorizedAnalyticsOrganizations({
+        userId: session.user.id,
+        platformRole,
+        search: orgSearchQuery,
+        page: orgPageNum,
+      }),
+      !isSuperAdmin && !rawOrg
+        ? getDefaultAuthorizedAnalyticsOrganizationId({
+            userId: session.user.id,
+            platformRole,
+          })
+        : Promise.resolve(null),
+    ]);
   } catch {
     return (
       <>
@@ -75,7 +98,7 @@ export default async function AdminCrossDomainAnalyticsPage({
     );
   }
 
-  if (!isSuperAdmin && !rawOrg && authorizedOrgs.length === 0) {
+  if (!isSuperAdmin && !rawOrg && !defaultOrgId) {
     return (
       <>
         <AdminPageHeader
@@ -102,18 +125,21 @@ export default async function AdminCrossDomainAnalyticsPage({
     );
   }
 
-  const effectiveOrgParam = rawOrg || (isSuperAdmin ? "all" : authorizedOrgs[0]?.id);
+  const effectiveOrgParam = rawOrg || (isSuperAdmin ? "all" : defaultOrgId!);
   const candidateInput = {
     organizationId: effectiveOrgParam,
     ...(rawPeriod !== undefined ? { period: rawPeriod } : {}),
     ...(rawFrom !== undefined ? { from: rawFrom } : {}),
     ...(rawTo !== undefined ? { to: rawTo } : {}),
     ...(rawTz !== undefined ? { timezone: rawTz } : {}),
+    ...(rawStagePage !== undefined ? { stagePage: rawStagePage } : {}),
+    ...(rawOrgPage !== undefined ? { orgPage: rawOrgPage } : {}),
+    ...(rawOrgQ !== undefined ? { orgQ: rawOrgQ } : {}),
   };
 
   const parsedFilter = analyticsFilterQuerySchema.safeParse(candidateInput);
   const fallbackFilter = analyticsFilterQuerySchema.parse({
-    organizationId: isSuperAdmin ? "all" : authorizedOrgs[0]?.id,
+    organizationId: isSuperAdmin ? "all" : (rawOrg || defaultOrgId!),
     period: "30d",
     timezone: "Africa/Tunis",
   });
@@ -137,12 +163,17 @@ export default async function AdminCrossDomainAnalyticsPage({
     data = await getCrossDomainAnalyticsOverview(
       { scope: auth.scope, organizationId: auth.organizationId },
       window,
+      { stagePage: activeFilter.stagePage },
     );
   } catch {
     loadFailed = true;
   }
 
   const selectedOrgValue = auth.scope === "global" ? "all" : auth.organizationId;
+  const selectedOrgSummary =
+    auth.scope === "organization"
+      ? { id: auth.organizationId, name: auth.organizationName, status: auth.organizationStatus }
+      : null;
 
   return (
     <>
@@ -185,7 +216,8 @@ export default async function AdminCrossDomainAnalyticsPage({
       <AdminAnalyticsFilterBar
         locale={locale}
         isSuperAdmin={isSuperAdmin}
-        organizations={authorizedOrgs}
+        authorizedOrganizations={authorizedOrgsPage}
+        selectedOrganization={selectedOrgSummary}
         selectedOrganizationValue={selectedOrgValue}
         period={window.period}
         fromDate={window.fromDate}
@@ -215,6 +247,8 @@ export default async function AdminCrossDomainAnalyticsPage({
           scope={auth.scope}
           organizationName={auth.organizationName}
           organizationId={auth.organizationId}
+          orgSearch={orgSearchQuery}
+          orgPage={authorizedOrgsPage.page}
           window={window}
           funnel={data.funnel}
           cohorts={data.cohorts}
