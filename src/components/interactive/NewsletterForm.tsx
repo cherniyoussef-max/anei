@@ -35,7 +35,7 @@ export function NewsletterForm({ locale, idSuffix = "footer", variant = "compact
         <input id={`newsletter-email-${locale}-${idSuffix}`} name="email" placeholder={ar ? "example@domaine.tn" : "name@example.com"} type="email" autoComplete="email" required/>
         <button type="submit" disabled={state === "loading"} aria-label={action}>
           {variant === "expanded" ? <span>{action}</span> : null}
-          <Icon className="directional-icon" name="arrow" size={18}/>
+          <Icon name="arrow" directional size={18}/>
         </button>
       </div>
       <span className="newsletter-status" role="status" aria-live="polite">{state === "loading" ? (ar ? "جارٍ الاشتراك…" : en ? "Subscribing…" : "Inscription…") : ""}</span>

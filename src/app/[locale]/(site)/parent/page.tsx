@@ -16,6 +16,7 @@ import {
   Video,
 } from "lucide-react";
 import { isLocale, formatMillimes } from "@/lib/i18n";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { requireActivePersona } from "@/server/auth/session";
 import {
   getLinkedStudentsForParent,
@@ -224,7 +225,7 @@ export default async function ParentPortalPage({
                   href={`/${locale}/parent/enfants`}
                 >
                   {ar ? "عرض التفاصيل الكاملة" : "Voir tous les dossiers"}
-                  <ArrowRight size={13} className="rtl:rotate-180" />
+                  <DirectionalIcon icon={ArrowRight} size={13} />
                 </Link>
               ) : undefined
             }
@@ -368,7 +369,7 @@ export default async function ParentPortalPage({
                 href={`/${locale}/parent/formations`}
               >
                 {ar ? "عرض جميع الدورات" : "Voir tout le catalogue"}
-                <ArrowRight size={13} className="rtl:rotate-180" />
+                <DirectionalIcon icon={ArrowRight} size={13} />
               </Link>
             }
           >
@@ -409,7 +410,7 @@ export default async function ParentPortalPage({
                         className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0056D2] hover:underline"
                       >
                         <span>{isEnrolled ? (ar ? "متابعة" : "Continuer") : (ar ? "تفاصيل" : "Découvrir")}</span>
-                        <ArrowRight size={11} className="rtl:rotate-180" />
+                        <DirectionalIcon icon={ArrowRight} size={11} />
                       </Link>
                     </div>
                   </div>
@@ -427,7 +428,7 @@ export default async function ParentPortalPage({
                 href={`/${locale}/parent/bibliotheque`}
               >
                 {ar ? "استكشاف المكتبة" : "Accéder à la bibliothèque"}
-                <ArrowRight size={13} className="rtl:rotate-180" />
+                <DirectionalIcon icon={ArrowRight} size={13} />
               </Link>
             }
           >
@@ -475,7 +476,7 @@ export default async function ParentPortalPage({
                           className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0056D2] hover:underline"
                         >
                           <span>{ar ? "اقتناء" : "Acheter"}</span>
-                          <ArrowRight size={11} className="rtl:rotate-180" />
+                          <DirectionalIcon icon={ArrowRight} size={11} />
                         </Link>
                       )}
                     </div>
@@ -497,7 +498,7 @@ export default async function ParentPortalPage({
                 href={`/${locale}/parent/specialistes`}
               >
                 {ar ? "الدليل" : "Annuaire"}
-                <ArrowRight size={12} className="rtl:rotate-180" />
+                <DirectionalIcon icon={ArrowRight} size={12} />
               </Link>
             }
           >

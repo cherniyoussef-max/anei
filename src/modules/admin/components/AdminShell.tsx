@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { AneiLogo } from "@/components/brand/AneiLogo";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 import {
   LayoutDashboard,
@@ -159,7 +160,7 @@ export function AdminShell({
               ANEI Console
             </span>
             <span className="text-[10.5px] text-slate-400 truncate">
-              {user.email}
+              <bdi dir="ltr">{user.email}</bdi>
             </span>
           </div>
         </Link>
@@ -215,7 +216,7 @@ export function AdminShell({
                         {item.badge}
                       </span>
                     ) : (
-                      <ChevronRight className="h-3.5 w-3.5 text-slate-400 rtl:rotate-180 group-hover:text-slate-600 shrink-0 transition-transform" />
+                      <DirectionalIcon icon={ChevronRight} className="h-3.5 w-3.5 text-slate-400 group-hover:text-slate-600 shrink-0 transition-transform" />
                     )}
                   </Link>
                 );
@@ -285,13 +286,13 @@ export function AdminShell({
               <Link href={base} className="text-slate-500 hover:text-[#0A192F] transition-colors shrink-0">
                 {ar ? "الإدارة" : "Administration"}
               </Link>
-              <ChevronRight className="h-3.5 w-3.5 text-slate-400 rtl:rotate-180 shrink-0" />
+              <DirectionalIcon icon={ChevronRight} className="h-3.5 w-3.5 text-slate-400 shrink-0" />
               {activeGroup && (
                 <>
                   <span className="text-slate-500 hidden sm:inline truncate">
                     {ar ? activeGroup.ar : activeGroup.fr}
                   </span>
-                  <ChevronRight className="h-3.5 w-3.5 text-slate-400 rtl:rotate-180 shrink-0 hidden sm:inline" />
+                  <DirectionalIcon icon={ChevronRight} className="h-3.5 w-3.5 text-slate-400 shrink-0 hidden sm:inline" />
                 </>
               )}
               <span className="font-semibold text-[#0A192F] truncate">

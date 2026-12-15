@@ -8,13 +8,13 @@ import {
   CheckCircle2,
   Clock,
   ArrowRight,
-  ArrowLeft,
   Loader2,
   AlertCircle,
   RotateCcw,
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { AuthWizardProgress } from "@/components/auth/AuthWizardProgress";
+import { DirectionalIcon } from "@/components/ui/Icon";
 
 const RESEND_COOLDOWN_SECONDS = 45;
 
@@ -40,8 +40,6 @@ export function VerifyEmailPendingForm({
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
-
-  const ArrowIcon = ar ? ArrowLeft : ArrowRight;
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -161,7 +159,7 @@ export function VerifyEmailPendingForm({
           ) : (
             <>
               <span>{ar ? "إعادة إرسال رابط التفعيل" : "Renvoyer l’e-mail de confirmation"}</span>
-              <ArrowIcon className="w-4 h-4" />
+              <DirectionalIcon icon={ArrowRight} className="w-4 h-4" />
             </>
           )}
         </button>

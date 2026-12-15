@@ -170,7 +170,7 @@ export function CourseFilter({
                           </span>
                           <Link className="btn btn-secondary inline-flex items-center gap-1.5 text-xs font-semibold py-2 px-4 rounded-full" href={`/${locale}/apprendre/${course.slug}`}>
                             <span>{course.enrollment.completed ? (ar ? "مراجعة الدورة" : en ? "Review course" : "Revoir") : (ar ? "متابعة التعلم" : en ? "Continue learning" : "Continuer la formation")}</span>
-                            <Icon className="directional-icon" name="arrow" size={14} />
+                            <Icon name="arrow" directional size={14} />
                           </Link>
                         </>
                       ) : (
@@ -178,7 +178,7 @@ export function CourseFilter({
                           <strong className="font-bold text-lg text-[#142B47]">{formatMillimes(course.priceMillimes, locale)}</strong>
                           <Link className="btn btn-secondary inline-flex items-center gap-1.5 text-xs font-semibold py-2 px-4 rounded-full" href={`/${locale}/formations/${course.slug}`}>
                             <span>{ar ? "اكتشف الدورة" : en ? "Explore course" : "Découvrir la formation"}</span>
-                            <Icon className="directional-icon" name="arrow" size={14} />
+                            <Icon name="arrow" directional size={14} />
                           </Link>
                         </>
                       )}

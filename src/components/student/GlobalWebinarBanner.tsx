@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 import type { LearnerLiveSessionSummary } from "@/server/queries/live";
 
@@ -84,9 +85,7 @@ export function GlobalWebinarBanner({
             ${compactArabic ? "max-sm:gap-1 max-sm:px-2" : "max-sm:min-h-10"}`}
         >
           <span>{ar ? "الانضمام إلى القاعة الآن" : "Rejoindre la salle maintenant"}</span>
-          <span aria-hidden="true" className={ar ? "rotate-180 inline-block" : "inline-block"}>
-            &rarr;
-          </span>
+          <Icon name="arrow" directional size={14} />
         </Link>
         <button
           type="button"

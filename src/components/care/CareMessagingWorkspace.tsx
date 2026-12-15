@@ -7,12 +7,12 @@ import {
   Send,
   Lock,
   ArrowLeft,
-  ArrowRight,
   Search,
   RotateCw,
   Check,
   CheckCheck,
 } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 import type {
   CareConversationListItem,
@@ -376,7 +376,7 @@ export function CareMessagingWorkspace({
                     className="md:hidden p-1.5 rounded-lg text-[#64748B] hover:bg-[#F1F5F9]"
                     aria-label={ar ? "رجوع" : "Retour"}
                   >
-                    {ar ? <ArrowRight size={18} /> : <ArrowLeft size={18} />}
+                    <DirectionalIcon icon={ArrowLeft} size={18} />
                   </button>
 
                   {selectedConversation.counterparty.avatarUrl ? (
@@ -495,8 +495,8 @@ export function CareMessagingWorkspace({
                         <div
                           className={`max-w-[85%] sm:max-w-[70%] rounded-2xl p-3.5 text-xs leading-relaxed shadow-2xs ${
                             m.isMine
-                              ? "bg-[#0056D2] text-white rounded-br-none"
-                              : "bg-white border border-[#E2E8F0] text-[#0F172A] rounded-bl-none"
+                              ? "bg-[#0056D2] text-white rounded-ee-none"
+                              : "bg-white border border-[#E2E8F0] text-[#0F172A] rounded-es-none"
                           }`}
                         >
                           <p className="whitespace-pre-wrap break-words">{m.content}</p>
@@ -564,7 +564,7 @@ export function CareMessagingWorkspace({
                           disabled={!inputText.trim() || sending}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-[#0056D2] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#00419E] disabled:opacity-40 transition"
                         >
-                          <Send size={12} />
+                          <DirectionalIcon icon={Send} size={12} />
                           <span>{ar ? "إرسال" : "Envoyer"}</span>
                         </button>
                       </div>

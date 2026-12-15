@@ -509,7 +509,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 className="btn btn-ghost text-xs text-[#0056D2] font-semibold flex items-center gap-1 border border-slate-200 px-3 py-1.5 rounded-lg hover:bg-slate-50"
               >
                 <span>{ar ? "معاينة صفحة الحجز" : "Voir mon formulaire public"}</span>
-                <Icon name="arrow" size={13} className="directional-icon" />
+                <Icon name="arrow" directional size={13} />
               </Link>
             )}
           </div>
@@ -657,7 +657,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                     <button
                       type="button"
                       onClick={() => removeSlot(slot)}
-                      className="text-slate-400 hover:text-red-600 transition-colors ml-1"
+                      className="text-slate-400 hover:text-red-600 transition-colors ms-1"
                       aria-label={ar ? `حذف ${slot}` : `Supprimer ${slot}`}
                     >
                       ×
@@ -773,7 +773,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 className="btn btn-ghost text-xs text-[#0056D2] font-semibold flex items-center gap-1"
               >
                 <span>{ar ? "معاينة الصفحة العامة" : "Aperçu du profil public"}</span>
-                <Icon name="arrow" size={13} className="directional-icon" />
+                <Icon name="arrow" directional size={13} />
               </Link>
             )}
           </div>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft, BookOpen } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 
 export default function LocaleNotFound() {
   return (
@@ -18,7 +19,7 @@ export default function LocaleNotFound() {
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#0056D2] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#00419E]"
             href="/fr/dashboard/formations"
           >
-            <ArrowLeft size={16} className="rtl:rotate-180" />
+            <DirectionalIcon icon={ArrowLeft} size={16} />
             <span>Mes formations</span>
           </Link>
           <Link

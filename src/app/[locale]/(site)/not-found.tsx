@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft, BookOpen, Compass } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 
 export default function SiteNotFound() {
   return (
@@ -26,7 +27,7 @@ export default function SiteNotFound() {
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-[#0b1f4b] hover:bg-[#1b3a7a] px-6 py-3 text-sm font-semibold text-white transition-all shadow-xs"
             href="/fr"
           >
-            <ArrowLeft size={16} className="rtl:rotate-180" />
+            <DirectionalIcon icon={ArrowLeft} size={16} />
             <span>Retour à l’accueil</span>
           </Link>
           <Link

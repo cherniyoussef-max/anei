@@ -13,6 +13,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import {
   ArrowRight,
   BookOpen,
@@ -600,7 +601,7 @@ export function HeaderSearchCombobox({
                 className="inline-flex items-center gap-1.5 mt-3 px-3.5 py-2 rounded-full bg-[#EEF4FC] text-[#0B172A] text-[12.5px] font-semibold hover:bg-[#DDE9F8]"
               >
                 <span>{ar ? "صفحة البحث" : en ? "Search page" : "Ouvrir la recherche"}</span>
-                <ArrowRight size={14} className={ar ? "rotate-180" : ""} aria-hidden="true" />
+                <DirectionalIcon icon={ArrowRight} size={14} />
               </Link>
             </div>
           ) : response ? (
@@ -720,10 +721,10 @@ export function HeaderSearchCombobox({
                             ? `View all results (${response.total})`
                             : `Voir tous les résultats (${response.total})`}
                       </span>
-                      <ArrowRight
+                      <DirectionalIcon
+                        icon={ArrowRight}
                         size={15}
-                        className={ar ? "rotate-180 shrink-0" : "shrink-0"}
-                        aria-hidden="true"
+                        className="shrink-0"
                       />
                     </Link>
                   </div>

@@ -18,6 +18,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { Locale } from "@/types";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import {
   DIFFICULTIES,
   SERVICE_TYPES,
@@ -637,7 +638,7 @@ export function EstablishmentWorkspace({
                       className="text-xs text-[#0056D2] font-semibold hover:underline inline-flex items-center gap-1 self-start"
                     >
                       <span>{ar ? "اختيار هذا التدخل" : "Choisir ce service"}</span>
-                      <ChevronRight className={`w-3.5 h-3.5 ${ar ? "rotate-180" : ""}`} />
+                      <DirectionalIcon icon={ChevronRight} className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 );

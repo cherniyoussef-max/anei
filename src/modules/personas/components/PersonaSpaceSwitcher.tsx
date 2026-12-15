@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowLeftRight, Check } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 import type { PersonaSpaceOption } from "@/modules/personas/domain/permissions";
 
@@ -51,9 +52,7 @@ export function PersonaSpaceSwitcher({
               className="flex min-h-[36px] items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#334155] transition-colors hover:bg-white hover:text-[#0056D2]"
             >
               <span className="truncate">{label}</span>
-              <span className="text-[11px] text-[#64748B]" aria-hidden="true">
-                {ar ? "←" : "→"}
-              </span>
+              <Icon name="arrow" directional size={14} className="text-[#64748B] shrink-0" />
             </Link>
           );
         })}

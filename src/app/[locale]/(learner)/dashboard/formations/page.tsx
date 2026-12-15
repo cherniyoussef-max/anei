@@ -59,7 +59,7 @@ export default async function LearnerCoursesPage({ params, searchParams }: { par
       {filter !== "toutes" ? <input type="hidden" name="etat" value={filter} /> : null}
       {category ? <input type="hidden" name="categorie" value={category} /> : null}
       <div className="relative flex-1 max-w-sm">
-        <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#a39c8a]" size={16} strokeWidth={1.75} />
+        <Search className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[#a39c8a]" size={16} strokeWidth={1.75} />
         <input
           type="search"
           name="q"
@@ -67,7 +67,7 @@ export default async function LearnerCoursesPage({ params, searchParams }: { par
           placeholder={ar ? "ابحث عن دورة..." : "Rechercher une formation..."}
           className="w-full rounded-xl border border-[#E7E0D3] py-2.5 ps-9 pe-9 text-sm text-[#082D55] transition-all duration-200 ease-in-out focus:border-[#C9913F] focus:outline-none"
         />
-        {q ? <Link href={categoryHref(category || null)} aria-label={ar ? "مسح البحث" : "Effacer la recherche"} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#a39c8a] hover:text-[#082D55]"><X size={15} strokeWidth={1.75} /></Link> : null}
+        {q ? <Link href={categoryHref(category || null)} aria-label={ar ? "مسح البحث" : "Effacer la recherche"} className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[#a39c8a] hover:text-[#082D55]"><X size={15} strokeWidth={1.75} /></Link> : null}
       </div>
       <button type="submit" className="rounded-xl border border-[#E7E0D3] px-3 py-2.5 text-sm font-medium text-[#082D55] transition-all duration-200 ease-in-out hover:border-[#C9913F]">{ar ? "بحث" : "Rechercher"}</button>
     </form>

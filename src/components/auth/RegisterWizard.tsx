@@ -46,6 +46,7 @@ import {
   ChevronDown,
   Mail,
 } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 
 export const TUNISIA_GOVERNORATES_BILINGUAL = [
   { fr: "Ariana", ar: "أريانة" },
@@ -2058,7 +2059,7 @@ export function RegisterWizard({
               onClick={() => setStep((prev) => (prev - 1) as 1 | 2 | 3 | 4)}
               className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-slate-600 transition-colors hover:text-[#0A192F]"
             >
-              <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+              <DirectionalIcon icon={ArrowLeft} className="w-4 h-4" />
               <span>{ar ? "الرجوع" : "Retour"}</span>
             </button>
           ) : (
@@ -2080,7 +2081,7 @@ export function RegisterWizard({
               ) : (
                 <>
                   <span>{ar ? "متابعة" : "Continuer"}</span>
-                  <ArrowRight className="w-4 h-4 rtl:rotate-180" />
+                  <DirectionalIcon icon={ArrowRight} className="w-4 h-4" />
                 </>
               )}
             </button>

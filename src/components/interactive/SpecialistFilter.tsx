@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, BookOpen, MapPin, Search, SlidersHorizontal, Video } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 import { Pagination } from "@/components/ui/Pagination";
 import { SPECIALIST_CATEGORY_LIST, getSpecialistCategoryMeta } from "@/lib/specialist-categories";
@@ -119,7 +120,7 @@ export function SpecialistFilter({
                     <span><MapPin size={16} aria-hidden="true" />{ar ? profile.cityAr : profile.cityFr}</span>
                     {profile.certified && <span className="anei-avs-cert">{ar ? "معتمد ANEI" : "Certifié ANEI"}</span>}
                   </div>
-                  <Link className="anei-avs-card-link" href={`${path}/${profile.slug || profile.id}`}>{ar ? "عرض الملف" : en ? "View profile" : "Consulter le profil"}<ArrowRight size={17} className="directional-icon" aria-hidden="true" /></Link>
+                  <Link className="anei-avs-card-link" href={`${path}/${profile.slug || profile.id}`}>{ar ? "عرض الملف" : en ? "View profile" : "Consulter le profil"}<DirectionalIcon icon={ArrowRight} size={17} /></Link>
                 </article>
               );
             })}
@@ -148,7 +149,7 @@ export function SpecialistFilter({
                     <span><MapPin size={16} aria-hidden="true" />{ar ? example.governorate.ar : example.governorate.fr}</span>
                     {example.modes.some(mode => mode === "ONLINE_VISIO") && <span><Video size={16} aria-hidden="true" />{ar ? "في العيادة أو عن بعد" : en ? "In person or online" : "En cabinet ou en ligne"}</span>}
                   </div>
-                  <Link className="anei-avs-card-link" href={`${path}/${example.slug}`}>{ar ? "جرّب المثال" : en ? "Try this example" : "Essayer cet exemple"}<ArrowRight size={17} className="directional-icon" aria-hidden="true" /></Link>
+                  <Link className="anei-avs-card-link" href={`${path}/${example.slug}`}>{ar ? "جرّب المثال" : en ? "Try this example" : "Essayer cet exemple"}<DirectionalIcon icon={ArrowRight} size={17} /></Link>
                 </article>
               );
             })}

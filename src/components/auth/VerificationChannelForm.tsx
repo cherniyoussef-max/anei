@@ -18,6 +18,7 @@ import type { Locale } from "@/types";
 import { authClient } from "@/lib/auth-client";
 import { AuthWizardProgress } from "@/components/auth/AuthWizardProgress";
 import { OtpPinInput } from "@/components/auth/OtpPinInput";
+import { DirectionalIcon } from "@/components/ui/Icon";
 
 type Channel = { channel: "EMAIL" | "WHATSAPP"; destinationMasked: string };
 
@@ -356,7 +357,7 @@ export function VerificationChannelForm({
             ) : (
               <>
                 <span>{ar ? "إرسال رمز التحقق" : "Envoyer le code de vérification"}</span>
-                <ArrowRight className="w-4 h-4 rtl:rotate-180" />
+                <DirectionalIcon icon={ArrowRight} className="w-4 h-4" />
               </>
             )}
           </button>
@@ -445,7 +446,7 @@ export function VerificationChannelForm({
             ) : (
               <>
                 <span>{ar ? "تأكيد الرمز والمتابعة" : "Confirmer et accéder"}</span>
-                <ArrowRight className="w-4 h-4 rtl:rotate-180" />
+                <DirectionalIcon icon={ArrowRight} className="w-4 h-4" />
               </>
             )}
           </button>
@@ -475,7 +476,7 @@ export function VerificationChannelForm({
               disabled={sending}
               className="auth-link-btn text-slate-500 hover:text-[#082d55] inline-flex items-center gap-1.5 font-semibold transition-colors cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+              <DirectionalIcon icon={ArrowLeft} className="w-3.5 h-3.5" />
               <span>{ar ? "تغيير وسيلة الاستلام" : "Changer de canal"}</span>
             </button>
           </div>

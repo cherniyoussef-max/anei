@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight, Bell } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 import { LocaleSwitcher } from "@/components/interactive/LocaleSwitcher";
 
@@ -36,7 +37,7 @@ export function StudentTopbar({ locale, userName, notificationCount = 0, assista
     <header className="student-topbar-shell sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white/95 px-4 backdrop-blur-md md:px-8">
       <div className="flex min-w-0 items-center gap-1.5 text-sm">
         <span className="hidden text-[#5E6E82] sm:inline">{spaceLabel}</span>
-        <ChevronRight className="hidden text-[#CBD5E1] rtl:rotate-180 sm:inline" size={14} strokeWidth={1.75} />
+        <DirectionalIcon icon={ChevronRight} className="hidden text-[#CBD5E1] sm:inline" size={14} strokeWidth={1.75} />
         <strong className="truncate font-semibold text-[#1F1F1F]">{pageLabel}</strong>
       </div>
 
@@ -51,7 +52,7 @@ export function StudentTopbar({ locale, userName, notificationCount = 0, assista
           className="relative grid h-10 w-10 flex-none place-items-center rounded-full text-[#1F1F1F]/70 transition-all duration-200 ease-in-out hover:bg-[#F0F6FF] hover:text-[#0056D2]"
         >
           <Bell size={19} strokeWidth={1.75} />
-          {notificationCount > 0 ? <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#0056D2]" aria-hidden="true" /> : null}
+          {notificationCount > 0 ? <span className="absolute end-2 top-2 h-2 w-2 rounded-full bg-[#0056D2]" aria-hidden="true" /> : null}
         </Link>
 
         <Link

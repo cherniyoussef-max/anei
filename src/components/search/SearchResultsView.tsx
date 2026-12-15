@@ -15,6 +15,7 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 import {
   SEARCH_ENTITY_TYPES,
@@ -130,7 +131,7 @@ function SearchResultCard({
           className="inline-flex items-center gap-1 font-bold text-[#0B1F4B] hover:text-[#2559D6] shrink-0"
         >
           <span>{ar ? "عرض" : locale === "en" ? "Open" : "Consulter"}</span>
-          <ArrowRight size={14} className={ar ? "rotate-180" : ""} aria-hidden="true" />
+          <DirectionalIcon icon={ArrowRight} size={14} />
         </Link>
       </div>
     </article>

@@ -10,12 +10,14 @@ import {
   User,
   Send,
   AlertTriangle,
+  ChevronDown,
   ChevronRight,
   Check,
   Plus,
   RefreshCw,
 } from "lucide-react";
 import type { Locale } from "@/types";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import {
   DIFFICULTIES,
   SERVICE_TYPES,
@@ -690,7 +692,11 @@ export function SpecialistWorkspace({
                       onClick={() => setOpenRequestId(isOpen ? null : req.id)}
                       className="text-xs font-semibold text-[#0056D2] hover:underline flex items-center gap-1"
                     >
-                      <ChevronRight className={`w-3.5 h-3.5 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+                      {isOpen ? (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      ) : (
+                        <DirectionalIcon icon={ChevronRight} className="w-3.5 h-3.5" />
+                      )}
                       <span>{isOpen ? (ar ? "إغلاق التفاصيل" : "Réduire") : ar ? "فتح التفاصيل والمراسلة" : "Ouvrir le dossier"}</span>
                     </button>
 
@@ -948,7 +954,7 @@ export function SpecialistWorkspace({
                       className="text-xs text-[#0056D2] font-semibold hover:underline inline-flex items-center gap-1"
                     >
                       <span>{ar ? "عرض الطلبات" : "Voir ses demandes"}</span>
-                      <ChevronRight className={`w-3.5 h-3.5 ${ar ? "rotate-180" : ""}`} />
+                      <DirectionalIcon icon={ChevronRight} className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>

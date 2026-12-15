@@ -2,8 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { type PointerEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type PointerEvent, type TouchEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 
 const emptySubscribe = () => () => {};
@@ -52,12 +53,32 @@ export function PrototypeHomeHero({ locale }: { locale: Locale }) {
   const [{ active, direction, animate }, setSlide] = useState({ active: 0, direction: 1, animate: false });
   const previous = useRef(active);
   const hero = useRef<HTMLElement>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
   const interactive = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const ar = locale === "ar";
   const en = locale === "en";
 
   function changeSlide(direction: number, animate: boolean) {
     setSlide(({ active }) => ({ active: (active + direction + slides.length) % slides.length, direction, animate }));
+  }
+
+  function onTouchStart(event: TouchEvent<HTMLElement>) {
+    const touch = event.touches[0];
+    if (!touch) return;
+    touchStart.current = { x: touch.clientX, y: touch.clientY };
+  }
+
+  function onTouchEnd(event: TouchEvent<HTMLElement>) {
+    const start = touchStart.current;
+    touchStart.current = null;
+    const touch = event.changedTouches[0];
+    if (!start || !touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy)) return;
+    // In LTR, swiping left advances (+1); in RTL, swiping right advances (+1).
+    const forward = ar ? dx > 0 : dx < 0;
+    changeSlide(forward ? 1 : -1, true);
   }
 
   useLayoutEffect(() => {
@@ -97,6 +118,8 @@ export function PrototypeHomeHero({ locale }: { locale: Locale }) {
       onPointerMove={followHeroPointer}
       onPointerLeave={resetHeroPointer}
       onPointerCancel={resetHeroPointer}
+      onTouchStart={onTouchStart}
+      onTouchEnd={onTouchEnd}
     >
       <div className="prototype-home-inner">
         <div className="prototype-home-copy-track">
@@ -162,8 +185,8 @@ export function PrototypeHomeHero({ locale }: { locale: Locale }) {
           </div>
         </div>
       </div>
-      <button type="button" className="prototype-slide-control prototype-slide-previous" disabled={!interactive} onClick={(event) => changeSlide(-1, event.detail > 0)} aria-label={ar ? "الشريحة السابقة" : en ? "Previous slide" : "Diapositive précédente"}><ChevronLeft className="rtl:rotate-180" size={20} aria-hidden="true" /></button>
-      <button type="button" className="prototype-slide-control prototype-slide-next" disabled={!interactive} onClick={(event) => changeSlide(1, event.detail > 0)} aria-label={ar ? "الشريحة التالية" : en ? "Next slide" : "Diapositive suivante"}><ChevronRight className="rtl:rotate-180" size={20} aria-hidden="true" /></button>
+      <button type="button" className="prototype-slide-control prototype-slide-previous" disabled={!interactive} onClick={(event) => changeSlide(-1, event.detail > 0)} aria-label={ar ? "الشريحة السابقة" : en ? "Previous slide" : "Diapositive précédente"}><DirectionalIcon icon={ChevronLeft} size={20} /></button>
+      <button type="button" className="prototype-slide-control prototype-slide-next" disabled={!interactive} onClick={(event) => changeSlide(1, event.detail > 0)} aria-label={ar ? "الشريحة التالية" : en ? "Next slide" : "Diapositive suivante"}><DirectionalIcon icon={ChevronRight} size={20} /></button>
     </section>
   );
 }

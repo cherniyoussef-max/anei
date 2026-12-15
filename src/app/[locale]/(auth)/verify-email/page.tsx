@@ -5,7 +5,8 @@ import { resolveOnboardingState, onboardingPathFor } from "@/server/auth/onboard
 import { VerifyEmailPendingForm } from "@/components/auth/VerifyEmailPendingForm";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { AuthWizardProgress } from "@/components/auth/AuthWizardProgress";
-import { ArrowLeft, ArrowRight, ShieldAlert } from "lucide-react";
+import { ArrowRight, ShieldAlert } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,6 @@ export default async function VerifyEmailPage({
   if (!isLocale(locale)) notFound();
   const { error, email } = await searchParams;
   const ar = locale === "ar";
-  const ArrowIcon = ar ? ArrowLeft : ArrowRight;
 
   if (error && KNOWN_ERRORS.has(error)) {
     const isExpired = error === "TOKEN_EXPIRED";
@@ -58,7 +58,7 @@ export default async function VerifyEmailPage({
                 href={`/${locale}/connexion`}
               >
                 <span>{ar ? "العودة إلى تسجيل الدخول" : "Retour à la connexion"}</span>
-                <ArrowIcon className="w-4 h-4" />
+                <DirectionalIcon icon={ArrowRight} className="w-4 h-4" />
               </Link>
             </div>
           )}

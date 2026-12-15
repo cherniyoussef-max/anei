@@ -9,6 +9,7 @@ import { StudentSignOutButton } from "@/components/student/StudentSignOutButton"
 import { StudentTopbar } from "@/components/student/StudentTopbar";
 import { GlobalWebinarBanner } from "@/components/student/GlobalWebinarBanner";
 import { LocaleSwitcher } from "@/components/interactive/LocaleSwitcher";
+import { Icon } from "@/components/ui/Icon";
 
 export function StudentShell({
   children,
@@ -62,7 +63,7 @@ export function StudentShell({
             className="inline-flex items-center gap-1.5 rounded-md bg-[#78350F] px-3 py-1 font-semibold text-white transition-opacity hover:opacity-90"
           >
             <span>{ar ? "إنهاء المعاينة والعودة للإدارة" : "Quitter la session support"}</span>
-            <span aria-hidden="true">&rarr;</span>
+            <Icon name="arrow" directional size={14} />
           </Link>
         </aside>
       ) : null}

@@ -7,6 +7,7 @@ import { getAssignedCoursesForTeacher, getAssignedLearnerCountForTeacher, getCoh
 import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointments";
 import { getTeacherProfileForUser } from "@/server/services/persona-profiles";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
 export default async function TeacherPortalPage({ params }: { params: Promise<{ locale: string }> }) {
@@ -77,7 +78,7 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
               assignedCourses.length > 0 ? (
                 <Link href={`/${locale}/teacher/cohortes`} className="inline-flex items-center gap-1 text-xs font-semibold text-[#0056D2] hover:underline">
                   <span>{ar ? "عرض المجموعات" : "Voir les cohortes"}</span>
-                  <ArrowRight size={13} className="rtl:rotate-180" aria-hidden="true" />
+                  <DirectionalIcon icon={ArrowRight} size={13} aria-hidden="true" />
                 </Link>
               ) : undefined
             }
@@ -104,7 +105,7 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
                         className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-[#E2E8F0] px-2.5 text-xs font-semibold text-[#0056D2] hover:border-[#0056D2] hover:bg-[#F0F6FF]"
                       >
                         <span>{ar ? "المجموعات" : "Cohortes"}</span>
-                        <ArrowRight size={12} className="rtl:rotate-180" aria-hidden="true" />
+                        <DirectionalIcon icon={ArrowRight} size={12} aria-hidden="true" />
                       </Link>
                     }
                   />

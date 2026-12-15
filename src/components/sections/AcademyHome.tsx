@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, BookOpen, GraduationCap, HandHeart, Mic, School, UsersRound } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { PrototypeHomeHero } from "@/components/sections/PrototypeHomeHero";
 import type { Locale } from "@/types";
 import { newsPhoto } from "@/lib/news-editorial";
@@ -99,7 +100,7 @@ export function AcademyHome({ locale, recentNews }: {
                     <h3>{title}</h3>
                     <p>{description}</p>
                     <span className="academy-domain-action" aria-hidden="true">
-                      <ArrowRight className="academy-card-arrow" size={18} />
+                      <DirectionalIcon icon={ArrowRight} className="academy-card-arrow" size={18} />
                     </span>
                   </div>
                 </Link>
@@ -119,7 +120,7 @@ export function AcademyHome({ locale, recentNews }: {
             </div>
             <Link href={`/${locale}/actualites`} className="prototype-secondary academy-news-action">
               {ar ? "عرض الكل" : en ? "View all" : "Tout voir"}
-              <ArrowRight aria-hidden="true" className="academy-card-arrow" size={16} />
+              <DirectionalIcon icon={ArrowRight} className="academy-card-arrow" size={16} />
             </Link>
           </div>
 
@@ -147,7 +148,7 @@ export function AcademyHome({ locale, recentNews }: {
                       <p>{ar ? item.excerptAr : item.excerptFr}</p>
                       <span className="academy-news-action">
                         {ar ? "المزيد" : en ? "Read more" : "En savoir plus"}
-                        <ArrowRight aria-hidden="true" className="academy-card-arrow" size={16} />
+                        <DirectionalIcon icon={ArrowRight} className="academy-card-arrow" size={16} />
                       </span>
                     </div>
                   </Link>

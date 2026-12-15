@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Mail, ArrowRight, ArrowLeft, AlertCircle, Loader2, RotateCcw, ShieldCheck } from "lucide-react";
 import type { Locale } from "@/types";
 import { AuthWizardProgress } from "@/components/auth/AuthWizardProgress";
+import { DirectionalIcon } from "@/components/ui/Icon";
 
 export function ForgotPasswordWizard({ locale }: { locale: Locale }) {
   const ar = locale === "ar";
@@ -148,7 +149,7 @@ export function ForgotPasswordWizard({ locale }: { locale: Locale }) {
             className="w-full sm:flex-1 h-12 px-6 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors shadow-xs"
           >
             <span>{ar ? "العودة لتسجيل الدخول" : "Retour à la connexion"}</span>
-            <ArrowRight className="w-4 h-4 rtl:rotate-180" />
+            <DirectionalIcon icon={ArrowRight} className="w-4 h-4" />
           </Link>
         </div>
       </div>
@@ -190,6 +191,7 @@ export function ForgotPasswordWizard({ locale }: { locale: Locale }) {
             </span>
             <input
               type="email"
+              dir="ltr"
               required
               autoFocus
               value={email}
@@ -214,7 +216,7 @@ export function ForgotPasswordWizard({ locale }: { locale: Locale }) {
             ) : (
               <>
                 <span>{ar ? "إرسال رابط إعادة التعيين" : "Envoyer le lien de réinitialisation"}</span>
-                <ArrowRight className="w-4 h-4 rtl:rotate-180" />
+                <DirectionalIcon icon={ArrowRight} className="w-4 h-4" />
               </>
             )}
           </button>
@@ -225,7 +227,7 @@ export function ForgotPasswordWizard({ locale }: { locale: Locale }) {
             href={`/${locale}/connexion`}
             className="text-xs font-semibold text-slate-500 hover:text-[#0A192F] inline-flex items-center gap-1.5 transition-colors"
           >
-            <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+            <DirectionalIcon icon={ArrowLeft} className="w-3.5 h-3.5" />
             <span>
               {ar
                 ? "تذكرت كلمة المرور؟ العودة لتسجيل الدخول"

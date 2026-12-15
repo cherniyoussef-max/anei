@@ -8,6 +8,7 @@ import { getSpecialistCaseload } from "@/server/queries/care-relationships";
 import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointments";
 import { getSpecialistProfileForUser } from "@/server/services/persona-profiles";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
 export default async function SpecialistPortalPage({ params }: { params: Promise<{ locale: string }> }) {
@@ -90,7 +91,7 @@ export default async function SpecialistPortalPage({ params }: { params: Promise
               assignedStudents.length > 0 ? (
                 <Link href={`/${locale}/specialist/patients`} className="inline-flex items-center gap-1 text-xs font-semibold text-[#0056D2] hover:underline">
                   <span>{ar ? "إدارة المتابعة" : "Tous les dossiers"}</span>
-                  <ArrowRight size={13} className="rtl:rotate-180" aria-hidden="true" />
+                  <DirectionalIcon icon={ArrowRight} size={13} aria-hidden="true" />
                 </Link>
               ) : undefined
             }
@@ -116,7 +117,7 @@ export default async function SpecialistPortalPage({ params }: { params: Promise
                         className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-[#E2E8F0] px-2.5 text-xs font-semibold text-[#0056D2] hover:border-[#0056D2] hover:bg-[#F0F6FF]"
                       >
                         <span>{ar ? "الملف" : "Dossier"}</span>
-                        <ArrowRight size={12} className="rtl:rotate-180" aria-hidden="true" />
+                        <DirectionalIcon icon={ArrowRight} size={12} aria-hidden="true" />
                       </Link>
                     }
                   />

@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, Newspaper } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { formatDate, isLocale } from "@/lib/i18n";
 import { newsPhoto } from "@/lib/news-editorial";
 import { getPublishedNews } from "@/server/queries/news";
@@ -62,7 +63,7 @@ export default async function NewsPage({ params, searchParams }: {
           </div>
           {featured ? <h2>{ar ? post.titleAr : post.titleFr}</h2> : <h3>{ar ? post.titleAr : post.titleFr}</h3>}
           <p>{ar ? post.excerptAr : post.excerptFr}</p>
-          <span className="anei-news-action">{t("Lire l’article", "قراءة المقال", "Read article")} <ArrowRight size={17} aria-hidden="true" /></span>
+          <span className="anei-news-action">{t("Lire l’article", "قراءة المقال", "Read article")} <DirectionalIcon icon={ArrowRight} size={17} /></span>
         </div>
       </Link>
     </article>

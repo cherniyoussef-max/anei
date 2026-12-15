@@ -175,7 +175,7 @@ export default async function CertificatePage({
                 className="btn btn-secondary px-5 py-2.5 rounded-full font-bold text-xs inline-flex items-center gap-1.5"
               >
                 <span>{ar ? "استكشاف التكوينات" : "Explorer les formations"}</span>
-                <Icon name="arrow" size={13} className="directional-icon" />
+                <Icon name="arrow" directional size={13} />
               </Link>
             </div>
           </div>
@@ -290,7 +290,7 @@ export default async function CertificatePage({
               className="btn btn-secondary px-5 py-2.5 rounded-full font-bold text-xs inline-flex items-center gap-1.5"
             >
               <span>{ar ? "استكشاف المزيد من المسارات" : "Explorer les formations"}</span>
-              <Icon name="arrow" size={13} className="directional-icon" />
+              <Icon name="arrow" directional size={13} />
             </Link>
           </div>
         </div>

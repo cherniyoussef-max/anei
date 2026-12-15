@@ -578,15 +578,15 @@ export function ParentChildCareTeam({
                         </h4>
                       </div>
 
-                      <div className="flex items-center gap-2 flex-none" dir="ltr">
+                      <div className="flex items-center gap-2 flex-none">
                         <div className="w-28 bg-[#E2E8F0] rounded-full h-2 overflow-hidden">
                           <div
                             className="bg-[#0056D2] h-full rounded-full transition-all duration-500"
                             style={{ width: `${goal.progressPercent}%` }}
                           />
                         </div>
-                        <span className="text-xs font-bold text-[#0F172A] w-8 text-right">
-                          {goal.progressPercent}%
+                        <span className="text-xs font-bold text-[#0F172A] w-8 text-end">
+                          <bdi dir="ltr">{goal.progressPercent}%</bdi>
                         </span>
                       </div>
                     </div>
