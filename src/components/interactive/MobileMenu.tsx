@@ -4,13 +4,14 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { Building2, Phone, Search } from "lucide-react";
+import { Building2, Phone } from "lucide-react";
 import type { Locale } from "@/types";
 import { t } from "@/lib/i18n";
 import { INSTITUTION } from "@/lib/config/institution";
 import { Icon } from "@/components/ui/Icon";
 import { authClient, useSession } from "@/lib/auth-client";
 import Image from "next/image";
+import { HeaderSearchCombobox } from "@/components/search/HeaderSearchCombobox";
 
 const emptySubscribe = () => () => {};
 
@@ -57,6 +58,7 @@ export function MobileMenu({ locale }: { locale: Locale }) {
     panelRef.current?.querySelector<HTMLElement>("[data-mobile-menu-close]")?.focus();
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        if (event.defaultPrevented) return;
         closeMenu();
         return;
       }
@@ -179,28 +181,16 @@ export function MobileMenu({ locale }: { locale: Locale }) {
                 </div>
 
                 {/* Search inside mobile drawer */}
-                <form
-                  action={`/${locale}/formations`}
-                  method="get"
-                  role="search"
-                  onSubmit={() => setOpen(false)}
-                  className="mb-4 shrink-0"
-                >
-                  <label htmlFor="mobile-drawer-search" className="sr-only">
-                    {ar ? "البحث في دورات وموارد ANEI" : en ? "Search ANEI" : "Rechercher sur ANEI"}
-                  </label>
-                  <div className="flex items-center rounded-full border border-[#C9D2DF] bg-[#F8FAFC] focus-within:border-[#2559D6] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#2559D6]/20 min-h-[44px] px-3.5 gap-2">
-                    <Search size={16} className="text-[#68758A] shrink-0" aria-hidden="true" />
-                    <input
-                      id="mobile-drawer-search"
-                      type="search"
-                      name="q"
-                      maxLength={100}
-                      placeholder={ar ? "ابحث عن تكوين، دليل، مرافق…" : en ? "Search courses, guides, AVS…" : "Rechercher une formation, un guide…"}
-                      className="w-full bg-transparent text-[13.5px] text-[#0B172A] placeholder:text-[#68758A] focus:outline-none min-w-0"
-                    />
-                  </div>
-                </form>
+                <div className="mb-4 shrink-0">
+                  <HeaderSearchCombobox
+                    locale={locale}
+                    variant="mobile-drawer"
+                    inputId="mobile-drawer-search"
+                    onNavigate={() => setOpen(false)}
+                    placeholder={ar ? "ابحث عن تكوين، دليل، مرافق…" : en ? "Search courses, guides, AVS…" : "Rechercher une formation, un guide…"}
+                    accessibleLabel={ar ? "البحث في دورات وموارد ANEI" : en ? "Search ANEI" : "Rechercher sur ANEI"}
+                  />
+                </div>
 
                 <nav className="flex flex-col gap-1 overflow-y-auto" aria-label={ar ? "التنقل الرئيسي" : en ? "Primary navigation" : "Navigation principale"}>
                   {links.map(([href, label]) => {

@@ -61,17 +61,17 @@
 }
 .prototype-navbar-inner { max-inline-size: 1360px; }
 .prototype-navbar .site-brand-link { min-block-size: 44px; }
-.prototype-navbar .public-header-search-pill {
+.public-header-search-pill {
   transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
 }
-.prototype-navbar .public-header-search-pill:focus-within {
+.public-header-search-pill:focus-within {
   background: #ffffff;
   border-color: #2559D6;
   outline: 2px solid #2559D6;
   outline-offset: 2px;
   box-shadow: none;
 }
-.public-experience .prototype-navbar .public-header-search-input {
+.public-header-search-pill .public-header-search-input {
   border: 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
@@ -81,11 +81,15 @@
   min-height: 0 !important;
   height: 100%;
 }
-.public-experience .prototype-navbar .public-header-search-input:focus,
-.public-experience .prototype-navbar .public-header-search-input:focus-visible {
+.public-header-search-pill .public-header-search-input:focus,
+.public-header-search-pill .public-header-search-input:focus-visible {
   border: 0 !important;
   box-shadow: none !important;
   outline: none !important;
+}
+.public-header-search-pill .public-header-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
 }
 .prototype-header-account { display: flex; align-items: center; gap: .5rem; }
 .prototype-header-login,
