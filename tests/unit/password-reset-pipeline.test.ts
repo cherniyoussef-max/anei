@@ -44,11 +44,16 @@ test("Password reset route handlers enforce strict security invariants", async (
   assert.ok(forgotRoute.includes("900"), "Must enforce 15-minute rate limit window (900s)");
   assert.ok(forgotRoute.includes("3, 900"), "Must restrict to max 3 requests per 15 minutes");
 
+  const { MIN_PASSWORD_LENGTH } = await import("@/lib/auth/password-policy");
+  assert.equal(MIN_PASSWORD_LENGTH, 15, "Shared MIN_PASSWORD_LENGTH must be 15");
   const resetRoute = await readFile("src/app/api/auth/reset-password/route.ts", "utf8");
   assert.ok(resetRoute.includes("isTrustedMutation(request)"), "Must verify trusted mutation / origin");
   assert.ok(resetRoute.includes("readLimitedJson(request)"), "Must read limited JSON");
   assert.ok(resetRoute.includes("password-reset-ip:"), "Must rate limit reset attempts by IP");
-  assert.ok(resetRoute.includes("z.string().min(15)"), "Must enforce minimum 15 characters password length");
+  assert.ok(
+    resetRoute.includes("z.string().min(MIN_PASSWORD_LENGTH)"),
+    "Must enforce minimum 15 characters password length via shared MIN_PASSWORD_LENGTH",
+  );
   assert.ok(resetRoute.includes("resetPasswordWithToken"), "Must invoke resetPasswordWithToken");
 });
 

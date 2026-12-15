@@ -8,6 +8,7 @@ import { enforceNewUserDefaults } from "@/server/auth/policy";
 import { sendResetEmail, sendVerificationEmail } from "@/server/services/mailer";
 import { ensurePrimaryPersonaMembership } from "@/server/services/personas";
 import { captureReferralAtSignup } from "@/server/services/referrals";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
 
 /**
  * Only credentials sign-up (which always sends an explicit, validated
@@ -79,8 +80,8 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: env.AUTH_REQUIRE_EMAIL_VERIFICATION,
-    minPasswordLength: 15,
-    maxPasswordLength: 128,
+    minPasswordLength: MIN_PASSWORD_LENGTH,
+    maxPasswordLength: MAX_PASSWORD_LENGTH,
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user: authUser, url }) => {
       const locale = (authUser as { locale?: string }).locale === "ar" ? "ar" : "fr";

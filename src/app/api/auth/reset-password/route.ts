@@ -5,11 +5,12 @@ import { readLimitedJson } from "@/server/security/request-body";
 import { consumeRateLimit, requestFingerprint } from "@/server/security/rate-limit";
 import { resetPasswordWithToken, validatePasswordResetToken } from "@/server/auth/password-recovery";
 import { getRequestId } from "@/server/auth/request-id";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
 
 const resetSchema = z
   .object({
     token: z.string().min(24).max(512),
-    newPassword: z.string().min(15).max(128),
+    newPassword: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
   })
   .strict();
 

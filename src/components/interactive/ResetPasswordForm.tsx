@@ -7,6 +7,7 @@ import confetti from "canvas-confetti";
 import { Icon } from "@/components/ui/Icon";
 import { authClient } from "@/lib/auth-client";
 import type { Locale } from "@/types";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
 
 const emptySubscribe = () => () => {};
 
@@ -38,13 +39,13 @@ export function ResetPasswordForm({ locale }: { locale: Locale }) {
     event.preventDefault();
     if (!activeToken) return;
 
-    if (password.length < 15) {
+    if (password.length < MIN_PASSWORD_LENGTH) {
       setError(
         ar
-          ? "يجب أن تتكون كلمة المرور من 15 حرفًا على الأقل."
+          ? `يجب أن تتكون كلمة المرور من ${MIN_PASSWORD_LENGTH} حرفًا على الأقل.`
           : en
-            ? "Password must be at least 15 characters long."
-            : "Le mot de passe doit comporter au moins 15 caractères.",
+            ? `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`
+            : `Le mot de passe doit comporter au moins ${MIN_PASSWORD_LENGTH} caractères.`,
       );
       return;
     }
@@ -211,10 +212,10 @@ export function ResetPasswordForm({ locale }: { locale: Locale }) {
         <h2>{ar ? "تعيين كلمة مرور قوية" : en ? "Set a strong password" : "Définissez un mot de passe robuste"}</h2>
         <p>
           {ar
-            ? "اختر كلمة مرور فريدة لا تقل عن 15 حرفًا لضمان حماية بياناتك وشهاداتك ومساراتك."
+            ? `اختر كلمة مرور فريدة لا تقل عن ${MIN_PASSWORD_LENGTH} حرفًا لضمان حماية بياناتك وشهاداتك ومساراتك.`
             : en
-              ? "Choose a unique, robust password with at least 15 characters to safeguard your learning space."
-              : "Choisissez un mot de passe robuste d’au moins 15 caractères pour protéger votre espace et vos attestations."}
+              ? `Choose a unique, robust password with at least ${MIN_PASSWORD_LENGTH} characters to safeguard your learning space.`
+              : `Choisissez un mot de passe robuste d’au moins ${MIN_PASSWORD_LENGTH} caractères pour protéger votre espace et vos attestations.`}
         </p>
       </div>
 
@@ -230,8 +231,8 @@ export function ResetPasswordForm({ locale }: { locale: Locale }) {
             type={showPassword ? "text" : "password"}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            minLength={15}
-            maxLength={128}
+            minLength={MIN_PASSWORD_LENGTH}
+            maxLength={MAX_PASSWORD_LENGTH}
             required
             autoComplete="new-password"
             placeholder="•••••••••••••••"
@@ -256,22 +257,22 @@ export function ResetPasswordForm({ locale }: { locale: Locale }) {
           </button>
         </div>
 
-        {/* Real-time 15-char Password Strength Meter */}
+        {/* Real-time password strength meter */}
         <div className="auth-password-meter">
           <div className="meter-track">
             <span
               className={`meter-bar ${lengthValid ? "is-complete" : password.length >= 8 ? "is-medium" : "is-short"}`}
-              style={{ width: `${Math.min(100, Math.round((password.length / 15) * 100))}%` }}
+              style={{ width: `${Math.min(100, Math.round((password.length / MIN_PASSWORD_LENGTH) * 100))}%` }}
             />
           </div>
           <div className="meter-caption">
             {lengthValid ? (
               <span className="meter-success">
-                <Icon name="check" size={12} /> {ar ? "طول ممتاز (15+ حرفًا)" : "Longueur sécurisée (15+ car.)"}
+                <Icon name="check" size={12} /> {ar ? `طول ممتاز (${MIN_PASSWORD_LENGTH}+ حرفًا)` : `Longueur sécurisée (${MIN_PASSWORD_LENGTH}+ car.)`}
               </span>
             ) : (
               <span className="meter-hint">
-                {ar ? `15 حرفًا على الأقل (${password.length}/15)` : `15 caractères minimum (${password.length}/15)`}
+                {ar ? `${MIN_PASSWORD_LENGTH} حرفًا على الأقل (${password.length}/${MIN_PASSWORD_LENGTH})` : `${MIN_PASSWORD_LENGTH} caractères minimum (${password.length}/${MIN_PASSWORD_LENGTH})`}
               </span>
             )}
           </div>
@@ -280,7 +281,7 @@ export function ResetPasswordForm({ locale }: { locale: Locale }) {
               <span className="rule-bullet" aria-hidden="true">
                 <Icon name="check" size={10} />
               </span>
-              <span>{ar ? "15 حرفًا أو أكثر" : en ? "15+ characters" : "15 caractères ou plus"}</span>
+              <span>{ar ? `${MIN_PASSWORD_LENGTH} حرفًا أو أكثر` : en ? `${MIN_PASSWORD_LENGTH}+ characters` : `${MIN_PASSWORD_LENGTH} caractères ou plus`}</span>
             </span>
             <span className={`rule-item ${charsValid ? "is-met" : ""}`}>
               <span className="rule-bullet" aria-hidden="true">

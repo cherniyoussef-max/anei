@@ -10,6 +10,7 @@ import {
   checkIdentityAvailability,
   validatePasswordPolicy,
 } from "@/server/auth/identity-normalizer";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
 import { TUNISIA_GOVERNORATE_NAMES } from "@/lib/tunisia/locations";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
@@ -71,7 +72,7 @@ export const registerWizardSchema = z.object({
   organizationSize: z.string().trim().max(60).optional(),
   organizationNeeds: z.array(z.string().trim().max(80)).optional(),
   // Security
-  password: z.string().min(15).max(128),
+  password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
   locale: z.enum(["fr", "ar"]).default("fr"),
   referredByCode: z.string().trim().max(32).optional(),
 });
@@ -116,8 +117,8 @@ export async function POST(request: Request) {
         error: "WEAK_PASSWORD",
         reasons: passwordCheck.errors,
         message: ar
-          ? "كلمة المرور لا تستوفي المعايير الأمنية المطلوبة (10 أحرف على الأقل، أحرف كبيرة وصغيرة، أرقام ورموز خاصة، وبدون بيانات شخصية)."
-          : "Le mot de passe ne respecte pas les critères de sécurité ANEI (majuscule, minuscule, chiffre, symbole et absence d'informations personnelles).",
+          ? `كلمة المرور لا تستوفي المعايير الأمنية المطلوبة (${MIN_PASSWORD_LENGTH} حرفًا على الأقل، أحرف كبيرة وصغيرة، أرقام ورموز خاصة، وبدون بيانات شخصية).`
+          : `Le mot de passe ne respecte pas les critères de sécurité ANEI (minimum ${MIN_PASSWORD_LENGTH} caractères, majuscule, minuscule, chiffre, symbole et absence d'informations personnelles).`,
       },
       { status: 400 },
     );

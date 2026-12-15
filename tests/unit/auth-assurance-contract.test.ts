@@ -43,6 +43,9 @@ test("OTP APIs keep strict server allowlists for channels and code format", asyn
 });
 
 test("password reset API enforces server-side length policy", async () => {
+  const { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } = await import("@/lib/auth/password-policy");
+  assert.equal(MIN_PASSWORD_LENGTH, 15);
+  assert.equal(MAX_PASSWORD_LENGTH, 128);
   const source = await readFile("src/app/api/auth/password/reset/route.ts", "utf8");
-  assert.match(source, /newPassword: z\.string\(\)\.min\(15\)\.max\(128\)/);
+  assert.match(source, /newPassword: z\.string\(\)\.min\(MIN_PASSWORD_LENGTH\)\.max\(MAX_PASSWORD_LENGTH\)/);
 });

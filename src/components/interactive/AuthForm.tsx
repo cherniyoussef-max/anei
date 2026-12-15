@@ -10,6 +10,7 @@ import { safeAppRedirect } from "@/lib/security/safe-redirect";
 import { googleAuthErrorMessage } from "@/lib/auth-errors";
 import { GoogleMark } from "@/components/auth/GoogleMark";
 import { Icon } from "@/components/ui/Icon";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
 
 export type ProfileType = "learner" | "parent" | "teacher" | "avs" | "specialist" | "institution";
 export const PROFILE_TYPES: ProfileType[] = ["learner", "parent", "teacher", "avs", "specialist", "institution"];
@@ -386,27 +387,27 @@ export function AuthForm({
           <div className="auth-password-meter">
             <div className="meter-track">
               <span
-                className={`meter-bar ${password.length >= 15 ? "is-complete" : password.length >= 8 ? "is-medium" : "is-short"}`}
-                style={{ width: `${Math.min(100, Math.round((password.length / 15) * 100))}%` }}
+                className={`meter-bar ${password.length >= MIN_PASSWORD_LENGTH ? "is-complete" : password.length >= 8 ? "is-medium" : "is-short"}`}
+                style={{ width: `${Math.min(100, Math.round((password.length / MIN_PASSWORD_LENGTH) * 100))}%` }}
               />
             </div>
             <div className="meter-caption">
-              {password.length >= 15 ? (
+              {password.length >= MIN_PASSWORD_LENGTH ? (
                 <span className="meter-success">
-                  <Icon name="check" size={12} /> {ar ? "طول ممتاز (15+ حرفًا)" : "Longueur sécurisée (15+ car.)"}
+                  <Icon name="check" size={12} /> {ar ? `طول ممتاز (${MIN_PASSWORD_LENGTH}+ حرفًا)` : `Longueur sécurisée (${MIN_PASSWORD_LENGTH}+ car.)`}
                 </span>
               ) : (
                 <span className="meter-hint">
-                  {ar ? `15 حرفًا على الأقل (${password.length}/15)` : `15 caractères minimum (${password.length}/15)`}
+                  {ar ? `${MIN_PASSWORD_LENGTH} حرفًا على الأقل (${password.length}/${MIN_PASSWORD_LENGTH})` : `${MIN_PASSWORD_LENGTH} caractères minimum (${password.length}/${MIN_PASSWORD_LENGTH})`}
                 </span>
               )}
             </div>
             <div className="auth-password-rules">
-              <span className={`rule-item ${password.length >= 15 ? "is-met" : ""}`}>
+              <span className={`rule-item ${password.length >= MIN_PASSWORD_LENGTH ? "is-met" : ""}`}>
                 <span className="rule-bullet" aria-hidden="true">
                   <Icon name="check" size={10} />
                 </span>
-                <span>{ar ? "15 حرفًا أو أكثر" : en ? "15+ characters" : "15 caractères ou plus"}</span>
+                <span>{ar ? `${MIN_PASSWORD_LENGTH} حرفًا أو أكثر` : en ? `${MIN_PASSWORD_LENGTH}+ characters` : `${MIN_PASSWORD_LENGTH} caractères ou plus`}</span>
               </span>
               <span className={`rule-item ${/[0-9]/.test(password) || /[^A-Za-z0-9]/.test(password) ? "is-met" : ""}`}>
                 <span className="rule-bullet" aria-hidden="true">

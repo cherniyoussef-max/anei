@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { AuthWizardProgress } from "@/components/auth/AuthWizardProgress";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
 
 export function ResetPasswordWizard({ locale }: { locale: Locale }) {
   const router = useRouter();
@@ -84,16 +85,16 @@ export function ResetPasswordWizard({ locale }: { locale: Locale }) {
   // Visual Strength Calculation
   const strength = useMemo(() => {
     let score = 0;
-    if (password.length >= 15) score += 1;
+    if (password.length >= MIN_PASSWORD_LENGTH) score += 1;
     if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
     if (/\d/.test(password)) score += 1;
-    if (/[^a-zA-Z0-9]/.test(password) || password.length >= 18) score += 1;
+    if (/[^a-zA-Z0-9]/.test(password) || password.length >= MIN_PASSWORD_LENGTH + 3) score += 1;
 
     let label = ar ? "ضعيفة جداً" : "Trop court";
     let colorClass = "bg-red-500";
 
-    if (password.length < 15) {
-      label = ar ? "أقل من 15 حرفاً" : "Moins de 15 caractères";
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      label = ar ? `أقل من ${MIN_PASSWORD_LENGTH} حرفاً` : `Moins de ${MIN_PASSWORD_LENGTH} caractères`;
       colorClass = "bg-red-500";
     } else if (score <= 2) {
       label = ar ? "متوسطة" : "Moyen";
@@ -110,7 +111,7 @@ export function ResetPasswordWizard({ locale }: { locale: Locale }) {
   }, [password, ar]);
 
   const passwordsMatch = confirmPassword.length > 0 && password === confirmPassword;
-  const canSubmit = password.length >= 15 && passwordsMatch && !loading;
+  const canSubmit = password.length >= MIN_PASSWORD_LENGTH && passwordsMatch && !loading;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -138,8 +139,8 @@ export function ResetPasswordWizard({ locale }: { locale: Locale }) {
         } else if (data.error === "PASSWORD_TOO_SHORT") {
           throw new Error(
             ar
-              ? "يجب ألا تقل كلمة المرور عن 15 حرفاً."
-              : "Le mot de passe doit comporter au moins 15 caractères.",
+              ? `يجب ألا تقل كلمة المرور عن ${MIN_PASSWORD_LENGTH} حرفاً.`
+              : `Le mot de passe doit comporter au moins ${MIN_PASSWORD_LENGTH} caractères.`,
           );
         } else {
           throw new Error(
@@ -238,8 +239,8 @@ export function ResetPasswordWizard({ locale }: { locale: Locale }) {
         stepTitle={ar ? "كلمة مرور جديدة" : "Nouveau mot de passe"}
         stepSubtitle={
           ar
-            ? "اختر كلمة مرور قوية لا تقل عن 15 حرفاً لتأمين حسابك على الأكاديمية."
-            : "Choisissez un mot de passe robuste d'au moins 15 caractères pour sécuriser votre compte."
+            ? `اختر كلمة مرور قوية لا تقل عن ${MIN_PASSWORD_LENGTH} حرفاً لتأمين حسابك على الأكاديمية.`
+            : `Choisissez un mot de passe robuste d'au moins ${MIN_PASSWORD_LENGTH} caractères pour sécuriser votre compte.`
         }
         locale={locale}
       />
@@ -272,10 +273,11 @@ export function ResetPasswordWizard({ locale }: { locale: Locale }) {
             <input
               type={showPassword ? "text" : "password"}
               required
+              minLength={MIN_PASSWORD_LENGTH}
               autoFocus
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={ar ? "15 حرفاً على الأقل..." : "15 caractères minimum..."}
+              placeholder={ar ? `${MIN_PASSWORD_LENGTH} حرفاً على الأقل...` : `${MIN_PASSWORD_LENGTH} caractères minimum...`}
               className="w-full h-12 auth-input-with-icon auth-input-with-toggle !ps-11 !pe-11 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 text-sm font-medium focus:outline-none focus:border-[#0056D2] focus:ring-2 focus:ring-[#0056D2]/15 transition-all shadow-2xs"
             />
             <button
@@ -305,7 +307,7 @@ export function ResetPasswordWizard({ locale }: { locale: Locale }) {
                 <span>
                   {ar ? "مستوى القوة :" : "Robustesse :"} <strong className="font-semibold text-slate-700">{strength.label}</strong>
                 </span>
-                <span>{password.length}/15 {ar ? "حرفاً" : "caractères"}</span>
+                <span>{password.length}/{MIN_PASSWORD_LENGTH} {ar ? "حرفاً" : "caractères"}</span>
               </div>
             </div>
           )}
