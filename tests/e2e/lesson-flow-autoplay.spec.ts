@@ -250,6 +250,7 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
             const rot = style.rotate;
             const transform = style.transform;
             return (
+              style.scale.trim().startsWith("-1") ||
               rot === "180deg" ||
               rot.includes("180deg") ||
               (transform !== "none" && transform.includes("-1"))

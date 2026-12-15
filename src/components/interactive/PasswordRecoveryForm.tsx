@@ -313,6 +313,7 @@ export function PasswordRecoveryForm({ locale }: { locale: Locale }) {
                 autoFocus
                 id="recovery-otp-input"
                 ariaLabel={ar ? "رمز التحقق" : "Code de vérification"}
+                digitLabel={ar ? "الرقم" : "Chiffre"}
               />
             </div>
             <div className="auth-otp-meta">

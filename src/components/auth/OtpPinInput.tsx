@@ -11,6 +11,7 @@ interface OtpPinInputProps {
   autoFocus?: boolean;
   id?: string;
   ariaLabel?: string;
+  digitLabel?: string;
 }
 
 export function OtpPinInput({
@@ -22,6 +23,7 @@ export function OtpPinInput({
   autoFocus = true,
   id = "auth-otp-input",
   ariaLabel = "Code de vérification",
+  digitLabel = "Chiffre",
 }: OtpPinInputProps) {
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -131,7 +133,7 @@ export function OtpPinInput({
               onKeyDown={(e) => handleKeyDown(i, e)}
               onPaste={handlePaste}
               onFocus={(e) => e.target.select()}
-              aria-label={`Chiffre ${i + 1}`}
+              aria-label={`${digitLabel} ${i + 1}`}
               className={`w-11 h-14 sm:w-12 sm:h-15 text-center text-2xl font-mono font-bold rounded-xl border transition-all shadow-2xs outline-hidden ${
                 hasError
                   ? "border-red-400 bg-red-50/40 text-red-900 focus:border-red-600 focus:ring-2 focus:ring-red-100"
@@ -171,7 +173,7 @@ export function OtpPinInput({
               onKeyDown={(e) => handleKeyDown(i, e)}
               onPaste={handlePaste}
               onFocus={(e) => e.target.select()}
-              aria-label={`Chiffre ${i + 1}`}
+              aria-label={`${digitLabel} ${i + 1}`}
               className={`w-11 h-14 sm:w-12 sm:h-15 text-center text-2xl font-mono font-bold rounded-xl border transition-all shadow-2xs outline-hidden ${
                 hasError
                   ? "border-red-400 bg-red-50/40 text-red-900 focus:border-red-600 focus:ring-2 focus:ring-red-100"

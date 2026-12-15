@@ -406,6 +406,7 @@ export function VerificationChannelForm({
                 autoFocus
                 id="auth-otp-input"
                 ariaLabel={ar ? "رمز التحقق السري" : "Code de vérification à 6 chiffres"}
+                digitLabel={ar ? "الرقم" : "Chiffre"}
               />
             </div>
 

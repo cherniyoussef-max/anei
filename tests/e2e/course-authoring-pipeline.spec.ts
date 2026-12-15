@@ -267,8 +267,13 @@ test("a bilingual course goes from draft and real video upload to practice and a
        join enrollments e on e.id=lp.enrollment_id where e.user_id=$1 and lp.lesson_id=$2`, [learnerId, lesson.id],
     );
     expect(before.seconds).toBe(0);
-    await learner.getByRole("combobox", { name: "Vitesse de lecture" }).selectOption("1.25");
-    await learner.getByRole("group", { name: "Commandes vidéo" }).getByRole("button", { name: "Sous-titres" }).click();
+    // Speed and captions live in the in-player settings menu (the toolbar under the video was removed).
+    await learner.locator("[data-player-settings-toggle]").first().click();
+    const settings = learner.locator("[data-player-settings-sheet]");
+    await settings.getByRole("group", { name: "Vitesse de lecture" }).getByRole("button", { name: "1.25×" }).click();
+    await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).playbackRate)).toBe(1.25);
+    await settings.locator("[data-settings-captions-toggle]").click();
+    await learner.keyboard.press("Escape");
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).textTracks[0]?.mode)).toBe("showing");
     await learner.getByRole("button", { name: "Aller à 0:02" }).click();
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(2);
@@ -316,8 +321,9 @@ test("a bilingual course goes from draft and real video upload to practice and a
     expect((await (await practiceResult).json()).scorePercentage).toBe(100);
     await expect(learner.getByText("L’observation fournit des faits.")).toBeVisible();
     await learner.screenshot({ path: testInfo.outputPath("learner-mobile-practice.png"), fullPage: true });
-    await learner.locator(".course-step-next").getByRole("link", { name: /Choisir une adaptation/ }).click();
-    await expect(learner.getByRole("heading", { name: "Choisir une adaptation" })).toBeVisible();
+    // A passed practice quiz auto-advances to the next lesson after its 5 s countdown.
+    await expect(learner.getByRole("heading", { name: "Choisir une adaptation" })).toBeVisible({ timeout: 15_000 });
+    await expect(learner).toHaveURL(new RegExp(`lesson=${second.id}`));
     await learner.getByRole("button", { name: "Lire la vidéo" }).click();
     await expect.poll(async () => (await db.query(
       `select lp.completed from lesson_progress lp join enrollments e on e.id=lp.enrollment_id where e.user_id=$1 and lp.lesson_id=$2`,
