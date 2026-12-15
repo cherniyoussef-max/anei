@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -72,6 +73,20 @@ export function LessonRecall({
   const suppressNextFlipClick = useRef(false);
 
   const isFullscreen = stageCtx?.isFullscreen ?? false;
+
+  // Entering full screen hides the button that had focus; keep keyboard users inside the deck
+  // so Space/arrow keys keep working instead of focus falling back to <body>.
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      const lost = !active || active === document.body || !active.isConnected;
+      const card = flipCardRef.current;
+      if (lost && card && !card.closest("[inert]")) card.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isFullscreen]);
+
   const activeIndex = Math.min(index, Math.max(0, cards.length - 1));
   const currentCard = cards[activeIndex];
   const understoodCount = cards.filter((card) => statuses[card.id] === "understood").length;
