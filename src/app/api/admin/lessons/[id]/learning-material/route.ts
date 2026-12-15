@@ -1,4 +1,4 @@
-import { and, count, eq, max } from "drizzle-orm";
+import { and, count, eq, inArray, max } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { parseLessonTranscript } from "@/lib/lesson-transcript";
@@ -19,6 +19,7 @@ const schema = z.discriminatedUnion("kind", [
     correctIndex: z.number().int().min(0).max(5),
   }).strict(),
   z.object({ kind: z.literal("withdraw-question"), questionId: z.string().min(1).max(64) }).strict(),
+  z.object({ kind: z.literal("reorder-questions"), questionIds: z.array(z.string().min(1).max(64)).min(1).max(100) }).strict(),
   z.object({
     kind: z.literal("flashcard"), cardId: z.string().min(1).max(64).optional(),
     conceptFr: text(240), conceptAr: text(240), definitionFr: text(1200), definitionAr: text(1200),
@@ -26,6 +27,7 @@ const schema = z.discriminatedUnion("kind", [
     contextScenarioAr: z.string().trim().max(1200).nullable(),
   }).strict(),
   z.object({ kind: z.literal("withdraw-flashcard"), cardId: z.string().min(1).max(64) }).strict(),
+  z.object({ kind: z.literal("reorder-flashcards"), cardIds: z.array(z.string().min(1).max(64)).min(1).max(100) }).strict(),
 ]);
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -36,7 +38,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (!rate.allowed) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });
   const id = z.string().uuid().safeParse((await params).id);
   const parsed = schema.safeParse(await readLimitedJson(request, 280000).catch(() => null));
-  if (!id.success || !parsed.success) return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+  if (!id.success || !parsed.success) {
+    return NextResponse.json(
+      { error: "INVALID_INPUT", ...(parsed.success ? {} : { issues: parsed.error.flatten() }) },
+      { status: 400 },
+    );
+  }
 
   const lessonId = id.data;
   const input = parsed.data;
@@ -46,6 +53,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     catch { return NextResponse.json({ error: "INVALID_TRANSCRIPT" }, { status: 400 }); }
   }
   if (input.kind === "question" && input.correctIndex >= input.options.length) {
+    return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+  }
+  if (input.kind === "reorder-flashcards" && new Set(input.cardIds).size !== input.cardIds.length) {
+    return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+  }
+  if (input.kind === "reorder-questions" && new Set(input.questionIds).size !== input.questionIds.length) {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
 
@@ -59,6 +72,30 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         });
       } else {
         await tx.delete(lessonTranscripts).where(and(eq(lessonTranscripts.lessonId, lessonId), eq(lessonTranscripts.language, input.language)));
+      }
+    } else if (input.kind === "reorder-flashcards") {
+      const existingCards = await tx
+        .select({ id: lessonFlashcards.id })
+        .from(lessonFlashcards)
+        .where(and(eq(lessonFlashcards.lessonId, lessonId), inArray(lessonFlashcards.id, input.cardIds)));
+      if (existingCards.length !== input.cardIds.length) return 404;
+      for (let i = 0; i < input.cardIds.length; i += 1) {
+        await tx
+          .update(lessonFlashcards)
+          .set({ position: i + 1 })
+          .where(and(eq(lessonFlashcards.id, input.cardIds[i]), eq(lessonFlashcards.lessonId, lessonId)));
+      }
+    } else if (input.kind === "reorder-questions") {
+      const existingQuestions = await tx
+        .select({ id: lessonQuizQuestions.id })
+        .from(lessonQuizQuestions)
+        .where(and(eq(lessonQuizQuestions.lessonId, lessonId), inArray(lessonQuizQuestions.id, input.questionIds)));
+      if (existingQuestions.length !== input.questionIds.length) return 404;
+      for (let i = 0; i < input.questionIds.length; i += 1) {
+        await tx
+          .update(lessonQuizQuestions)
+          .set({ position: i + 1 })
+          .where(and(eq(lessonQuizQuestions.id, input.questionIds[i]), eq(lessonQuizQuestions.lessonId, lessonId)));
       }
     } else if (input.kind === "flashcard" || input.kind === "withdraw-flashcard") {
       const card = and(eq(lessonFlashcards.lessonId, lessonId), eq(lessonFlashcards.id, input.cardId ?? ""));

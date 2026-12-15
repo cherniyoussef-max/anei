@@ -65,6 +65,7 @@ test("a bilingual course goes from draft and real video upload to practice and a
   try {
     await signInFixture(page, db, "admin", users);
     await page.goto("/fr/admin/courses/editor");
+    await page.getByText("Avancé (adresse web de la formation)").click();
     for (const [name, value] of Object.entries({
       titleFr: `Observer en classe ${slug}`, titleAr: "ملاحظة ما يحدث في القسم",
       summaryFr: "Décrire une situation en classe avant de proposer une adaptation.",
@@ -88,15 +89,29 @@ test("a bilingual course goes from draft and real video upload to practice and a
     expect((await mutate(api, "PATCH", courseEndpoint, 409, { published: true })).error).toBe("ASSESSMENT_QCM_REQUIRED");
 
     const lessonForm = page.locator("details[open] form").first();
-    await lessonForm.locator('[name="position"]').fill("1");
     await lessonForm.locator('[name="titleFr"]').fill("Observer avant d’interpréter");
     await lessonForm.locator('[name="titleAr"]').fill("الملاحظة قبل التفسير");
+    const lessonResponse = page.waitForResponse(r => r.url().endsWith("/api/admin/lessons") && r.request().method() === "POST");
+    await lessonForm.getByRole("button", { name: "Ajouter la leçon" }).click();
+    const lessonResult = await lessonResponse;
+    expect(lessonResult.status()).toBe(201);
+    const { lesson } = await lessonResult.json();
+
+    // Opens directly into the single-page unified lesson studio
+    await expect(page).toHaveURL(new RegExp(`/fr/admin/courses/editor/${courseId}/lessons/${lesson.id}$`));
+    await expect(page.locator("#video")).toBeVisible();
+
     const video = await readFile("public/demo/inclusion-intro.mp4");
-    await lessonForm.locator('input[type=file][accept^="video/"]').setInputFiles({
+    const attachVideoSave = page.waitForResponse(
+      r => r.url().endsWith(`/api/admin/lessons/${lesson.id}`) && r.request().method() === "PATCH",
+    );
+    await page.locator('#video input[type=file][accept^="video/"]').setInputFiles({
       name: "lesson.mp4", mimeType: "video/mp4", buffer: video,
     });
-    await expect(lessonForm.locator('[name="videoUrl"]')).toHaveValue(/^(?:\/api\/storage\/files\/video\/|course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\/(?:pub-[0-9a-f-]+\.mp4)|course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\.mp4)/);
-    videoPath = await lessonForm.locator('[name="videoUrl"]').inputValue();
+    await expect(page.locator('#video [name="videoUrl"]')).toHaveValue(/^(?:\/api\/storage\/files\/video\/|course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\/(?:pub-[0-9a-f-]+\.mp4)|course\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]+\.mp4)/);
+    expect((await attachVideoSave).status()).toBe(200);
+    await expect(page.locator("#video").getByText("5 s", { exact: true }).first()).toBeVisible();
+    videoPath = await page.locator('#video [name="videoUrl"]').inputValue();
     if (videoPath.startsWith("/api/storage/files/")) {
       const videoFile = await api.get(videoPath);
       expect(videoFile.status()).toBe(200);
@@ -110,21 +125,19 @@ test("a bilingual course goes from draft and real video upload to practice and a
       expect(asset.status).toBe("READY");
       expect(asset.provider).toBe("CLOUDFLARE_R2");
     }
-    const lessonResponse = page.waitForResponse(r => r.url().endsWith("/api/admin/lessons") && r.request().method() === "POST");
-    await lessonForm.getByRole("button", { name: "Ajouter la leçon" }).click();
-    const lessonResult = await lessonResponse;
-    expect(lessonResult.status()).toBe(201);
-    const { lesson } = await lessonResult.json();
     await mutate(api, "PATCH", `/api/admin/lessons/${lesson.id}`, 200, { descriptionFr: "Une observation décrit un fait." });
 
-    await page.getByRole("link", { name: "Supports pédagogiques" }).click();
-    await page.getByText("Français", { exact: true }).click();
+    // Edit transcript, quiz, and flashcards inline on the same lesson studio page
+    const transcriptPanel = page.locator("#transcript details").filter({ hasText: "Français" });
+    if (!(await transcriptPanel.evaluate(el => (el as HTMLDetailsElement).open))) {
+      await transcriptPanel.locator("summary").click();
+    }
     const transcript = page.getByRole("textbox", { name: /Texte horodaté.*Français/ });
     await transcript.fill("WEBVTT\n\n00:00.000 --> 00:02.000\nDécrire ce que l’on voit.\n\n00:02.000 --> 00:04.900\nChoisir ensuite une adaptation.");
     await page.getByRole("button", { name: "Enregistrer la transcription" }).click();
-    await expect(page.getByText("Enregistré.", { exact: true })).toBeVisible();
+    await expect(page.locator("#transcript").getByText("Enregistré.", { exact: true })).toBeVisible();
 
-    const practice = page.locator("form").filter({ has: page.locator('[name="promptFr"]') });
+    const practice = page.locator("#quiz form").filter({ has: page.locator('[name="promptFr"]') });
     for (const [name, value] of Object.entries({
       promptFr: "Par quoi commencer ?", promptAr: "بماذا نبدأ؟",
       "fr-0": "Observer", "ar-0": "الملاحظة", "fr-1": "Interpréter", "ar-1": "التفسير",
@@ -132,28 +145,31 @@ test("a bilingual course goes from draft and real video upload to practice and a
     })) await practice.locator(`[name="${name}"]`).fill(value);
     await practice.locator('[name="correct"]').selectOption("0");
     await practice.getByRole("button", { name: "Ajouter la question" }).click();
-    await expect(page.getByText("Par quoi commencer ?", { exact: true })).toBeVisible();
+    await expect(page.locator("#quiz").getByText("Par quoi commencer ?", { exact: true })).toBeVisible();
 
-    await page.getByText("Ajouter une fiche", { exact: true }).click();
-    const flashcard = page.locator("form").filter({ has: page.locator('[name="conceptFr"]') });
+    const addFlashcardPanel = page.locator("#flashcards details").filter({ hasText: "Ajouter une fiche" });
+    if (!(await addFlashcardPanel.evaluate(el => (el as HTMLDetailsElement).open))) {
+      await addFlashcardPanel.locator("summary").click();
+    }
+    const flashcard = page.locator("#flashcards form").filter({ has: page.locator('[name="conceptFr"]') });
     for (const [name, value] of Object.entries({
       conceptFr: "Observation factuelle", conceptAr: "الملاحظة الموضوعية",
       definitionFr: "Une description factuelle.", definitionAr: "وصف دون تأويل.",
       contextScenarioFr: "L’élève ouvre son cahier.", contextScenarioAr: "يفتح التلميذ كراسه.",
     })) await flashcard.locator(`[name="${name}"]`).fill(value);
     await flashcard.getByRole("button", { name: "Enregistrer la fiche" }).click();
-    const savedCard = page.locator("details").filter({ has: page.getByText("Observation factuelle", { exact: true }) });
+    const savedCard = page.locator("#flashcards details").filter({ has: page.getByText("Observation factuelle", { exact: true }) });
     await savedCard.locator("summary").click();
     await savedCard.getByRole("textbox", { name: "Réponse (FR)" }).fill("Une description sans interprétation.");
     const editedCard = page.waitForResponse(r => r.url().endsWith("/learning-material") && r.request().method() === "PATCH");
     await savedCard.getByRole("button", { name: "Enregistrer la fiche" }).click();
     expect((await editedCard).status()).toBe(200);
 
-    await page.getByRole("link", { name: "Retour aux leçons" }).click();
+    await page.getByRole("link", { name: /Retour aux leçons/ }).click();
     await expect(page.getByRole("heading", { name: "Plan des leçons" })).toBeVisible();
     const studioLesson = page.locator(".studio-lesson").filter({ hasText: "Observer avant d’interpréter" });
     await expect(studioLesson.getByText("FR", { exact: true })).toBeVisible();
-    await expect(studioLesson.locator(".studio-lesson-metadata")).toContainText("Quiz post-vidéo 1");
+    await expect(studioLesson.locator(".studio-lesson-metadata")).toContainText("Quiz 1");
     await studioLesson.getByRole("link", { name: "Aperçu" }).click();
     await expect(page.getByRole("heading", { name: "Vue apprenant" })).toBeVisible();
     await expect.poll(() => page.locator("video").evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
@@ -232,16 +248,20 @@ test("a bilingual course goes from draft and real video upload to practice and a
     await expect(notes).toHaveJSProperty("open", true);
     await learner.keyboard.press("Enter");
     await expect(notes).toHaveJSProperty("open", false);
-    await expect(learner.getByRole("heading", { name: "S’exercer après la vidéo" })).toBeVisible();
+    await learner.locator('[data-stage-tab="recall"]').click();
     await learner.locator("#lesson-recall [data-recall-flip]").first().click();
     await expect(learner.getByText("Une description sans interprétation.")).toBeVisible();
+    await learner.locator('[data-stage-tab="quiz"]').click();
+    await expect(learner.getByRole("heading", { name: "S’exercer après la vidéo" })).toBeVisible();
     await learner.screenshot({ path: testInfo.outputPath("learner-focus-fr-375.png"), fullPage: true });
     await learner.getByRole("link", { name: "Afficher le programme" }).click();
     await expect(learner.locator("#programme")).toBeAttached();
+    await learner.locator('[data-stage-tab="video"]').click();
     const player = learner.locator("video");
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
     await learner.getByRole("button", { name: "Passer la vidéo", exact: true }).click();
-    await expect(learner.locator("#validation-quiz")).toBeFocused();
+    await expect(learner.locator("#lesson-recall")).toBeFocused();
+    await learner.locator('[data-stage-tab="video"]').click();
     const { rows: [before] } = await db.query(
       `select coalesce(max(lp.watched_seconds),0)::int as seconds from lesson_progress lp
        join enrollments e on e.id=lp.enrollment_id where e.user_id=$1 and lp.lesson_id=$2`, [learnerId, lesson.id],
@@ -283,6 +303,7 @@ test("a bilingual course goes from draft and real video upload to practice and a
     )).rows[0]?.completed, { timeout: 15_000 }).toBe(true);
     await expect(learner.getByText("Leçon terminée", { exact: true })).toBeVisible();
 
+    await learner.locator('[data-stage-tab="quiz"]').click();
     await learner.getByRole("radio", { name: "Interpréter", exact: true }).check();
     const firstPractice = learner.waitForResponse(r => r.url().endsWith("/api/learning/quiz-attempt"));
     await learner.locator("#validation-quiz form button[type=submit]").click();
@@ -302,6 +323,7 @@ test("a bilingual course goes from draft and real video upload to practice and a
       `select lp.completed from lesson_progress lp join enrollments e on e.id=lp.enrollment_id where e.user_id=$1 and lp.lesson_id=$2`,
       [learnerId, second.id],
     )).rows[0]?.completed, { timeout: 15_000 }).toBe(true);
+    await learner.locator('[data-stage-tab="quiz"]').click();
     await learner.getByRole("radio", { name: "Adapter l’activité" }).check();
     const practiceSecond = learner.waitForResponse(r => r.url().endsWith("/api/learning/quiz-attempt"));
     await learner.locator("#validation-quiz form button[type=submit]").click();

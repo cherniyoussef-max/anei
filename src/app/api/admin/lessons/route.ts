@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "@/server/db";
 import { auditLogs, courseModules, courses, lessons } from "@/server/db/schema";
 import { adminMutationRateLimit, getAdminSessionFor } from "@/server/auth/admin";
-import { and, eq } from "drizzle-orm";
+import { and, eq, max } from "drizzle-orm";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import { lessonMediaReferenceSchema, mediaProviderSchema, resolveMediaRef, InvalidLessonMediaError } from "@/server/services/lesson-media";
@@ -13,12 +13,12 @@ const mediaReference = lessonMediaReferenceSchema;
 const schema = z.object({
   courseId: z.string().uuid(),
   moduleId: z.string().uuid().nullable().optional(),
-  position: z.number().int().min(1).max(1000),
-  titleFr: z.string().min(2).max(180),
-  titleAr: z.string().min(2).max(180),
+  position: z.number().int().min(1).max(1000).optional(),
+  titleFr: z.string().trim().min(2).max(180),
+  titleAr: z.string().trim().min(2).max(180),
   descriptionFr: z.string().max(3000).default(""),
   descriptionAr: z.string().max(3000).default(""),
-  durationSeconds: z.number().int().min(0).max(86400),
+  durationSeconds: z.number().int().min(0).max(86400).default(0),
   videoUrl: mediaReference.nullable().optional(),
   documentUrl: mediaReference.nullable().optional(),
   preview: z.boolean().default(false),
@@ -48,6 +48,12 @@ export async function POST(request: Request) {
   }
   try {
     const lesson = await db.transaction(async (tx) => {
+      // Serialize auto-position assignment across concurrent batch lesson creates for the same course.
+      await tx
+        .select({ id: courses.id })
+        .from(courses)
+        .where(eq(courses.id, parsed.data.courseId))
+        .for("update");
       const matchedAsset = await findReadyVideoAssetInTx(tx, {
         adminId: session.user.id,
         mediaProvider: parsed.data.mediaProvider,
@@ -58,9 +64,17 @@ export async function POST(request: Request) {
         matchedAsset && matchedAsset.durationSeconds > 0
           ? matchedAsset.durationSeconds
           : parsed.data.durationSeconds;
+      let resolvedPosition = parsed.data.position;
+      if (resolvedPosition === undefined) {
+        const [{ maxPos }] = await tx
+          .select({ maxPos: max(lessons.position) })
+          .from(lessons)
+          .where(eq(lessons.courseId, parsed.data.courseId));
+        resolvedPosition = Math.min(1000, (maxPos ?? 0) + 1);
+      }
       const [created] = await tx
         .insert(lessons)
-        .values({ ...parsed.data, mediaRef, durationSeconds: trustedDuration })
+        .values({ ...parsed.data, position: resolvedPosition, mediaRef, durationSeconds: trustedDuration })
         .returning();
       await linkLessonVideoAssetInTx(tx, {
         lessonId: created.id,

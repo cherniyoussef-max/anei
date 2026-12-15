@@ -40,7 +40,7 @@ export function AdminCoursePublicationAction({ locale, courseId, published }: {
   }
 
   return <span className="admin-publication-action">
-    <button type="button" className={published ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"} disabled={state === "saving"} onClick={updatePublication}>
+    <button type="button" className={`${published ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"} min-h-10`} disabled={state === "saving"} onClick={updatePublication}>
       {state === "saving" ? (ar ? "جارٍ التحديث..." : "Mise à jour...") : published ? (ar ? "إلغاء النشر" : "Dépublier") : (ar ? "نشر" : "Publier")}
     </button>
     {state === "error" ? <small role="alert" className="form-error">{error}</small> : null}

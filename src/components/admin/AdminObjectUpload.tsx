@@ -162,13 +162,14 @@ export function AdminObjectUpload({
   }
 
   return (
-    <div className="admin-upload-field" ref={rootRef}>
-      <label htmlFor={id}>
+    <div className="admin-upload-field min-w-0 max-w-full" ref={rootRef}>
+      <label htmlFor={id} className="min-w-0 max-w-full">
         <span>{ar ? labelAr : labelFr}</span>
         <input
           id={id}
           type="file"
           accept={accept}
+          className="w-full max-w-full text-xs"
           disabled={state === "signing" || state === "uploading"}
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
@@ -178,10 +179,14 @@ export function AdminObjectUpload({
       </label>
       <input type="hidden" name={name} value={objectKey} readOnly />
       {state === "signing" || state === "uploading" ? (
-        <small role="status">{ar ? "جارٍ الرفع…" : "Chargement…"}</small>
+        <small role="status">{ar ? "جارٍ الرفع…" : "Envoi en cours…"}</small>
       ) : null}
       {message ? <small className={state === "error" ? "form-error" : "success-inline"}>{message}</small> : null}
-      {objectKey ? <code className="object-key-preview">{objectKey}</code> : null}
+      {objectKey ? (
+        <small className="text-emerald-700 font-medium">
+          {ar ? "الملف جاهز للحفظ." : "Fichier prêt à être enregistré."}
+        </small>
+      ) : null}
     </div>
   );
 }

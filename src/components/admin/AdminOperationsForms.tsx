@@ -1,10 +1,10 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Locale } from "@/types";
-import { AdminObjectUpload } from "./AdminObjectUpload";
-import { AdminStreamVideoUploader } from "./AdminStreamVideoUploader";
+import { AdminCourseBilingualField } from "./AdminCourseBilingualField";
+import { extractApiErrors } from "./AdminCourseStudioUtils";
 
 type State = "idle" | "loading" | "done" | "error";
 
@@ -44,44 +44,281 @@ export function AdminNewsForm({ locale }: { locale: Locale }) {
   return <form className="admin-course-form" onSubmit={submit}><div className="field-row"><label><span>Slug</span><input name="slug" required pattern="[a-z0-9\-]+"/></label><label><span>Tag FR / AR</span><span className="inline-inputs"><input name="tagFr" required/><input name="tagAr" dir="rtl" required/></span></label></div><div className="field-row"><label><span>Titre FR</span><input name="titleFr" required/></label><label><span>العنوان AR</span><input name="titleAr" dir="rtl" required/></label></div><div className="field-row"><label><span>Extrait FR</span><textarea name="excerptFr" required/></label><label><span>المقتطف AR</span><textarea name="excerptAr" dir="rtl" required/></label></div><div className="field-row"><label><span>Contenu FR</span><textarea name="contentFr" required rows={5}/></label><label><span>المحتوى AR</span><textarea name="contentAr" dir="rtl" required rows={5}/></label></div><button className="btn btn-primary" disabled={state==="loading"}>{ar?"نشر الخبر":"Publier l’actualité"}</button><Feedback state={state} locale={locale}/></form>;
 }
 
+export function AdminModuleForm({
+  locale,
+  courses,
+}: {
+  locale: Locale;
+  courses: Array<{ id: string; title: string }>;
+}) {
+  const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
+  const ar = locale === "ar";
+  const [titleFr, setTitleFr] = useState("");
+  const [titleAr, setTitleAr] = useState("");
+  const [descriptionFr, setDescriptionFr] = useState("");
+  const [descriptionAr, setDescriptionAr] = useState("");
+  const [state, setState] = useState<State>("idle");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState("");
 
-export function AdminModuleForm({ locale, courses }: { locale: Locale; courses: Array<{ id: string; title: string }> }) {
-  const { state, send } = useAdminSubmit("/api/admin/modules"); const ar = locale === "ar";
-  async function submit(e: FormEvent<HTMLFormElement>) { e.preventDefault(); const form = e.currentTarget; const f = new FormData(form); await send({ courseId: String(f.get("courseId")), position: Number(f.get("position")), titleFr: String(f.get("titleFr")), titleAr: String(f.get("titleAr")), descriptionFr: String(f.get("descriptionFr") || ""), descriptionAr: String(f.get("descriptionAr") || "") }, form); }
-  return <form className="admin-course-form" onSubmit={submit}>{courses.length === 1 ? <input type="hidden" name="courseId" value={courses[0].id}/> : <label><span>{ar ? "الدورة" : "Formation"}</span><select name="courseId" required defaultValue=""><option value="" disabled>{ar ? "اختر دورة" : "Choisir une formation"}</option>{courses.map(course => <option value={course.id} key={course.id}>{course.title}</option>)}</select></label>}<div className="field-row"><label><span>{ar ? "ترتيب الوحدة" : "Position du module"}</span><input name="position" type="number" min="1" required/></label><label><span>{ar ? "عنوان الوحدة بالفرنسية" : "Titre du module FR"}</span><input name="titleFr" required/></label></div><label><span>{ar ? "عنوان الوحدة بالعربية" : "Titre du module AR"}</span><input name="titleAr" dir="rtl" required/></label><div className="field-row"><label><span>Description FR</span><textarea name="descriptionFr"/></label><label><span>الوصف AR</span><textarea name="descriptionAr" dir="rtl"/></label></div><button className="btn btn-secondary" disabled={state === "loading"}>{ar ? "إضافة الوحدة" : "Ajouter le module"}</button><Feedback state={state} locale={locale}/></form>;
-}
-
-export function AdminLessonForm({ locale, courses, modules = [], nextPosition = 1 }: { locale: Locale; courses: Array<{ id: string; title: string }>; modules?: Array<{ id: string; courseId: string; title: string }>; nextPosition?: number }) {
-  const { state, send } = useAdminSubmit("/api/admin/lessons"); const ar = locale === "ar";
-  const [pendingUpload, setPendingUpload] = useState(false);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const form = e.currentTarget;
-    const busy = Boolean(form.querySelector('[data-video-upload-busy="true"]'));
-    setPendingUpload(busy);
-    if (busy) return;
-    const f = new FormData(form);
-    const rawProvider = String(f.get("mediaProvider") || "internal");
-    const mediaRef = String(f.get("mediaRef") || "").trim() || null;
-    const mediaProvider = rawProvider === "cloudflare_stream" && !mediaRef ? "internal" : rawProvider;
-    const videoUrl = String(f.get("videoUrl") || f.get("videoObjectKey") || "").trim() || null;
+    setFieldErrors({});
+    setFormError("");
+    const localErrors: Record<string, string> = {};
+    if (titleFr.trim().length < 2) {
+      localErrors.titleFr = ar ? "أدخل عنوان الوحدة بالفرنسية." : "Saisissez le titre du module en français.";
+    }
+    if (titleAr.trim().length < 2) {
+      localErrors.titleAr = ar ? "أدخل عنوان الوحدة بالعربية." : "Saisissez le titre du module en arabe.";
+    }
+    if (Object.keys(localErrors).length) {
+      setFieldErrors(localErrors);
+      setFormError(ar ? "يرجى إكمال الحقول المطلوبة." : "Veuillez compléter les champs requis.");
+      const firstKey = Object.keys(localErrors)[0];
+      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>(`[name="${firstKey}"]`)?.focus());
+      return;
+    }
 
-    await send({
-      courseId: String(f.get("courseId")),
-      moduleId: String(f.get("moduleId") || "") || null,
-      position: Number(f.get("position")),
-      titleFr: String(f.get("titleFr")),
-      titleAr: String(f.get("titleAr")),
-      descriptionFr: String(f.get("descriptionFr") || ""),
-      descriptionAr: String(f.get("descriptionAr") || ""),
-      durationSeconds: Number(f.get("durationSeconds")),
-      videoUrl: videoUrl || null,
-      documentUrl: String(f.get("documentObjectKey") || f.get("documentUrl") || "") || null,
-      preview: f.get("preview") === "on",
-      mediaProvider: videoUrl ? "internal" : mediaProvider,
-      mediaRef,
-    }, form);
+    const f = new FormData(e.currentTarget);
+    setState("loading");
+    try {
+      const res = await fetch("/api/admin/modules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          courseId: String(f.get("courseId")),
+          titleFr: titleFr.trim(),
+          titleAr: titleAr.trim(),
+          descriptionFr: descriptionFr.trim(),
+          descriptionAr: descriptionAr.trim(),
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const extracted = extractApiErrors(body, locale);
+        setFieldErrors(extracted.fieldErrors);
+        setFormError(extracted.formError);
+        setState("error");
+        return;
+      }
+      setTitleFr("");
+      setTitleAr("");
+      setDescriptionFr("");
+      setDescriptionAr("");
+      setState("done");
+      router.refresh();
+    } catch {
+      setFormError(ar ? "تعذّر الاتصال. أعد المحاولة." : "Connexion interrompue. Réessayez.");
+      setState("error");
+    }
   }
-  return <form className="admin-course-form" onSubmit={submit}>{courses.length === 1 ? <input type="hidden" name="courseId" value={courses[0].id}/> : <label><span>{ar ? "الدورة" : "Formation"}</span><select name="courseId" required defaultValue=""><option value="" disabled>{ar ? "اختر دورة" : "Choisir une formation"}</option>{courses.map(course => <option value={course.id} key={course.id}>{course.title}</option>)}</select></label>}<div className="field-row"><label><span>{ar ? "الوحدة (اختياري)" : "Module (optionnel)"}</span><select name="moduleId" defaultValue=""><option value="">{ar ? "بدون وحدة" : "Sans module"}</option>{modules.map(module => <option value={module.id} key={module.id}>{module.title}</option>)}</select></label><label><span>{ar ? "الترتيب" : "Position"}</span><input name="position" type="number" min="1" defaultValue={nextPosition} required/></label></div><div className="field-row"><label><span>{ar ? "المدة بالثواني" : "Durée (secondes)"}</span><input name="durationSeconds" type="number" min="0" defaultValue="0" required/></label><label className="checkbox-row"><input name="preview" type="checkbox"/><span>{ar ? "معاينة عامة" : "Leçon en aperçu public"}</span></label></div><div className="field-row"><label><span>Titre FR</span><input name="titleFr" required/></label><label><span>العنوان AR</span><input name="titleAr" dir="rtl" required/></label></div><div className="field-row"><label><span>Description FR</span><textarea name="descriptionFr"/></label><label><span>الوصف AR</span><textarea name="descriptionAr" dir="rtl"/></label></div><div className="field-row admin-media-fields"><AdminStreamVideoUploader locale={locale} courseId={courses.length === 1 ? courses[0].id : undefined}/><AdminObjectUpload locale={locale} name="documentObjectKey" category="course" accept="application/pdf" labelFr="Importer un document PDF" labelAr="رفع ملف PDF"/></div><details className="admin-development-fields mt-2"><summary className="text-xs text-slate-500 cursor-pointer">{ar ? "رابط أو مسار المستند / الملحق (اختياري)" : "Lien direct du document ou support (optionnel)"}</summary><div className="field-row mt-1.5"><label><span>{ar ? "رابط أو مسار المستند" : "Lien ou chemin du document"}</span><input name="documentUrl" placeholder="https://... ou /demo/support.pdf"/></label></div></details><button className="btn btn-primary" disabled={state === "loading"}>{ar ? "إضافة الدرس" : "Ajouter la leçon"}</button><Feedback state={state} locale={locale}/>{pendingUpload && <p role="alert" className="form-error">{ar ? "انتظر اكتمال رفع الفيديو ثم احفظ الدرس." : "Attendez la fin du transfert avant d’enregistrer la leçon."}</p>}</form>;
+
+  return (
+    <form ref={formRef} className="admin-course-form space-y-4" onSubmit={submit} noValidate>
+      {courses.length === 1 ? (
+        <input type="hidden" name="courseId" value={courses[0].id} />
+      ) : (
+        <label className="grid gap-1.5">
+          <span className="text-[13px] font-semibold text-slate-800">{ar ? "الدورة" : "Formation"}</span>
+          <select name="courseId" required defaultValue="" className="studio-input">
+            <option value="" disabled>
+              {ar ? "اختر دورة" : "Choisir une formation"}
+            </option>
+            {courses.map((course) => (
+              <option value={course.id} key={course.id}>
+                {course.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      <AdminCourseBilingualField
+        locale={locale}
+        nameFr="titleFr"
+        nameAr="titleAr"
+        labelFr={ar ? "عنوان الوحدة (بالفرنسية)" : "Titre du module (FR)"}
+        labelAr={ar ? "عنوان الوحدة (بالعربية)" : "Titre du module (AR)"}
+        valueFr={titleFr}
+        valueAr={titleAr}
+        onChangeFr={setTitleFr}
+        onChangeAr={setTitleAr}
+        errorFr={fieldErrors.titleFr}
+        errorAr={fieldErrors.titleAr}
+        required
+      />
+
+      <AdminCourseBilingualField
+        locale={locale}
+        nameFr="descriptionFr"
+        nameAr="descriptionAr"
+        type="textarea"
+        rows={2}
+        labelFr={ar ? "وصف الوحدة (بالفرنسية، اختياري)" : "Description (FR, optionnel)"}
+        labelAr={ar ? "وصف الوحدة (بالعربية، اختياري)" : "Description (AR, optionnel)"}
+        valueFr={descriptionFr}
+        valueAr={descriptionAr}
+        onChangeFr={setDescriptionFr}
+        onChangeAr={setDescriptionAr}
+        errorFr={fieldErrors.descriptionFr}
+        errorAr={fieldErrors.descriptionAr}
+      />
+
+      {formError ? <p role="alert" className="studio-field-error">{formError}</p> : null}
+
+      <div className="flex items-center gap-3">
+        <button className="btn btn-primary min-h-11" disabled={state === "loading"}>
+          {state === "loading" ? (ar ? "جارٍ الإضافة…" : "Ajout…") : ar ? "إضافة الوحدة" : "Ajouter le module"}
+        </button>
+        {state === "done" ? <small className="success-inline">{ar ? "تمت إضافة الوحدة." : "Module ajouté."}</small> : null}
+      </div>
+    </form>
+  );
 }
 
+export function AdminLessonForm({
+  locale,
+  courses,
+  modules = [],
+  onCreated,
+}: {
+  locale: Locale;
+  courses: Array<{ id: string; title: string }>;
+  modules?: Array<{ id: string; courseId: string; title: string }>;
+  nextPosition?: number;
+  onCreated?: (lessonId: string) => void;
+}) {
+  const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
+  const ar = locale === "ar";
+  const [titleFr, setTitleFr] = useState("");
+  const [titleAr, setTitleAr] = useState("");
+  const [state, setState] = useState<State>("idle");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState("");
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setFieldErrors({});
+    setFormError("");
+    const localErrors: Record<string, string> = {};
+    if (titleFr.trim().length < 2) {
+      localErrors.titleFr = ar ? "أدخل عنوان الدرس بالفرنسية." : "Saisissez le titre de la leçon en français.";
+    }
+    if (titleAr.trim().length < 2) {
+      localErrors.titleAr = ar ? "أدخل عنوان الدرس بالعربية." : "Saisissez le titre de la leçon en arabe.";
+    }
+    if (Object.keys(localErrors).length) {
+      setFieldErrors(localErrors);
+      setFormError(ar ? "أدخل عنوان الدرس باللغتين." : "Renseignez le titre de la leçon en français et en arabe.");
+      const firstKey = Object.keys(localErrors)[0];
+      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>(`[name="${firstKey}"]`)?.focus());
+      return;
+    }
+
+    const f = new FormData(e.currentTarget);
+    const courseId = String(f.get("courseId"));
+    setState("loading");
+    try {
+      const res = await fetch("/api/admin/lessons", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          courseId,
+          moduleId: String(f.get("moduleId") || "") || null,
+          titleFr: titleFr.trim(),
+          titleAr: titleAr.trim(),
+          durationSeconds: 0,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.lesson) {
+        const extracted = extractApiErrors(body, locale);
+        setFieldErrors(extracted.fieldErrors);
+        setFormError(extracted.formError);
+        setState("error");
+        return;
+      }
+
+      setState("done");
+      if (onCreated) {
+        onCreated(body.lesson.id);
+        return;
+      }
+      router.push(`/${locale}/admin/courses/editor/${courseId}/lessons/${body.lesson.id}`);
+    } catch {
+      setFormError(ar ? "تعذّر الاتصال. أعد المحاولة." : "Connexion interrompue. Réessayez.");
+      setState("error");
+    }
+  }
+
+  return (
+    <form ref={formRef} className="admin-course-form space-y-4" onSubmit={submit} noValidate>
+      {courses.length === 1 ? (
+        <input type="hidden" name="courseId" value={courses[0].id} />
+      ) : (
+        <label className="grid gap-1.5">
+          <span className="text-[13px] font-semibold text-slate-800">{ar ? "الدورة" : "Formation"}</span>
+          <select name="courseId" required defaultValue="" className="studio-input">
+            <option value="" disabled>
+              {ar ? "اختر دورة" : "Choisir une formation"}
+            </option>
+            {courses.map((course) => (
+              <option value={course.id} key={course.id}>
+                {course.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      <AdminCourseBilingualField
+        locale={locale}
+        nameFr="titleFr"
+        nameAr="titleAr"
+        labelFr={ar ? "عنوان الدرس (بالفرنسية)" : "Titre de la leçon (FR)"}
+        labelAr={ar ? "عنوان الدرس (بالعربية)" : "Titre de la leçon (AR)"}
+        placeholderFr="ex : Observer avant d’interpréter"
+        placeholderAr="مثال: الملاحظة قبل التفسير"
+        valueFr={titleFr}
+        valueAr={titleAr}
+        onChangeFr={setTitleFr}
+        onChangeAr={setTitleAr}
+        errorFr={fieldErrors.titleFr}
+        errorAr={fieldErrors.titleAr}
+        required
+      />
+
+      {modules.length > 0 ? (
+        <label className="grid gap-1.5">
+          <span className="text-[13px] font-semibold text-slate-800">{ar ? "الوحدة (اختياري)" : "Module (optionnel)"}</span>
+          <select name="moduleId" defaultValue="" className="studio-input">
+            <option value="">{ar ? "بدون وحدة" : "Sans module"}</option>
+            {modules.map((module) => (
+              <option value={module.id} key={module.id}>
+                {module.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <input type="hidden" name="moduleId" value="" />
+      )}
+
+      {formError ? <p role="alert" className="studio-field-error">{formError}</p> : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-slate-600">
+          {ar
+            ? "سيُفتح الدرس مباشرة لإضافة الفيديو والبطاقات والاختبار."
+            : "La leçon s’ouvrira aussitôt pour ajouter la vidéo, les fiches et le quiz."}
+        </p>
+        <button className="btn btn-primary min-h-11" disabled={state === "loading"}>
+          {state === "loading" ? (ar ? "جارٍ الإنشاء…" : "Création…") : ar ? "إنشاء وفتح الدرس" : "Ajouter la leçon"}
+        </button>
+      </div>
+    </form>
+  );
+}

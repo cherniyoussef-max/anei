@@ -685,9 +685,11 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
 
           <div className="field-row">
             <label style={{ flex: 1.5 }}>
-              <span>Titre principal (FR)</span>
+              <span>{ar ? "العنوان الرئيسي بالفرنسية (FR)" : "Titre principal (FR)"}</span>
               <input
                 name="titleFr"
+                dir="ltr"
+                lang="fr"
                 required
                 placeholder="ex: Les fondamentaux de l'inclusion scolaire"
                 value={titleFr}
@@ -700,6 +702,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
               <input
                 name="titleAr"
                 dir="rtl"
+                lang="ar"
                 required
                 placeholder="مثال: أسس ومبادئ التربية الدامجة"
                 value={titleAr}
@@ -711,7 +714,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
           <div className="field-row" style={{ marginTop: 10 }}>
             <label style={{ flex: 2 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span>Slug URL (Identifiant unique du parcours)</span>
+                <span>{ar ? "معرّف الرابط (Slug URL)" : "Slug URL (Identifiant unique du parcours)"}</span>
                 <button
                   type="button"
                   onClick={handleForceGenerateSlug}
@@ -730,6 +733,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
               </div>
               <input
                 name="slug"
+                dir="ltr"
                 required
                 pattern="[a-z0-9\-]+"
                 placeholder="les-fondamentaux-de-linclusion-scolaire"
@@ -740,7 +744,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
                 }}
               />
               <small style={{ color: "#64748b", fontSize: 11, marginTop: 4, display: "block" }}>
-                URL publique : <code style={{ color: "#0369a1" }}>/formations/{slug || "slug-formation"}</code>
+                {ar ? "الرابط العام:" : "URL publique :"} <code dir="ltr" style={{ color: "#0369a1" }}>/formations/{slug || "slug-formation"}</code>
               </small>
             </label>
 
@@ -749,7 +753,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
               <input
                 name="trainerName"
                 required
-                placeholder="Dr. Salma Karray (Pédopsychiatre)"
+                placeholder={ar ? "د. سلمى قراي" : "Dr. Salma Karray (Pédopsychiatre)"}
                 value={trainerName}
                 onChange={(e) => setTrainerName(e.target.value)}
               />
@@ -882,9 +886,11 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
 
           <div className="field-row">
             <label>
-              <span>Résumé court d&apos;accroche (FR) — max 500 car.</span>
+              <span>{ar ? "الملخص المختصر بالفرنسية (FR) — أقصى حد 500 حرف" : "Résumé court d'accroche (FR) — max 500 car."}</span>
               <textarea
                 name="summaryFr"
+                dir="ltr"
+                lang="fr"
                 required
                 maxLength={500}
                 rows={2}
@@ -898,6 +904,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
               <textarea
                 name="summaryAr"
                 dir="rtl"
+                lang="ar"
                 required
                 maxLength={500}
                 rows={2}
@@ -910,9 +917,11 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
 
           <div className="field-row" style={{ marginTop: 10 }}>
             <label>
-              <span>Description détaillée du programme (FR)</span>
+              <span>{ar ? "الوصف المفصل للبرنامج بالفرنسية (FR)" : "Description détaillée du programme (FR)"}</span>
               <textarea
                 name="descriptionFr"
+                dir="ltr"
+                lang="fr"
                 rows={4}
                 required
                 placeholder="Présentation du contexte pédagogique, de la méthode et des compétences visées."
@@ -925,6 +934,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
               <textarea
                 name="descriptionAr"
                 dir="rtl"
+                lang="ar"
                 rows={4}
                 required
                 placeholder="عرض سياق التدريب والمنهجية التربوية المعتمدة."
@@ -1038,6 +1048,8 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
                 {/* Add new custom objective row */}
                 <div style={{ display: "flex", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
                   <input
+                    dir="ltr"
+                    lang="fr"
                     placeholder="Objectif FR (ex: Maîtriser les grilles d'observation)"
                     value={customObjInputFr}
                     onChange={(e) => setCustomObjInputFr(e.target.value)}
@@ -1045,6 +1057,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
                   />
                   <input
                     dir="rtl"
+                    lang="ar"
                     placeholder="الهدف بالعربية (اختياري)"
                     value={customObjInputAr}
                     onChange={(e) => setCustomObjInputAr(e.target.value)}
@@ -1063,8 +1076,10 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
             ) : (
               <div className="field-row">
                 <label>
-                  <span>Objectifs FR (un par ligne)</span>
+                  <span>{ar ? "الأهداف بالفرنسية (هدف في كل سطر)" : "Objectifs FR (un par ligne)"}</span>
                   <textarea
+                    dir="ltr"
+                    lang="fr"
                     rows={4}
                     value={objectivesRawFr}
                     onChange={(e) => setObjectivesRawFr(e.target.value)}
@@ -1075,6 +1090,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
                   <span>الأهداف AR (هدف في كل سطر)</span>
                   <textarea
                     dir="rtl"
+                    lang="ar"
                     rows={4}
                     value={objectivesRawAr}
                     onChange={(e) => setObjectivesRawAr(e.target.value)}
@@ -1497,13 +1513,15 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
                 </div>
 
                 {/* Question Texts */}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
                   <div>
                     <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "#475569", marginBottom: 3 }}>
-                      Énoncé en Français *
+                      {ar ? "نص السؤال بالفرنسية (FR) *" : "Énoncé en Français *"}
                     </label>
                     <input
                       type="text"
+                      dir="ltr"
+                      lang="fr"
                       placeholder="Ex: Quel est le rôle principal de l'AVS en classe ?"
                       value={q.questionFr}
                       onChange={(e) => {
@@ -1524,6 +1542,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
                     <input
                       type="text"
                       dir="rtl"
+                      lang="ar"
                       placeholder="مثال: ما هو الدور الأساسي للمرافق المدرسي داخل الفصل؟"
                       value={q.questionAr}
                       onChange={(e) => {
@@ -1552,6 +1571,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
                           key={optIdx}
                           style={{
                             display: "flex",
+                            flexWrap: "wrap",
                             alignItems: "center",
                             gap: 10,
                             padding: "6px 10px",
@@ -1578,6 +1598,8 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
                           </span>
                           <input
                             type="text"
+                            dir="ltr"
+                            lang="fr"
                             placeholder={`Option ${String.fromCharCode(65 + optIdx)} (FR)`}
                             value={opt.textFr}
                             onChange={(e) => {
@@ -1592,12 +1614,13 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
                               );
                             }}
                             className="admin-input"
-                            style={{ flex: 1, fontSize: 12, padding: "5px 8px" }}
+                            style={{ flex: "1 1 180px", fontSize: 12, padding: "5px 8px" }}
                             required
                           />
                           <input
                             type="text"
                             dir="rtl"
+                            lang="ar"
                             placeholder={`الخيار ${optIdx + 1} (AR)`}
                             value={opt.textAr}
                             onChange={(e) => {
@@ -1612,7 +1635,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
                               );
                             }}
                             className="admin-input"
-                            style={{ flex: 1, fontSize: 12, padding: "5px 8px", textAlign: "right" }}
+                            style={{ flex: "1 1 180px", fontSize: 12, padding: "5px 8px", textAlign: "right" }}
                             required
                           />
                           {isCorrect && (
@@ -1628,13 +1651,15 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
                 </div>
 
                 {/* Explanation / Feedback */}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, paddingTop: 4 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10, paddingTop: 4 }}>
                   <div>
                     <label style={{ display: "block", fontSize: 11, color: "#64748b", marginBottom: 2 }}>
-                      Justification pédagogique (FR, optionnel)
+                      {ar ? "التبرير البيداغوجي بالفرنسية (FR، اختياري)" : "Justification pédagogique (FR, optionnel)"}
                     </label>
                     <input
                       type="text"
+                      dir="ltr"
+                      lang="fr"
                       placeholder="Explication affichée lors de la révision"
                       value={q.explanationFr || ""}
                       onChange={(e) => {
@@ -1654,6 +1679,7 @@ export function AdminCourseForm({ locale }: { locale: Locale }) {
                     <input
                       type="text"
                       dir="rtl"
+                      lang="ar"
                       placeholder="توضيح يظهر للمتعلم عند مراجعة النتيجة"
                       value={q.explanationAr || ""}
                       onChange={(e) => {
