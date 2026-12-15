@@ -1,4 +1,4 @@
-import type { SVGProps } from "react";
+import type { ComponentType, SVGProps } from "react";
 
 export type IconName =
   | "arrow"
@@ -85,7 +85,28 @@ const paths: Record<IconName, React.ReactNode> = {
   key: <><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3M18.5 4.5l3 3"/></>,
 };
 
-export function Icon({ name, size = 20, ...props }: SVGProps<SVGSVGElement> & { name: IconName; size?: number }) {
+/**
+ * Shared SVG icon primitive.
+ *
+ * Bidirectionality policy (Material Design RTL):
+ * - Pass `directional` on icons representing reading/navigation direction
+ *   (arrows, chevrons, back/next, send, open-in-panel) so they mirror in RTL
+ *   via `rtl:-scale-x-100`.
+ * - Leave `directional` false (default) for symmetric, time-based, media
+ *   play/pause, clockwise refresh/replay, and checkmark icons.
+ */
+export function Icon({
+  name,
+  size = 20,
+  directional = false,
+  className,
+  ...props
+}: SVGProps<SVGSVGElement> & {
+  name: IconName;
+  size?: number;
+  directional?: boolean;
+}) {
+  const mergedClassName = [directional ? "rtl:-scale-x-100" : "", className].filter(Boolean).join(" ") || undefined;
   return (
     <svg
       viewBox="0 0 24 24"
@@ -97,9 +118,28 @@ export function Icon({ name, size = 20, ...props }: SVGProps<SVGSVGElement> & { 
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      className={mergedClassName}
       {...props}
     >
       {paths[name]}
     </svg>
   );
+}
+
+/**
+ * Wrapper for Lucide (or any SVG) directional icons such as ChevronRight,
+ * ArrowRight, ChevronLeft, ArrowLeft, Send, and LogOut. Mirrors horizontally
+ * in RTL via `rtl:-scale-x-100` instead of ad-hoc `rtl:rotate-180` classes.
+ */
+export function DirectionalIcon<P extends { className?: string }>({
+  icon: IconComponent,
+  directional = true,
+  className,
+  ...props
+}: P & {
+  icon: ComponentType<P>;
+  directional?: boolean;
+}) {
+  const mergedClassName = [directional ? "rtl:-scale-x-100" : "", className].filter(Boolean).join(" ") || undefined;
+  return <IconComponent aria-hidden="true" {...(props as unknown as P)} className={mergedClassName} />;
 }

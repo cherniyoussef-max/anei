@@ -540,7 +540,6 @@
   flex: none;
   transition: translate 160ms var(--public-ease-out, ease-out);
 }
-[dir="rtl"] .academy-card-arrow { rotate: 180deg; }
 @media (min-width: 640px) {
   .academy-domain-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .academy-domain-card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }

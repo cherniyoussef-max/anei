@@ -97,11 +97,11 @@ export function HomeHero({ locale }: { locale: Locale }) {
             <label className="sr-only" htmlFor="home-course-search">{content.searchLabel}</label>
             <Icon name="search" size={20} />
             <input id="home-course-search" name="q" maxLength={100} autoComplete="off" placeholder={content.searchPlaceholder} />
-            <button type="submit">{content.searchAction}<Icon className="directional-icon" name="arrow" size={17} /></button>
+            <button type="submit">{content.searchAction}<Icon name="arrow" directional size={17} /></button>
           </form>
           <div className="hero-actions public-hero-actions">
             <Link className="btn btn-primary btn-lg" href={`/${locale}/formations`}>
-              {content.primary}<Icon className="directional-icon" name="arrow" size={19} />
+              {content.primary}<Icon name="arrow" directional size={19} />
             </Link>
           </div>
         </div>

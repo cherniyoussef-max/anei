@@ -38,7 +38,6 @@
 .anei-news-copy p { margin: 0; color: var(--public-text-secondary, #43526e); line-height: 1.65; }
 .anei-news-action { display: flex; align-items: center; gap: .5rem; margin-block-start: auto; padding-block: .55rem .1rem; font-weight: 730; }
 .anei-news-story:hover .anei-news-action { text-decoration: underline; text-underline-offset: .2em; }
-[dir="rtl"] .anei-news-action svg { transform: scaleX(-1); }
 .anei-news-archive { margin-block-start: clamp(28px, 5vw, 62px); }
 .anei-news-archive h2 { font-size: clamp(1.45rem, 2.5vw, 2rem); }
 .anei-news-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: clamp(14px, 2vw, 24px); max-width: 100%; }

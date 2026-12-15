@@ -179,7 +179,7 @@ export function AddChildModal({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="absolute top-4 right-4 rtl:right-auto rtl:left-4 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-[#68758A] hover:bg-[#F6F8FB] hover:text-[#0B172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6] transition-colors duration-150 cursor-pointer"
+            className="absolute top-4 end-4 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-[#68758A] hover:bg-[#F6F8FB] hover:text-[#0B172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6] transition-colors duration-150 cursor-pointer"
             aria-label={ar ? "إغلاق النافذة" : "Fermer la fenêtre"}
           >
             <X size={18} />

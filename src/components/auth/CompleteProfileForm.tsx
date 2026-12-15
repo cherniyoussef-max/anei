@@ -23,6 +23,7 @@ import { normalizeTunisiaPhone } from "@/lib/tunisia/phone";
 import { validateAndNormalizeTunisianPhone } from "@/lib/auth/canonical-identity";
 import { getDelegationsForGovernorate } from "@/lib/tunisia/locations";
 import { AuthWizardProgress } from "@/components/auth/AuthWizardProgress";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { RegisterRoleSelectionStep } from "@/components/auth/RegisterRoleSelectionStep";
 import { CheckboxField } from "@/components/ui/FormControls";
 import {
@@ -149,8 +150,6 @@ export function CompleteProfileForm({
   );
 
   const delegations = useMemo(() => getDelegationsForGovernorate(governorate), [governorate]);
-  const ArrowNext = ar ? ArrowLeft : ArrowRight;
-  const ArrowPrev = ar ? ArrowRight : ArrowLeft;
 
   const rawNext = nextPath ?? search.get("next");
   const safeNext = rawNext ? safeAppRedirect(rawNext, locale, "") : "";
@@ -1197,7 +1196,7 @@ export function CompleteProfileForm({
                 disabled={loading || phoneChecking}
                 className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-[#102348] min-h-11 px-2 cursor-pointer"
               >
-                <ArrowPrev className="w-4 h-4" />
+                <DirectionalIcon icon={ArrowLeft} className="w-4 h-4" />
                 <span>{ar ? "السابق" : "Retour"}</span>
               </button>
 
@@ -1214,12 +1213,12 @@ export function CompleteProfileForm({
                 ) : step === 4 ? (
                   <>
                     <span>{ar ? "تأكيد وإنهاء التسجيل" : "Valider et continuer"}</span>
-                    <ArrowNext className="w-4 h-4" />
+                    <DirectionalIcon icon={ArrowRight} className="w-4 h-4" />
                   </>
                 ) : (
                   <>
                     <span>{ar ? "متابعة" : "Continuer"}</span>
-                    <ArrowNext className="w-4 h-4" />
+                    <DirectionalIcon icon={ArrowRight} className="w-4 h-4" />
                   </>
                 )}
               </button>

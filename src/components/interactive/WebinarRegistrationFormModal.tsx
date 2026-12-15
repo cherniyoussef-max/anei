@@ -158,8 +158,7 @@ export function WebinarRegistrationFormModal({
           style={{
             position: "absolute",
             top: "1.25rem",
-            right: ar ? "auto" : "1.25rem",
-            left: ar ? "1.25rem" : "auto",
+            insetInlineEnd: "1.25rem",
             background: "none",
             border: "none",
             fontSize: "1.25rem",
@@ -167,7 +166,7 @@ export function WebinarRegistrationFormModal({
             cursor: "pointer",
             padding: "0.25rem",
           }}
-          aria-label="Fermer"
+          aria-label={ar ? "إغلاق" : "Fermer"}
         >
           <X className="w-5 h-5" />
         </button>

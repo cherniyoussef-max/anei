@@ -616,7 +616,7 @@ export function AdminSocialMessenger({
                       className="admin-whatsapp-send-btn"
                       disabled={!draftText.trim() || sending}
                     >
-                      {sending ? <span className="button-spinner" /> : <Icon name="arrow" size={16} />}
+                      {sending ? <span className="button-spinner" /> : <Icon name="arrow" directional size={16} />}
                       <span>{ar ? "إرسال" : "Envoyer"}</span>
                     </button>
                   </form>

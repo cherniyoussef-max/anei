@@ -115,7 +115,7 @@ export function ContactForm({ locale }: { locale: Locale }) {
         {renderField("message")}
         <button className="prototype-primary" type="submit">
           {sending ? t("Enregistrement…", "جارٍ التسجيل…", "Submitting…") : t("Envoyer le message", "إرسال الرسالة", "Send message")}
-          <Icon name="arrow" size={17} className="directional-icon" aria-hidden="true" />
+          <Icon name="arrow" directional size={17} />
         </button>
       </fieldset>
     </form>

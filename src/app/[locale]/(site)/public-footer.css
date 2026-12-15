@@ -45,12 +45,8 @@
 }
 
 .anei-footer-brand-names bdi {
-  text-align: left;
+  text-align: start;
   line-height: 1.35;
-}
-
-[dir="rtl"] .anei-footer-brand-names bdi {
-  text-align: right;
 }
 
 .anei-footer-brand-names [lang="ar"] {

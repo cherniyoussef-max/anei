@@ -16,6 +16,7 @@ import {
   ThumbsUp,
   ThumbsDown,
 } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 
 interface Citation {
   id: string;
@@ -303,7 +304,7 @@ export function TeacherAssistantWorkspace({
                   <button
                     key={i}
                     onClick={() => handleSend(tpl.prompt)}
-                    className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-[#DDA74A] hover:shadow-md transition-all text-left rtl:text-right group flex flex-col justify-between"
+                    className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-[#DDA74A] hover:shadow-md transition-all text-start group flex flex-col justify-between"
                   >
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-xs font-bold text-[#002B49] group-hover:text-[#DDA74A] transition-colors">
@@ -340,7 +341,7 @@ export function TeacherAssistantWorkspace({
                   <div
                     className={`p-5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap ${
                       msg.role === "user"
-                        ? "bg-[#002B49] text-white ml-auto"
+                        ? "bg-[#002B49] text-white ms-auto"
                         : "bg-slate-50 border border-slate-200/90 text-slate-800 shadow-sm"
                     }`}
                   >
@@ -482,7 +483,7 @@ export function TeacherAssistantWorkspace({
               className="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#002B49] text-white hover:bg-[#001f35] font-medium text-xs sm:text-sm flex items-center justify-center gap-2 transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-md hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-[#DDA74A]"
             >
               <span>{isRtl ? "إرسال الاستشارة" : "Générer l'adaptation"}</span>
-              <Send className="w-4 h-4 rtl:rotate-180" />
+              <DirectionalIcon icon={Send} className="w-4 h-4" />
             </button>
           </form>
 

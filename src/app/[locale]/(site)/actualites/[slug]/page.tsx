@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Calendar, ArrowLeft } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { isLocale, formatDate } from "@/lib/i18n";
 import { getPublishedNewsBySlug, getOtherRecentNews } from "@/server/queries/news";
 import { newsBodyText, newsLink, newsPhoto } from "@/lib/news-editorial";
@@ -78,9 +79,10 @@ export default async function NewsArticlePage({
             href={`/${locale}/actualites`}
             className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-600 hover:text-[#0056D2] transition-colors group"
           >
-            <ArrowLeft
+            <DirectionalIcon
+              icon={ArrowLeft}
               size={16}
-              className="transition-transform group-hover:-translate-x-1 rtl:group-hover:translate-x-1 rtl:rotate-180"
+              className="transition-transform group-hover:-translate-x-1 rtl:group-hover:translate-x-1"
             />
             <span>{ar ? "العودة إلى جميع الأخبار" : "Retour aux actualités"}</span>
           </Link>
@@ -143,7 +145,7 @@ export default async function NewsArticlePage({
             href={`/${locale}/actualites`}
             className="inline-flex items-center gap-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-800 px-5 py-2.5 text-xs sm:text-sm font-semibold transition-colors"
           >
-            <ArrowLeft size={16} className="rtl:rotate-180" />
+            <DirectionalIcon icon={ArrowLeft} size={16} />
             <span>{ar ? "عرض جميع الأخبار" : "Voir toutes les actualités"}</span>
           </Link>
 

@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Check, PlayCircle, type LucideIcon } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 import { getCourseVisual } from "@/lib/visuals";
 
@@ -22,7 +23,7 @@ export function LearnerEmptyState({ icon: EmptyIcon, title, body, action }: { ic
           href={action.href}
         >
           {action.label}
-          <ArrowRight size={15} strokeWidth={1.75} className="rtl:rotate-180" />
+          <DirectionalIcon icon={ArrowRight} size={15} strokeWidth={1.75} />
         </Link>
       ) : null}
     </div>

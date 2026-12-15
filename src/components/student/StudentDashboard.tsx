@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { getCourseVisual } from "@/lib/visuals";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { DailyReviewModal, type DailyReviewCard } from "@/components/learning/DailyReviewModal";
 
 export type StudentCourseItem = {
@@ -160,7 +161,7 @@ function EmptyState({
       {action ? (
         <Link href={action.href} className="student-empty-state-action">
           <span>{action.label}</span>
-          <ArrowRight className="student-directional-icon" size={15} strokeWidth={1.75} />
+          <DirectionalIcon icon={ArrowRight} size={15} strokeWidth={1.75} />
         </Link>
       ) : null}
     </div>
@@ -352,7 +353,7 @@ export function StudentDashboard({
                 >
                   <PlayCircle size={18} />
                   <span>{ar ? "متابعة الدرس" : en ? "Resume Lesson" : "Reprendre la leçon"}</span>
-                  <ArrowRight size={15} className="student-directional-icon" />
+                  <DirectionalIcon icon={ArrowRight} size={15} />
                 </Link>
                 <Link
                   className="student-hero-btn-secondary"
@@ -407,7 +408,7 @@ export function StudentDashboard({
               <div className="student-hero-actions">
                 <Link className="student-hero-btn-primary" href={`/${locale}/dashboard/certificats`}>
                   <span>{ar ? "عرض شهاداتي" : en ? "View my certificates" : "Consulter mes certificats"}</span>
-                  <ArrowRight size={17} className="student-directional-icon" />
+                  <DirectionalIcon icon={ArrowRight} size={17} />
                 </Link>
                 <Link className="student-hero-btn-secondary" href={`/${locale}/formations`}>
                   <span>{ar ? "استكشف دورات أخرى" : en ? "Browse catalog" : "Explorer le catalogue"}</span>
@@ -445,7 +446,7 @@ export function StudentDashboard({
               <div className="student-hero-actions">
                 <Link className="student-hero-btn-primary" href={`/${locale}/formations`}>
                   <span>{ar ? "استكشف كل الدورات" : "Explorer le catalogue"}</span>
-                  <ArrowRight size={17} className="student-directional-icon" />
+                  <DirectionalIcon icon={ArrowRight} size={17} />
                 </Link>
               </div>
             </div>
@@ -519,7 +520,7 @@ export function StudentDashboard({
               <span className="student-metric-num" dir="ltr">{completedLessonsTotal}</span>
               <Link href={`/${locale}/dashboard/formations`} className="student-metric-action-link">
                 <span>{ar ? "متابعة المنهاج" : "Voir mes cours"}</span>
-                <ChevronRight size={13} className="student-directional-icon" />
+                <DirectionalIcon icon={ChevronRight} size={13} />
               </Link>
             </div>
           </div>
@@ -536,7 +537,7 @@ export function StudentDashboard({
               <span className="student-metric-num" dir="ltr">{certificates.length}</span>
               <Link href={`/${locale}/dashboard/certificats`} className="student-metric-action-link">
                 <span>{ar ? "شهادات قابلة للتحقق" : "Consulter mes certificats"}</span>
-                <ChevronRight size={13} className="student-directional-icon" />
+                <DirectionalIcon icon={ChevronRight} size={13} />
               </Link>
             </div>
           </div>
@@ -598,7 +599,7 @@ export function StudentDashboard({
 
             <Link href={`/${locale}/dashboard/formations`} className="text-xs font-bold text-[#0056D2] hover:underline flex items-center gap-1.5 whitespace-nowrap flex-none pb-2">
               <span>{ar ? "عرض الكل" : "Voir tout"}</span>
-              <ArrowRight size={13} className="student-directional-icon" />
+              <DirectionalIcon icon={ArrowRight} size={13} />
             </Link>
           </div>
 
@@ -649,7 +650,7 @@ export function StudentDashboard({
                           aria-label={`${ar ? "متابعة" : "Continuer"}: ${course.title}`}
                         >
                           <span>{course.progress > 0 ? (ar ? "متابعة" : "Continuer") : (ar ? "بدء الدورة" : "Commencer")}</span>
-                          <ArrowRight size={14} className="student-directional-icon" />
+                          <DirectionalIcon icon={ArrowRight} size={14} />
                         </Link>
                       </div>
                     </article>
@@ -693,7 +694,7 @@ export function StudentDashboard({
                         aria-label={`${ar ? "متابعة" : "Continuer"}: ${continueItem.title}`}
                       >
                         <span>{ar ? "متابعة" : "Continuer"}</span>
-                        <ArrowRight size={14} className="student-directional-icon" />
+                        <DirectionalIcon icon={ArrowRight} size={14} />
                       </Link>
                     </div>
                   </article>
@@ -724,7 +725,7 @@ export function StudentDashboard({
                         className="text-xs font-bold text-[#0056D2] hover:text-[#00419E] bg-white border border-[#CBD5E1] hover:border-[#0056D2] px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap self-end sm:self-auto"
                       >
                         <span>{ar ? "استكشاف" : "Explorer"}</span>
-                        <ArrowRight size={12} className="inline ms-1 student-directional-icon" />
+                        <DirectionalIcon icon={ArrowRight} size={12} className="inline ms-1" />
                       </Link>
                     </div>
                   ) : null}
@@ -778,7 +779,7 @@ export function StudentDashboard({
                           className="student-btn-ghost-sm"
                         >
                           <span>{ar ? "مراجعة" : "Revoir"}</span>
-                          <ArrowRight size={14} className="student-directional-icon" />
+                          <DirectionalIcon icon={ArrowRight} size={14} />
                         </Link>
                       </div>
                     </article>
@@ -798,7 +799,7 @@ export function StudentDashboard({
                   {continueItem ? (
                     <Link href={`/${locale}/apprendre/${continueItem.slug}`} className="student-btn-primary-sm mt-1">
                       <span>{ar ? "مواصلة الدورة الحالية" : "Continuer mon cours en cours"}</span>
-                      <ArrowRight size={14} className="student-directional-icon" />
+                      <DirectionalIcon icon={ArrowRight} size={14} />
                     </Link>
                   ) : null}
                 </div>
@@ -826,7 +827,7 @@ export function StudentDashboard({
                           Réf: {cert.code}
                         </span>
                       </div>
-                      <ChevronRight size={18} className="student-directional-icon text-[#7A7261]" />
+                      <DirectionalIcon icon={ChevronRight} size={18} className="text-[#7A7261]" />
                     </Link>
                   ))}
                 </div>
@@ -875,12 +876,12 @@ export function StudentDashboard({
               {hasParentBookings ? (
                 <Link href={`/${locale}/mes-rendez-vous`} className="student-panel-viewall">
                   <span>{ar ? "مواعيدي" : "Mes rendez-vous"}</span>
-                  <ArrowRight size={14} className="student-directional-icon" />
+                  <DirectionalIcon icon={ArrowRight} size={14} />
                 </Link>
               ) : null}
               <Link href={`/${locale}/learning/live`} className="student-panel-viewall">
                 <span>{ar ? "الندوات والمباشر" : "Directs & Webinaires"}</span>
-                <ArrowRight size={14} className="student-directional-icon" />
+                <DirectionalIcon icon={ArrowRight} size={14} />
               </Link>
             </div>
           </div>
@@ -918,7 +919,7 @@ export function StudentDashboard({
                         aria-label={`${ar ? "انضمام إلى اللقاء" : "Rejoindre la visio"}: ${session.title}`}
                       >
                         <span>{ar ? "انضمام" : "Rejoindre"}</span>
-                        <ExternalLink size={13} />
+                        <DirectionalIcon icon={ExternalLink} size={13} />
                       </a>
                     ) : null}
                   </article>
@@ -962,7 +963,7 @@ export function StudentDashboard({
             </div>
             <Link href={`/${locale}/dashboard/ressources`} className="student-panel-viewall">
               <span>{ar ? "كل الموارد" : "Tout voir"}</span>
-              <ArrowRight size={14} className="student-directional-icon" />
+              <DirectionalIcon icon={ArrowRight} size={14} />
             </Link>
           </div>
 
@@ -1013,7 +1014,7 @@ export function StudentDashboard({
             </div>
             <Link href={`/${locale}/dashboard/certificats`} className="student-panel-viewall">
               <span>{ar ? "شهاداتي" : "Tout voir"}</span>
-              <ArrowRight size={14} className="student-directional-icon" />
+              <DirectionalIcon icon={ArrowRight} size={14} />
             </Link>
           </div>
 
@@ -1034,7 +1035,7 @@ export function StudentDashboard({
                       Réf: {cert.code}
                     </span>
                   </div>
-                  <ChevronRight size={18} className="student-directional-icon text-[#7A7261]" />
+                  <DirectionalIcon icon={ChevronRight} size={18} className="text-[#7A7261]" />
                 </Link>
               ))}
             </div>
@@ -1103,7 +1104,7 @@ export function StudentDashboard({
             className="h-9 px-4 rounded-lg bg-[#0056D2] hover:bg-[#00419e] text-white text-[13px] font-medium transition-colors shadow-2xs inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <span>{ar ? "متابعة دوراتي" : "Consulter mes cours"}</span>
-            <ArrowUpRight className="h-3.5 w-3.5 rtl:rotate-[-90deg] shrink-0" />
+            <DirectionalIcon icon={ArrowUpRight} className="h-3.5 w-3.5 shrink-0" />
           </Link>
         </div>
       </section>

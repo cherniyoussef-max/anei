@@ -297,7 +297,7 @@ export function WebinarRegisterButton({
           onClick={() => setModalOpen(true)}
           style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", borderRadius: "999px" }}
         >
-          <Icon name="arrow" size={15} className="directional-icon" />
+          <Icon name="arrow" directional size={15} />
           <span>{ar ? "التسجيل في الندوة" : en ? "Register" : "S'inscrire"}</span>
         </button>
 

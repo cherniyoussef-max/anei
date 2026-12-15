@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowRight, BookOpen, GraduationCap, Users } from "lucide-react";
+import { ArrowLeft, BookOpen, GraduationCap, Users } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
 import { getAssignedCohortsWithRosterForTeacher } from "@/server/queries/teacher-assignments";
@@ -31,7 +32,6 @@ export default async function TeacherCohortsPage({ params }: { params: Promise<{
   const session = await requireActivePersona(locale, "TEACHER");
   const cohorts = await getAssignedCohortsWithRosterForTeacher(session.user.id);
   const totalLearners = cohorts.reduce((sum, item) => sum + item.learners.length, 0);
-  const BackIcon = ar ? ArrowRight : ArrowLeft;
 
   return (
     <div className="space-y-6">
@@ -53,7 +53,7 @@ export default async function TeacherCohortsPage({ params }: { params: Promise<{
           href={`/${locale}/teacher`}
           className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0056D2] hover:text-[#0056D2]"
         >
-          <BackIcon size={16} aria-hidden="true" />
+          <DirectionalIcon icon={ArrowLeft} size={16} />
           <span>{ar ? "العودة إلى النظرة العامة" : "Retour à l'aperçu"}</span>
         </Link>
       </div>

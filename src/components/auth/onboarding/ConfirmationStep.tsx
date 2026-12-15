@@ -1,7 +1,7 @@
-import { CheckCircle2, ShieldCheck, ArrowRight, ArrowLeft } from "lucide-react";
+import { CheckCircle2, ShieldCheck, ArrowRight } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 
 export function ConfirmationStep({ ar, onContinue }: { ar: boolean; onContinue: () => void }) {
-  const ArrowIcon = ar ? ArrowLeft : ArrowRight;
 
   return (
     <div className="w-full text-center py-6" role="status" aria-live="polite">
@@ -30,7 +30,7 @@ export function ConfirmationStep({ ar, onContinue }: { ar: boolean; onContinue: 
         onClick={onContinue}
       >
         <span>{ar ? "الانتقال إلى مساحتي" : "Accéder à mon espace"}</span>
-        <ArrowIcon className="w-4 h-4" />
+        <DirectionalIcon icon={ArrowRight} className="w-4 h-4" />
       </button>
     </div>
   );

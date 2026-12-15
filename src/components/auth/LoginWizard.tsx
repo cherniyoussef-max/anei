@@ -10,6 +10,7 @@ import { safeAppRedirect } from "@/lib/security/safe-redirect";
 import { normalizeCanonicalEmail } from "@/lib/auth/canonical-identity";
 import { GoogleMark } from "@/components/auth/GoogleMark";
 import { VerificationChannelForm } from "@/components/auth/VerificationChannelForm";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import {
   Lock,
   Mail,
@@ -325,7 +326,7 @@ export function LoginWizard({
                 ) : (
                   <>
                     <span>{ar ? "تسجيل الدخول" : "Accéder à mon espace"}</span>
-                    <ArrowRight className="w-4 h-4 rtl:rotate-180" />
+                    <DirectionalIcon icon={ArrowRight} className="w-4 h-4" />
                   </>
                 )}
               </button>

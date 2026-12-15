@@ -154,9 +154,9 @@ export function AdminContactsManager({ locale, initialMessages, initialSearch }:
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={ar ? "بحث بالاسم أو الموضوع أو المرجع…" : "Nom, objet ou référence…"}
-            className="w-full text-xs pl-8 pr-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:border-[#082D55]"
+            className="w-full text-xs ps-8 pe-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:border-[#082D55]"
           />
-          <span className="absolute left-2.5 top-2.5 text-slate-400">
+          <span className="absolute start-2.5 top-2.5 text-slate-400">
             <Icon name="search" size={14} />
           </span>
         </div>
@@ -281,7 +281,7 @@ export function AdminContactsManager({ locale, initialMessages, initialSearch }:
                           className="p-1.5 rounded-md hover:bg-amber-50 text-amber-700"
                           title={ar ? "إعادة الفتح" : "Rouvrir le ticket"}
                         >
-                          <Icon name="arrow" size={15} />
+                          <Icon name="arrow" directional size={15} />
                         </button>
                       )}
                     </td>
@@ -325,7 +325,7 @@ export function AdminContactsManager({ locale, initialMessages, initialSearch }:
               <div className="flex justify-between">
                 <span className="text-slate-500">{ar ? "البريد الإلكتروني :" : "Email :"}</span>
                 <a href={`mailto:${selectedMessage.email}`} className="text-[#082D55] hover:underline font-mono">
-                  {selectedMessage.email}
+                  <bdi dir="ltr">{selectedMessage.email}</bdi>
                 </a>
               </div>
               <div className="flex justify-between">

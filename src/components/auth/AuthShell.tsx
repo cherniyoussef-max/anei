@@ -8,6 +8,7 @@ import { useState, type ReactNode } from "react";
 import type { Locale } from "@/types";
 import { authClient } from "@/lib/auth-client";
 import { AneiLogo } from "@/components/brand/AneiLogo";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { ArrowLeft, LogOut, X } from "lucide-react";
 
 interface AuthShellProps {
@@ -55,7 +56,7 @@ export function AuthShell({ locale, mode, children, authenticatedEmail = null }:
             aria-label={ar ? "العودة إلى الصفحة الرئيسية" : "Retour à l'accueil"}
             title={ar ? "العودة إلى الصفحة الرئيسية" : "Retour à l'accueil"}
           >
-            <ArrowLeft className="w-5 h-5 rtl:rotate-180 hidden sm:block" />
+            <DirectionalIcon icon={ArrowLeft} className="w-5 h-5 hidden sm:block" />
             <X className="w-5 h-5 sm:hidden" />
           </Link>
 

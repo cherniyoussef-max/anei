@@ -17,6 +17,7 @@ import { searchPublishedCourses, type CourseSearchInput } from "@/server/queries
 import { getLearnerCoursesPage } from "@/server/queries/account";
 import { getPaymentCapabilities } from "@/server/payments";
 import { CheckoutButton } from "@/components/commerce/CheckoutButton";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { PersonaMetricCard } from "@/modules/personas/components/PersonaPages";
 
 export const dynamic = "force-dynamic";
@@ -95,7 +96,7 @@ export default async function ParentFormationsPage({
           className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] transition shadow-xs"
         >
           <span>{ar ? "الكتالوج العام للأكاديمية" : "Catalogue public ANEI"}</span>
-          <ArrowRight size={13} className="rtl:rotate-180" />
+          <DirectionalIcon icon={ArrowRight} size={13} />
         </Link>
       </div>
 
@@ -152,7 +153,7 @@ export default async function ParentFormationsPage({
           {tab !== "catalogue" && <input type="hidden" name="tab" value={tab} />}
           <Search
             size={15}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8] rtl:left-auto rtl:right-3"
+            className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[#94A3B8]"
           />
           <input
             type="search"
@@ -277,7 +278,7 @@ export default async function ParentFormationsPage({
                         className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#0056D2] py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#00419E] transition"
                       >
                         <span>{ar ? "متابعة التكوين" : "Accéder à la formation"}</span>
-                        <ArrowRight size={13} className="rtl:rotate-180" />
+                        <DirectionalIcon icon={ArrowRight} size={13} />
                       </Link>
                     </div>
                   ) : (

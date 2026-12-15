@@ -4,6 +4,7 @@ import Image from "next/image";
 import type { Locale } from "@/types";
 import { GoogleMark } from "@/components/auth/GoogleMark";
 import type { ProfileTypeChoice, ProfileTypeItem } from "@/components/auth/RegisterWizard";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { ArrowRight, Check } from "lucide-react";
 
 interface RegisterRoleSelectionStepProps {
@@ -63,7 +64,7 @@ export function RegisterRoleSelectionStep({
           <span aria-live="polite">{selected && (ar ? selected.titleAr : selected.titleFr)}</span>
           <button type="button" className="anei-auth-primary" onClick={onContinue} disabled={loading || googleLoading}>
             {ar ? "متابعة" : "Continuer"}
-            <ArrowRight size={17} className="rtl:rotate-180" aria-hidden="true" />
+            <DirectionalIcon icon={ArrowRight} size={17} aria-hidden="true" />
           </button>
         </div>
       </div>

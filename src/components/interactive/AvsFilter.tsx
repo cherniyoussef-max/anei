@@ -139,7 +139,7 @@ export function AvsFilter({
                   {profile.bio && <p className="anei-avs-bio">{profile.bio}</p>}
                   <Link href={href} className="anei-avs-card-link">
                     {ar ? "عرض الملف وحجز موعد" : en ? "View profile and book" : "Consulter le profil & réserver"}
-                    <Icon name="arrow" size={16} className="directional-icon" aria-hidden="true" />
+                    <Icon name="arrow" directional size={16} />
                   </Link>
                 </article>
               );

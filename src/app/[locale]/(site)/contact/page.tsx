@@ -72,8 +72,8 @@ export default async function ContactPage({ params }: { params: Promise<{ locale
           </ul>
           <div className="anei-contact-shortcuts">
             <h3>{t("Accès directs", "روابط مباشرة", "Quick links")}</h3>
-            <Link href={`/${locale}/formations`}>{t("Consulter les formations", "تصفّح التكوينات", "Browse courses")}<Icon name="arrow" size={16} className="directional-icon" aria-hidden="true" /></Link>
-            <Link href={`/${locale}/avs`}>{t("Trouver un accompagnant scolaire", "ابحث عن مرافق مدرسي", "Find a school aide")}<Icon name="arrow" size={16} className="directional-icon" aria-hidden="true" /></Link>
+            <Link href={`/${locale}/formations`}>{t("Consulter les formations", "تصفّح التكوينات", "Browse courses")}<Icon name="arrow" directional size={16} aria-hidden="true" /></Link>
+            <Link href={`/${locale}/avs`}>{t("Trouver un accompagnant scolaire", "ابحث عن مرافق مدرسي", "Find a school aide")}<Icon name="arrow" directional size={16} aria-hidden="true" /></Link>
           </div>
         </aside>
       </div>

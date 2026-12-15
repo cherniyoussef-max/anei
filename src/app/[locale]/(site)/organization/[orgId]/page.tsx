@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowRight, BookOpen, Building2, Contact, GraduationCap, ShieldCheck, Users } from "lucide-react";
+import { ArrowLeft, BookOpen, Building2, Contact, GraduationCap, ShieldCheck, Users } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { isLocale } from "@/lib/i18n";
 import { requireOrgMembership } from "@/server/auth/session";
 import { organizationRoleAtLeast, type OrganizationRole } from "@/modules/relationships/domain/permissions";
@@ -35,8 +36,6 @@ export default async function OrganizationTenantPage({
     canSeeManagerViews ? listTeacherAssignments(organization.id) : Promise.resolve([]),
   ]);
 
-  const BackIcon = ar ? ArrowRight : ArrowLeft;
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -61,7 +60,7 @@ export default async function OrganizationTenantPage({
           href={`/${locale}/organization`}
           className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0056D2] hover:text-[#0056D2]"
         >
-          <BackIcon size={16} aria-hidden="true" />
+          <DirectionalIcon icon={ArrowLeft} size={16} aria-hidden="true" />
           <span>{ar ? "كل المؤسسات" : "Toutes mes organisations"}</span>
         </Link>
       </div>

@@ -24,6 +24,7 @@ import {
 } from "@/modules/personas/domain/permissions";
 import { PersonaSpaceSwitcher } from "@/modules/personas/components/PersonaSpaceSwitcher";
 import { StudentSignOutButton } from "@/components/student/StudentSignOutButton";
+import { DirectionalIcon } from "@/components/ui/Icon";
 
 type StudentNavItem = {
   feature: PersonaFeature;
@@ -148,7 +149,7 @@ function StudentMobileNavigation({
         <nav aria-label={ar ? "كل صفحات المتعلم" : en ? "All learner pages" : "Toutes les pages apprenant"}>{items.map((item) => {
           const active = isCurrent(pathname, item.href, base);
           const ItemIcon = item.icon;
-          return <Link href={item.href} key={item.href} onClick={() => drawerRef.current?.close()} className={active ? "is-active" : undefined} aria-current={active ? "page" : undefined}><ItemIcon size={21} strokeWidth={1.75} aria-hidden="true" /><span>{ar ? item.ar : en ? item.en : item.fr}</span><ChevronRight className="student-directional-icon" size={17} strokeWidth={1.75} aria-hidden="true" /></Link>;
+          return <Link href={item.href} key={item.href} onClick={() => drawerRef.current?.close()} className={active ? "is-active" : undefined} aria-current={active ? "page" : undefined}><ItemIcon size={21} strokeWidth={1.75} aria-hidden="true" /><span>{ar ? item.ar : en ? item.en : item.fr}</span><DirectionalIcon icon={ChevronRight} size={17} strokeWidth={1.75} /></Link>;
         })}</nav>
         <PersonaSpaceSwitcher locale={locale} spaces={availableSpaces} variant="drawer" />
         <StudentSignOutButton locale={locale} />

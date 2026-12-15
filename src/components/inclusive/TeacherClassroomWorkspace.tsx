@@ -23,6 +23,7 @@ import {
   FileText,
 } from "lucide-react";
 import type { Locale } from "@/types";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import {
   DIFFICULTIES,
   ADAPTATIONS,
@@ -733,7 +734,7 @@ export function TeacherClassroomWorkspace({
                           )}
                         </div>
                       </div>
-                      <ChevronRight className={`w-4 h-4 text-slate-400 ${ar ? "rotate-180" : ""}`} />
+                      <DirectionalIcon icon={ChevronRight} className="w-4 h-4 text-slate-400" />
                     </button>
                   );
                 })}
@@ -1003,7 +1004,7 @@ export function TeacherClassroomWorkspace({
                 className="bg-[#0056D2] hover:bg-[#00419e] text-white text-xs font-semibold px-5 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-xs transition-colors"
               >
                 <span>{ar ? "الانتقال إلى المعاينة والتكييف" : "Passer à l'étape 2 : Adapter"}</span>
-                <ChevronRight className={`w-4 h-4 ${ar ? "rotate-180" : ""}`} />
+                <DirectionalIcon icon={ChevronRight} className="w-4 h-4" />
               </button>
             </div>
           )}
@@ -1081,7 +1082,7 @@ export function TeacherClassroomWorkspace({
                     className="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold py-2.5 px-4 rounded-xl flex items-center gap-1.5"
                   >
                     <span>{ar ? "التالي" : "Suivant"}</span>
-                    <ChevronRight className={`w-3.5 h-3.5 ${ar ? "rotate-180" : ""}`} />
+                    <DirectionalIcon icon={ChevronRight} className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>

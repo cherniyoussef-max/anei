@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, type LucideIcon } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 
 export function PersonaMetricCard({
   icon: MetricIcon,
@@ -77,7 +78,7 @@ export function PersonaPrimaryActionCard({
             className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#0056D2] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-[background-color,transform] duration-150 ease-out hover:bg-[#00419E] active:scale-[0.98]"
           >
             <span>{primaryAction.label}</span>
-            <ArrowRight size={15} className="rtl:rotate-180" aria-hidden="true" />
+            <DirectionalIcon icon={ArrowRight} size={15} />
           </Link>
         ) : null}
         {secondaryAction ? (

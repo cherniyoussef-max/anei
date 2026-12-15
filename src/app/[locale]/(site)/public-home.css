@@ -72,7 +72,8 @@
 .public-experience .audience-professional-copy p { margin: 0; }
 .public-experience .professional-role-links { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 20px; }
 .public-experience .professional-role-links a { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid rgb(255 255 255 / 28%); border-radius: var(--public-radius-control); background: rgb(6 31 61 / 72%); color: white; font-size: .78rem; font-weight: 720; }
-.public-experience .professional-role-links a .directional-icon { margin-inline-start: auto; }
+.public-experience .professional-role-links a .directional-icon,
+.public-experience .professional-role-links a svg:last-child { margin-inline-start: auto; }
 
 .public-experience .starting-point { border-block: 1px solid var(--public-border-subtle); background: var(--public-surface-warm); }
 .public-experience .starting-point-grid { display: grid; grid-template-columns: minmax(260px, .72fr) minmax(0, 1.28fr); gap: clamp(44px, 7vw, 92px); align-items: start; }
