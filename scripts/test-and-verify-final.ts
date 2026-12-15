@@ -5,13 +5,21 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
-const PROD_URL = "https://anei-six.vercel.app";
-const NEON_CONNECTION = "postgresql://neondb_owner:npg_a2UINoAvCL0S@ep-falling-feather-b2yii3w9-pooler.c-6.eu-central-1.aws.neon.tech/neondb?sslmode=require";
-const ARTIFACT_DIR = "/home/youssef/.gemini/antigravity/brain/5d213403-e7a7-4dbf-a122-47378099408e";
+function requiredVerificationEnv(name: string) {
+  const value = process.env[name];
+  if (!value) throw new Error(`Set ${name} for the intended test environment.`);
+  return value;
+}
+
+const PROD_URL = new URL(requiredVerificationEnv("ANEI_VERIFY_URL")).origin;
+const NEON_CONNECTION = requiredVerificationEnv("ANEI_VERIFY_DATABASE_URL");
+const adminEmail = requiredVerificationEnv("ANEI_VERIFY_ADMIN_EMAIL");
+const adminPassword = requiredVerificationEnv("ANEI_VERIFY_ADMIN_PASSWORD");
+const ARTIFACT_DIR = process.env.ANEI_VERIFY_ARTIFACT_DIR ?? path.resolve(process.cwd(), "test-results/verify-final");
 
 const pool = new pg.Pool({ connectionString: NEON_CONNECTION });
 
-async function queryNeon(text: string, params: any[] = []) {
+async function queryNeon(text: string, params: unknown[] = []) {
   return pool.query(text, params);
 }
 
@@ -21,16 +29,15 @@ async function main() {
   console.log("================================================================================\n");
 
   // Step 1: Ensure Admin user exists and has a fresh valid session
-  const adminEmail = "ycherni496@gmail.com";
   const userRes = await queryNeon("SELECT id, name, email, role FROM \"user\" WHERE email = $1", [adminEmail]);
   if (userRes.rows.length === 0) {
-    throw new Error(`Admin user ${adminEmail} not found in Neon DB`);
+    throw new Error(`Admin user ${adminEmail} not found in DB`);
   }
   const adminUser = userRes.rows[0];
   console.log(`✓ Super Admin verified: ${adminUser.name} (${adminUser.email}), Role: ${adminUser.role}`);
 
   // Sign in via official Better Auth endpoint
-  const clientIp = `127.0.0.${Math.floor(Math.random() * 200) + 10}`;
+  const clientIp = `127.0.0.${crypto.randomInt(10, 210)}`;
   const signInResponse = await fetch(`${PROD_URL}/api/auth/sign-in/email`, {
     method: "POST",
     headers: {
@@ -38,12 +45,11 @@ async function main() {
       Origin: PROD_URL,
       "x-forwarded-for": clientIp,
     },
-    body: JSON.stringify({ email: adminEmail, password: "SuperAdmin@Anei2026!" }),
+    body: JSON.stringify({ email: adminEmail, password: adminPassword }),
   });
 
   if (!signInResponse.ok) {
-    const errText = await signInResponse.text();
-    throw new Error(`Failed to sign in as ${adminEmail}: ${signInResponse.status} ${errText}`);
+    throw new Error(`Could not sign in to the verification environment (HTTP ${signInResponse.status}).`);
   }
 
   const rawCookies = signInResponse.headers.getSetCookie();

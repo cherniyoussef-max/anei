@@ -32,15 +32,19 @@ async function main() {
   console.log("================================================================================\n");
 
   // Step 0: Ensure Super Admin is ready
-  const targetEmail = "ycherni496@gmail.com";
-  let [adminUser] = await db.select().from(user).where(eq(user.email, targetEmail)).limit(1);
+  const targetEmail = process.env.ANEI_VERIFY_ADMIN_EMAIL;
+  const targetPassword = process.env.ANEI_VERIFY_ADMIN_PASSWORD;
+  if (!targetEmail || !targetPassword) {
+    throw new Error("Set ANEI_VERIFY_ADMIN_EMAIL and ANEI_VERIFY_ADMIN_PASSWORD for the local test account.");
+  }
+  const [adminUser] = await db.select().from(user).where(eq(user.email, targetEmail)).limit(1);
   if (!adminUser) {
     throw new Error(`Super admin ${targetEmail} not found`);
   }
   console.log(`✓ Super Admin verified: ${adminUser.name} (${adminUser.email}), Role: ${adminUser.role}`);
 
   // Setup authentic session using HTTP sign in
-  const clientIp = `127.0.0.${Math.floor(Math.random() * 200) + 10}`;
+  const clientIp = `127.0.0.${crypto.randomInt(10, 210)}`;
   const signInResponse = await fetch(`${BASE_URL}/api/auth/sign-in/email`, {
     method: "POST",
     headers: {
@@ -48,12 +52,11 @@ async function main() {
       Origin: BASE_URL,
       "x-forwarded-for": clientIp,
     },
-    body: JSON.stringify({ email: targetEmail, password: "SuperAdmin@Anei2026!" }),
+    body: JSON.stringify({ email: targetEmail, password: targetPassword }),
   });
 
   if (!signInResponse.ok) {
-    const errText = await signInResponse.text();
-    throw new Error(`Failed to sign in as ${targetEmail}: ${signInResponse.status} ${errText}`);
+    throw new Error(`Failed to sign in as ${targetEmail}: ${signInResponse.status}`);
   }
 
   const rawCookies = signInResponse.headers.getSetCookie();
@@ -102,7 +105,7 @@ async function main() {
     "Content-Type": "application/json",
     Origin: BASE_URL,
     Cookie: cookieHeader,
-    "x-sudo-password": "SuperAdmin@Anei2026!",
+    "x-sudo-password": targetPassword,
   };
 
   console.log("✓ Authenticated session & Sudo token established.\n");

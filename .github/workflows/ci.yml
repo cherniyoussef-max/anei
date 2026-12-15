@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:17-alpine
+        image: pgvector/pgvector:0.8.6-pg17
         env:
           POSTGRES_DB: anei_ci
           POSTGRES_USER: ci_user
@@ -60,7 +60,7 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Require lockfile
@@ -78,7 +78,7 @@ jobs:
       - run: npm run test
       - run: npm run test:integration
       - run: npm run security:audit
-      - run: npm audit --omit=dev --audit-level=high || true
+      - run: npm audit --omit=dev --audit-level=high
       - name: Generate CycloneDX SBOM
         run: npm run security:sbom
       - uses: actions/upload-artifact@v4
@@ -95,7 +95,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:17-alpine
+        image: pgvector/pgvector:0.8.6-pg17
         env:
           POSTGRES_DB: anei_ci
           POSTGRES_USER: ci_user
@@ -110,7 +110,7 @@ jobs:
         image: redis:8-alpine
         ports: ["6379:6379"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Require lockfile
