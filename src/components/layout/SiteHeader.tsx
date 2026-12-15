@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Building2, ChevronDown, Phone, Search, X } from "lucide-react";
 import type { Locale } from "@/types";
 import { t } from "@/lib/i18n";
 import { INSTITUTION } from "@/lib/config/institution";
 import { MobileMenu } from "@/components/interactive/MobileMenu";
 import { AccountActions, type InitialAccountUser } from "@/components/auth/AccountActions";
+import { HeaderSearchCombobox } from "@/components/search/HeaderSearchCombobox";
 
 export function SiteHeader({
   locale,
@@ -19,7 +20,6 @@ export function SiteHeader({
   initialUser?: InitialAccountUser;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const ar = locale === "ar";
   const en = locale === "en";
   const c = t(locale);
@@ -100,6 +100,7 @@ export function SiteHeader({
           mobileSearchRef.current?.select();
         });
       } else if (event.key === "Escape") {
+        if (event.defaultPrevented) return;
         if (formationsOpen) {
           setFormationsOpen(false);
           formationsBtnRef.current?.focus();
@@ -124,16 +125,6 @@ export function SiteHeader({
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [formationsOpen]);
-
-  function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = searchQuery.trim().slice(0, 100);
-    const targetUrl = trimmed
-      ? `/${locale}/formations?q=${encodeURIComponent(trimmed)}`
-      : `/${locale}/formations`;
-    setMobileSearchOpen(false);
-    router.push(targetUrl);
-  }
 
   function toggleMobileSearch() {
     setMobileSearchOpen((prev) => {
@@ -216,45 +207,17 @@ export function SiteHeader({
 
           {/* Desktop Search Pill (Center on lg+) */}
           <div className="hidden lg:flex lg:order-2 flex-1 justify-center min-w-0 max-w-[440px] xl:max-w-[470px] mx-auto">
-            <form
-              action={`/${locale}/formations`}
-              method="get"
-              role="search"
-              onSubmit={handleSearchSubmit}
-              className="w-full"
-            >
-              <label htmlFor="header-site-search" className="sr-only">
-                {searchAccessibleLabel}
-              </label>
-              <div className="public-header-search-pill flex items-center w-full h-[42px] rounded-full border border-[#C9D2DF] bg-[#F8FAFC] hover:border-[#94A3B8] px-3.5 gap-2">
-                <button
-                  type="submit"
-                  className="-ms-1 inline-flex items-center justify-center w-8 h-8 rounded-full text-[#4A5468] hover:text-[#0B172A] shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2559D6]"
-                  aria-label={ar ? "تنفيذ البحث" : en ? "Submit search" : "Lancer la recherche"}
-                >
-                  <Search size={16} strokeWidth={2} aria-hidden="true" />
-                </button>
-                <input
-                  ref={desktopSearchRef}
-                  id="header-site-search"
-                  type="search"
-                  name="q"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  maxLength={100}
-                  autoComplete="off"
-                  aria-keyshortcuts="Control+k Meta+k"
-                  placeholder={searchPlaceholder}
-                  className="public-header-search-input w-full min-w-0 bg-transparent text-[13.5px] text-[#0B172A] placeholder:text-[#68758A] focus:outline-none"
-                />
-                <kbd
-                  dir="ltr"
-                  className="inline-flex items-center justify-center shrink-0 rounded-[6px] border border-[#DFE5EE] bg-white px-2 py-0.5 text-[11px] font-medium text-[#4A5468] select-none"
-                >
-                  Ctrl K
-                </kbd>
-              </div>
-            </form>
+            <HeaderSearchCombobox
+              locale={locale}
+              variant="desktop"
+              inputId="header-site-search"
+              inputRef={desktopSearchRef}
+              value={searchQuery}
+              onValueChange={setSearchQuery}
+              placeholder={searchPlaceholder}
+              accessibleLabel={searchAccessibleLabel}
+              showKbdHint
+            />
           </div>
 
           {/* Search button (mobile/tablet) + segmented عربي/FR switcher */}
@@ -340,38 +303,18 @@ export function SiteHeader({
           hidden={!mobileSearchOpen}
           className={mobileSearchOpen ? "lg:hidden border-t border-[#E8EDF4] py-2.5" : "hidden"}
         >
-          <form
-            action={`/${locale}/formations`}
-            method="get"
-            role="search"
-            onSubmit={handleSearchSubmit}
-            className="flex items-center gap-2"
-          >
-            <label htmlFor="header-mobile-search-input" className="sr-only">
-              {searchAccessibleLabel}
-            </label>
-            <div className="public-header-search-pill flex items-center flex-1 min-w-0 h-[44px] rounded-full border border-[#C9D2DF] bg-[#F8FAFC] px-3.5 gap-2">
-              <Search size={16} className="text-[#4A5468] shrink-0" aria-hidden="true" />
-              <input
-                ref={mobileSearchRef}
-                id="header-mobile-search-input"
-                type="search"
-                name="q"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                maxLength={100}
-                autoComplete="off"
-                placeholder={searchPlaceholder}
-                className="public-header-search-input w-full min-w-0 bg-transparent text-[14px] text-[#0B172A] placeholder:text-[#68758A] focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-full bg-[#0B172A] text-white text-[13px] font-semibold hover:bg-[#142D66] shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
-            >
-              {ar ? "بحث" : en ? "Search" : "Rechercher"}
-            </button>
-          </form>
+          <HeaderSearchCombobox
+            locale={locale}
+            variant="mobile-bar"
+            inputId="header-mobile-search-input"
+            inputRef={mobileSearchRef}
+            value={searchQuery}
+            onValueChange={setSearchQuery}
+            onNavigate={() => setMobileSearchOpen(false)}
+            placeholder={searchPlaceholder}
+            accessibleLabel={searchAccessibleLabel}
+            showSubmitButton
+          />
         </div>
 
         {/* Second row: Desktop Primary Navigation + Opposite Institutional Contact Utilities */}
