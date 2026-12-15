@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import crypto from "node:crypto";
 import { z } from "zod";
 import { getFreshSession } from "@/server/auth/session";
 import { isImpersonationActive } from "@/server/auth/impersonation";
