@@ -1,49 +1,121 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronUp, Pencil, Play } from "lucide-react";
+import { ChevronDown, ChevronUp, GripVertical, Pencil, Play } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { Locale } from "@/types";
 import { AdminDeleteButton } from "@/components/admin/AdminDeleteButton";
 import { AdminObjectUpload } from "@/components/admin/AdminObjectUpload";
 import { AdminStreamVideoUploader } from "@/components/admin/AdminStreamVideoUploader";
+import { AdminCourseBilingualField } from "@/components/admin/AdminCourseBilingualField";
+import {
+  extractApiErrors,
+  formatLessonDuration,
+  hasMissingLessonTranslation,
+} from "@/components/admin/AdminCourseStudioUtils";
 
 type LessonRow = {
-  id: string; position: number; titleFr: string; titleAr: string; descriptionFr: string; descriptionAr: string;
-  durationSeconds: number; mediaProvider: string; mediaRef?: string | null; preview?: boolean; moduleId?: string | null;
-  videoUrl?: string | null; documentUrl?: string | null;
+  id: string;
+  position: number;
+  titleFr: string;
+  titleAr: string;
+  descriptionFr: string;
+  descriptionAr: string;
+  durationSeconds: number;
+  mediaProvider: string;
+  mediaRef?: string | null;
+  preview?: boolean;
+  moduleId?: string | null;
+  videoUrl?: string | null;
+  documentUrl?: string | null;
 };
 
-export function AdminLessonRow({ locale, courseId, lesson, modules = [], coverage, previousPosition, nextPosition, displayPosition }: {
-  locale: Locale; courseId: string; lesson: LessonRow; modules?: Array<{ id: string; title: string }>;
-  coverage?: { languages: string[]; practiceCount: number; flashcardCount: number }; previousPosition?: number; nextPosition?: number; displayPosition?: number;
+export function AdminLessonRow({
+  locale,
+  courseId,
+  lesson,
+  modules = [],
+  coverage,
+  previousPosition,
+  nextPosition,
+  displayPosition,
+  isFirst,
+  isLast,
+  onMove,
+  draggable,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
+  isDragging,
+  isDragOver,
+}: {
+  locale: Locale;
+  courseId: string;
+  lesson: LessonRow;
+  modules?: Array<{ id: string; title: string }>;
+  coverage?: { languages: string[]; practiceCount: number; flashcardCount: number; checkpointCount?: number };
+  previousPosition?: number;
+  nextPosition?: number;
+  displayPosition?: number;
+  isFirst?: boolean;
+  isLast?: boolean;
+  onMove?: (direction: -1 | 1) => void;
+  draggable?: boolean;
+  onDragStart?: () => void;
+  onDragOver?: (e: React.DragEvent) => void;
+  onDrop?: () => void;
+  onDragEnd?: () => void;
+  isDragging?: boolean;
+  isDragOver?: boolean;
 }) {
   const ar = locale === "ar";
   const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
   const [pendingUpload, setPendingUpload] = useState(false);
   const [editing, setEditing] = useState(false);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
+  const [titleFr, setTitleFr] = useState(lesson.titleFr);
+  const [titleAr, setTitleAr] = useState(lesson.titleAr);
+  const [descriptionFr, setDescriptionFr] = useState(lesson.descriptionFr);
+  const [descriptionAr, setDescriptionAr] = useState(lesson.descriptionAr);
+  const [detectedDuration, setDetectedDuration] = useState(lesson.durationSeconds);
+  const [editingManualDuration, setEditingManualDuration] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState("");
+
+  const hasVideo = Boolean(lesson.videoUrl || (lesson.mediaProvider !== "internal" && lesson.mediaRef));
+  const translation = hasMissingLessonTranslation(lesson);
+  const lessonStudioUrl = `/${locale}/admin/courses/editor/${courseId}/lessons/${lesson.id}`;
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const busy = Boolean(event.currentTarget.querySelector('[data-video-upload-busy="true"]'));
     setPendingUpload(busy);
     if (busy) return;
     setState("loading");
+    setFieldErrors({});
+    setFormError("");
+
     const f = new FormData(event.currentTarget);
     const rawProvider = String(f.get("mediaProvider") || "");
     const mediaRef = String(f.get("mediaRef") || "").trim();
-    const mediaProvider = rawProvider === "cloudflare_stream" && !mediaRef ? (lesson.mediaRef ? "cloudflare_stream" : "internal") : rawProvider;
+    const mediaProvider =
+      rawProvider === "cloudflare_stream" && !mediaRef
+        ? lesson.mediaRef
+          ? "cloudflare_stream"
+          : "internal"
+        : rawProvider;
     const videoUrl = String(f.get("videoUrl") || f.get("videoObjectKey") || "").trim();
     const documentObjectKey = String(f.get("documentObjectKey") || "").trim();
 
     const payload: Record<string, unknown> = {
-      position: Number(f.get("position")),
-      titleFr: String(f.get("titleFr")),
-      titleAr: String(f.get("titleAr")),
-      descriptionFr: String(f.get("descriptionFr") || ""),
-      descriptionAr: String(f.get("descriptionAr") || ""),
-      durationSeconds: Number(f.get("durationSeconds")),
+      titleFr: titleFr.trim(),
+      titleAr: titleAr.trim(),
+      descriptionFr: descriptionFr.trim(),
+      descriptionAr: descriptionAr.trim(),
+      durationSeconds: Number(f.get("durationSeconds") ?? detectedDuration),
       preview: f.get("preview") === "on",
       moduleId: String(f.get("moduleId") || "") || null,
     };
@@ -61,24 +133,45 @@ export function AdminLessonRow({ locale, courseId, lesson, modules = [], coverag
     }
 
     try {
-      const res = await fetch(`/api/admin/lessons/${lesson.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const res = await fetch(`/api/admin/lessons/${lesson.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
       if (res.ok) {
         setEditing(false);
         setState("idle");
         router.refresh();
       } else {
+        const extracted = extractApiErrors(body, locale);
+        setFieldErrors(extracted.fieldErrors);
+        setFormError(extracted.formError);
         setState("error");
+        const firstKey = Object.keys(extracted.fieldErrors)[0];
+        if (firstKey) {
+          requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>(`[name="${firstKey}"]`)?.focus());
+        }
       }
     } catch {
+      setFormError(ar ? "تعذّر الاتصال. أعد المحاولة." : "Connexion interrompue. Réessayez.");
       setState("error");
     }
   }
 
-  async function move(target: number | undefined) {
+  async function move(target: number | undefined, direction: -1 | 1) {
+    if (onMove) {
+      onMove(direction);
+      return;
+    }
     if (target === undefined) return;
     setState("loading");
     try {
-      const res = await fetch(`/api/admin/lessons/${lesson.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ position: target }) });
+      const res = await fetch(`/api/admin/lessons/${lesson.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ position: target }),
+      });
       if (res.ok) {
         setState("idle");
         router.refresh();
@@ -90,84 +183,262 @@ export function AdminLessonRow({ locale, courseId, lesson, modules = [], coverag
     }
   }
 
-  const base = `/${locale}/admin/courses/editor/${courseId}/lessons/${lesson.id}`;
-  const minutes = Math.ceil(lesson.durationSeconds / 60);
-  const hasVideo = Boolean(lesson.videoUrl || (lesson.mediaProvider !== "internal" && lesson.mediaRef));
+  if (!editing) {
+    return (
+      <article
+        draggable={draggable}
+        onDragStart={onDragStart}
+        onDragOver={onDragOver}
+        onDrop={onDrop}
+        onDragEnd={onDragEnd}
+        className={`studio-lesson studio-draggable-row ${isDragging ? "is-dragging" : ""} ${isDragOver ? "is-drag-over" : ""}`}
+      >
+        <div className="studio-lesson-title">
+          {draggable ? (
+            <span className="text-slate-400 cursor-grab hidden sm:inline-flex mt-1" aria-hidden="true">
+              <GripVertical className="h-4 w-4" />
+            </span>
+          ) : null}
+          <span className="studio-lesson-position">{displayPosition ?? lesson.position}</span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={lessonStudioUrl}
+                className="font-semibold text-slate-900 hover:text-blue-700 hover:underline underline-offset-2"
+              >
+                {ar ? lesson.titleAr : lesson.titleFr}
+              </Link>
+              {translation.hasMissing ? (
+                <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                  {translation.missingAr && translation.missingFr
+                    ? ar
+                      ? "ترجمة ناقصة"
+                      : "Traduction à vérifier"
+                    : translation.missingAr
+                    ? ar
+                      ? "ترجمة عربية ناقصة"
+                      : "Traduction AR manquante"
+                    : ar
+                    ? "ترجمة فرنسية ناقصة"
+                    : "Traduction FR manquante"}
+                </span>
+              ) : null}
+            </div>
+            <small>
+              {hasVideo ? (ar ? "فيديو" : "Vidéo") : ar ? "درس نصي" : "Leçon texte"}
+              {lesson.durationSeconds > 0 ? ` · ${formatLessonDuration(lesson.durationSeconds, locale)}` : ""}
+            </small>
+          </div>
+        </div>
 
-  if (!editing) return <article className="studio-lesson">
-    <div className="studio-lesson-title">
-      <span className="studio-lesson-position">{displayPosition ?? lesson.position}</span>
-      <div>
-        <strong>{ar ? lesson.titleAr : lesson.titleFr}</strong>
-        <small>{hasVideo ? (ar ? "فيديو" : "Vidéo") : (ar ? "درس نصي" : "Leçon texte")}{minutes > 0 ? ` · ${minutes} ${ar ? "د" : "min"}` : ""}</small>
-      </div>
-    </div>
-    {coverage && <ul className="studio-lesson-metadata" aria-label={ar ? "مواد الدرس" : "Supports de la leçon"}>
-      <li>{ar ? "النص" : "Transcription"} <strong dir="ltr">{coverage.languages.map(language => language.toUpperCase()).join(" / ") || (ar ? "غير مضاف" : "À ajouter")}</strong></li>
-      <li>{ar ? "بطاقات المراجعة" : "Cartes recto / verso"} <strong>{coverage.flashcardCount}</strong></li>
-      <li>{ar ? "أسئلة التدريب" : "Quiz post-vidéo"} <strong>{coverage.practiceCount}</strong></li>
-      {hasVideo && (coverage.flashcardCount === 0 || coverage.practiceCount === 0) && (
-        <li>
-          <Link href={`${base}/learning`} className="font-semibold text-amber-800 underline underline-offset-2">
-            {ar ? "أضف بطاقات / اختباراً بعد الفيديو" : "À compléter : cartes / quiz"}
+        {coverage && (
+          <ul className="studio-lesson-metadata" aria-label={ar ? "مواد الدرس" : "Supports de la leçon"}>
+            <li>
+              {ar ? "النص" : "Transcription"}{" "}
+              <strong dir="ltr">
+                {coverage.languages.map((language) => language.toUpperCase()).join(" / ") ||
+                  (ar ? "غير مضاف" : "À ajouter")}
+              </strong>
+            </li>
+            <li>
+              {ar ? "البطاقات" : "Fiches"} <strong>{coverage.flashcardCount}</strong>
+            </li>
+            <li>
+              {ar ? "الاختبار" : "Quiz"} <strong>{coverage.practiceCount}</strong>
+            </li>
+            {typeof coverage.checkpointCount === "number" ? (
+              <li>
+                {ar ? "نقاط التفاعل" : "Points"} <strong>{coverage.checkpointCount}</strong>
+              </li>
+            ) : null}
+          </ul>
+        )}
+
+        <div className="studio-lesson-actions">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm min-h-11 min-w-11"
+            disabled={state === "loading" || isFirst || (!onMove && (coverage ? previousPosition === undefined : lesson.position <= 1))}
+            onClick={() => void move(coverage ? previousPosition : lesson.position - 1, -1)}
+            aria-label={ar ? "نقل الدرس لأعلى" : "Monter"}
+          >
+            <ChevronUp size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm min-h-11 min-w-11"
+            disabled={state === "loading" || isLast || (!onMove && Boolean(coverage && nextPosition === undefined))}
+            onClick={() => void move(coverage ? nextPosition : lesson.position + 1, 1)}
+            aria-label={ar ? "نقل الدرس لأسفل" : "Descendre"}
+          >
+            <ChevronDown size={16} aria-hidden="true" />
+          </button>
+          <Link className="btn btn-primary btn-sm min-h-11" href={lessonStudioUrl}>
+            {ar ? "تحرير الدرس" : "Éditer la leçon"}
           </Link>
-        </li>
-      )}
-    </ul>}
-    <div className="studio-lesson-actions">
-      <button type="button" className="btn btn-ghost btn-sm" disabled={state === "loading" || (coverage ? previousPosition === undefined : lesson.position <= 1)} onClick={() => move(coverage ? previousPosition : lesson.position - 1)} aria-label={ar ? "نقل لأعلى" : "Monter"}><ChevronUp size={16} aria-hidden="true" /></button>
-      <button type="button" className="btn btn-ghost btn-sm" disabled={state === "loading" || (coverage && nextPosition === undefined)} onClick={() => move(coverage ? nextPosition : lesson.position + 1)} aria-label={ar ? "نقل لأسفل" : "Descendre"}><ChevronDown size={16} aria-hidden="true" /></button>
-      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditing(true)}><Pencil size={14} aria-hidden="true" />{ar ? "تعديل" : "Modifier"}</button>
-      <Link className="btn btn-ghost btn-sm" href={`${base}/learning`}>{ar ? "النص والتدريب" : "Supports pédagogiques"}</Link>
-      <Link className="btn btn-ghost btn-sm" href={`${base}/preview`}><Play size={14} aria-hidden="true" />{ar ? "معاينة" : "Aperçu"}</Link>
-      <details className="studio-extra-actions">
-        <summary>{ar ? "المزيد" : "Plus d’actions"}</summary>
-        <div>
-          <Link className="btn btn-ghost btn-sm" href={`${base}/checkpoints`}>{ar ? "نقاط التفاعل" : "Points d’interaction"}</Link>
-          <AdminDeleteButton locale={locale} endpoint={`/api/admin/lessons/${lesson.id}`} confirmMessage={ar ? "هل تريد حذف هذا الدرس؟" : "Supprimer cette leçon ?"} />
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm min-h-11"
+            onClick={() => setEditing(true)}
+          >
+            <Pencil size={14} aria-hidden="true" />
+            {ar ? "تعديل" : "Modifier"}
+          </button>
+          <Link className="btn btn-ghost btn-sm min-h-11" href={`${lessonStudioUrl}/preview?stage=video`}>
+            <Play size={14} aria-hidden="true" />
+            {ar ? "معاينة" : "Aperçu"}
+          </Link>
+          <AdminDeleteButton
+            locale={locale}
+            endpoint={`/api/admin/lessons/${lesson.id}`}
+            confirmMessage={ar ? "هل تريد حذف هذا الدرس؟" : "Supprimer cette leçon ?"}
+          />
         </div>
-      </details>
-    </div>
-    {state === "error" && <p role="alert" className="form-error">{ar ? "تعذّر تغيير الترتيب." : "Le déplacement a échoué."}</p>}
-  </article>;
+        {state === "error" && (
+          <p role="alert" className="form-error">
+            {ar ? "تعذّر تغيير الترتيب." : "Le déplacement a échoué."}
+          </p>
+        )}
+      </article>
+    );
+  }
 
-  return <article>
-    <form className="admin-course-form" onSubmit={submit}>
-      <div className="field-row"><label><span>{ar ? "الترتيب" : "Position"}</span><input name="position" type="number" min="1" defaultValue={lesson.position} required /></label><label><span>{ar ? "المدة بالثواني" : "Durée (secondes)"}</span><input name="durationSeconds" type="number" min="0" defaultValue={lesson.durationSeconds} required /></label></div>
-      <div className="field-row"><label><span>Titre FR</span><input name="titleFr" defaultValue={lesson.titleFr} required /></label><label><span>العنوان AR</span><input name="titleAr" dir="rtl" defaultValue={lesson.titleAr} required /></label></div>
-      <div className="field-row"><label><span>Description FR</span><textarea name="descriptionFr" defaultValue={lesson.descriptionFr} /></label><label><span>الوصف AR</span><textarea name="descriptionAr" dir="rtl" defaultValue={lesson.descriptionAr} /></label></div>
-      <div className="field-row">
-        <label><span>{ar ? "الوحدة (اختياري)" : "Module (optionnel)"}</span>
-          <select name="moduleId" defaultValue={lesson.moduleId ?? ""}>
-            <option value="">{ar ? "بدون وحدة" : "Sans module"}</option>
-            {modules.map((module) => <option value={module.id} key={module.id}>{module.title}</option>)}
-          </select>
-        </label>
-        <label className="checkbox-row"><input name="preview" type="checkbox" defaultChecked={lesson.preview ?? false} /><span>{ar ? "معاينة عامة" : "Leçon en aperçu public"}</span></label>
-      </div>
-      <div className="field-row" style={{ display: "grid", gap: "14px" }}>
-        <AdminStreamVideoUploader
+  return (
+    <article>
+      <form ref={formRef} className="admin-course-form space-y-4 w-full" onSubmit={submit} noValidate>
+        <input type="hidden" name="durationSeconds" value={detectedDuration} />
+
+        <AdminCourseBilingualField
           locale={locale}
-          lessonId={lesson.id}
-          courseId={courseId}
-          deferLessonAttachment
-          initialMediaProvider={lesson.mediaProvider}
-          initialMediaRef={lesson.mediaRef}
-          initialVideoUrl={lesson.videoUrl}
-          initialDurationSeconds={lesson.durationSeconds}
+          nameFr="titleFr"
+          nameAr="titleAr"
+          labelFr={ar ? "عنوان الدرس (بالفرنسية)" : "Titre de la leçon (FR)"}
+          labelAr={ar ? "عنوان الدرس (بالعربية)" : "Titre de la leçon (AR)"}
+          valueFr={titleFr}
+          valueAr={titleAr}
+          onChangeFr={setTitleFr}
+          onChangeAr={setTitleAr}
+          errorFr={fieldErrors.titleFr}
+          errorAr={fieldErrors.titleAr}
+          required
         />
-        <div>
-          {lesson.documentUrl ? <p className="small-muted">{ar ? "الوثيقة الحالية:" : "Document actuel :"} <code className="object-key-preview">{lesson.documentUrl}</code></p> : null}
-          <AdminObjectUpload locale={locale} name="documentObjectKey" category="course" accept="application/pdf" labelFr="Remplacer le document PDF" labelAr="استبدال ملف PDF"/>
-        </div>
-      </div>
 
-      <div className="admin-row-actions">
-        <button className="btn btn-primary btn-sm" disabled={state === "loading"}>{ar ? "حفظ" : "Enregistrer"}</button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>{ar ? "إلغاء" : "Annuler"}</button>
-        {pendingUpload && <p role="alert" className="form-error">{ar ? "انتظر اكتمال رفع الفيديو." : "Attendez la fin du transfert avant d’enregistrer."}</p>}
-        {state === "error" ? <small className="form-error">{ar ? "تعذر الحفظ." : "Échec de l’enregistrement."}</small> : null}
-      </div>
-    </form>
-  </article>;
+        <AdminCourseBilingualField
+          locale={locale}
+          nameFr="descriptionFr"
+          nameAr="descriptionAr"
+          type="textarea"
+          rows={2}
+          labelFr={ar ? "وصف الدرس (بالفرنسية)" : "Description (FR)"}
+          labelAr={ar ? "وصف الدرس (بالعربية)" : "Description (AR)"}
+          valueFr={descriptionFr}
+          valueAr={descriptionAr}
+          onChangeFr={setDescriptionFr}
+          onChangeAr={setDescriptionAr}
+          errorFr={fieldErrors.descriptionFr}
+          errorAr={fieldErrors.descriptionAr}
+        />
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <label className="grid gap-1.5">
+            <span className="text-[13px] font-semibold text-slate-800">{ar ? "الوحدة (اختياري)" : "Module (optionnel)"}</span>
+            <select name="moduleId" defaultValue={lesson.moduleId ?? ""} className="studio-input">
+              <option value="">{ar ? "بدون وحدة" : "Sans module"}</option>
+              {modules.map((m) => (
+                <option value={m.id} key={m.id}>
+                  {m.title}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="grid gap-1.5">
+            <span className="text-[13px] font-semibold text-slate-800">{ar ? "المدة" : "Durée"}</span>
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 min-h-11">
+              <span className="text-sm font-semibold text-slate-800 tabular-nums">
+                {formatLessonDuration(detectedDuration, locale)}
+              </span>
+              {!hasVideo ? (
+                <button
+                  type="button"
+                  onClick={() => setEditingManualDuration((v) => !v)}
+                  className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                >
+                  {ar ? "تعديل" : "Modifier"}
+                </button>
+              ) : null}
+            </div>
+            {!hasVideo && editingManualDuration ? (
+              <div className="flex items-center gap-2 mt-1">
+                <label className="text-xs text-slate-600 flex items-center gap-1.5">
+                  <span>{ar ? "الدقائق" : "Minutes"}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1440}
+                    className="studio-input !min-h-9 !w-24"
+                    value={Math.floor(detectedDuration / 60)}
+                    onChange={(e) => {
+                      const mins = Math.max(0, Number(e.target.value) || 0);
+                      setDetectedDuration(mins * 60 + (detectedDuration % 60));
+                    }}
+                  />
+                </label>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <label className="checkbox-row min-h-11">
+          <input name="preview" type="checkbox" defaultChecked={lesson.preview ?? false} />
+          <span>{ar ? "متاح كمعاينة عامة مجانية" : "Leçon en aperçu public gratuit"}</span>
+        </label>
+
+        <div className="grid gap-4">
+          <AdminStreamVideoUploader
+            locale={locale}
+            lessonId={lesson.id}
+            courseId={courseId}
+            deferLessonAttachment
+            initialMediaProvider={lesson.mediaProvider}
+            initialMediaRef={lesson.mediaRef}
+            initialVideoUrl={lesson.videoUrl}
+            initialDurationSeconds={lesson.durationSeconds}
+            onDurationDetected={(dur) => setDetectedDuration(dur)}
+          />
+          <div>
+            {lesson.documentUrl ? (
+              <p className="text-xs text-slate-600 mb-1">
+                {ar ? "تم إرفاق مستند PDF حاليًا." : "Un document PDF est actuellement joint."}
+              </p>
+            ) : null}
+            <AdminObjectUpload
+              locale={locale}
+              name="documentObjectKey"
+              category="course"
+              accept="application/pdf"
+              labelFr="Remplacer le document PDF"
+              labelAr="استبدال ملف PDF"
+            />
+          </div>
+        </div>
+
+        {formError ? <p role="alert" className="studio-field-error">{formError}</p> : null}
+
+        <div className="admin-row-actions">
+          <button className="btn btn-primary btn-sm min-h-11" disabled={state === "loading"}>
+            {state === "loading" ? (ar ? "جارٍ الحفظ…" : "Enregistrement…") : ar ? "حفظ" : "Enregistrer"}
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm min-h-11" onClick={() => setEditing(false)}>
+            {ar ? "إلغاء" : "Annuler"}
+          </button>
+          {pendingUpload && (
+            <p role="alert" className="form-error">
+              {ar ? "انتظر اكتمال رفع الفيديو." : "Attendez la fin du transfert avant d’enregistrer."}
+            </p>
+          )}
+        </div>
+      </form>
+    </article>
+  );
 }
