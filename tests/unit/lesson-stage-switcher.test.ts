@@ -17,10 +17,18 @@ test("course room stage switcher wires video, recall, and quiz panels side-by-si
   assert.equal(existsSync("src/components/learning/CourseFullscreenHost.tsx"), true);
   assert.equal(cssSrc.includes(".lesson-playback-toolbar"), false);
 
-  const [layoutSrc, hostSrc, videoPlayerSrc] = await Promise.all([
+  const [
+    layoutSrc,
+    hostSrc,
+    videoPlayerSrc,
+    fullscreenHelperSrc,
+    docStageSrc,
+  ] = await Promise.all([
     readFile("src/app/[locale]/(learner)/apprendre/[slug]/layout.tsx", "utf8"),
     readFile("src/components/learning/CourseFullscreenHost.tsx", "utf8"),
     readFile("src/components/learning/VideoLessonPlayer.tsx", "utf8"),
+    readFile("src/components/learning/stage-fullscreen-request.ts", "utf8"),
+    readFile("src/components/learning/LessonDocumentStage.tsx", "utf8"),
   ]);
 
   assert.equal(layoutSrc.includes("<CourseFullscreenHost"), true);
@@ -39,22 +47,147 @@ test("course room stage switcher wires video, recall, and quiz panels side-by-si
   assert.equal(workspaceSrc.includes("anei:seek-video"), true);
   assert.equal(workspaceSrc.includes("useStageFullscreen"), true);
   assert.equal(workspaceSrc.includes("data-stage-primary-cta"), true);
+  assert.equal(workspaceSrc.includes('id="lesson-document"'), true);
 
-  assert.equal(fullscreenSrc.includes("requestFullscreen"), true);
+  assert.equal(fullscreenHelperSrc.includes("requestFullscreen"), true);
+  assert.equal(fullscreenHelperSrc.includes("NATIVE_FULLSCREEN_TIMEOUT_MS = 750"), true);
+  assert.equal(fullscreenSrc.includes("requestNativeFullscreenWithTimeout"), true);
   assert.equal(fullscreenSrc.includes("isImmersive"), true);
   assert.equal(fullscreenSrc.includes("pushState"), true);
   assert.equal(fullscreenSrc.includes('event.key === "Escape"'), true);
   assert.equal(fullscreenSrc.includes("clearCourseFullscreenPersisted"), true);
+
+  assert.equal(docStageSrc.includes("data-lesson-document-action"), true);
+  assert.equal(docStageSrc.includes('target="_blank"'), true);
 
   assert.equal(recallSrc.includes("requestFullscreen"), false);
   assert.equal(recallSrc.includes("{activeIndex + 1} / {cards.length}"), true);
   assert.equal(recallSrc.includes("/api/learning/reviews"), true);
 
   assert.equal(pageSrc.includes("<LessonStageWorkspace"), true);
+  assert.equal(pageSrc.includes("<LessonDocumentStage"), true);
   assert.equal(pageSrc.includes('id="transcript"'), true);
 
   assert.equal(cssSrc.includes(".lesson-stage-track"), true);
   assert.equal(cssSrc.includes(".lesson-stage-shell.is-fullscreen"), true);
   assert.equal(cssSrc.includes(".course-fullscreen-host:fullscreen"), true);
+  assert.equal(cssSrc.includes(".lesson-doc-stage"), true);
   assert.equal(cssSrc.includes("prefers-reduced-motion: reduce"), true);
 });
+
+test("requestNativeFullscreenWithTimeout handles resolved, rejected, hung timeout, and late settlement cleanly", async () => {
+  const { requestNativeFullscreenWithTimeout } = await import(
+    "../../src/components/learning/stage-fullscreen-request"
+  );
+
+  // 1. Resolves immediately and sets fullscreenElement -> "native"
+  {
+    const doc: { fullscreenEnabled: boolean; fullscreenElement: unknown } = {
+      fullscreenEnabled: true,
+      fullscreenElement: null,
+    };
+    const targetEl = {
+      requestFullscreen: async () => {
+        doc.fullscreenElement = targetEl;
+      },
+    };
+    const outcome = await requestNativeFullscreenWithTimeout({
+      targetEl,
+      doc,
+      timeoutMs: 80,
+    });
+    assert.equal(outcome, "native");
+  }
+
+  // 2. Rejects -> falls back to "immersive"
+  {
+    const doc = { fullscreenEnabled: true, fullscreenElement: null };
+    const targetEl = {
+      requestFullscreen: () => Promise.reject(new Error("User gesture required")),
+    };
+    const outcome = await requestNativeFullscreenWithTimeout({
+      targetEl,
+      doc,
+      timeoutMs: 80,
+    });
+    assert.equal(outcome, "immersive");
+  }
+
+  // 3. Never settles -> falls back to "immersive" at timeoutMs; late resolve while still active calls onLateNativeResolve
+  {
+    let resolveLate!: () => void;
+    let lateResolvedCalled = 0;
+    const doc: { fullscreenEnabled: boolean; fullscreenElement: unknown } = {
+      fullscreenEnabled: true,
+      fullscreenElement: null,
+    };
+    const targetEl = {
+      requestFullscreen: () =>
+        new Promise<void>((res) => {
+          resolveLate = res;
+        }),
+    };
+    const t0 = Date.now();
+    const outcome = await requestNativeFullscreenWithTimeout({
+      targetEl,
+      doc,
+      timeoutMs: 60,
+      isAttemptCancelled: () => false,
+      onLateNativeResolve: () => {
+        lateResolvedCalled += 1;
+      },
+    });
+    const elapsed = Date.now() - t0;
+    assert.equal(outcome, "immersive");
+    assert.ok(elapsed < 400, `Expected timeout well under 400ms, got ${elapsed}ms`);
+
+    // Simulate browser settling late after entering native fullscreen
+    doc.fullscreenElement = targetEl;
+    resolveLate();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(lateResolvedCalled, 1);
+  }
+
+  // 4. Never settles -> user cancels before late resolution -> calls exitFullscreen cleanly without calling onLateNativeResolve
+  {
+    let resolveLate!: () => void;
+    let lateResolvedCalled = 0;
+    let exited = 0;
+    const doc: {
+      fullscreenEnabled: boolean;
+      fullscreenElement: unknown;
+      exitFullscreen: () => Promise<void>;
+    } = {
+      fullscreenEnabled: true,
+      fullscreenElement: null,
+      exitFullscreen: async () => {
+        exited += 1;
+        doc.fullscreenElement = null;
+      },
+    };
+    const targetEl = {
+      requestFullscreen: () =>
+        new Promise<void>((res) => {
+          resolveLate = res;
+        }),
+    };
+    let cancelled = false;
+    const outcome = await requestNativeFullscreenWithTimeout({
+      targetEl,
+      doc,
+      timeoutMs: 50,
+      isAttemptCancelled: () => cancelled,
+      onLateNativeResolve: () => {
+        lateResolvedCalled += 1;
+      },
+    });
+    assert.equal(outcome, "immersive");
+    cancelled = true;
+    doc.fullscreenElement = targetEl;
+    resolveLate();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(lateResolvedCalled, 0);
+    assert.equal(exited, 1);
+  }
+});
+

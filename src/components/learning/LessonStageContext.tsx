@@ -2,7 +2,7 @@
 
 import { createContext, useContext } from "react";
 
-export type LessonStageId = "video" | "recall" | "quiz";
+export type LessonStageId = "video" | "document" | "recall" | "quiz";
 
 export type LessonStageContextValue = {
   activeStage: LessonStageId;
