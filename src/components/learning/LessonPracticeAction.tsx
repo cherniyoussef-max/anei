@@ -91,18 +91,18 @@ export function LessonPracticeAction({
       {/* Interactive Practice Tracker Form */}
       <form onSubmit={handleSave} className="space-y-4 pt-1">
         {/* Checkbox */}
-        <label className="flex items-start gap-3 cursor-pointer group select-none">
+        <label className="flex min-h-11 items-start gap-3 cursor-pointer group select-none">
           <input
             type="checkbox"
             checked={triedIt}
             onChange={(e) => setTriedIt(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded-md border-slate-300 text-[#0056D2] focus:ring-[#0056D2] cursor-pointer"
+            className="mt-0.5 size-5 rounded-md border-slate-300 text-[#0056D2] focus:ring-[#0056D2] cursor-pointer"
           />
           <div className="text-xs sm:text-sm text-slate-800 font-medium leading-snug">
             <span>
               {isAr
                 ? "قمتُ بتجربة هذا التمرين أو هذا التعديل البيداغوجي مع التلميذ في الصف."
-                : "J&apos;ai testé cet aménagement ou cette stratégie pédagogique avec mes élèves."}
+                : "J’ai testé cet aménagement ou cette stratégie pédagogique avec mes élèves."}
             </span>
             <p className="text-xs text-slate-500 font-normal mt-0.5">
               {isAr
@@ -120,7 +120,7 @@ export function LessonPracticeAction({
           >
             {isAr
               ? "ملاحظاتك ومخرجات التجربة (ما الذي نجح؟ ما الصعوبات التي واجهتها؟)"
-              : "Vos observations & retour d&apos;expérience (ce qui a fonctionné, adaptations nécessaires) :"}
+              : "Vos observations & retour d’expérience (ce qui a fonctionné, adaptations nécessaires) :"}
           </label>
           <textarea
             id={`practice-note-${practiceAction.id}`}
@@ -130,24 +130,24 @@ export function LessonPracticeAction({
             placeholder={
               isAr
                 ? "مثال: ساعد الجدول البصري التلميذ على تقليل التوتر أثناء الانتقال بين الأنشطة..."
-                : "Exemple : L'utilisation du repère visuel a réduit l'anxiété de l'élève lors des transitions..."
+                : "Exemple : L’utilisation du repère visuel a réduit l’anxiété de l’élève lors des transitions..."
             }
             className="w-full text-xs sm:text-sm p-3 bg-white border border-slate-200 rounded-xl text-slate-800 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2] resize-y"
           />
         </div>
 
         {/* Action Button */}
-        <div className="flex items-center justify-between gap-3 pt-1">
-          <div className="flex items-center gap-1.5 text-xs text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-1.5 text-xs text-slate-500">
             <Sparkles size={14} className="text-[#C9913F]" />
             <span>
-              {isAr ? "يحفظ في سجلك التدريبي" : "Enregistré dans votre journal d&apos;apprentissage"}
+              {isAr ? "يحفظ في سجلك التدريبي" : "Enregistré dans votre journal d’apprentissage"}
             </span>
           </div>
 
           <div className="flex items-center gap-2">
             {savedSuccess && (
-              <span className="text-xs text-emerald-600 inline-flex items-center gap-1 font-semibold">
+              <span className="text-xs text-emerald-700 inline-flex items-center gap-1 font-semibold">
                 <Check size={14} />
                 <span>{isAr ? "تم الحفظ بنجاح" : "Enregistré"}</span>
               </span>
@@ -156,7 +156,7 @@ export function LessonPracticeAction({
             <button
               type="submit"
               disabled={saving}
-              className="h-9 px-4 rounded-xl bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+              className="min-h-11 px-4 rounded-xl bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
             >
               {saving ? (
                 <span>{isAr ? "جارٍ الحفظ..." : "Enregistrement..."}</span>

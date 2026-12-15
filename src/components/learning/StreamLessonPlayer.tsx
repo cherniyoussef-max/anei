@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type Hls from "hls.js";
 import { LessonPlaybackToolbar } from "./LessonPlaybackToolbar";
+import { useLessonStageOptional } from "./LessonStageContext";
 import { useLessonVideoControls } from "./useLessonVideoControls";
 import {
   LessonPlaybackTelemetry,
@@ -31,6 +32,8 @@ export function StreamLessonPlayer({
   initialWatchedSeconds,
   initiallyCompleted = false,
   transcript,
+  onVideoEnded,
+  onSkipVideo,
 }: {
   lessonId: string;
   title: string;
@@ -39,11 +42,14 @@ export function StreamLessonPlayer({
   initialWatchedSeconds?: number;
   initiallyCompleted?: boolean;
   transcript?: { language: string; cues: TranscriptCue[] } | null;
+  onVideoEnded?: () => void;
+  onSkipVideo?: () => void;
 }) {
   const router = useRouter();
   const ar = locale === "ar";
   const videoRef = useRef<HTMLVideoElement>(null);
   const controls = useLessonVideoControls(videoRef, transcript);
+  const stageCtx = useLessonStageOptional();
   const playerRef = useRef<Hls | null>(null);
   const telemetry = useRef(new LessonPlaybackTelemetry(lessonId));
   const position = useRef(initialSeconds);
@@ -267,13 +273,44 @@ export function StreamLessonPlayer({
             if (!complete.current) {
               void trackProgress(telemetry.current.onEnded(event.currentTarget.currentTime));
             }
+            onVideoEnded?.();
+            stageCtx?.notifyVideoEnded();
           }}
           onError={() => setFallback(true)}
         />
       )}
       {!fallback && (hlsUrl || playback.videoUrl) && (
-        <LessonPlaybackToolbar locale={locale} rate={controls.rate} setSpeed={controls.setSpeed} seekBy={controls.seekBy}
-          captions={controls.captionMode} toggleCaptions={transcript ? controls.toggleCaptions : undefined} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <LessonPlaybackToolbar locale={locale} rate={controls.rate} setSpeed={controls.setSpeed} seekBy={controls.seekBy}
+            captions={controls.captionMode} toggleCaptions={transcript ? controls.toggleCaptions : undefined} />
+          {(stageCtx?.hasRecall || stageCtx?.hasPractice || onSkipVideo) && (
+            <button
+              type="button"
+              className="lesson-video-skip"
+              onClick={() => {
+                videoRef.current?.pause();
+                onSkipVideo?.();
+                stageCtx?.skipVideoToNextStage();
+              }}
+            >
+              <span>{ar ? "تجاوز الفيديو" : locale === "en" ? "Skip video" : "Passer la vidéo"}</span>
+            </button>
+          )}
+        </div>
+      )}
+      {(fallback || (iframeUrl && !hlsUrl && !playback.videoUrl)) && (stageCtx?.hasRecall || stageCtx?.hasPractice || onSkipVideo) && (
+        <div className="flex justify-end px-2 py-1">
+          <button
+            type="button"
+            className="lesson-video-skip"
+            onClick={() => {
+              onSkipVideo?.();
+              stageCtx?.skipVideoToNextStage();
+            }}
+          >
+            <span>{ar ? "تجاوز الفيديو" : locale === "en" ? "Skip video" : "Passer la vidéo"}</span>
+          </button>
+        </div>
       )}
       {controls.holding && <span className="lesson-hold-rate" aria-hidden="true" dir="ltr">1.5×</span>}
       {!fallback && qualities.length > 1 && (
