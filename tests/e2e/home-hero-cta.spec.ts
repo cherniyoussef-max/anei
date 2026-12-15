@@ -12,7 +12,7 @@ for (const locale of ["fr", "ar"] as const) {
     await hero.getByRole("button", { name: ar ? "الشريحة التالية" : "Diapositive suivante" }).click();
     await expect(hero.getByRole("link", { name: ar ? "ابحث عن مرافق" : "Trouver un AVS" }))
       .toHaveAttribute("href", `/${locale}/avs`);
-    await page.locator("header").getByRole("link", { name: ar ? "تسجيل الدخول" : "Se connecter", exact: true }).click();
+    await page.locator("header").getByRole("link", { name: ar ? "تسجيل الدخول" : "Connexion", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${locale}/connexion$`));
     await expect(page.getByRole("main")).toHaveCount(1);
 

@@ -52,13 +52,22 @@ export function AccountActions({ locale, initialUser = null, publicStyle }: { lo
     }
 
     if (publicStyle) {
+      const loginLabel = ar ? "تسجيل الدخول" : en ? "Sign in" : "Connexion";
+      const registerLabel = ar ? "إنشاء حساب مجاني" : en ? "Sign up free" : "S’inscrire gratuitement";
       return (
-        <div className={`prototype-header-account prototype-account-${publicStyle}`}>
-          <Link className="prototype-header-login" href={`/${locale}/connexion`} aria-label={ar ? "تسجيل الدخول" : en ? "Sign in" : "Se connecter"}>
-            <span className="sm:hidden"><Icon name="user" size={17} /></span>
-            <span className="hidden sm:inline">{ar ? "تسجيل الدخول" : en ? "Sign in" : "Connexion"}</span>
+        <div className={`prototype-header-account prototype-account-${publicStyle} w-full sm:w-auto justify-between sm:justify-end`}>
+          <Link
+            className="prototype-header-login inline-flex items-center justify-center min-h-[44px] px-2.5 lg:px-3.5 text-[13px] lg:text-[13.5px] font-semibold text-[#0B172A] hover:bg-[#F1F4F8] rounded-full whitespace-nowrap motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+            href={`/${locale}/connexion`}
+          >
+            {loginLabel}
           </Link>
-          <Link className="prototype-header-register" href={`/${locale}/inscription`}>{ar ? "إنشاء حساب" : en ? "Create an account" : publicStyle === "home" ? "S’inscrire" : "Créer un compte"}</Link>
+          <Link
+            className="prototype-header-register inline-flex items-center justify-center min-h-[44px] px-3.5 lg:px-5 text-[13px] lg:text-[13.5px] font-semibold bg-[#0B172A] text-white hover:bg-[#142D66] rounded-full whitespace-nowrap motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+            href={`/${locale}/inscription`}
+          >
+            {registerLabel}
+          </Link>
         </div>
       );
     }
