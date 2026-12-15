@@ -3,12 +3,12 @@ import { formatDate, isLocale } from "@/lib/i18n";
 import { requireUser } from "@/server/auth/session";
 import { getDashboardData, getLearnerAppointments, getLearningCourse } from "@/server/queries/account";
 import { getLiveSessionsForLearner } from "@/server/queries/live";
+import { searchPublishedCourses } from "@/server/queries/catalog";
 import { getUserPersonas } from "@/server/queries/personas";
 import { personaPortalPath, type Persona } from "@/modules/personas/domain/permissions";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/server/db";
 import { avsBookingRequests, avsProfiles } from "@/server/db/schema";
-import Link from "next/link";
 import { BookingNotifications } from "@/components/practitioner/BookingNotifications";
 import { StudentDashboard } from "@/components/student/StudentDashboard";
 import { getLearnerDailyReviewSummary } from "@/server/queries/learning-experience";
@@ -38,15 +38,25 @@ export default async function DashboardPage({
   if (!isAdmin) {
     const memberships = await getUserPersonas(session.user.id);
     const primary = memberships.find((row) => row.isPrimary);
-    const approvedLearnerView = search?.view === "learner" && memberships.some(row => row.persona === "STUDENT" && row.status === "ACTIVE");
+    const hasActiveStudent = memberships.some((row) => row.persona === "STUDENT" && row.status === "ACTIVE");
+    const approvedLearnerView = search?.view === "learner" && hasActiveStudent;
     if (primary && primary.status !== "ACTIVE" && !approvedLearnerView) redirect(`/${locale}/pending-review`);
     if (primary && primary.persona !== "STUDENT" && !approvedLearnerView) {
       redirect(`/${locale}${personaPortalPath[primary.persona as Persona]}`);
     }
+    const studentMembership = memberships.find((row) => row.persona === "STUDENT");
+    if (studentMembership && studentMembership.status !== "ACTIVE") {
+      redirect(`/${locale}/pending-review`);
+    }
+    if (!hasActiveStudent && memberships.length > 0 && !primary) {
+      const otherActive = memberships.find((row) => row.status === "ACTIVE" && row.persona !== "STUDENT");
+      if (otherActive) redirect(`/${locale}${personaPortalPath[otherActive.persona as Persona]}`);
+      redirect(`/${locale}/pending-review`);
+    }
   }
 
   const ar = locale === "ar";
-  const [data, appointments, learnerLiveSessions, parentBookings, dailyReviewSummary] = await Promise.all([
+  const [data, appointments, learnerLiveSessions, parentBookings, dailyReviewSummary, publishedCourses] = await Promise.all([
     getDashboardData(session.user.id),
     getLearnerAppointments(session.user.id, false, 4),
     getLiveSessionsForLearner(session.user.id),
@@ -75,7 +85,18 @@ export default async function DashboardPage({
       )
       .limit(6),
     getLearnerDailyReviewSummary(session.user.id),
+    searchPublishedCourses({ page: 1, pageSize: 6, sort: "newest" }).catch(() => ({ items: [] })),
   ]);
+
+  const enrolledIds = new Set(data.enrollmentRows.map(({ course }) => course.id));
+  const nextCatalogCourse = publishedCourses.items.find((c) => !enrolledIds.has(c.id));
+  const recommendedCourse = nextCatalogCourse
+    ? {
+        slug: nextCatalogCourse.slug,
+        title: ar ? nextCatalogCourse.titleAr : nextCatalogCourse.titleFr,
+        summary: ar ? nextCatalogCourse.summaryAr : nextCatalogCourse.summaryFr,
+      }
+    : undefined;
 
   const continueRow = data.enrollmentRows.find(({ enrollment }) => enrollment.progressPercent < 100);
   const averageProgress = data.enrollmentRows.length
@@ -119,13 +140,14 @@ export default async function DashboardPage({
 
   return (
     <>
-      {parentBookings.length > 0 && <Link className="inline-flex min-h-11 items-center px-4 text-sm font-semibold underline" href={`/${locale}/mes-rendez-vous`}>{ar ? "مواعيدي" : "Mes rendez-vous"}</Link>}
       <BookingNotifications userId={session.user.id} locale={locale} workspace="requester" />
     <StudentDashboard
       locale={locale}
       userName={session.user.name}
       completedLessonsTotal={data.completedLessonsTotal}
       dailyReview={dailyReviewSummary}
+      hasParentBookings={parentBookings.length > 0}
+      recommendedCourse={recommendedCourse}
       continueItem={continueRow ? {
         id: continueRow.enrollment.id,
         slug: continueRow.course.slug,

@@ -32,7 +32,7 @@ import {
   searchPublishedCourses,
   searchPublishedResources,
 } from "@/server/queries/catalog";
-import { PersonaMetricCard, PersonaPanel } from "@/modules/personas/components/PersonaPages";
+import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard } from "@/modules/personas/components/PersonaPages";
 import { BookingNotifications } from "@/components/practitioner/BookingNotifications";
 import { AddChildButton } from "@/components/parent/AddChildButton";
 import { UnlinkChildButton } from "@/components/parent/UnlinkChildButton";
@@ -99,6 +99,10 @@ export default async function ParentPortalPage({
   const nextSessionByStudent = new Map(
     linkedStudents.map(({ student }, index) => [student.id, nextSessions[index]])
   );
+  const verifiedChildrenCount = linkedStudents.filter(({ link }) =>
+    isVerifiedParentLinkVerificationStatus(link.verificationStatus),
+  ).length;
+  const upcomingChildSession = nextSessions.find(Boolean) ?? null;
 
   return (
     <div className="space-y-6">
@@ -127,6 +131,61 @@ export default async function ParentPortalPage({
         </div>
       </div>
 
+      {/* Primary Action Card */}
+      {linkedStudents.length === 0 ? (
+        <PersonaPrimaryActionCard
+          icon={Users}
+          eyebrow={ar ? "الإجراء ذو الأولوية" : "Action prioritaire"}
+          title={ar ? "ربط حساب طفلك لتفعيل متابعته" : "Associer votre enfant pour activer son suivi"}
+          description={
+            ar
+              ? "أضف ملف طفلك الآن لتفعيل خطته التربوية (PPS) وحجز المواعيد والتواصل مع فريق الأخصائيين."
+              : "Associez le profil de votre enfant pour activer son dossier PPS, suivre ses séances et coordonner son équipe."
+          }
+          primaryNode={
+            <AddChildButton
+              locale={locale}
+              label={ar ? "+ إضافة طفلي الأول" : "+ Associer mon premier enfant"}
+            />
+          }
+          secondaryAction={{
+            href: `/${locale}/parent/specialistes`,
+            label: ar ? "البحث عن مختص" : "Trouver un spécialiste",
+          }}
+        />
+      ) : (
+        <PersonaPrimaryActionCard
+          icon={upcomingChildSession ? CalendarDays : Target}
+          eyebrow={ar ? "الإجراء ذو الأولوية" : "Action prioritaire"}
+          title={
+            upcomingChildSession
+              ? ar
+                ? `الموعد القادم مع ${upcomingChildSession.assigneeName}`
+                : `Prochaine séance avec ${upcomingChildSession.assigneeName}`
+              : ar
+                ? `متابعة ${linkedStudents.length} ملف(ات) لأبنائك`
+                : `Suivre les dossiers de vos ${linkedStudents.length} enfant(s)`
+          }
+          description={
+            upcomingChildSession
+              ? ar
+                ? `${new Date(upcomingChildSession.appointment.startAt).toLocaleString("ar-TN", { dateStyle: "medium", timeStyle: "short" })} · افتح ملف الأبناء لمراجعة الملاحظات والتقارير.`
+                : `Prévue le ${new Date(upcomingChildSession.appointment.startAt).toLocaleString("fr-TN", { dateStyle: "medium", timeStyle: "short" })} · Ouvrez vos dossiers pour préparer la séance.`
+              : ar
+                ? "راجع ملاحظات الجلسات، التقارير المشتركة، وتواصل مع الأخصائيين عبر المراسلة الآمنة."
+                : "Consultez les observations récentes, les bilans partagés et échangez avec les spécialistes."
+          }
+          primaryAction={{
+            href: `/${locale}/parent/enfants`,
+            label: ar ? "ملفات الأبناء والمتابعة" : "Ouvrir mes enfants",
+          }}
+          secondaryAction={{
+            href: `/${locale}/parent/specialistes`,
+            label: ar ? "البحث عن مختص" : "Trouver un spécialiste",
+          }}
+        />
+      )}
+
       {/* 4-Bento Metrics Row */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <PersonaMetricCard
@@ -137,7 +196,7 @@ export default async function ParentPortalPage({
         <PersonaMetricCard
           icon={Target}
           label={ar ? "الخطط التربوية (PPS)" : "Dossiers PPS actifs"}
-          value={linkedStudents.length}
+          value={verifiedChildrenCount}
         />
         <PersonaMetricCard
           icon={GraduationCap}
