@@ -76,7 +76,7 @@ test.describe("Public Header Redesign — French & Arabic RTL", () => {
       await expect(header.locator("#desktop-formations-menu")).toBeHidden();
       await expect(formationsSubBtn).toBeFocused();
 
-      // Working Ctrl+K shortcut focuses center search input + submits to /formations?q=
+      // Working Ctrl+K shortcut focuses center search input + submits to /recherche?q=
       const desktopSearch = header.locator("#header-site-search");
       await expect(desktopSearch).toBeVisible();
       await expect(header.locator("kbd")).toHaveText("Ctrl K");
@@ -85,9 +85,10 @@ test.describe("Public Header Redesign — French & Arabic RTL", () => {
       await expect(desktopSearch).toBeFocused();
       await desktopSearch.fill("autisme");
       await desktopSearch.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`/${locale}/formations\\?q=autisme$`));
+      await expect(page).toHaveURL(new RegExp(`/${locale}/recherche\\?q=autisme$`));
 
       // Active state verification on /formations
+      await page.goto(`/${locale}/formations`, { waitUntil: "load" });
       await expect(
         header
           .getByRole("navigation", { name: ar ? "التنقل الرئيسي" : "Navigation principale" })
@@ -135,7 +136,7 @@ test.describe("Public Header Redesign — French & Arabic RTL", () => {
       await expect(mobileInput).toBeFocused();
       await mobileInput.fill("TSA");
       await mobileInput.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`/${locale}/formations\\?q=TSA$`));
+      await expect(page).toHaveURL(new RegExp(`/${locale}/recherche\\?q=TSA$`));
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
       // Mobile drawer opens, shows search + links + عربي/FR + auth, closes cleanly on Escape
