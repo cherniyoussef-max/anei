@@ -14,7 +14,6 @@ import "./public-theme.css";
 import "./public-reference.css";
 import "./public-home.css";
 import "./academy-home.css";
-import "./about/about-page.css";
 import "./prototype-public.css";
 import "./public-footer.css";
 

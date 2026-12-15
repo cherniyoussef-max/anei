@@ -33,7 +33,6 @@ export function MobileMenu({ locale }: { locale: Locale }) {
     ["specialistes", c.nav.specialists],
     ["webinaires", c.nav.webinars],
     ["actualites", c.nav.news],
-    ["about", c.nav.about],
     ["contact", c.nav.contact],
   ];
 

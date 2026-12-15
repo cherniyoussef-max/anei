@@ -50,8 +50,8 @@ test.describe("Public Header Redesign — French & Arabic RTL", () => {
       const nav = header.getByRole("navigation", { name: ar ? "التنقل الرئيسي" : "Navigation principale" });
       await expect(nav).toBeVisible();
       for (const label of ar
-        ? ["التكوين", "المكتبة", "البحث عن مرافق", "الأخصائيون", "الندوات", "الأخبار", "عن الأكاديمية"]
-        : ["Formations", "Bibliothèque", "Trouver un AVS", "Spécialistes", "Webinaires", "Actualités", "À propos"]) {
+        ? ["التكوين", "المكتبة", "البحث عن مرافق", "الأخصائيون", "الندوات", "الأخبار"]
+        : ["Formations", "Bibliothèque", "Trouver un AVS", "Spécialistes", "Webinaires", "Actualités"]) {
         await expect(nav.getByRole("link", { name: label, exact: true })).toBeVisible();
       }
       await expect(header.getByRole("link", { name: ar ? "المؤسسات" : "Établissements" })).toHaveAttribute(
@@ -144,7 +144,7 @@ test.describe("Public Header Redesign — French & Arabic RTL", () => {
       const dialog = page.getByRole("dialog");
       await expect(dialog).toBeVisible();
       await expect(dialog.locator("#mobile-drawer-search")).toBeVisible();
-      await expect(dialog.getByRole("link", { name: ar ? "عن الأكاديمية" : "À propos", exact: true })).toBeVisible();
+      await expect(dialog.getByRole("link", { name: ar ? "عن الأكاديمية" : "À propos", exact: true })).toHaveCount(0);
       await expect(dialog.locator('a[href="tel:+21671840100"]')).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();

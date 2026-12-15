@@ -101,7 +101,6 @@ export default async function SitemapPage({
       links: [
         { href: `/${locale}/contact`, label: ar ? "الاتصال والمقر الوطني والفروع" : "Contact institutionnel & Implantation" },
         { href: `/${locale}/contact?type=school`, label: ar ? "شراكات المدارس والمؤسسات" : "Partenariats scolaires & Établissements" },
-        { href: `/${locale}/about`, label: ar ? "عن الأكاديمية ورسالتها" : "À propos de l'Académie ANEI" },
       ],
     },
     {

@@ -48,7 +48,6 @@ export function SiteHeader({
     ["specialistes", c.nav.specialists],
     ["webinaires", c.nav.webinars],
     ["actualites", c.nav.news],
-    ["about", c.nav.about],
   ] as const;
 
   const formationItems = [

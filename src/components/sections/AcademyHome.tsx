@@ -70,7 +70,6 @@ export function AcademyHome({ locale, recentNews }: {
             : en
             ? "ANEI trains teachers and school aides, provides practical resources for families, and helps people find inclusive education professionals."
             : "L’ANEI forme les enseignants et les AVS, outille les familles et facilite l’accès aux professionnels de l’éducation inclusive."}</p>
-          <Link href={`/${locale}/about`} className="prototype-secondary">{ar ? "المزيد عن الأكاديمية" : en ? "About ANEI" : "À propos de l’ANEI"}</Link>
         </div>
         <Image src="/media/prototype/academy-project.webp" alt="" width={1000} height={670} sizes="(max-width: 760px) 90vw, 560px" />
       </section>
