@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/server/auth";
+import { getFreshPrimarySession } from "@/server/auth/session";
 import { getSessionAssurance } from "@/server/auth/assurance";
 import { bookLearnerAppointment } from "@/server/services/learner-appointments";
 import { isTrustedMutation } from "@/server/security/origin";
@@ -11,7 +11,7 @@ const schema = z.object({ ruleId: z.string().uuid(), startAt: z.string().datetim
 
 export async function POST(request: Request) {
   if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
-  const session = await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true } });
+  const session = await getFreshPrimarySession(request.headers);
   if (!session) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const rate = await consumeRateLimit(`appointment-book:${session.user.id}`, 20, 60);
   if (!rate.allowed) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });

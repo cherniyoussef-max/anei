@@ -21,7 +21,46 @@ async function filesUnder(dir: string): Promise<string[]> {
   return result;
 }
 
+const AUTH_GET_SESSION_ALLOWLIST = new Set([
+  "src/app/api/auth/assurance/channels/route.ts",
+  "src/app/api/auth/assurance/send-otp/route.ts",
+  "src/app/api/auth/assurance/status/route.ts",
+  "src/app/api/auth/assurance/verify-otp/route.ts",
+  "src/app/api/auth/check-availability/route.ts",
+  "src/app/api/auth/login-tracking/route.ts",
+  "src/app/api/auth/post-login/route.ts",
+  "src/app/api/auth/profile/complete/route.ts",
+]);
+
 import { auditAllRoutes } from "./audit-route-handlers";
+
+export function findSecurityAuditFindings(filePath: string, content: string): string[] {
+  const findings: string[] = [];
+  for (const rule of forbidden) {
+    if (rule.pattern.test(content)) findings.push(`${rule.label}: ${filePath}`);
+    rule.pattern.lastIndex = 0;
+  }
+  // sql.raw is allowed only with a local security justification comment.
+  if (/sql\.raw\s*\(/.test(content) && !/SECURITY:\s*sql\.raw/i.test(content)) {
+    findings.push(`unreviewed sql.raw: ${filePath}`);
+  }
+  const normalized = filePath.replace(/\\/g, "/");
+  if (
+    normalized.startsWith("src/app/api/") &&
+    /\bauth\.api\.getSession\s*\(/.test(content) &&
+    !AUTH_GET_SESSION_ALLOWLIST.has(normalized)
+  ) {
+    findings.push(`direct auth.api.getSession outside auth allowlist: ${filePath}`);
+  }
+  if (
+    normalized.startsWith("src/app/api/") &&
+    /\bgetFreshPrimarySession\s*\(/.test(content) &&
+    !/\bgetSessionAssurance\s*\(/.test(content)
+  ) {
+    findings.push(`getFreshPrimarySession without getSessionAssurance: ${filePath}`);
+  }
+  return findings;
+}
 
 async function main() {
   const files = (await Promise.all(roots.map(filesUnder))).flat();
@@ -29,12 +68,7 @@ async function main() {
   for (const file of files) {
     if (file.endsWith("scripts/security-audit.ts")) continue;
     const content = await readFile(file, "utf8");
-    for (const rule of forbidden) {
-      if (rule.pattern.test(content)) findings.push(`${rule.label}: ${file}`);
-      rule.pattern.lastIndex = 0;
-    }
-    // sql.raw is allowed only with a local security justification comment.
-    if (/sql\.raw\s*\(/.test(content) && !/SECURITY:\s*sql\.raw/i.test(content)) findings.push(`unreviewed sql.raw: ${file}`);
+    findings.push(...findSecurityAuditFindings(file, content));
   }
 
   const routeAudit = await auditAllRoutes();
@@ -54,7 +88,9 @@ async function main() {
   console.log(`Security audit passed across ${files.length} source files and ${routeAudit.total} mutating routes.`);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+if (process.argv[1]?.endsWith("security-audit.ts")) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

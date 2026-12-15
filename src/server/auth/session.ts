@@ -20,7 +20,7 @@ import {
   requireOrgMembership as checkOrgMembership,
 } from "@/server/queries/organizations";
 import { getSessionAssurance } from "@/server/auth/assurance";
-import { getImpersonationSession, getImpersonatedTargetUser } from "@/server/auth/impersonation";
+import { resolveAssuredSessionState } from "@/server/auth/api-session";
 
 /**
  * Request-scoped memoization of getSessionAssurance, keyed implicitly by
@@ -36,75 +36,10 @@ import { getImpersonationSession, getImpersonatedTargetUser } from "@/server/aut
 const getCachedSessionAssurance = cache((sessionId: string) => getSessionAssurance(sessionId));
 
 const getAssuredSessionState = cache(async () => {
-  let reqHeaders: Headers;
-  try {
-    reqHeaders = await headers();
-  } catch {
-    return { session: null, assurance: null };
-  }
-
-  const impersonation = await getImpersonationSession(reqHeaders);
-  if (impersonation) {
-    const targetUser = await getImpersonatedTargetUser(impersonation.targetUserId);
-
-    if (targetUser) {
-      const syntheticSession = {
-        session: {
-          id: `impersonated-${targetUser.id}`,
-          userId: targetUser.id,
-          expiresAt: new Date(impersonation.expiresAt),
-          createdAt: new Date(impersonation.startedAt),
-          updatedAt: new Date(),
-          token: "impersonated",
-          ipAddress: null,
-          userAgent: null,
-        },
-        user: {
-          id: targetUser.id,
-          name: targetUser.name,
-          email: targetUser.email,
-          emailVerified: targetUser.emailVerified,
-          role: targetUser.role ?? "USER",
-          locale: targetUser.locale ?? "fr",
-          profileType: targetUser.profileType ?? "learner",
-          createdAt: targetUser.createdAt,
-          updatedAt: targetUser.updatedAt,
-        },
-        impersonation: {
-          active: true,
-          impersonatorId: impersonation.impersonatorId,
-          impersonatorName: impersonation.impersonatorName,
-          impersonatorEmail: impersonation.impersonatorEmail,
-        },
-      };
-
-      return {
-        session: syntheticSession as unknown as (typeof auth.$Infer.Session) & {
-          impersonation?: {
-            active: boolean;
-            impersonatorId: string;
-            impersonatorName: string;
-            impersonatorEmail: string;
-          };
-        },
-        assurance: {
-          id: "impersonated-assurance",
-          sessionId: `impersonated-${targetUser.id}`,
-          userId: targetUser.id,
-          method: "EMAIL" as const,
-          verifiedAt: new Date(impersonation.startedAt),
-          completedAt: new Date(impersonation.startedAt),
-          expiresAt: new Date(impersonation.expiresAt),
-          createdAt: new Date(impersonation.startedAt),
-          updatedAt: new Date(impersonation.startedAt),
-        },
-      };
-    }
-  }
-
-  const current = await auth.api.getSession({ headers: reqHeaders });
-  if (!current) return { session: null, assurance: null };
-  const assurance = await getCachedSessionAssurance(current.session.id);
+  const { session: current, assurance } = await resolveAssuredSessionState(
+    undefined,
+    getCachedSessionAssurance,
+  );
   return { session: current, assurance };
 });
 
@@ -130,11 +65,34 @@ export async function getSessionWithAssurance() {
  * page both authorizing) only pays for one DB round trip.
  */
 export const getFreshSession = cache(async () => {
-  const current = await auth.api.getSession({ headers: await headers(), query: { disableCookieCache: true } });
+  let reqHeaders: Headers;
+  try {
+    reqHeaders = await headers();
+  } catch {
+    return null;
+  }
+  const current = await auth.api.getSession({ headers: reqHeaders, query: { disableCookieCache: true } });
   if (!current) return null;
   const assurance = await getCachedSessionAssurance(current.session.id);
   return assurance ? current : null;
 });
+
+/**
+ * Reads the primary Better Auth session straight from the database without
+ * enforcing session assurance. Only for routes that explicitly inspect
+ * `getSessionAssurance()` themselves (e.g. to return 403 ASSURANCE_REQUIRED).
+ */
+export async function getFreshPrimarySession(reqHeaders?: Headers) {
+  let resolvedHeaders = reqHeaders;
+  if (!resolvedHeaders) {
+    try {
+      resolvedHeaders = await headers();
+    } catch {
+      return null;
+    }
+  }
+  return auth.api.getSession({ headers: resolvedHeaders, query: { disableCookieCache: true } });
+}
 
 /**
  * Deletes every Better Auth session row for a user via Better Auth's internal

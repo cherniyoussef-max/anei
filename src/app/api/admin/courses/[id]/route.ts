@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminSessionFor, adminMutationRateLimit } from "@/server/auth/admin";
@@ -125,8 +125,10 @@ export async function PATCH(
 
     const [existingAssessment] = await tx.select({ id: learningAssessment.id, published: learningAssessment.published })
       .from(learningAssessment).where(and(eq(learningAssessment.courseId, id.data), isNull(learningAssessment.moduleId)))
-      .orderBy(learningAssessment.createdAt).limit(1);
-    if (existingAssessment && (finalAssessment || rest.published === true)) {
+      .orderBy(asc(learningAssessment.createdAt), asc(learningAssessment.id)).limit(1);
+    const willBePublished = rest.published ?? current.published;
+    const willQualify = rest.qualifiesForProfessionalPromotion ?? current.qualifiesForProfessionalPromotion;
+    if (existingAssessment && (finalAssessment || rest.published === true || (willBePublished && willQualify))) {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${existingAssessment.id}, 0))`);
     }
     if (existingAssessment && finalAssessment) {
@@ -138,9 +140,26 @@ export async function PATCH(
       const objectives = rest.objectives ?? current.objectives;
       if (!objectives?.fr?.length || !objectives?.ar?.length) return { error: "COURSE_OBJECTIVES_REQUIRED" } as const;
     }
-    if (rest.published === true && !finalAssessment) {
-      const [question] = existingAssessment?.published ? await tx.select({ id: learningQuestion.id }).from(learningQuestion)
-        .where(eq(learningQuestion.assessmentId, existingAssessment.id)).limit(1) : [];
+    if (willBePublished && !finalAssessment && (rest.published === true || willQualify)) {
+      const [publishedFinal] = await tx
+        .select({ id: learningAssessment.id })
+        .from(learningAssessment)
+        .where(
+          and(
+            eq(learningAssessment.courseId, id.data),
+            eq(learningAssessment.published, true),
+            isNull(learningAssessment.moduleId),
+          ),
+        )
+        .orderBy(asc(learningAssessment.createdAt), asc(learningAssessment.id))
+        .limit(1);
+      const [question] = publishedFinal
+        ? await tx
+            .select({ id: learningQuestion.id })
+            .from(learningQuestion)
+            .where(eq(learningQuestion.assessmentId, publishedFinal.id))
+            .limit(1)
+        : [];
       if (!question) return { error: "ASSESSMENT_QCM_REQUIRED" } as const;
     }
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/server/db";
 import { enrollments, lessons, videoCheckpoint, videoCheckpointResponse } from "@/server/db/schema";
 
@@ -72,7 +72,14 @@ export async function recordCheckpointResponse(userId: string, checkpointId: str
       .select({ checkpoint: videoCheckpoint, enrollmentId: enrollments.id })
       .from(videoCheckpoint)
       .innerJoin(lessons, eq(lessons.id, videoCheckpoint.lessonId))
-      .innerJoin(enrollments, and(eq(enrollments.courseId, lessons.courseId), eq(enrollments.userId, userId), eq(enrollments.status, "active")))
+      .innerJoin(
+        enrollments,
+        and(
+          eq(enrollments.courseId, lessons.courseId),
+          eq(enrollments.userId, userId),
+          inArray(enrollments.status, ["active", "completed"]),
+        ),
+      )
       .where(eq(videoCheckpoint.id, checkpointId))
       .limit(1);
     if (!owned) return { kind: "forbidden" as const };

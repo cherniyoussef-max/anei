@@ -1,10 +1,8 @@
 import "server-only";
-import crypto from "node:crypto";
-import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   auditLogs,
-  certificates,
   courses,
   enrollments,
   learningAnswer,
@@ -12,8 +10,6 @@ import {
   learningAttempt,
   learningQuestion,
   learningQuestionOption,
-  lessonProgress,
-  lessons,
   notifications,
   user,
 } from "@/server/db/schema";
@@ -23,6 +19,7 @@ import {
   type LearningQuestionInput,
 } from "@/modules/learning/domain/assessment";
 import { checkAndGrantAvsCertification } from "@/server/services/avs-certification-engine";
+import { evaluateCourseCompletion } from "@/server/services/progress";
 import { logger } from "@/server/security/logger";
 
 type QuestionInput = LearningQuestionInput;
@@ -152,7 +149,15 @@ export async function deleteLearningAssessment(actorUserId: string, assessmentId
 export async function publishLearningAssessment(actorUserId: string, assessmentId: string, published: boolean) {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${assessmentId}, 0))`);
-    const [assessment] = await tx.select({ id: learningAssessment.id }).from(learningAssessment).where(eq(learningAssessment.id, assessmentId)).limit(1);
+    const [assessment] = await tx
+      .select({
+        id: learningAssessment.id,
+        courseId: learningAssessment.courseId,
+        moduleId: learningAssessment.moduleId,
+      })
+      .from(learningAssessment)
+      .where(eq(learningAssessment.id, assessmentId))
+      .limit(1);
     if (!assessment) return { kind: "not_found" as const };
     if (published) {
       const questionRows = await tx.select().from(learningQuestion).where(eq(learningQuestion.assessmentId, assessmentId));
@@ -161,6 +166,32 @@ export async function publishLearningAssessment(actorUserId: string, assessmentI
       for (const question of questionRows) {
         const options = optionRows.filter((option) => option.questionId === question.id);
         if (!isLearningQuestionValid({ ...question, type: question.type as QuestionInput["type"], options }, { allowLegacySingleChoice: true })) return { kind: "invalid_question" as const };
+      }
+    } else if (assessment.moduleId === null) {
+      const [course] = await tx
+        .select({
+          published: courses.published,
+          qualifies: courses.qualifiesForProfessionalPromotion,
+        })
+        .from(courses)
+        .where(eq(courses.id, assessment.courseId))
+        .limit(1);
+      if (course?.published && course.qualifies) {
+        const [otherPublishedFinal] = await tx
+          .select({ id: learningAssessment.id })
+          .from(learningAssessment)
+          .where(
+            and(
+              eq(learningAssessment.courseId, assessment.courseId),
+              eq(learningAssessment.published, true),
+              isNull(learningAssessment.moduleId),
+              ne(learningAssessment.id, assessmentId),
+            ),
+          )
+          .limit(1);
+        if (!otherPublishedFinal) {
+          return { kind: "qualifying_course_requires_final_assessment" as const };
+        }
       }
     }
     await tx.update(learningAssessment).set({ published, updatedAt: new Date() }).where(eq(learningAssessment.id, assessmentId));
@@ -318,52 +349,14 @@ export async function submitLearningAttempt(
     
     let courseCompleted = false;
     let certificateCode: string | null = null;
+    let professionalGrade: number | null = null;
     if (passed) {
       await grantPoints(tx, { userId, reason: "QUIZ_PASSED", delta: POINT_VALUES.QUIZ_PASSED, referenceType: "learning_attempt", referenceId: attemptId });
-
-      // Check if all lessons of the course have been completed
-      const [{ totalLessons }] = await tx
-        .select({ totalLessons: sql<number>`count(*)::int` })
-        .from(lessons)
-        .where(eq(lessons.courseId, assessment.courseId));
-
-      const [{ doneLessons }] = await tx
-        .select({ doneLessons: sql<number>`count(*)::int` })
-        .from(lessonProgress)
-        .innerJoin(lessons, eq(lessonProgress.lessonId, lessons.id))
-        .where(and(eq(lessonProgress.enrollmentId, attempt.enrollmentId), eq(lessonProgress.completed, true)));
-
-      if (assessment.moduleId === null && (totalLessons === 0 || doneLessons >= totalLessons)) {
-        courseCompleted = true;
-        await tx
-          .update(enrollments)
-          .set({ progressPercent: 100, status: "completed", completedAt: new Date() })
-          .where(eq(enrollments.id, attempt.enrollmentId));
-
-        const code = `ANEI-${new Date().getFullYear()}-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
-        const [insertedCert] = await tx
-          .insert(certificates)
-          .values({ userId, courseId: assessment.courseId, code })
-          .onConflictDoNothing({ target: [certificates.userId, certificates.courseId] })
-          .returning({ code: certificates.code });
-
-        if (insertedCert) {
-          certificateCode = insertedCert.code;
-          await grantPoints(tx, {
-            userId,
-            reason: "COURSE_COMPLETE",
-            delta: POINT_VALUES.COURSE_COMPLETE,
-            referenceType: "course",
-            referenceId: assessment.courseId,
-          });
-        } else {
-          const [existingCert] = await tx
-            .select({ code: certificates.code })
-            .from(certificates)
-            .where(and(eq(certificates.userId, userId), eq(certificates.courseId, assessment.courseId)))
-            .limit(1);
-          certificateCode = existingCert?.code ?? null;
-        }
+      if (assessment.moduleId === null) {
+        const completion = await evaluateCourseCompletion(tx, attempt.enrollmentId, submittedAt);
+        courseCompleted = completion.courseCompleted;
+        certificateCode = completion.certificateCode;
+        professionalGrade = completion.professionalGrade;
       }
     }
 
@@ -436,6 +429,7 @@ export async function submitLearningAttempt(
       idempotent: false,
       courseCompleted,
       certificateCode,
+      professionalGrade,
       courseId: assessment.courseId,
     };
   });
@@ -445,12 +439,12 @@ export async function submitLearningAttempt(
     result.kind === "ok" &&
     result.courseCompleted &&
     result.attempt.passed &&
-    typeof result.attempt.percentage === "number" &&
-    result.attempt.percentage >= 80 &&
+    typeof result.professionalGrade === "number" &&
+    result.professionalGrade >= 80 &&
     "courseId" in result &&
     typeof result.courseId === "string"
   ) {
-    await checkAndGrantAvsCertification(userId, result.courseId, result.attempt.percentage).catch((err) => {
+    await checkAndGrantAvsCertification(userId, result.courseId, result.professionalGrade).catch((err) => {
       logger.error("learning_assessments.avs_certification_error", { userId, error: err });
     });
   }

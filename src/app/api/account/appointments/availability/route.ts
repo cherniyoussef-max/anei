@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/server/auth";
+import { getFreshPrimarySession } from "@/server/auth/session";
 import { getSessionAssurance } from "@/server/auth/assurance";
 import { getLearnerAvailability, MAX_WINDOW_DAYS } from "@/server/services/learner-appointments";
 
 export async function GET(request: Request) {
-  const session = await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true } });
+  const session = await getFreshPrimarySession(request.headers);
   if (!session) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   if (!(await getSessionAssurance(session.session.id))) return NextResponse.json({ error: "ASSURANCE_REQUIRED" }, { status: 403 });
   const url = new URL(request.url); const from = new Date(url.searchParams.get("from") ?? ""); const to = new Date(url.searchParams.get("to") ?? "");

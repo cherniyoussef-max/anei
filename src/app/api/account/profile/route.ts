@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/server/auth";
+import { getFreshPrimarySession } from "@/server/auth/session";
 import { getSessionAssurance } from "@/server/auth/assurance";
 import { isImpersonationActive } from "@/server/auth/impersonation";
 import { updateLearnerProfile } from "@/server/auth/profile";
@@ -12,7 +12,7 @@ export async function PATCH(request: Request) {
   if (await isImpersonationActive(request.headers)) {
     return NextResponse.json({ error: "IMPERSONATION_READ_ONLY", message: "Action bloquée en mode prévisualisation support." }, { status: 403 });
   }
-  const session = await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true } });
+  const session = await getFreshPrimarySession(request.headers);
   if (!session) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const rate = await consumeRateLimit(`profile-update:${session.user.id}`, 30, 60);
   if (!rate.allowed) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });

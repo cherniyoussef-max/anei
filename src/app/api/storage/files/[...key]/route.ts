@@ -5,6 +5,7 @@ import { courses, enrollments, lessons, purchases, resources } from "@/server/db
 import { getSession } from "@/server/auth/session";
 import { getAdminSessionFor } from "@/server/auth/admin";
 import { getFileMetadata, getFileSlice, getFullFileData } from "@/server/storage/app-storage";
+import { classifyStorageObjectAccess, contentDispositionFor } from "./policy";
 
 const privateCache = "private, no-store";
 
@@ -13,28 +14,95 @@ async function canPlayStoredVideo(objectKey: string) {
   if (session?.user.role === "ADMIN" || session?.user.role === "SUPER_ADMIN") {
     if (await getAdminSessionFor("courses.update")) return true;
   }
-  const [match] = await db.select({ id: lessons.id }).from(lessons)
+  const userId = session?.user.id;
+  const [match] = await db
+    .select({ id: lessons.id })
+    .from(lessons)
     .innerJoin(courses, eq(courses.id, lessons.courseId))
-    .leftJoin(enrollments, and(eq(enrollments.courseId, courses.id),
-      eq(enrollments.userId, session?.user.id ?? ""), inArray(enrollments.status, ["active", "completed"])))
-    .where(and(
-      eq(lessons.videoUrl, `/api/storage/files/${objectKey}`),
-      or(and(eq(lessons.preview, true), eq(courses.published, true)), eq(enrollments.userId, session?.user.id ?? "")),
-    )).limit(1);
+    .leftJoin(
+      enrollments,
+      and(
+        eq(enrollments.courseId, courses.id),
+        eq(enrollments.userId, userId ?? ""),
+        inArray(enrollments.status, ["active", "completed"]),
+      ),
+    )
+    .where(
+      and(
+        inArray(lessons.videoUrl, [objectKey, `/api/storage/files/${objectKey}`]),
+        userId
+          ? or(and(eq(lessons.preview, true), eq(courses.published, true)), eq(enrollments.userId, userId))
+          : and(eq(lessons.preview, true), eq(courses.published, true)),
+      ),
+    )
+    .limit(1);
+  return Boolean(match);
+}
+
+async function canReadCourseDocument(objectKey: string) {
+  const session = await getSession();
+  if (session?.user.role === "ADMIN" || session?.user.role === "SUPER_ADMIN") {
+    if (await getAdminSessionFor("courses.update")) return true;
+  }
+  const userId = session?.user.id;
+  const [match] = await db
+    .select({ id: lessons.id })
+    .from(lessons)
+    .innerJoin(courses, eq(courses.id, lessons.courseId))
+    .leftJoin(
+      enrollments,
+      and(
+        eq(enrollments.courseId, courses.id),
+        eq(enrollments.userId, userId ?? ""),
+        inArray(enrollments.status, ["active", "completed"]),
+      ),
+    )
+    .where(
+      and(
+        inArray(lessons.documentUrl, [objectKey, `/api/storage/files/${objectKey}`]),
+        userId
+          ? or(and(eq(lessons.preview, true), eq(courses.published, true)), eq(enrollments.userId, userId))
+          : and(eq(lessons.preview, true), eq(courses.published, true)),
+      ),
+    )
+    .limit(1);
   return Boolean(match);
 }
 
 async function canReadStoredResource(objectKey: string) {
   if (await getAdminSessionFor("resources.manage")) return true;
   const session = await getSession();
-  const [resource] = await db.select({ id: resources.id })
+  const userId = session?.user.id;
+  const [resource] = await db
+    .select({ id: resources.id })
     .from(resources)
-    .leftJoin(purchases, and(eq(purchases.resourceId, resources.id), eq(purchases.userId, session?.user.id ?? "")))
-    .where(and(
-      inArray(resources.downloadUrl, [objectKey, `/api/storage/files/${objectKey}`]),
-      or(and(eq(resources.published, true), eq(resources.priceMillimes, 0)), eq(purchases.userId, session?.user.id ?? "")),
-    )).limit(1);
+    .leftJoin(
+      purchases,
+      and(eq(purchases.resourceId, resources.id), eq(purchases.userId, userId ?? "")),
+    )
+    .where(
+      and(
+        inArray(resources.downloadUrl, [objectKey, `/api/storage/files/${objectKey}`]),
+        userId
+          ? or(and(eq(resources.published, true), eq(resources.priceMillimes, 0)), eq(purchases.userId, userId))
+          : and(eq(resources.published, true), eq(resources.priceMillimes, 0)),
+      ),
+    )
+    .limit(1);
   return Boolean(resource);
+}
+
+async function authorizeObjectAccess(objectKey: string, contentType: string) {
+  const policy = classifyStorageObjectAccess(objectKey, contentType);
+  if (policy.access === "public") return { allowed: true, privateFile: false };
+  if (policy.access === "deny") return { allowed: false, privateFile: true };
+  if (policy.access === "video") {
+    return { allowed: await canPlayStoredVideo(objectKey), privateFile: true };
+  }
+  if (policy.access === "course_document") {
+    return { allowed: await canReadCourseDocument(objectKey), privateFile: true };
+  }
+  return { allowed: await canReadStoredResource(objectKey), privateFile: true };
 }
 
 export async function GET(
@@ -50,18 +118,17 @@ export async function GET(
 
   const meta = await getFileMetadata(objectKey);
   if (!meta) {
-    return NextResponse.json({ error: "FILE_NOT_FOUND" }, { status: 404 });
+    return NextResponse.json({ error: "FILE_NOT_FOUND" }, { status: 404, headers: { "Cache-Control": privateCache } });
   }
 
-  const isVideo = objectKey.startsWith("video/") || meta.contentType.startsWith("video/");
-  const isResourceFile = objectKey.startsWith("resource/") && !meta.contentType.startsWith("image/");
-  const privateFile = isVideo || isResourceFile;
-  if ((isVideo && !await canPlayStoredVideo(objectKey)) || (isResourceFile && !await canReadStoredResource(objectKey))) {
+  const { allowed, privateFile } = await authorizeObjectAccess(objectKey, meta.contentType);
+  if (!allowed) {
     return new NextResponse(null, { status: 404, headers: { "Cache-Control": privateCache } });
   }
 
   const rangeHeader = request.headers.get("range");
   const totalSize = meta.fileSize;
+  const isVideo = objectKey.startsWith("video/") || meta.contentType.startsWith("video/");
 
   // Handle HTTP 206 Partial Content (Video / Audio streaming & scrubbing)
   if (rangeHeader && rangeHeader.startsWith("bytes=")) {
@@ -74,6 +141,7 @@ export async function GET(
         status: 416,
         headers: {
           "Content-Range": `bytes */${totalSize}`,
+          ...(privateFile ? { "Cache-Control": privateCache } : {}),
         },
       });
     }
@@ -91,7 +159,7 @@ export async function GET(
     const sliceBuffer = await getFileSlice(objectKey, start, chunkLength);
 
     if (!sliceBuffer) {
-      return NextResponse.json({ error: "READ_ERROR" }, { status: 500 });
+      return NextResponse.json({ error: "READ_ERROR" }, { status: 500, headers: { "Cache-Control": privateCache } });
     }
 
     return new NextResponse(new Uint8Array(sliceBuffer), {
@@ -100,8 +168,10 @@ export async function GET(
         "Content-Range": `bytes ${start}-${end}/${totalSize}`,
         "Accept-Ranges": "bytes",
         "Content-Length": String(sliceBuffer.length),
-        "Content-Type": meta.contentType || "video/mp4",
+        "Content-Type": meta.contentType || "application/octet-stream",
+        "Content-Disposition": contentDispositionFor(meta.contentType, meta.filename),
         "Cache-Control": privateFile ? privateCache : "public, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   }
@@ -112,9 +182,8 @@ export async function GET(
 
   const fullData = await getFullFileData(objectKey);
   if (!fullData) {
-    return NextResponse.json({ error: "READ_ERROR" }, { status: 500 });
+    return NextResponse.json({ error: "READ_ERROR" }, { status: 500, headers: { "Cache-Control": privateCache } });
   }
-
 
   return new NextResponse(new Uint8Array(fullData), {
     status: 200,
@@ -122,8 +191,9 @@ export async function GET(
       "Content-Type": meta.contentType || "application/octet-stream",
       "Content-Length": String(totalSize),
       "Accept-Ranges": "bytes",
-      "Content-Disposition": `inline; filename="${encodeURIComponent(meta.filename)}"`,
+      "Content-Disposition": contentDispositionFor(meta.contentType, meta.filename),
       "Cache-Control": privateFile ? privateCache : "public, max-age=86400, stale-while-revalidate=604800",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }
@@ -135,15 +205,17 @@ export async function HEAD(
   const { key: keyParts } = await context.params;
   const objectKey = Array.isArray(keyParts) ? keyParts.join("/") : String(keyParts || "");
 
-  const meta = await getFileMetadata(objectKey);
-  if (!meta) {
-    return new NextResponse(null, { status: 404 });
+  if (!objectKey) {
+    return new NextResponse(null, { status: 400, headers: { "Cache-Control": privateCache } });
   }
 
-  const isVideo = objectKey.startsWith("video/") || meta.contentType.startsWith("video/");
-  const isResourceFile = objectKey.startsWith("resource/") && !meta.contentType.startsWith("image/");
-  const privateFile = isVideo || isResourceFile;
-  if ((isVideo && !await canPlayStoredVideo(objectKey)) || (isResourceFile && !await canReadStoredResource(objectKey))) {
+  const meta = await getFileMetadata(objectKey);
+  if (!meta) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": privateCache } });
+  }
+
+  const { allowed, privateFile } = await authorizeObjectAccess(objectKey, meta.contentType);
+  if (!allowed) {
     return new NextResponse(null, { status: 404, headers: { "Cache-Control": privateCache } });
   }
 
@@ -153,7 +225,9 @@ export async function HEAD(
       "Content-Type": meta.contentType || "application/octet-stream",
       "Content-Length": String(meta.fileSize),
       "Accept-Ranges": "bytes",
-      ...(privateFile ? { "Cache-Control": privateCache } : {}),
+      "Content-Disposition": contentDispositionFor(meta.contentType, meta.filename),
+      "Cache-Control": privateFile ? privateCache : "public, max-age=86400, stale-while-revalidate=604800",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

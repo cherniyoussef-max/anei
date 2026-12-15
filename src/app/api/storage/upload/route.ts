@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import { getAdminSession, adminMutationRateLimit } from "@/server/auth/admin";
 import { isTrustedMutation } from "@/server/security/origin";
 import { saveUploadedFile } from "@/server/storage/app-storage";
+import { validateUpload } from "@/server/storage";
+import { normalizeMimeType } from "../files/[...key]/policy";
 
 const noStore = { "Cache-Control": "private, no-store" } as const;
 
@@ -36,10 +38,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "MISSING_FILE" }, { status: 400, headers: noStore });
   }
 
-  const category = String(formData.get("category") || "general").replace(/[^a-zA-Z0-9_-]/g, "");
+  const rawCategory = String(formData.get("category") || "general").replace(/[^a-zA-Z0-9_-]/g, "");
+  const category = rawCategory || "general";
   const originalFilename = "name" in file ? (file as File).name : "upload.bin";
   const sanitizedFilename = originalFilename.replace(/[^a-zA-Z0-9._-]/g, "_");
-  const contentType = file.type || "application/octet-stream";
+  const contentType = normalizeMimeType(file.type) || "application/octet-stream";
+
+  try {
+    validateUpload({ contentType, contentLength: file.size });
+  } catch (err) {
+    const code = err instanceof Error ? err.message : "UNSUPPORTED_MEDIA_TYPE";
+    return NextResponse.json(
+      { error: code },
+      { status: code === "UNSUPPORTED_MEDIA_TYPE" ? 415 : 400, headers: noStore },
+    );
+  }
 
   const extMatch = sanitizedFilename.match(/\.([a-zA-Z0-9]+)$/);
   const ext = extMatch ? `.${extMatch[1]}` : "";

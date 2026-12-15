@@ -209,9 +209,53 @@ export async function getLiveSessionsForLearner(userId: string): Promise<Learner
 
 let cachedPushedWebinars: { data: LearnerLiveSessionSummary[]; expiresAt: number } | null = null;
 
+export function mapPushedLiveSessionRow(r: {
+  id: string;
+  titleFr: string;
+  titleAr: string;
+  descriptionFr: string | null;
+  descriptionAr: string | null;
+  provider: string;
+  embedMode: string;
+  scope: string;
+  courseId: string | null;
+  speakerName: string | null;
+  status: string;
+  scheduledStartAt: Date;
+  durationMinutes: number;
+  isBroadcastPushed: boolean;
+  category: string;
+  courseTitleFr: string | null;
+  courseTitleAr: string | null;
+  courseSlug: string | null;
+}): LearnerLiveSessionSummary {
+  return {
+    id: r.id,
+    titleFr: r.titleFr,
+    titleAr: r.titleAr,
+    descriptionFr: r.descriptionFr,
+    descriptionAr: r.descriptionAr,
+    provider: r.provider as LiveSessionProvider,
+    embedMode: r.embedMode as LiveSessionEmbedMode,
+    scope: r.scope as LiveSessionScope,
+    courseId: r.courseId,
+    courseTitleFr: r.courseTitleFr,
+    courseTitleAr: r.courseTitleAr,
+    courseSlug: r.courseSlug,
+    category: r.category,
+    speakerName: r.speakerName,
+    // Public pushed live summaries must never expose replayUrl (especially for COURSE_SPECIFIC sessions).
+    replayUrl: null,
+    status: r.status as LiveSessionStatus,
+    scheduledStartAt: r.scheduledStartAt,
+    durationMinutes: r.durationMinutes,
+    isBroadcastPushed: r.isBroadcastPushed,
+  };
+}
+
 /**
  * Returns any live sessions currently active and pushed to all users.
- * externalMeetingUrl is explicitly omitted for security.
+ * externalMeetingUrl and replayUrl are explicitly omitted for security.
  * Cached with a 30s TTL to prevent hitting Postgres on every request.
  */
 export async function getPushedLiveWebinars(): Promise<LearnerLiveSessionSummary[]> {
@@ -232,7 +276,6 @@ export async function getPushedLiveWebinars(): Promise<LearnerLiveSessionSummary
       scope: liveSessions.scope,
       courseId: liveSessions.courseId,
       speakerName: liveSessions.speakerName,
-      replayUrl: liveSessions.replayUrl,
       status: liveSessions.status,
       scheduledStartAt: liveSessions.scheduledStartAt,
       durationMinutes: liveSessions.durationMinutes,
@@ -248,27 +291,7 @@ export async function getPushedLiveWebinars(): Promise<LearnerLiveSessionSummary
     .orderBy(desc(liveSessions.scheduledStartAt))
     .limit(3);
 
-  const result = rows.map((r) => ({
-    id: r.id,
-    titleFr: r.titleFr,
-    titleAr: r.titleAr,
-    descriptionFr: r.descriptionFr,
-    descriptionAr: r.descriptionAr,
-    provider: r.provider as LiveSessionProvider,
-    embedMode: r.embedMode as LiveSessionEmbedMode,
-    scope: r.scope as LiveSessionScope,
-    courseId: r.courseId,
-    courseTitleFr: r.courseTitleFr,
-    courseTitleAr: r.courseTitleAr,
-    courseSlug: r.courseSlug,
-    category: r.category,
-    speakerName: r.speakerName,
-    replayUrl: r.replayUrl,
-    status: r.status as LiveSessionStatus,
-    scheduledStartAt: r.scheduledStartAt,
-    durationMinutes: r.durationMinutes,
-    isBroadcastPushed: r.isBroadcastPushed,
-  }));
+  const result = rows.map(mapPushedLiveSessionRow);
 
   cachedPushedWebinars = { data: result, expiresAt: now + 30_000 };
   return result;

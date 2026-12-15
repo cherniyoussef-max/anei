@@ -4,8 +4,9 @@ import { getPushedLiveWebinars } from "@/server/queries/live";
 export async function GET() {
   try {
     const pushed = await getPushedLiveWebinars();
+    const sessions = pushed.map(({ replayUrl: _replayUrl, ...session }) => session);
     return NextResponse.json(
-      { ok: true, sessions: pushed },
+      { ok: true, sessions },
       {
         headers: {
           "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
