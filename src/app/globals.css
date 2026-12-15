@@ -529,14 +529,14 @@ body{background:var(--bg);color:var(--ink)}
 [dir="rtl"] .professional-profile-header h1{letter-spacing:0;line-height:1.35}
 .professional-profile-header>div>span{display:block;max-inline-size:68ch;color:var(--text-muted);font-size:.875rem}
 .professional-profile-status{min-height:34px;display:inline-flex;align-items:center;gap:6px;flex:none;padding:6px 12px;border-radius:999px;background:#ECFDF5;border:1px solid #A7F3D0;color:#047857;font-size:.75rem;font-weight:700}
-.professional-identity{display:grid;grid-template-columns:auto minmax(180px,.65fr) minmax(0,1.35fr);align-items:center;gap:18px;padding:24px;border-radius:16px;background:linear-gradient(135deg,#0056D2,#003F9E);color:#FFFFFF;box-shadow:0 4px 12px rgba(0,86,210,.15)}
-.professional-avatar{inline-size:56px;block-size:56px;display:grid;place-items:center;border-radius:12px;background:#FFFFFF;color:#0056D2;font-size:1.25rem;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.08)}
-.professional-identity h2{margin:0;color:#FFFFFF;font-size:1.2rem;font-weight:700}
-.professional-identity>div>p{margin:3px 0 0;overflow-wrap:anywhere;color:#DBEAFE;font-size:.8rem}
-.professional-identity dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;border-inline-start:1px solid rgba(255,255,255,.2)}
+.professional-identity{display:grid;grid-template-columns:auto minmax(180px,.65fr) minmax(0,1.35fr);align-items:center;gap:18px;padding:24px;border-radius:16px;background:#FFFFFF;border:1px solid var(--border-subtle);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,.03)}
+.professional-avatar{inline-size:56px;block-size:56px;display:grid;place-items:center;border-radius:12px;background:#F0F6FF;border:1px solid #BFDBFE;color:#0056D2;font-size:1.25rem;font-weight:800}
+.professional-identity h2{margin:0;color:var(--text-primary);font-size:1.2rem;font-weight:700}
+.professional-identity>div>p{margin:3px 0 0;overflow-wrap:anywhere;color:var(--text-muted);font-size:.82rem}
+.professional-identity dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;border-inline-start:1px solid var(--border-subtle)}
 .professional-identity dl>div{min-inline-size:0;padding-inline:18px}
-.professional-identity dt{color:#BFDBFE;font-size:.72rem}
-.professional-identity dd{margin:4px 0 0;overflow-wrap:anywhere;color:#FFFFFF;font-size:.84rem;font-weight:600}
+.professional-identity dt{color:var(--text-muted);font-size:.72rem;font-weight:600}
+.professional-identity dd{margin:4px 0 0;overflow-wrap:anywhere;color:var(--text-primary);font-size:.86rem;font-weight:600}
 .professional-details,.professional-profile-page .learner-settings-section{padding:24px;border:1px solid var(--border-subtle);border-radius:16px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.03)}
 .professional-section-heading,.professional-profile-page .learner-settings-heading{max-inline-size:70ch;margin-block-end:20px}
 .professional-section-heading h2,.professional-profile-page .learner-settings-heading h2,.professional-profile-page .learner-data-export h2{margin:0;color:var(--text-primary);font-size:1.125rem;font-weight:700}
@@ -558,14 +558,14 @@ body{background:var(--bg);color:var(--ink)}
 .professional-profile-page .student-secondary-action:hover{border-color:#0056D2;color:#0056D2}
 .professional-profile-page :is(.connected-account,.session-item){border-color:var(--border-subtle);background:#fff}
 .persona-experience{min-height:100dvh;background:#F8FAFC}
-@media(max-width:900px){.professional-identity{grid-template-columns:auto 1fr}.professional-identity dl{grid-column:1/-1;border-inline-start:0;border-block-start:1px solid rgba(255,255,255,.2);padding-block-start:16px}}
+@media(max-width:900px){.professional-identity{grid-template-columns:auto 1fr}.professional-identity dl{grid-column:1/-1;border-inline-start:0;border-block-start:1px solid var(--border-subtle);padding-block-start:16px}.professional-identity dl>div:first-child{padding-inline-start:0}}
 .persona-experience .student-signout{color:#334155;justify-content:flex-start}
 .persona-experience .student-signout span{display:inline}
 .persona-experience .student-signout:hover:not(:disabled){background:#F1F5F9;color:#b91c1c}
 .persona-mobile-signout{padding:10px 16px;border-top:1px solid #E2E8F0;background:#FFFFFF}
 .persona-mobile-signout .student-signout{justify-content:center;color:#0F172A;min-height:44px;width:100%}
 .persona-mobile-signout .student-signout:hover:not(:disabled){background:rgb(244 63 94/8%);color:#be123c}
-@media(max-width:640px){.professional-profile-header{align-items:stretch;flex-direction:column}.professional-profile-status{align-self:flex-start}.professional-identity{grid-template-columns:auto minmax(0,1fr);padding:18px 16px}.professional-identity dl{grid-template-columns:1fr}.professional-identity dl>div{padding:9px 0;border-block-end:1px solid rgba(255,255,255,.15)}.professional-identity dl>div:last-child{border-block-end:0}.professional-details,.professional-profile-page .learner-settings-section{padding:20px 16px}.professional-fact-list,.professional-profile-page .learner-security-grid{grid-template-columns:1fr}.professional-fact-list>div:nth-child(n){padding-inline:0;border-inline-end:0}.professional-profile-page .learner-security-grid>article.is-wide{grid-column:auto}.professional-profile-page .learner-data-export{align-items:stretch;flex-direction:column}.professional-profile-page .student-secondary-action{inline-size:100%}}
+@media(max-width:640px){.professional-profile-header{align-items:stretch;flex-direction:column}.professional-profile-status{align-self:flex-start}.professional-identity{grid-template-columns:auto minmax(0,1fr);padding:18px 16px}.professional-identity dl{grid-template-columns:1fr}.professional-identity dl>div{padding:9px 0;border-block-end:1px solid var(--border-subtle)}.professional-identity dl>div:last-child{border-block-end:0}.professional-details,.professional-profile-page .learner-settings-section{padding:20px 16px}.professional-fact-list,.professional-profile-page .learner-security-grid{grid-template-columns:1fr}.professional-fact-list>div:nth-child(n){padding-inline:0;border-inline-end:0}.professional-profile-page .learner-security-grid>article.is-wide{grid-column:auto}.professional-profile-page .learner-data-export{align-items:stretch;flex-direction:column}.professional-profile-page .student-secondary-action{inline-size:100%}}
 
 /* Dedicated enterprise admin application - Coursera / high-executive enterprise standard */
 .admin-app{--admin-navy:#0F172A;--admin-navy-2:#1E293B;--admin-blue:#0056D2;--admin-blue-hover:#00419E;--admin-blue-light:#F0F6FF;--admin-border:#E2E8F0;--admin-border-subtle:#F1F5F9;--admin-muted:#64748B;--admin-surface:#FFFFFF;--admin-surface-warm:#F8FAFC;--admin-bg:#F8FAFC;--admin-sidebar-w:264px;min-height:100dvh;background:var(--admin-bg);color:#0F172A;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}

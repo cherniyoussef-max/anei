@@ -24,5 +24,5 @@ export default async function OrganizationProfilePage({ params }: { params: Prom
     { label: ar ? "اسم المؤسسة" : "Nom de l’organisation", value: professional?.organizationName },
     { label: ar ? "نوع المؤسسة" : "Type d’organisation", value: professional?.organizationType },
     { label: ar ? "صفة الممثل" : "Rôle du représentant", value: professional?.representativeRole },
-  ]} hasCredential={Boolean(credential)}/>;
+  ]} hasCredential={Boolean(credential)} profilePath={`/${locale}/organization/profil`}/>;
 }

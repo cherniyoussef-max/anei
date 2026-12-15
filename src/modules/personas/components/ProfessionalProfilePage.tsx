@@ -1,6 +1,7 @@
-import { ShieldCheck, UserCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import type { Locale } from "@/types";
 import { AccountSecurityPanel } from "@/components/account/AccountSecurityPanel";
+import { ProfileForm } from "@/components/account/ProfileForm";
 
 export type ProfessionalProfileFact = {
   label: string;
@@ -21,6 +22,7 @@ export function ProfessionalProfilePage({
   professionalTitle,
   professionalFacts,
   hasCredential,
+  profilePath,
   children,
 }: {
   locale: Locale;
@@ -35,6 +37,7 @@ export function ProfessionalProfilePage({
   professionalTitle: string;
   professionalFacts: ProfessionalProfileFact[];
   hasCredential: boolean;
+  profilePath?: string;
   children?: React.ReactNode;
 }) {
   const ar = locale === "ar";
@@ -45,8 +48,8 @@ export function ProfessionalProfilePage({
     <header className="professional-profile-header">
       <div>
         <p>{roleLabel}</p>
-        <h1>{ar ? "ملفي الشخصي والأمان" : "Mon profil et ma sécurité"}</h1>
-        <span>{ar ? "راجع هويتك المهنية وبيانات الاتصال وحماية حسابك." : "Retrouvez votre identité professionnelle, vos coordonnées et la protection du compte."}</span>
+        <h1>{ar ? "الملف الشخصي وإعدادات الأمان" : "Profil & Paramètres de Sécurité"}</h1>
+        <span>{ar ? "حدّث اسمك المعروض وراجع بياناتك المهنية وإعدادات حماية حسابك." : "Gérez votre identité, vos informations de contact et la sécurité de votre compte."}</span>
       </div>
       <span className="professional-profile-status"><ShieldCheck size={16} strokeWidth={1.75}/>{ar ? "ملف نشط" : "Profil actif"}</span>
     </header>
@@ -64,16 +67,42 @@ export function ProfessionalProfilePage({
       </dl>
     </section>
 
-    <section className="professional-details" aria-labelledby="professional-details-title">
+    <section className="professional-details" aria-labelledby="professional-name-title">
       <div className="professional-section-heading">
-        <h2 id="professional-details-title">{professionalTitle}</h2>
-        <p>{ar ? "المعلومات المقدّمة أثناء إنشاء الملف المهني." : "Informations enregistrées lors de la création du profil professionnel."}</p>
+        <h2 id="professional-name-title">{ar ? "الاسم المعروض" : "Identité affichée"}</h2>
+        <p>{ar ? "يظهر هذا الاسم في مساحتك المهنية والرسائل والشهادات." : "Ce nom est affiché dans votre espace, vos échanges et vos documents officiels."}</p>
       </div>
-      {facts.length ? <dl className="professional-fact-list">{facts.map((fact) => <div key={fact.label}><dt>{fact.label}</dt><dd dir={fact.direction}>{fact.value}</dd></div>)}</dl> : <div className="professional-empty-state"><UserCheck size={22} strokeWidth={1.75}/><div><strong>{ar ? "لا توجد تفاصيل مهنية إضافية" : "Aucun détail professionnel supplémentaire"}</strong><p>{ar ? "بيانات الهوية والاتصال محفوظة، ولا توجد حقول إضافية مطلوبة لهذا الملف." : "L’identité et les coordonnées sont enregistrées ; aucun autre champ n’est requis pour ce profil."}</p></div></div>}
+      <ProfileForm locale={locale} name={name} />
     </section>
+
+    {facts.length > 0 ? (
+      <section className="professional-details" aria-labelledby="professional-details-title">
+        <div className="professional-section-heading">
+          <h2 id="professional-details-title">{professionalTitle}</h2>
+          <p>{ar ? "المعلومات المعتمدة المرتبطة بهذا الدور." : "Informations enregistrées pour votre rôle professionnel."}</p>
+        </div>
+        <dl className="professional-fact-list">
+          {facts.map((fact) => (
+            <div key={fact.label}>
+              <dt>{fact.label}</dt>
+              <dd dir={fact.direction}>{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    ) : null}
 
     {children}
 
-    <AccountSecurityPanel locale={locale} name={name} email={email} phoneNumber={phoneNumber} phoneVerifiedAt={phoneVerifiedAt} hasCredential={hasCredential} showIdentityAndContact={false}/>
+    <AccountSecurityPanel
+      locale={locale}
+      name={name}
+      email={email}
+      phoneNumber={phoneNumber}
+      phoneVerifiedAt={phoneVerifiedAt}
+      hasCredential={hasCredential}
+      showIdentityAndContact={false}
+      profilePath={profilePath}
+    />
   </div>;
 }

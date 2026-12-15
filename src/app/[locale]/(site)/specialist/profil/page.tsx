@@ -43,6 +43,7 @@ export default async function SpecialistProfilePage({ params }: { params: Promis
         { label: ar ? "مجالات التدخل" : "Domaines d’intervention", value: professional?.interventionDomains?.join(ar ? "، " : ", ") },
       ]}
       hasCredential={Boolean(credential)}
+      profilePath={`/${locale}/specialist/profil`}
     >
       <div className="space-y-4">
         <CareNotificationPreferencesForm

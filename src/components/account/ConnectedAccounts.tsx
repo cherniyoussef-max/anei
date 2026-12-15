@@ -7,7 +7,7 @@ import { GoogleMark } from "@/components/auth/GoogleMark";
 
 type AccountRow = { id: string; providerId: string; createdAt?: Date | string };
 
-export function ConnectedAccounts({ locale }: { locale: Locale }) {
+export function ConnectedAccounts({ locale, callbackPath }: { locale: Locale; callbackPath?: string }) {
   const ar = locale === "ar";
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [failed, setFailed] = useState(false);
@@ -25,7 +25,7 @@ export function ConnectedAccounts({ locale }: { locale: Locale }) {
   async function linkGoogle() {
     if (linkingGoogle) return;
     setLinkingGoogle(true);
-    const callbackURL = `/${locale}/dashboard/profil`;
+    const callbackURL = callbackPath ?? `/${locale}/dashboard/profil`;
     const result = await authClient.linkSocial({
       provider: "google",
       callbackURL,
