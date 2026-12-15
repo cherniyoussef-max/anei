@@ -1,5 +1,6 @@
 import { PERSONA_OPTIONS } from "./constants";
 import { normalizeTunisiaPhone } from "@/lib/tunisia/phone";
+import { CheckboxField } from "@/components/ui/FormControls";
 import type { StepProps } from "./types";
 
 export function ReviewStep({
@@ -117,24 +118,22 @@ export function ReviewStep({
             : "Le lien avec le ou les apprenants sera activé par l'équipe ANEI après vérification, de façon sécurisée."}
         </p>
       )}
-      <label className="check-field">
-        <input type="checkbox" checked={data.termsAccepted} onChange={(event) => set("termsAccepted", event.target.checked)} required />
-        {ar ? "أوافق على الشروط" : "J'accepte les conditions"}
-      </label>
-      {errors.termsAccepted && (
-        <p className="wizard-field-error" role="alert">
-          {errors.termsAccepted}
-        </p>
-      )}
-      <label className="check-field">
-        <input type="checkbox" checked={data.privacyAccepted} onChange={(event) => set("privacyAccepted", event.target.checked)} required />
-        {ar ? "أوافق على سياسة الخصوصية" : "J'accepte la politique de confidentialité"}
-      </label>
-      {errors.privacyAccepted && (
-        <p className="wizard-field-error" role="alert">
-          {errors.privacyAccepted}
-        </p>
-      )}
+      <CheckboxField
+        id="onboarding-terms-accepted"
+        checked={data.termsAccepted}
+        onChange={(event) => set("termsAccepted", event.target.checked)}
+        required
+        label={ar ? "أوافق على الشروط" : "J'accepte les conditions"}
+        error={errors.termsAccepted}
+      />
+      <CheckboxField
+        id="onboarding-privacy-accepted"
+        checked={data.privacyAccepted}
+        onChange={(event) => set("privacyAccepted", event.target.checked)}
+        required
+        label={ar ? "أوافق على سياسة الخصوصية" : "J'accepte la politique de confidentialité"}
+        error={errors.privacyAccepted}
+      />
     </div>
   );
 }
