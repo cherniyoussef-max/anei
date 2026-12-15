@@ -103,7 +103,6 @@ export function HomeHero({ locale }: { locale: Locale }) {
             <Link className="btn btn-primary btn-lg" href={`/${locale}/formations`}>
               {content.primary}<Icon className="directional-icon" name="arrow" size={19} />
             </Link>
-            <Link className="btn btn-ghost btn-lg" href={`/${locale}/about`}>{content.secondary}</Link>
           </div>
         </div>
 
