@@ -516,7 +516,9 @@ test("Phase 09 R2 staging->immutable publish, PUT replay immutability, strict MP
     });
     expect(forgedProgress.lessonCompleted).toBe(false);
 
-    // Keyboard interaction on FR flip card (focus -> Enter -> Verso -> Space -> Recto -> Enter -> Compris)
+    // Keyboard interaction on FR flip card (activate recall stage tab first)
+    await learner.locator('[data-stage-tab="recall"]').click();
+    await expect(learner.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "recall");
     const flipButton = learner.locator("#lesson-recall [data-recall-flip]").first();
     await flipButton.focus();
     await flipButton.press("Enter");
@@ -551,6 +553,8 @@ test("Phase 09 R2 staging->immutable publish, PUT replay immutability, strict MP
     await learner.goto(`/ar/apprendre/${slug}`, { waitUntil: "networkidle" });
     await expect(learner.locator("html")).toHaveAttribute("dir", "rtl");
     await expect.poll(() => learner.locator("video").evaluate((el) => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
+    await learner.locator('[data-stage-tab="recall"]').click();
+    await expect(learner.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "recall");
     const reducedTransition = await learner
       .locator("#lesson-recall .lesson-recall-flipcard-inner")
       .evaluate((el) => Number.parseFloat(getComputedStyle(el).transitionDuration));
@@ -590,6 +594,8 @@ test("Phase 09 R2 staging->immutable publish, PUT replay immutability, strict MP
       .toBe(true);
 
     // Wrong quiz attempt then passing quiz attempt
+    await learner.locator('[data-stage-tab="quiz"]').click();
+    await expect(learner.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "quiz");
     await learner.getByRole("radio", { name: "Supposer une intention" }).check();
     const failQuiz = learner.waitForResponse((r) => r.url().endsWith("/api/learning/quiz-attempt"));
     await learner.locator("#validation-quiz form button[type=submit]").click();
@@ -862,6 +868,8 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
       for (const width of widths) {
         const height = width <= 375 ? 812 : 900;
         await learner.setViewportSize({ width, height });
+        await learner.locator('[data-stage-tab="video"]').click();
+        await expect(learner.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "video");
         await learner.evaluate(
           () =>
             new Promise<void>((resolve) => {
@@ -881,7 +889,7 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
             ".course-top-back-btn",
             ".course-focus-toggle",
             ".course-top-progress-bar",
-            ".course-lesson-flow a",
+            '.course-lesson-flow [role="tab"]',
             "#lesson-video video",
             ".lesson-playback-toolbar button",
             ".lesson-playback-toolbar select",
@@ -935,8 +943,9 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
         const topShot = await learner.screenshot({ path: testInfo.outputPath(`p09-matrix-room-${locale}-${width}-top-${testInfo.project.name}.png`), fullPage: false });
         await saveScreenshotCopy(`matrix/p09-room-${locale}-${width}-top-${testInfo.project.name}.png`, topShot);
 
-        // 2. Scrolled check: recall cards (flip + reduced motion), mini-quiz, evaluations
-        await learner.locator("#lesson-recall").scrollIntoViewIfNeeded();
+        // 2. Stage checks: recall cards (flip + reduced motion), mini-quiz, evaluations
+        await learner.locator('[data-stage-tab="recall"]').click();
+        await expect(learner.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "recall");
         const flipBtn = learner.locator("#lesson-recall [data-recall-flip]").first();
         await flipBtn.focus();
         await expect(flipBtn).toBeFocused();
@@ -954,15 +963,22 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
             "#lesson-recall .lesson-recall-mode-btn",
             "#lesson-recall .lesson-recall-check-btn",
             "#lesson-recall .lesson-recall-quiz-link",
-            "#validation-quiz input[type=radio]",
-            "#validation-quiz button[type=submit]",
           ],
-          `${locale} course-room scrolled @ ${width}px`,
+          `${locale} course-room recall @ ${width}px`,
         );
         await flipBtn.press("Space");
         await expect(flipBtn).toHaveAttribute("aria-pressed", "false");
 
-        await learner.locator("#validation-quiz").scrollIntoViewIfNeeded();
+        await learner.locator('[data-stage-tab="quiz"]').click();
+        await expect(learner.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "quiz");
+        await assertViewportIntegrity(
+          learner,
+          [
+            "#validation-quiz input[type=radio]",
+            "#validation-quiz button[type=submit]",
+          ],
+          `${locale} course-room quiz @ ${width}px`,
+        );
         const scrolledShot = await learner.screenshot({ path: testInfo.outputPath(`p09-matrix-room-${locale}-${width}-scrolled-${testInfo.project.name}.png`), fullPage: false });
         await saveScreenshotCopy(`matrix/p09-room-${locale}-${width}-scrolled-${testInfo.project.name}.png`, scrolledShot);
 

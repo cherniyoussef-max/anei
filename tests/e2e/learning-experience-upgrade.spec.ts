@@ -207,7 +207,9 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     const practiceRes = await savePracticePromise;
     expect(practiceRes.status()).toBe(200);
 
-    // Section 5: Formative Quiz
+    // Section 5: Formative Quiz (activate S'exercer stage tab first)
+    await page.locator('[data-stage-tab="quiz"]').click();
+    await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "quiz");
     const quizSection = page.locator("#validation-quiz");
     await expect(quizSection).toBeVisible();
     await expect(quizSection.getByText(/Quel est le changement conceptuel majeur introduit par le DSM-5/)).toBeVisible();
@@ -260,6 +262,8 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     await expect(page.locator("#transcript").getByText("النص المزامن")).toBeVisible();
     await expect(page.locator("#notes").getByText("ملاحظاتي الشخصية والتطبيقية")).toBeVisible();
     await expect(page.locator("#practice").getByText("مهمة التطبيق الميداني في القسم")).toBeVisible();
+    await page.locator('[data-stage-tab="quiz"]').click();
+    await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "quiz");
     await expect(page.locator("#validation-quiz").getByText("تدرّب بعد الفيديو")).toBeVisible();
 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

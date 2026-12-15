@@ -228,18 +228,74 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
       .toBe(true);
   });
 
-  test("Mobile 375px touch swipe & Arabic RTL mirroring", async ({ browser }) => {
-    test.setTimeout(120_000);
+  test("Mobile 375px & 390px: zero-scroll stage reachability, touch swipe & Arabic RTL mirroring", async ({ browser }) => {
+    test.setTimeout(150_000);
     const context = await browser.newContext({
       viewport: { width: 375, height: 812 },
       hasTouch: true,
     });
     const page = await context.newPage();
 
+    async function assertStageBroughtToTop(label: string) {
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const shell = document.querySelector(".lesson-stage-shell")?.getBoundingClientRect();
+              const topbar = document.querySelector(".student-topbar-shell")?.getBoundingClientRect();
+              const stickyBottom = topbar ? topbar.bottom : 0;
+              if (!shell) return { ok: false, reason: "missing shell" };
+              return {
+                ok: shell.top >= stickyBottom - 2 && shell.top <= stickyBottom + 28,
+                shellTop: shell.top,
+                stickyBottom,
+              };
+            }),
+          { timeout: 5_000, message: `${label}: stage shell should align below sticky topbar` },
+        )
+        .toMatchObject({ ok: true });
+    }
+
+    async function assertFullyInsideViewport(selector: string, label: string) {
+      await expect
+        .poll(
+          () =>
+            page.evaluate((sel) => {
+              const el = document.querySelector(sel);
+              const vp = document.querySelector(".lesson-stage-viewport")?.getBoundingClientRect();
+              const topbar = document.querySelector(".student-topbar-shell")?.getBoundingClientRect();
+              const stickyBottom = topbar ? topbar.bottom : 0;
+              if (!el || !vp) return { ok: false, reason: "missing element or viewport" };
+              const r = el.getBoundingClientRect();
+              const inWindow =
+                r.height > 0 &&
+                r.width > 0 &&
+                r.top >= stickyBottom - 2 &&
+                r.bottom <= window.innerHeight + 1 &&
+                r.left >= -2 &&
+                r.right <= window.innerWidth + 2;
+              const inStageViewport = r.top >= vp.top - 2 && r.bottom <= vp.bottom + 2;
+              return {
+                ok: inWindow && inStageViewport,
+                inWindow,
+                inStageViewport,
+                top: r.top,
+                bottom: r.bottom,
+                vpTop: vp.top,
+                vpBottom: vp.bottom,
+                stickyBottom,
+                vh: window.innerHeight,
+              };
+            }, selector),
+          { timeout: 5_000, message: `${label}: ${selector} must be fully inside viewport & stage without scrolling` },
+        )
+        .toMatchObject({ ok: true });
+    }
+
     try {
       await signInWithIsolatedUser(page, learner!, "DemoLearner!2026");
 
-      // 1. French LTR mobile swipe
+      // 1. French LTR @ 375x812: touch swipe, video ended prompt, skip & tab tap
       await page.goto("/fr/apprendre/trouble-spectre-autisme-accompagnement-scolaire");
       const viewport = page.locator(".lesson-stage-viewport");
       const stageShell = page.locator(".lesson-stage-shell");
@@ -249,23 +305,75 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
       await dispatchTouchSwipe(page, viewport, 8, -120);
       await expect(stageShell).toHaveAttribute("data-active-stage", "video");
 
-      // Horizontal swipe left -> Flashcards
+      // Horizontal swipe left -> Flashcards: stage scrolls into view & first card + flip hint are completely visible
       await dispatchTouchSwipe(page, viewport, -180, 0);
       await expect(stageShell).toHaveAttribute("data-active-stage", "recall");
       await expect(page.locator("#lesson-recall .lesson-recall-step")).toHaveText("1 / 5");
+      await assertStageBroughtToTop("FR 375 swipe -> recall");
+      await assertFullyInsideViewport("#lesson-recall [data-recall-flip]", "FR 375 swipe -> recall flipcard");
+      await assertFullyInsideViewport("#lesson-recall .lesson-recall-flip-cue", "FR 375 swipe -> recall flip cue");
 
       // Swipe left on card area -> advances to card 2 / 5
       await dispatchTouchSwipe(page, page.locator("[data-recall-swipe-area]"), -160, 0);
       await expect(page.locator("#lesson-recall .lesson-recall-step")).toHaveText("2 / 5");
 
-      // Swipe left on stage header/nav area -> Quiz
+      // Swipe left on stage header/nav area -> Quiz: first question + all answers fully visible without scroll
       await dispatchTouchSwipe(page, page.locator("#lesson-recall .lesson-recall-head"), -180, 0);
       await expect(stageShell).toHaveAttribute("data-active-stage", "quiz");
+      await assertStageBroughtToTop("FR 375 swipe -> quiz");
+      await assertFullyInsideViewport("#validation-quiz form > div.rounded-xl", "FR 375 swipe -> quiz Q1 + answers");
+
+      // "Passer la vidéo" brings flashcards into view without manual scroll
+      await page.locator('[data-stage-tab="video"]').click();
+      await expect(stageShell).toHaveAttribute("data-active-stage", "video");
+      await page.getByRole("button", { name: "Passer la vidéo", exact: true }).click();
+      await expect(stageShell).toHaveAttribute("data-active-stage", "recall");
+      await assertStageBroughtToTop("FR 375 skip -> recall");
+      await assertFullyInsideViewport("#lesson-recall [data-recall-flip]", "FR 375 skip -> recall flipcard");
+
+      // Video onEnded -> "Continuer vers les cartes" brings flashcards into view without manual scroll
+      await page.locator('[data-stage-tab="video"]').click();
+      await expect
+        .poll(() =>
+          page
+            .locator("#lesson-video video")
+            .evaluate(
+              (el) =>
+                (el as HTMLVideoElement).readyState > 0 &&
+                Object.keys(el).some((k) => k.startsWith("__reactProps")),
+            ),
+        )
+        .toBe(true);
+      await page.locator("#lesson-video video").evaluate((el) => el.dispatchEvent(new Event("ended")));
+      await page.getByTestId("video-ended-next-prompt").getByRole("button", { name: /Continuer vers les cartes/ }).click();
+      await expect(stageShell).toHaveAttribute("data-active-stage", "recall");
+      await assertStageBroughtToTop("FR 375 onEnded CTA -> recall");
+      await assertFullyInsideViewport("#lesson-recall [data-recall-flip]", "FR 375 onEnded CTA -> recall flipcard");
+
+      // Tab tap -> Quiz
+      await page.locator('[data-stage-tab="quiz"]').click();
+      await expect(stageShell).toHaveAttribute("data-active-stage", "quiz");
+      await assertStageBroughtToTop("FR 375 tab -> quiz");
+      await assertFullyInsideViewport("#validation-quiz form > div.rounded-xl", "FR 375 tab -> quiz Q1 + answers");
+
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
         .toBe(true);
 
-      // 2. Arabic RTL mobile swipe & order mirroring
+      // 2. French LTR @ 390x844 verification
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto("/fr/apprendre/trouble-spectre-autisme-accompagnement-scolaire");
+      await page.locator('[data-stage-tab="recall"]').click();
+      await expect(stageShell).toHaveAttribute("data-active-stage", "recall");
+      await assertStageBroughtToTop("FR 390 tab -> recall");
+      await assertFullyInsideViewport("#lesson-recall [data-recall-flip]", "FR 390 tab -> recall flipcard");
+      await page.locator('[data-stage-tab="quiz"]').click();
+      await expect(stageShell).toHaveAttribute("data-active-stage", "quiz");
+      await assertStageBroughtToTop("FR 390 tab -> quiz");
+      await assertFullyInsideViewport("#validation-quiz form > div.rounded-xl", "FR 390 tab -> quiz Q1 + answers");
+
+      // 3. Arabic RTL @ 375x812: tab order, swipe & zero-scroll card/quiz visibility
+      await page.setViewportSize({ width: 375, height: 812 });
       await page.goto("/ar/apprendre/trouble-spectre-autisme-accompagnement-scolaire");
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
 
@@ -285,6 +393,9 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
       await dispatchTouchSwipe(page, viewport, 180, 0);
       await expect(stageShell).toHaveAttribute("data-active-stage", "recall");
       await expect(page.locator("#lesson-recall .lesson-recall-step")).toHaveText("1 / 5");
+      await assertStageBroughtToTop("AR 375 swipe -> recall");
+      await assertFullyInsideViewport("#lesson-recall [data-recall-flip]", "AR 375 swipe -> recall flipcard");
+      await assertFullyInsideViewport("#lesson-recall .lesson-recall-flip-cue", "AR 375 swipe -> recall flip cue");
 
       // RTL swipe RIGHT on card -> card 2 / 5
       await dispatchTouchSwipe(page, page.locator("[data-recall-swipe-area]"), 160, 0);
@@ -293,10 +404,24 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
       // RTL swipe RIGHT on header -> Quiz
       await dispatchTouchSwipe(page, page.locator("#lesson-recall .lesson-recall-head"), 180, 0);
       await expect(stageShell).toHaveAttribute("data-active-stage", "quiz");
+      await assertStageBroughtToTop("AR 375 swipe -> quiz");
+      await assertFullyInsideViewport("#validation-quiz form > div.rounded-xl", "AR 375 swipe -> quiz Q1 + answers");
 
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
         .toBe(true);
+
+      // 4. Arabic RTL @ 390x844
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto("/ar/apprendre/trouble-spectre-autisme-accompagnement-scolaire");
+      await arTabs.nth(1).click();
+      await expect(stageShell).toHaveAttribute("data-active-stage", "recall");
+      await assertStageBroughtToTop("AR 390 tab -> recall");
+      await assertFullyInsideViewport("#lesson-recall [data-recall-flip]", "AR 390 tab -> recall flipcard");
+      await arTabs.nth(2).click();
+      await expect(stageShell).toHaveAttribute("data-active-stage", "quiz");
+      await assertStageBroughtToTop("AR 390 tab -> quiz");
+      await assertFullyInsideViewport("#validation-quiz form > div.rounded-xl", "AR 390 tab -> quiz Q1 + answers");
     } finally {
       await context.close();
     }
