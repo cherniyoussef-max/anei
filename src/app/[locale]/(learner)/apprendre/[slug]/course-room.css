@@ -2530,7 +2530,7 @@ html[data-lesson-focus="true"] main#main-content,
   max-width: 100% !important;
 }
 .course-room.is-focus-mode {
-  padding-top: 44px;
+  padding-top: 52px;
 }
 .course-room.is-focus-mode .course-top-strip,
 .course-room.is-focus-mode .course-lesson-intro,

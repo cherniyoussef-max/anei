@@ -114,12 +114,15 @@ export function CourseRoomShell({
       const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
       if (nextUrl !== currentUrl) {
         if (next) {
-          window.history.pushState({ ...(window.history.state ?? {}), __aneiFocus: true }, "", nextUrl);
+          window.history.pushState({ __aneiFocus: true }, "", nextUrl);
           focusHistoryActiveRef.current = true;
         } else {
-          window.history.replaceState(window.history.state, "", nextUrl);
+          window.history.replaceState(null, "", nextUrl);
           focusHistoryActiveRef.current = false;
         }
+      }
+      if (next) {
+        window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
       }
     } catch {
       // ignore
