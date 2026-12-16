@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -1173,6 +1174,7 @@ export const avsProfiles = pgTable(
     availabilityStatusLabel: text("availability_status_label").notNull().default("IMMEDIATE_FULL_TIME"),
     acceptedModalities: text("accepted_modalities").notNull().default("BOTH"),
     availableLocationsText: text("available_locations_text").notNull().default(""),
+    /** @deprecated Replaced by practitioner_availability_rule / practitioner_availability_exception. Kept synced for legacy readers. */
     weeklySchedule: jsonb("weekly_schedule").$type<Record<string, { enabled: boolean; slots: string[] }>>().notNull().default({
       "0": { enabled: false, slots: ["09:00", "10:30", "14:00", "15:30"] },
       "1": { enabled: true, slots: ["09:00", "10:30", "14:00", "15:30", "17:00"] },
@@ -1185,6 +1187,11 @@ export const avsProfiles = pgTable(
     categoryDetails: jsonb("category_details").notNull().default({}),
     uniqueIdentifier: text("unique_identifier"),
     educationLevel: text("education_level"),
+    qualification: text("qualification"),
+    subSpecialties: text("sub_specialties").array(),
+    languages: text("languages").array().$defaultFn(() => ["fr", "ar"]),
+    practiceStructure: text("practice_structure"),
+    personaMembershipId: text("persona_membership_id").references((): AnyPgColumn => personaMembership.id, { onDelete: "set null" }),
     specialtiesJson: jsonb("specialties_json").$type<string[]>().default([]),
     methodsJson: jsonb("methods_json").$type<string[]>().default([]),
     coveredSchoolsOrZones: text("covered_schools_or_zones").default(""),
@@ -1199,6 +1206,8 @@ export const avsProfiles = pgTable(
     index("avs_governorate_idx").on(table.governorateFr),
     uniqueIndex("avs_slug_unique").on(table.slug),
     uniqueIndex("avs_unique_identifier_unique").on(table.uniqueIdentifier),
+    uniqueIndex("avs_profiles_persona_membership_unique").on(table.personaMembershipId).where(sql`${table.personaMembershipId} is not null`),
+    index("avs_profiles_user_directory_idx").on(table.userId, table.directoryType),
     index("avs_certified_idx").on(table.certified),
     index("avs_visible_certified_idx").on(table.visible, table.certified),
     index("avs_directory_type_idx").on(table.directoryType),
@@ -1211,6 +1220,80 @@ export const avsProfiles = pgTable(
     ),
   ],
 );
+
+/** Canonical practitioner profile table alias (backed by `avs_profiles`). */
+export const practitionerProfiles = avsProfiles;
+
+export const practitionerAvailabilityRule = pgTable(
+  "practitioner_availability_rule",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    practitionerProfileId: text("practitioner_profile_id")
+      .notNull()
+      .references(() => avsProfiles.id, { onDelete: "cascade" }),
+    weekday: integer("weekday").notNull(),
+    startMinute: integer("start_minute").notNull(),
+    endMinute: integer("end_minute").notNull(),
+    slotMinutes: integer("slot_minutes").notNull().default(45),
+    modality: text("modality").notNull().default("IN_PERSON"),
+    timezone: text("timezone").notNull().default("Africa/Tunis"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    index("practitioner_avail_rule_profile_idx").on(table.practitionerProfileId, table.active, table.weekday),
+    uniqueIndex("practitioner_avail_rule_unique")
+      .on(table.practitionerProfileId, table.weekday, table.modality, table.startMinute, table.endMinute)
+      .where(sql`${table.active} = true`),
+    check("practitioner_avail_rule_weekday_check", sql`${table.weekday} between 0 and 6`),
+    check(
+      "practitioner_avail_rule_minutes_check",
+      sql`${table.startMinute} >= 0 and ${table.endMinute} <= 1440 and ${table.endMinute} > ${table.startMinute}`,
+    ),
+    check("practitioner_avail_rule_slot_minutes_check", sql`${table.slotMinutes} between 15 and 240`),
+    check(
+      "practitioner_avail_rule_modality_check",
+      sql`${table.modality} in ('ONLINE', 'IN_PERSON', 'HOME', 'SCHOOL')`,
+    ),
+    check("practitioner_avail_rule_timezone_check", sql`${table.timezone} = 'Africa/Tunis'`),
+  ],
+);
+
+export const practitionerAvailabilityException = pgTable(
+  "practitioner_availability_exception",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    practitionerProfileId: text("practitioner_profile_id")
+      .notNull()
+      .references(() => avsProfiles.id, { onDelete: "cascade" }),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    allDay: boolean("all_day").notNull().default(true),
+    startMinute: integer("start_minute"),
+    endMinute: integer("end_minute"),
+    reason: text("reason").notNull().default("UNAVAILABLE"),
+    modality: text("modality"),
+    labelFr: text("label_fr"),
+    labelAr: text("label_ar"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    index("practitioner_avail_exc_profile_dates_idx").on(table.practitionerProfileId, table.startDate, table.endDate),
+    check("practitioner_avail_exc_dates_check", sql`${table.endDate} >= ${table.startDate}`),
+    check("practitioner_avail_exc_reason_check", sql`${table.reason} in ('HOLIDAY', 'UNAVAILABLE', 'EXTRA')`),
+    check(
+      "practitioner_avail_exc_modality_check",
+      sql`${table.modality} is null or ${table.modality} in ('ONLINE', 'IN_PERSON', 'HOME', 'SCHOOL')`,
+    ),
+    check(
+      "practitioner_avail_exc_minutes_check",
+      sql`(${table.allDay} = true and ${table.startMinute} is null and ${table.endMinute} is null) or (${table.allDay} = false and ${table.startMinute} is not null and ${table.endMinute} is not null and ${table.startMinute} >= 0 and ${table.endMinute} <= 1440 and ${table.endMinute} > ${table.startMinute})`,
+    ),
+  ],
+);
+
 
 export const avsCertificationsLog = pgTable(
   "avs_certifications_log",
@@ -1908,6 +1991,10 @@ export const teacherProfile = pgTable(
   ],
 );
 
+/**
+ * @deprecated Consolidated into `avs_profiles` (`practitionerProfiles`).
+ * New writes go to `avs_profiles`; kept temporarily in sync for legacy readers only.
+ */
 export const avsProfile = pgTable(
   "avs_profile",
   {
@@ -1930,6 +2017,10 @@ export const avsProfile = pgTable(
   ],
 );
 
+/**
+ * @deprecated Consolidated into `avs_profiles` (`practitionerProfiles`).
+ * New writes go to `avs_profiles`; kept temporarily in sync for legacy readers only.
+ */
 export const specialistProfile = pgTable(
   "specialist_profile",
   {
@@ -3580,6 +3671,9 @@ export type CareDocumentRow = typeof careDocument.$inferSelect;
 export type CareAccessLogRow = typeof careAccessLog.$inferSelect;
 export type CareNotificationPreferenceRow = typeof careNotificationPreference.$inferSelect;
 export type AvsProfileRow = typeof avsProfiles.$inferSelect;
+export type PractitionerProfileRow = AvsProfileRow;
+export type PractitionerAvailabilityRuleRow = typeof practitionerAvailabilityRule.$inferSelect;
+export type PractitionerAvailabilityExceptionRow = typeof practitionerAvailabilityException.$inferSelect;
 export type AvsBookingRequestRow = typeof avsBookingRequests.$inferSelect;
 export type PractitionerPromotionRow = typeof practitionerPromotions.$inferSelect;
 export type VideoAssetRow = typeof videoAssets.$inferSelect;

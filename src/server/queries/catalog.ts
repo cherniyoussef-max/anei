@@ -1,11 +1,15 @@
-import { and, asc, count, desc, eq, gt, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, ilike, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/server/db";
 import { avsProfiles, courseModules, courses, lessons, resources, webinars } from "@/server/db/schema";
 import { env } from "@/server/env";
 import { signedMediaUrl } from "@/server/storage";
 import { getRedis } from "@/server/cache/redis";
-import { avsNameMap } from "@/lib/arabic-locale";
 import { normalizeSearchText, tokenizeSearchText } from "@/lib/search/normalize";
+import {
+  getPublicPractitioner,
+  listPublicPractitioners,
+  publicPractitionerProjection,
+} from "@/server/practitioners/profile";
 
 const DEFAULT_PAGE_SIZE = 12;
 const MAX_PAGE_SIZE = 48;
@@ -505,132 +509,28 @@ export async function getVisibleAvsSpecialties(): Promise<Array<{ fr: string; ar
   return rows;
 }
 
-export const publicPractitionerColumns = {
-  id: avsProfiles.id,
-  userId: avsProfiles.userId,
-  slug: avsProfiles.slug,
-  displayName: avsProfiles.displayName,
-  cityFr: avsProfiles.cityFr,
-  cityAr: avsProfiles.cityAr,
-  governorateFr: avsProfiles.governorateFr,
-  governorateAr: avsProfiles.governorateAr,
-  specialtyFr: avsProfiles.specialtyFr,
-  specialtyAr: avsProfiles.specialtyAr,
-  interventionDomains: avsProfiles.interventionDomains,
-  pedagogicalMethods: avsProfiles.pedagogicalMethods,
-  schoolsCoveredFr: avsProfiles.schoolsCoveredFr,
-  schoolsCoveredAr: avsProfiles.schoolsCoveredAr,
-  hourlyRateMillimes: avsProfiles.hourlyRateMillimes,
-  experienceYears: avsProfiles.experienceYears,
-  availabilityFr: avsProfiles.availabilityFr,
-  availabilityAr: avsProfiles.availabilityAr,
-  addressFr: avsProfiles.addressFr,
-  addressAr: avsProfiles.addressAr,
-  phone: sql<string | null>`CASE WHEN ${avsProfiles.showPhonePublicly} = true THEN COALESCE(${avsProfiles.contactPhone}, ${avsProfiles.phone}) ELSE NULL END`,
-  email: sql<string | null>`NULL`,
-  rating: avsProfiles.rating,
-  reviewCount: avsProfiles.reviewCount,
-  bioFr: avsProfiles.bioFr,
-  bioAr: avsProfiles.bioAr,
-  certified: avsProfiles.certified,
-  visible: avsProfiles.visible,
-  image: avsProfiles.image,
-  directoryType: avsProfiles.directoryType,
-  category: avsProfiles.category,
-  showPhonePublicly: avsProfiles.showPhonePublicly,
-  contactPhone: sql<string | null>`CASE WHEN ${avsProfiles.showPhonePublicly} = true THEN ${avsProfiles.contactPhone} ELSE NULL END`,
-  whatsappPhone: sql<string | null>`CASE WHEN ${avsProfiles.showPhonePublicly} = true THEN ${avsProfiles.whatsappPhone} ELSE NULL END`,
-  workplaceName: avsProfiles.workplaceName,
-  workplaceAddress: avsProfiles.workplaceAddress,
-  licenseOrOrderNumber: avsProfiles.licenseOrOrderNumber,
-  universityDegree: avsProfiles.universityDegree,
-  consultationDurationMinutes: avsProfiles.consultationDurationMinutes,
-  inPersonPriceMillimes: avsProfiles.inPersonPriceMillimes,
-  onlineVisioPriceMillimes: avsProfiles.onlineVisioPriceMillimes,
-  availabilityRegime: avsProfiles.availabilityRegime,
-  availabilityStatusLabel: avsProfiles.availabilityStatusLabel,
-  acceptedModalities: avsProfiles.acceptedModalities,
-  availableLocationsText: avsProfiles.availableLocationsText,
-  weeklySchedule: avsProfiles.weeklySchedule,
-  categoryDetails: avsProfiles.categoryDetails,
-  uniqueIdentifier: avsProfiles.uniqueIdentifier,
-  educationLevel: avsProfiles.educationLevel,
-  specialtiesJson: avsProfiles.specialtiesJson,
-  methodsJson: avsProfiles.methodsJson,
-  coveredSchoolsOrZones: avsProfiles.coveredSchoolsOrZones,
-  verificationStatus: avsProfiles.verificationStatus,
-  verifiedAt: avsProfiles.verifiedAt,
-  createdAt: avsProfiles.createdAt,
-  updatedAt: avsProfiles.updatedAt,
-};
+export const publicPractitionerColumns = publicPractitionerProjection;
 
 export async function searchVisibleAvs(input: AvsSearchInput = {}) {
-  const { page, pageSize, offset } = pageBounds(input.page, input.pageSize);
-  const q = normalizedQuery(input.q);
-  const filters: SQL[] = [
-    eq(avsProfiles.visible, true),
-    or(eq(avsProfiles.directoryType, "AVS"), isNull(avsProfiles.directoryType))!,
-  ];
-  if (q) {
-    const pattern = `%${q}%`;
-    const nameConditions: SQL[] = [ilike(avsProfiles.displayName, pattern)];
-    for (const [frName, { ar }] of Object.entries(avsNameMap)) {
-      if (ar.includes(q) || q.includes(ar)) {
-        nameConditions.push(ilike(avsProfiles.displayName, `%${frName}%`));
-      }
-    }
-    filters.push(or(
-      ...nameConditions,
-      ilike(avsProfiles.cityFr, pattern),
-      ilike(avsProfiles.cityAr, pattern),
-      ilike(avsProfiles.governorateFr, pattern),
-      ilike(avsProfiles.governorateAr, pattern),
-      ilike(avsProfiles.specialtyFr, pattern),
-      ilike(avsProfiles.specialtyAr, pattern),
-      ilike(avsProfiles.bioFr, pattern),
-      ilike(avsProfiles.bioAr, pattern),
-    )!);
-  }
-  if (input.governorate) {
-    const gov = input.governorate.slice(0, 100);
-    filters.push(or(eq(avsProfiles.governorateFr, gov), eq(avsProfiles.governorateAr, gov))!);
-  }
-  if (input.city) {
-    const city = input.city.slice(0, 100);
-    filters.push(or(ilike(avsProfiles.cityFr, `%${city}%`), ilike(avsProfiles.cityAr, `%${city}%`))!);
-  }
-  if (input.specialty) {
-    const spec = input.specialty.slice(0, 100);
-    filters.push(or(
-      ilike(avsProfiles.specialtyFr, `%${spec}%`),
-      ilike(avsProfiles.specialtyAr, `%${spec}%`),
-      sql`${avsProfiles.interventionDomains}::text ILIKE ${'%' + spec + '%'}`
-    )!);
-  }
-  if (input.availability) {
-    const avail = input.availability.slice(0, 100);
-    filters.push(or(
-      ilike(avsProfiles.availabilityFr, `%${avail}%`),
-      ilike(avsProfiles.availabilityAr, `%${avail}%`)
-    )!);
-  }
-  if (input.certified) {
-    filters.push(eq(avsProfiles.certified, true), eq(avsProfiles.verificationStatus, "CERTIFIED_ACTIVE"));
-  }
-  const where = and(...filters)!;
-  const [[{ value: total }], items, cities, governorates, specialties] = await Promise.all([
-    db.select({ value: count() }).from(avsProfiles).where(where),
-    db.select(publicPractitionerColumns).from(avsProfiles).where(where).orderBy(desc(avsProfiles.certified), desc(avsProfiles.rating), asc(avsProfiles.displayName)).limit(pageSize).offset(offset),
+  const [directory, cities, governorates, specialties] = await Promise.all([
+    listPublicPractitioners({
+      directoryType: "AVS",
+      q: input.q,
+      governorate: input.governorate,
+      city: input.city,
+      specialty: input.specialty,
+      availability: input.availability,
+      certifiedOnly: Boolean(input.certified),
+      requireCertifiedActiveStatus: Boolean(input.certified),
+      page: input.page,
+      pageSize: input.pageSize,
+    }),
     getVisibleAvsCities(),
     getVisibleAvsGovernorates(),
     getVisibleAvsSpecialties(),
   ]);
   return {
-    items,
-    total,
-    page,
-    pageSize,
-    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    ...directory,
     cities,
     governorates,
     specialties,
@@ -649,114 +549,43 @@ export type SpecialistSearchInput = {
 };
 
 export async function searchVisibleSpecialists(input: SpecialistSearchInput = {}) {
-  const { page, pageSize, offset } = pageBounds(input.page, input.pageSize);
-  const q = normalizedQuery(input.q);
-  const filters: SQL[] = [
-    eq(avsProfiles.visible, true),
-    eq(avsProfiles.directoryType, "SPECIALIST"),
-  ];
-
-  if (q) {
-    const pattern = `%${q}%`;
-    filters.push(or(
-      ilike(avsProfiles.displayName, pattern),
-      ilike(avsProfiles.specialtyFr, pattern),
-      ilike(avsProfiles.specialtyAr, pattern),
-      ilike(avsProfiles.cityFr, pattern),
-      ilike(avsProfiles.cityAr, pattern),
-      ilike(avsProfiles.governorateFr, pattern),
-      ilike(avsProfiles.governorateAr, pattern),
-      ilike(avsProfiles.workplaceName, pattern),
-      ilike(avsProfiles.workplaceAddress, pattern),
-      ilike(avsProfiles.bioFr, pattern),
-      ilike(avsProfiles.bioAr, pattern),
-    )!);
-  }
-
-  if (input.category) {
-    filters.push(eq(avsProfiles.category, input.category));
-  }
-
-  if (input.governorate) {
-    const gov = input.governorate.slice(0, 100);
-    filters.push(or(eq(avsProfiles.governorateFr, gov), eq(avsProfiles.governorateAr, gov))!);
-  }
-
-  if (input.city) {
-    const city = input.city.slice(0, 100);
-    filters.push(or(ilike(avsProfiles.cityFr, `%${city}%`), ilike(avsProfiles.cityAr, `%${city}%`))!);
-  }
-
-  if (input.certified) {
-    filters.push(eq(avsProfiles.certified, true), eq(avsProfiles.verificationStatus, "CERTIFIED_ACTIVE"));
-  }
-  if (input.mode) {
-    filters.push(or(
-      isNull(avsProfiles.acceptedModalities),
-      eq(avsProfiles.acceptedModalities, "BOTH"),
-      eq(avsProfiles.acceptedModalities, input.mode === "IN_PERSON" ? "IN_PERSON_ONLY" : "ONLINE_ONLY"),
-    )!);
-  }
-
-  const where = and(...filters)!;
-  const [[{ value: total }], items, governorates] = await Promise.all([
-    db.select({ value: count() }).from(avsProfiles).where(where),
-    db.select(publicPractitionerColumns).from(avsProfiles).where(where).orderBy(desc(avsProfiles.certified), desc(avsProfiles.rating), asc(avsProfiles.displayName)).limit(pageSize).offset(offset),
-    db.selectDistinct({ fr: avsProfiles.governorateFr, ar: avsProfiles.governorateAr })
+  const [directory, governorates] = await Promise.all([
+    listPublicPractitioners({
+      directoryType: "SPECIALIST",
+      q: input.q,
+      category: input.category,
+      governorate: input.governorate,
+      city: input.city,
+      certifiedOnly: Boolean(input.certified),
+      requireCertifiedActiveStatus: Boolean(input.certified),
+      mode: input.mode,
+      page: input.page,
+      pageSize: input.pageSize,
+    }),
+    db
+      .selectDistinct({ fr: avsProfiles.governorateFr, ar: avsProfiles.governorateAr })
       .from(avsProfiles)
       .where(and(eq(avsProfiles.visible, true), eq(avsProfiles.directoryType, "SPECIALIST")))
       .orderBy(asc(avsProfiles.governorateFr)),
   ]);
 
   return {
-    items,
-    total,
-    page,
-    pageSize,
-    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    ...directory,
     governorates,
   };
 }
 
 export async function getSpecialistByIdOrSlug(idOrSlug: string) {
-  const [profile] = await db
-    .select(publicPractitionerColumns)
-    .from(avsProfiles)
-    .where(
-      and(
-        eq(avsProfiles.visible, true),
-        eq(avsProfiles.directoryType, "SPECIALIST"),
-        or(eq(avsProfiles.id, idOrSlug), eq(avsProfiles.slug, idOrSlug))
-      )
-    )
-    .limit(1);
-  return profile ?? null;
+  return getPublicPractitioner(idOrSlug, "SPECIALIST");
 }
 
 export async function getAvsByIdOrSlug(idOrSlug: string) {
-  const [profile] = await db
-    .select(publicPractitionerColumns)
-    .from(avsProfiles)
-    .where(
-      and(
-        eq(avsProfiles.visible, true),
-        or(
-          eq(avsProfiles.directoryType, "AVS"),
-          isNull(avsProfiles.directoryType)
-        ),
-        or(
-          eq(avsProfiles.id, idOrSlug),
-          eq(avsProfiles.slug, idOrSlug),
-          eq(avsProfiles.uniqueIdentifier, idOrSlug)
-        )
-      )
-    )
-    .limit(1);
-  return profile ?? null;
+  return getPublicPractitioner(idOrSlug, "AVS");
 }
 
 export async function listVisibleAvs() {
-  return db.select(publicPractitionerColumns).from(avsProfiles).where(eq(avsProfiles.visible, true)).orderBy(desc(avsProfiles.certified), asc(avsProfiles.displayName)).limit(24);
+  const res = await listPublicPractitioners({ certifiedOnly: false, page: 1, pageSize: 24 });
+  return res.items;
 }
 
 /** Homepage renders only 3 AVS cards, so this skips the bio/availability columns and the 24-row bound. */

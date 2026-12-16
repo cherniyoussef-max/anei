@@ -1,7 +1,8 @@
-import { and, count, eq } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { db } from "@/server/db";
-import { avsProfiles, courses, resources, webinars } from "@/server/db/schema";
+import { courses, resources, webinars } from "@/server/db/schema";
 import { getRedis } from "@/server/cache/redis";
+import { listPublicPractitioners } from "@/server/practitioners/profile";
 
 const HOME_STATS_CACHE_KEY = "cache:home:stats";
 const HOME_STATS_TTL = 120; // 2 minutes
@@ -9,16 +10,16 @@ const HOME_STATS_TTL = 120; // 2 minutes
 let memoryCache: { data: { courses: number; webinars: number; avs: number; resources: number }; expiresAt: number } | null = null;
 
 async function fetchHomeStatsFromDb() {
-  const [[courseRow], [webinarRow], [avsRow], [resourceRow]] = await Promise.all([
+  const [[courseRow], [webinarRow], avsResult, [resourceRow]] = await Promise.all([
     db.select({ value: count() }).from(courses).where(eq(courses.published, true)),
     db.select({ value: count() }).from(webinars).where(eq(webinars.published, true)),
-    db.select({ value: count() }).from(avsProfiles).where(and(eq(avsProfiles.visible, true), eq(avsProfiles.certified, true))),
+    listPublicPractitioners({ certifiedOnly: true, page: 1, pageSize: 1 }),
     db.select({ value: count() }).from(resources).where(eq(resources.published, true)),
   ]);
   return {
     courses: courseRow?.value ?? 0,
     webinars: webinarRow?.value ?? 0,
-    avs: avsRow?.value ?? 0,
+    avs: avsResult.total,
     resources: resourceRow?.value ?? 0,
   };
 }

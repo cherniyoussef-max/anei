@@ -2,7 +2,6 @@ import { and, count, desc, eq, ilike, or, type SQL } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   auditLogs,
-  avsProfiles,
   contactMessages,
   courseModules,
   courses,
@@ -13,6 +12,7 @@ import {
   user,
   webinars,
 } from "@/server/db/schema";
+import { countPractitionersAdmin } from "@/server/practitioners/profile";
 
 async function countUsers() { const [r] = await db.select({ value: count() }).from(user); return r?.value ?? 0; }
 async function countCourses() { const [r] = await db.select({ value: count() }).from(courses); return r?.value ?? 0; }
@@ -20,7 +20,7 @@ async function countEnrollments() { const [r] = await db.select({ value: count()
 async function countOrders() { const [r] = await db.select({ value: count() }).from(orders); return r?.value ?? 0; }
 async function countResources() { const [r] = await db.select({ value: count() }).from(resources); return r?.value ?? 0; }
 async function countWebinars() { const [r] = await db.select({ value: count() }).from(webinars); return r?.value ?? 0; }
-async function countAvs() { const [r] = await db.select({ value: count() }).from(avsProfiles); return r?.value ?? 0; }
+async function countAvs() { return countPractitionersAdmin(); }
 async function countContacts() { const [r] = await db.select({ value: count() }).from(contactMessages); return r?.value ?? 0; }
 async function countNews() { const [r] = await db.select({ value: count() }).from(newsPosts); return r?.value ?? 0; }
 
