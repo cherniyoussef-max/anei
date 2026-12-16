@@ -13,7 +13,7 @@ const ANEI_DIRECTIONAL_ICON_RE = /<Icon\b[^>]*\bname=["'](?:arrow|chevron)["'][^
 const DIRECTIONAL_OPT_OUT_RE = /\/\/\s*bidi-ok:\s*\S+/;
 
 // Cross-agent scope boundary: src/components/learning/** is owned by Agent 10 (see AssessmentPlayer.tsx).
-const EXCLUDED_ICON_PREFIXES = ["src/components/learning/"];
+const EXCLUDED_ICON_PREFIXES: string[] = [];
 
 function walkTsxFiles(dir: string): string[] {
   const results: string[] = [];
