@@ -352,8 +352,8 @@ export function SpecialistWorkspace({
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
       <PageHeader
-        eyebrow={ar ? "مساحة الأخصائي" : "Espace Spécialiste"}
-        title={ar ? "التدخلات والمستشار التربوي" : "Interventions & Conseil Pédagogique"}
+        eyebrow={ar ? "التدخلات والمستشار التربوي" : "Interventions & Conseil Pédagogique"}
+        title={ar ? "مساحة الأخصائي" : "Espace Spécialiste"}
         description={
           ar
             ? `الممارس: ${specialistName} · الحالة: ${localizedAvailability}`

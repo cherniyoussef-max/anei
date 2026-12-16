@@ -122,20 +122,20 @@ export function ChangePasswordForm({ locale }: { locale: Locale }) {
   }
 
   return (
-    <form className="account-form" onSubmit={submit} aria-busy={state === "saving"}>
-      <label htmlFor="sec-current-password">
+    <form className="account-form min-w-0 w-full max-w-full" onSubmit={submit} aria-busy={state === "saving"}>
+      <label htmlFor="sec-current-password" className="min-w-0 w-full">
         <span>{ar ? "كلمة المرور الحالية" : "Mot de passe actuel"}</span>
-        <input id="sec-current-password" name="currentPassword" type="password" autoComplete="current-password" required />
+        <input id="sec-current-password" name="currentPassword" type="password" autoComplete="current-password" required className="min-w-0 w-full max-w-full" />
       </label>
-      <label htmlFor="sec-new-password">
+      <label htmlFor="sec-new-password" className="min-w-0 w-full">
         <span>{ar ? `كلمة المرور الجديدة (${MIN_PASSWORD_LENGTH} حرفًا على الأقل)` : `Nouveau mot de passe (${MIN_PASSWORD_LENGTH} caractères min.)`}</span>
-        <input id="sec-new-password" name="newPassword" type="password" minLength={MIN_PASSWORD_LENGTH} maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" required />
+        <input id="sec-new-password" name="newPassword" type="password" minLength={MIN_PASSWORD_LENGTH} maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" required className="min-w-0 w-full max-w-full" />
       </label>
-      <label htmlFor="sec-confirm-password">
+      <label htmlFor="sec-confirm-password" className="min-w-0 w-full">
         <span>{ar ? "تأكيد كلمة المرور" : "Confirmation"}</span>
-        <input id="sec-confirm-password" name="confirm" type="password" minLength={MIN_PASSWORD_LENGTH} maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" required />
+        <input id="sec-confirm-password" name="confirm" type="password" minLength={MIN_PASSWORD_LENGTH} maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" required className="min-w-0 w-full max-w-full" />
       </label>
-      <button className="btn btn-secondary min-h-[44px]" type="submit" disabled={state === "saving"}>
+      <button className="btn btn-secondary min-h-[44px] w-full sm:w-auto" type="submit" disabled={state === "saving"}>
         {state === "saving"
           ? ar ? "جارٍ التحديث..." : "Mise à jour..."
           : ar ? "تغيير كلمة المرور" : "Changer le mot de passe"}

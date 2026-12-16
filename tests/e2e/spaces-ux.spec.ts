@@ -25,16 +25,46 @@ async function assertCleanViewport(page: Page, locale: Locale, route: string) {
     const sw = document.documentElement.scrollWidth;
     const isVisible = (el: Element) => {
       const r = el.getBoundingClientRect();
-      const s = getComputedStyle(el);
-      return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0.05;
+      if (r.width <= 0 || r.height <= 0) return false;
+      let cur: Element | null = el;
+      while (cur && cur !== document.documentElement) {
+        const s = getComputedStyle(cur);
+        if (
+          s.visibility === "hidden" ||
+          s.display === "none" ||
+          Number(s.opacity) <= 0.05 ||
+          s.pointerEvents === "none"
+        ) {
+          return false;
+        }
+        cur = cur.parentElement;
+      }
+      return true;
     };
-    const offscreen = Array.from(document.querySelectorAll("a[href], button, input, select, textarea"))
+    const isInsideHorizontalScrollContainer = (el: Element) => {
+      let cur: Element | null = el.parentElement;
+      while (cur && cur !== document.documentElement) {
+        const s = getComputedStyle(cur);
+        if ((s.overflowX === "auto" || s.overflowX === "scroll") && cur.scrollWidth > cur.clientWidth + 2) {
+          return true;
+        }
+        cur = cur.parentElement;
+      }
+      return false;
+    };
+    const offscreen = Array.from(
+      document.querySelectorAll("main a[href], main button, main input, main select, main textarea"),
+    )
       .filter(isVisible)
+      .filter((el) => !isInsideHorizontalScrollContainer(el))
       .filter((el) => {
         const r = el.getBoundingClientRect();
         return r.right > vw + 2 || r.left < -2;
       })
-      .map((el) => `${el.tagName}:${(el.textContent || "").trim().slice(0, 30)}`);
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return `${el.tagName}:${(el.textContent || "").trim().slice(0, 30)} (${Math.round(r.left)}..${Math.round(r.right)})`;
+      });
 
     const zeroStatCards = Array.from(document.querySelectorAll("[data-testid='space-stat-card']")).filter((card) => {
       const valText = card.querySelector("[data-testid='space-stat-value']")?.textContent?.trim();

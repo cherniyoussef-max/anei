@@ -561,6 +561,23 @@ export function TeacherClassroomWorkspace({
     }
   };
 
+  const getAdaptationLabel = (rawKey: string): string => {
+    const legacyAliases: Record<string, AdaptationKey> = {
+      police_dys: "font",
+      consignes_courtes: "simple",
+      gros_caracteres: "big",
+      temps_majore: "time",
+      lecture_vocale: "tts",
+      reponse_orale: "oral",
+      consignes_ecrites: "written",
+      contraste_eleve: "contrast",
+    };
+    const key = (legacyAliases[rawKey] ?? rawKey) as AdaptationKey;
+    const def = ADAPTATIONS[key];
+    if (!def) return rawKey.replace(/_/g, " ");
+    return ar ? def.labelAr : def.labelFr;
+  };
+
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
       <PageHeader
@@ -806,7 +823,7 @@ export function TeacherClassroomWorkspace({
                           className="text-xs font-medium bg-[#F6F8FB] border border-[#DFE5EE] text-[#0B172A] px-2.5 py-1 rounded-[8px] flex items-center gap-1.5"
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-[#2559D6]" />
-                          <span>{ar ? ADAPTATIONS[ak]?.labelAr || ak : ADAPTATIONS[ak]?.labelFr || ak}</span>
+                          <span>{getAdaptationLabel(ak)}</span>
                         </span>
                       ))
                     ) : (
@@ -1181,7 +1198,7 @@ export function TeacherClassroomWorkspace({
                                   key={ak}
                                   className="text-[11px] bg-[#F6F8FB] border border-[#DFE5EE] text-[#475569] px-2 py-0.5 rounded-[6px]"
                                 >
-                                  {ADAPTATIONS[ak]?.[ar ? "labelAr" : "labelFr"] || ak}
+                                  {getAdaptationLabel(ak)}
                                 </span>
                               ))
                             ) : (

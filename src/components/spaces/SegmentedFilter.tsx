@@ -17,6 +17,7 @@ export interface SegmentedFilterProps {
   onSelect?: (key: string) => void;
   ariaLabel: string;
   mobileMode?: "scroll" | "select";
+  desktopWrap?: boolean;
   className?: string;
 }
 
@@ -26,6 +27,7 @@ export function SegmentedFilter({
   onSelect,
   ariaLabel,
   mobileMode = "scroll",
+  desktopWrap = true,
   className = "",
 }: SegmentedFilterProps) {
   const router = useRouter();
@@ -66,7 +68,9 @@ export function SegmentedFilter({
         <div
           role={onSelect ? "tablist" : undefined}
           aria-label={ariaLabel}
-          className="flex flex-nowrap items-center gap-1.5 overflow-x-auto rounded-[10px] border border-[#DFE5EE] bg-white p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className={`flex flex-nowrap items-center gap-1.5 overflow-x-auto rounded-[10px] border border-[#DFE5EE] bg-white p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+            desktopWrap ? "sm:flex-wrap sm:overflow-visible" : ""
+          }`}
         >
           {items.map((item) => {
             const active = item.key === activeKey;
