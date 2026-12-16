@@ -11,6 +11,7 @@ import {
   hasPendingNextLessonAutoplay,
   isEditableKeyboardTarget,
   isInteractiveControlTarget,
+  isVideoNearEnd,
   useDoubleTapSeek,
 } from "./useLessonVideoControls";
 import { PlayerDoubleTapRipple } from "./PlayerDoubleTapRipple";
@@ -50,6 +51,10 @@ export function YoutubeLessonPlayer({
   const [isPlaying, setIsPlaying] = useState(false);
   const [tapForSoundHint, setTapForSoundHint] = useState(false);
   const [localVideoEnded, setLocalVideoEnded] = useState(false);
+  const [localNearEnd, setLocalNearEnd] = useState(false);
+  const [upNextDismissed, setUpNextDismissed] = useState(false);
+  const [upNextCountdownCancelled, setUpNextCountdownCancelled] = useState(false);
+  const [localInteractionTick, setLocalInteractionTick] = useState(0);
   const currentTimeRef = useRef(0);
   const durationRef = useRef(0);
   const autoplayAttemptedRef = useRef(false);
@@ -58,15 +63,24 @@ export function YoutubeLessonPlayer({
   const videoEndedOpen = stageCtx ? stageCtx.videoEndedOpen : localVideoEnded;
   const hudHidden = stageCtx ? stageCtx.videoOverlayHidden : false;
   const reportVideoPlaying = stageCtx?.reportVideoPlaying;
+  const reportVideoPlayingRef = useRef(reportVideoPlaying);
+  useEffect(() => {
+    reportVideoPlayingRef.current = reportVideoPlaying;
+  }, [reportVideoPlaying]);
   const effectiveNextHref = nextLessonHref || assessmentHref;
   const canSkip = Boolean(stageCtx?.hasRecall || stageCtx?.hasPractice || effectiveNextHref || onSkipVideo);
   const shouldListen = Boolean(stageCtx || onVideoEnded || effectiveNextHref);
 
+  const bumpInteraction = useCallback(() => {
+    setLocalInteractionTick((t) => t + 1);
+    stageCtx?.notifyVideoInteraction();
+  }, [stageCtx]);
+
   useEffect(() => {
     return () => {
-      reportVideoPlaying?.(false);
+      reportVideoPlayingRef.current?.(false);
     };
-  }, [reportVideoPlaying]);
+  }, []);
 
   const sendYoutubeCommand = useCallback((func: string, args: unknown[] = []) => {
     try {
@@ -86,37 +100,55 @@ export function YoutubeLessonPlayer({
 
   const seekBy = useCallback(
     (delta: number) => {
+      bumpInteraction();
       dismissEndOverlay();
       const maxDuration = durationRef.current > 0 ? durationRef.current : Infinity;
       const target = Math.max(0, Math.min(maxDuration, currentTimeRef.current + delta));
       currentTimeRef.current = target;
       sendYoutubeCommand("seekTo", [target, true]);
-      stageCtx?.wakeVideoOverlay();
+      const near = isVideoNearEnd(target, durationRef.current);
+      setLocalNearEnd(near);
+      stageCtx?.reportVideoProgress(target, durationRef.current);
+      if (!near) {
+        setUpNextDismissed(false);
+        setUpNextCountdownCancelled(false);
+      }
+      if (!isFullscreen || !stageCtx?.videoOverlayHidden) {
+        stageCtx?.wakeVideoOverlay();
+      }
     },
-    [dismissEndOverlay, sendYoutubeCommand, stageCtx],
+    [bumpInteraction, dismissEndOverlay, isFullscreen, sendYoutubeCommand, stageCtx],
   );
 
   const setSpeed = useCallback(
     (nextRate: number) => {
+      bumpInteraction();
       setRate(nextRate);
       sendYoutubeCommand("setPlaybackRate", [nextRate]);
     },
-    [sendYoutubeCommand],
+    [bumpInteraction, sendYoutubeCommand],
   );
 
   const togglePlay = useCallback(() => {
+    bumpInteraction();
     dismissEndOverlay();
     if (isPlaying) {
       sendYoutubeCommand("pauseVideo");
     } else {
       sendYoutubeCommand("playVideo");
     }
-  }, [dismissEndOverlay, isPlaying, sendYoutubeCommand]);
+  }, [bumpInteraction, dismissEndOverlay, isPlaying, sendYoutubeCommand]);
 
   const doubleTap = useDoubleTapSeek({
     enabled: !videoEndedOpen,
     onSeekDelta: (delta) => seekBy(delta),
-    onSingleTap: togglePlay,
+    onSingleTap: () => {
+      if (isFullscreen && stageCtx) {
+        stageCtx.toggleVideoOverlay();
+        return;
+      }
+      togglePlay();
+    },
   });
 
   useEffect(() => {
@@ -145,15 +177,25 @@ export function YoutubeLessonPlayer({
         if (typeof payload.info.duration === "number" && Number.isFinite(payload.info.duration)) {
           durationRef.current = payload.info.duration;
         }
+        const near = isVideoNearEnd(currentTimeRef.current, durationRef.current);
+        setLocalNearEnd(near);
+        stageCtx?.reportVideoProgress(currentTimeRef.current, durationRef.current);
+        if (!near) {
+          setUpNextDismissed(false);
+          setUpNextCountdownCancelled(false);
+        }
         if (typeof payload.info.playbackRate === "number" && Number.isFinite(payload.info.playbackRate)) {
           setRate(payload.info.playbackRate);
         }
         if (typeof payload.info.playerState === "number") {
           const playing = payload.info.playerState === 1;
+          const paused = payload.info.playerState === 2;
           setIsPlaying(playing);
           reportVideoPlaying?.(playing);
           if (playing) {
             dismissEndOverlay();
+          } else if (paused) {
+            bumpInteraction();
           }
         }
       }
@@ -162,6 +204,7 @@ export function YoutubeLessonPlayer({
         const playing = payload.info === 1;
         setIsPlaying(playing);
         reportVideoPlaying?.(playing);
+        if (payload.info === 2) bumpInteraction();
       }
 
       const ended =
@@ -172,7 +215,9 @@ export function YoutubeLessonPlayer({
           payload.info.playerState === 0);
       if (ended) {
         setIsPlaying(false);
+        setLocalNearEnd(true);
         reportVideoPlaying?.(false);
+        stageCtx?.reportVideoProgress(durationRef.current, durationRef.current);
         onVideoEnded?.();
         if (stageCtx) stageCtx.notifyVideoEnded();
         else if (effectiveNextHref) setLocalVideoEnded(true);
@@ -180,7 +225,7 @@ export function YoutubeLessonPlayer({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [dismissEndOverlay, effectiveNextHref, onVideoEnded, reportVideoPlaying, shouldListen, stageCtx]);
+  }, [bumpInteraction, dismissEndOverlay, effectiveNextHref, onVideoEnded, reportVideoPlaying, shouldListen, stageCtx]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -239,6 +284,10 @@ export function YoutubeLessonPlayer({
 
   const replayVideo = () => {
     dismissEndOverlay();
+    setLocalNearEnd(false);
+    setUpNextDismissed(false);
+    setUpNextCountdownCancelled(false);
+    stageCtx?.reportVideoProgress(0, durationRef.current);
     currentTimeRef.current = 0;
     sendYoutubeCommand("seekTo", [0, true]);
     sendYoutubeCommand("playVideo");
@@ -298,9 +347,10 @@ export function YoutubeLessonPlayer({
         <PlayerDoubleTapRipple ripple={doubleTap.ripple} />
 
         {/* Player controls corner: Tap for sound + Seek ±10s + Settings + Stage Fullscreen + Skip */}
-        {!videoEndedOpen && (
+        {!videoEndedOpen && !(isFullscreen && stageCtx?.fsIntroActive) && (
           <div
             dir={ar ? "rtl" : "ltr"}
+            aria-hidden={hudHidden}
             className={`lesson-video-top-overlay absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none z-20 transition-opacity duration-200 ${
               hudHidden ? "opacity-0" : "opacity-100"
             }`}
@@ -349,6 +399,9 @@ export function YoutubeLessonPlayer({
                 rate={rate}
                 onRateChange={setSpeed}
                 hasCaptions={false}
+                onMenuOpenChange={(isOpen) => {
+                  if (isOpen) bumpInteraction();
+                }}
               />
               {stageCtx && (
                 <button
@@ -361,9 +414,10 @@ export function YoutubeLessonPlayer({
                   {isFullscreen ? <Minimize size={17} /> : <Maximize size={17} />}
                 </button>
               )}
-              {canSkip && (
+              {!isFullscreen && canSkip && (
                 <button
                   type="button"
+                  data-player-skip-video
                   className="lesson-video-skip"
                   dir={ar ? "rtl" : "ltr"}
                   onClick={() => {
@@ -381,19 +435,45 @@ export function YoutubeLessonPlayer({
           </div>
         )}
 
-        <VideoEndOverlay
-          locale={locale}
-          open={videoEndedOpen}
-          upNextTitle={upNextTitle}
-          durationMinutes={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonDurationMinutes : undefined}
-          thumbnailUrl={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonThumbnail : undefined}
-          onContinue={() => {
-            if (stageCtx) stageCtx.skipVideoToNextStage();
-            else if (effectiveNextHref) router.push(effectiveNextHref);
-          }}
-          onReplay={replayVideo}
-          onCancel={dismissEndOverlay}
-        />
+        {(() => {
+          const canAdvanceTarget = Boolean(
+            stageCtx ? stageCtx.nextStageAfterVideo || effectiveNextHref : effectiveNextHref,
+          );
+          const isVideoStageActive = !stageCtx || stageCtx.activeStage === "video";
+          const videoOverlayMode = videoEndedOpen
+            ? ("ended" as const)
+            : isVideoStageActive && localNearEnd && !upNextDismissed && canAdvanceTarget
+              ? ("up-next" as const)
+              : null;
+          const interactionTick = stageCtx ? stageCtx.videoInteractionTick : localInteractionTick;
+
+          return (
+            <VideoEndOverlay
+              locale={locale}
+              open={Boolean(videoOverlayMode)}
+              mode={videoOverlayMode}
+              upNextTitle={upNextTitle}
+              durationMinutes={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonDurationMinutes : undefined}
+              thumbnailUrl={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonThumbnail : undefined}
+              interactionTick={interactionTick}
+              countdownDisabled={videoOverlayMode === "ended" || upNextCountdownCancelled}
+              onCountdownCancelled={() => setUpNextCountdownCancelled(true)}
+              onContinue={() => {
+                if (stageCtx) stageCtx.skipVideoToNextStage();
+                else if (effectiveNextHref) router.push(effectiveNextHref);
+              }}
+              onReplay={replayVideo}
+              onCancel={() => {
+                if (videoEndedOpen) {
+                  dismissEndOverlay();
+                } else {
+                  setUpNextDismissed(true);
+                  setUpNextCountdownCancelled(true);
+                }
+              }}
+            />
+          );
+        })()}
       </div>
 
       {!stageCtx && (

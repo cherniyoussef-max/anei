@@ -148,12 +148,21 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
     await settingsSheet.getByRole("button", { name: "1.5×" }).click();
     await expect(page.locator("#lesson-video video")).toHaveJSProperty("playbackRate", 1.5);
 
-    // Toggle autoplay OFF, verify video end does NOT auto-advance
+    // Toggle autoplay OFF, verify T-10s Up-Next & video end do NOT auto-advance
     const autoplayToggle = settingsSheet.locator("[data-settings-autoplay-toggle]");
     await expect(autoplayToggle).toHaveAttribute("aria-checked", "true");
     await autoplayToggle.click();
     await expect(autoplayToggle).toHaveAttribute("aria-checked", "false");
     await page.keyboard.press("Escape");
+
+    await page.locator("#lesson-video video").evaluate((el) => {
+      const v = el as HTMLVideoElement;
+      v.currentTime = Math.max(0.5, (v.duration || 5) - 1.5);
+      v.dispatchEvent(new Event("timeupdate"));
+    });
+    const upNextCard = page.getByTestId("video-upnext-card");
+    await expect(upNextCard).toBeVisible();
+    await expect(upNextCard.locator(".lesson-countdown-num")).toHaveCount(0);
 
     await page.locator("#lesson-video video").evaluate((el) => el.dispatchEvent(new Event("ended")));
     const endOverlay = page.getByTestId("video-ended-next-prompt");
@@ -163,6 +172,13 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "video");
     await endOverlay.getByRole("button", { name: /Annuler/ }).click();
     await expect(endOverlay).toHaveCount(0);
+
+    // Seek back cleanly before toggling autoplay back ON
+    await page.locator("#lesson-video video").evaluate((el) => {
+      const v = el as HTMLVideoElement;
+      v.currentTime = 0;
+      v.dispatchEvent(new Event("timeupdate"));
+    });
 
     // Toggle autoplay back ON
     await page.locator("[data-player-settings-toggle]").click();
@@ -188,18 +204,32 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
     const afterBackTime = await videoEl.evaluate((el) => (el as HTMLVideoElement).currentTime);
     expect(afterBackTime).toBeLessThanOrEqual(Math.max(0, afterTime - 10) + 0.5);
 
-    // 4. Video end -> overlay with countdown -> Cancel keeps learner on video
-    await videoEl.evaluate((el) => el.dispatchEvent(new Event("ended")));
-    await expect(endOverlay).toBeVisible();
-    await expect(endOverlay.locator(".lesson-countdown-num")).toHaveText(/^[1-5]$/);
-    await endOverlay.getByRole("button", { name: /Annuler/ }).click();
-    await expect(endOverlay).toHaveCount(0);
+    // 4. Last 10s -> Up-Next card with 5s countdown -> Cancel stops countdown & keeps learner on video; end screen stays cleanly on Replay/Continue
+    await videoEl.evaluate((el) => {
+      const v = el as HTMLVideoElement;
+      v.currentTime = Math.max(0.5, (v.duration || 5) - 1.5);
+      v.dispatchEvent(new Event("timeupdate"));
+    });
+    await expect(upNextCard).toBeVisible();
+    await expect(upNextCard.locator(".lesson-countdown-num")).toHaveText(/^[1-5]$/);
+    await upNextCard.getByRole("button", { name: /Annuler/ }).click();
+    await expect(upNextCard).toHaveCount(0);
     await page.waitForTimeout(1200);
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "video");
 
-    // 5. Video end -> countdown completes -> auto-advances to flashcards
-    await videoEl.evaluate((el) => el.dispatchEvent(new Event("ended")));
-    await expect(endOverlay).toBeVisible();
+    // 5. Scrub back then enter last 10s without interacting -> 5s countdown completes -> auto-advances to flashcards
+    await videoEl.evaluate((el) => {
+      const v = el as HTMLVideoElement;
+      v.currentTime = 0;
+      v.dispatchEvent(new Event("timeupdate"));
+    });
+    await videoEl.evaluate((el) => {
+      const v = el as HTMLVideoElement;
+      v.currentTime = Math.max(0.5, (v.duration || 5) - 1.5);
+      v.dispatchEvent(new Event("timeupdate"));
+    });
+    await expect(upNextCard).toBeVisible();
+    await expect(upNextCard.locator(".lesson-countdown-num")).toHaveText(/^[1-5]$/);
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "recall", {
       timeout: 8000,
     });
@@ -221,8 +251,10 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
       )
       .toBe(true);
 
-    // Move to Flashcards -> still in native stage fullscreen!
-    await page.locator("[data-stage-primary-cta]").click();
+    // Move to Flashcards via compact fullscreen stage menu -> still in native stage fullscreen!
+    await page.locator("#lesson-video video").click({ position: { x: 40, y: 80 } });
+    await page.locator("[data-stage-compact-menu-trigger]").click();
+    await page.locator('[data-stage-compact-menu] [data-stage-tab="recall"]').click();
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "recall");
     await expect
       .poll(() =>
@@ -286,7 +318,9 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
       await page.locator("[data-player-fullscreen-toggle]").click();
       await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-fullscreen/);
 
-      await page.locator('[data-stage-tab="quiz"]').click();
+      await page.locator("#lesson-video video").click({ position: { x: 40, y: 80 } });
+      await page.locator("[data-stage-compact-menu-trigger]").click();
+      await page.locator('[data-stage-compact-menu] [data-stage-tab="quiz"]').click();
       await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "quiz");
       await page.locator("[data-stage-primary-cta]").click();
 
@@ -328,7 +362,9 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
       await page.locator("[data-player-fullscreen-toggle]").click();
       await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-fullscreen/);
 
-      await page.locator('[data-stage-tab="quiz"]').click();
+      await page.locator("#lesson-video video").click({ position: { x: 40, y: 80 } });
+      await page.locator("[data-stage-compact-menu-trigger]").click();
+      await page.locator('[data-stage-compact-menu] [data-stage-tab="quiz"]').click();
       await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "quiz");
 
       // Simulate browser blocking unmuted autoplay once on next video so muted fallback + Tap for sound are verified deterministically
@@ -427,22 +463,6 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
         }
 
         if (isAr) {
-          // Arabic: primary bottom button arrow points left (RTL 180deg rotate or horizontal flip)
-          const arrowDirectionOk = await page.evaluate(() => {
-            const svg = document.querySelector("[data-stage-primary-cta] svg");
-            if (!svg) return false;
-            const style = getComputedStyle(svg);
-            const rot = style.rotate;
-            const transform = style.transform;
-            return (
-              style.scale.trim().startsWith("-1") ||
-              rot === "180deg" ||
-              rot.includes("180deg") ||
-              (transform !== "none" && transform.includes("-1"))
-            );
-          });
-          expect(arrowDirectionOk).toBe(true);
-
           // Arabic: timeline fill grows left-to-right (anchored on left edge)
           const videoEl = page.locator("#lesson-video video");
           await videoEl.evaluate((el) => {
@@ -492,6 +512,24 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
             return vp && panel ? Math.abs(panel.x - vp.x) : 999;
           })
           .toBeLessThanOrEqual(1);
+
+        if (isAr) {
+          // Arabic: primary bottom button arrow points left (RTL horizontal flip)
+          const arrowDirectionOk = await page.evaluate(() => {
+            const svg = document.querySelector("[data-stage-primary-cta] svg");
+            if (!svg) return false;
+            const style = getComputedStyle(svg);
+            const rot = style.rotate;
+            const transform = style.transform;
+            return (
+              style.scale.trim().startsWith("-1") ||
+              rot === "180deg" ||
+              rot.includes("180deg") ||
+              (transform !== "none" && transform.includes("-1"))
+            );
+          });
+          expect(arrowDirectionOk).toBe(true);
+        }
         await maybeSaveReportScreenshot(page, `375-${locale}-flashcards.png`);
 
         // Quiz screenshot (wait until 220ms stage slide settles)
@@ -521,9 +559,15 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
         await page.locator("[data-player-fullscreen-toggle]").click();
         await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-immersive/);
         await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-fullscreen/);
+
+        // Tap video center to show YouTube-style overlay controls, then switch to Flashcards via compact stage menu
+        const fsVideoBox = await page.locator("#lesson-video video").boundingBox();
+        await page.touchscreen.tap(fsVideoBox!.x + fsVideoBox!.width * 0.5, fsVideoBox!.y + fsVideoBox!.height * 0.5);
+        await expect(page.getByTestId("fs-controls-top")).toBeVisible();
         await maybeSaveReportScreenshot(page, `375-${locale}-fullscreen.png`);
 
-        await page.locator("[data-stage-primary-cta]").click();
+        await page.locator("[data-stage-compact-menu-trigger]").click();
+        await page.locator('[data-stage-compact-menu] [data-stage-tab="recall"]').click();
         await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "recall");
         await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-immersive/);
 
@@ -588,7 +632,9 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
         });
         await page.locator("[data-player-fullscreen-toggle]").click();
         await expect(page.locator(".lesson-stage-shell")).toHaveClass(/is-immersive/);
-        await page.locator('[data-stage-tab="quiz"]').click();
+        await page.locator("#lesson-video video").click({ position: { x: 40, y: 80 } });
+        await page.locator("[data-stage-compact-menu-trigger]").click();
+        await page.locator('[data-stage-compact-menu] [data-stage-tab="quiz"]').click();
         await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "quiz");
         await passLesson1Quiz(page, isAr);
 
@@ -661,7 +707,8 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
       });
       expect(Date.now() - t0).toBeLessThan(1500);
 
-      // Exit fullscreen -> scroll lock is restored cleanly
+      // Exit fullscreen -> wake controls cleanly & scroll lock is restored cleanly
+      await page.locator("#lesson-video video").click({ position: { x: 40, y: 80 } });
       await page.locator("[data-stage-exit-fullscreen]").click();
       await expect(page.locator(".lesson-stage-shell")).not.toHaveClass(/is-fullscreen/);
       await expect(page.locator(".lesson-stage-shell")).not.toHaveClass(/is-immersive/);

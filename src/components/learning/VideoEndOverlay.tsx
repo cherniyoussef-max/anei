@@ -10,72 +10,110 @@ const COUNTDOWN_SECONDS = 5;
 const RING_RADIUS = 20;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
+export type VideoOverlayMode = "up-next" | "ended" | null;
+
 export function VideoEndOverlay({
   locale,
   open,
+  mode,
   upNextTitle,
   completed = false,
   durationMinutes,
   thumbnailUrl,
+  interactionTick = 0,
+  countdownDisabled = false,
   onContinue,
   onReplay,
   onCancel,
+  onCountdownCancelled,
 }: {
   locale: Locale;
-  open: boolean;
+  open?: boolean;
+  mode?: VideoOverlayMode;
   upNextTitle: string;
   completed?: boolean;
   durationMinutes?: number;
   thumbnailUrl?: string;
+  interactionTick?: number;
+  countdownDisabled?: boolean;
   onContinue: () => void;
   onReplay: () => void;
   onCancel: () => void;
+  onCountdownCancelled?: () => void;
 }) {
-  if (!open) return null;
+  const resolvedMode: VideoOverlayMode = mode !== undefined ? mode : open ? "ended" : null;
+  if (!resolvedMode) return null;
   return (
     <VideoEndOverlayCard
+      key={resolvedMode}
       locale={locale}
+      mode={resolvedMode}
       upNextTitle={upNextTitle}
       completed={completed}
       durationMinutes={durationMinutes}
       thumbnailUrl={thumbnailUrl}
+      interactionTick={interactionTick}
+      countdownDisabled={countdownDisabled}
       onContinue={onContinue}
       onReplay={onReplay}
       onCancel={onCancel}
+      onCountdownCancelled={onCountdownCancelled}
     />
   );
 }
 
 function VideoEndOverlayCard({
   locale,
+  mode,
   upNextTitle,
   completed,
   durationMinutes,
   thumbnailUrl,
+  interactionTick,
+  countdownDisabled,
   onContinue,
   onReplay,
   onCancel,
+  onCountdownCancelled,
 }: {
   locale: Locale;
+  mode: "up-next" | "ended";
   upNextTitle: string;
   completed: boolean;
   durationMinutes?: number;
   thumbnailUrl?: string;
+  interactionTick: number;
+  countdownDisabled: boolean;
   onContinue: () => void;
   onReplay: () => void;
   onCancel: () => void;
+  onCountdownCancelled?: () => void;
 }) {
   const ar = locale === "ar";
   const en = locale === "en";
   const [autoplayNext] = useAutoplayNextPreference();
   const reducedMotion = usePrefersReducedMotion();
   const [secondsLeft, setSecondsLeft] = useState(COUNTDOWN_SECONDS);
-  const [countdownCancelled, setCountdownCancelled] = useState(false);
+  const [countdownCancelled, setCountdownCancelled] = useState(countdownDisabled);
+  const initialInteractionTickRef = useRef(interactionTick);
 
   const onContinueRef = useRef(onContinue);
   useEffect(() => {
     onContinueRef.current = onContinue;
   }, [onContinue]);
+
+  const onCancelledRef = useRef(onCountdownCancelled);
+  useEffect(() => {
+    onCancelledRef.current = onCountdownCancelled;
+  }, [onCountdownCancelled]);
+
+  // Any player interaction cancels the countdown automatically
+  useEffect(() => {
+    if (interactionTick !== initialInteractionTickRef.current) {
+      setCountdownCancelled(true);
+      onCancelledRef.current?.();
+    }
+  }, [interactionTick]);
 
   const counting = autoplayNext && !countdownCancelled;
 
@@ -94,13 +132,15 @@ function VideoEndOverlayCard({
   const progress = Math.max(0, Math.min(1, secondsLeft / COUNTDOWN_SECONDS));
   const strokeDashoffset = RING_CIRCUMFERENCE * (1 - progress);
 
-  const upNextPrefix = ar ? "التالي:" : en ? "Up next:" : "À suivre :";
+  const upNextPrefix = ar ? "التالي:" : en ? "Up next:" : "Ensuite :";
   const continueLabel = ar ? "المتابعة الآن" : en ? "Continue now" : "Continuer maintenant";
   const replayLabel = ar ? "إعادة" : en ? "Replay" : "Revoir";
   const cancelLabel = ar ? "إلغاء" : en ? "Cancel" : "Annuler";
 
+  const isUpNextToast = mode === "up-next";
+
   // Announced once via aria-live="polite" when overlay appears; never updated per second.
-  const liveAnnouncement = autoplayNext
+  const liveAnnouncement = counting
     ? ar
       ? `${upNextPrefix} ${upNextTitle}. الانتقال تلقائياً خلال 5 ثوانٍ.`
       : en
@@ -111,17 +151,19 @@ function VideoEndOverlayCard({
   return (
     <div
       dir={ar ? "rtl" : "ltr"}
-      className="lesson-player-end-overlay"
-      data-testid="video-ended-next-prompt"
+      className={isUpNextToast ? "lesson-player-upnext-toast" : "lesson-player-end-overlay"}
+      data-testid={isUpNextToast ? "video-upnext-card" : "video-ended-next-prompt"}
+      data-overlay-mode={mode}
       role="region"
-      aria-label={upNextTitle}
+      aria-label={`${upNextPrefix} ${upNextTitle}`}
       onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
     >
       <p className="sr-only" aria-live="polite">
         {liveAnnouncement}
       </p>
 
-      <div className="lesson-player-end-card">
+      <div className={isUpNextToast ? "lesson-player-upnext-card" : "lesson-player-end-card"}>
         <div className="lesson-player-end-top">
           {counting && (
             <div className="lesson-countdown-ring-wrap" aria-hidden="true">
@@ -153,7 +195,7 @@ function VideoEndOverlayCard({
             </div>
           )}
 
-          {thumbnailUrl && (
+          {!isUpNextToast && thumbnailUrl && (
             <Image
               unoptimized
               src={thumbnailUrl}
@@ -166,15 +208,19 @@ function VideoEndOverlayCard({
 
           <div className="lesson-player-end-copy">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="lesson-player-end-eyebrow">{upNextPrefix}</span>
-              {completed && (
+              <span className="lesson-player-end-eyebrow">
+                {upNextPrefix} {upNextTitle}
+              </span>
+              {!isUpNextToast && completed && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
                   <CheckCircle2 size={12} aria-hidden="true" />
                   <span>{ar ? "تم إكمال الدرس" : en ? "Completed" : "Leçon terminée"}</span>
                 </span>
               )}
             </div>
-            <strong className="lesson-player-end-title">{upNextTitle}</strong>
+            {!isUpNextToast && (
+              <strong className="lesson-player-end-title">{upNextTitle}</strong>
+            )}
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
               {typeof durationMinutes === "number" && durationMinutes > 0 && (
                 <span>
@@ -205,20 +251,23 @@ function VideoEndOverlayCard({
             <ArrowRight size={15} className="rtl:-scale-x-100" aria-hidden="true" />
           </button>
 
-          <button
-            type="button"
-            onClick={onReplay}
-            className="lesson-player-end-secondary"
-            data-video-end-replay
-          >
-            <RotateCcw size={15} aria-hidden="true" />
-            <span>{replayLabel}</span>
-          </button>
+          {!isUpNextToast && (
+            <button
+              type="button"
+              onClick={onReplay}
+              className="lesson-player-end-secondary"
+              data-video-end-replay
+            >
+              <RotateCcw size={15} aria-hidden="true" />
+              <span>{replayLabel}</span>
+            </button>
+          )}
 
           <button
             type="button"
             onClick={() => {
               setCountdownCancelled(true);
+              onCancelledRef.current?.();
               onCancel();
             }}
             className="lesson-player-end-secondary"

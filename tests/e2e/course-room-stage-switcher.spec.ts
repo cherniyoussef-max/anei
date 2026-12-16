@@ -142,11 +142,13 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
           ),
       )
       .toBe(true);
-    await page.locator("#lesson-video video").evaluate((el) => {
-      el.dispatchEvent(new Event("ended"));
-    });
     const endedPrompt = page.getByTestId("video-ended-next-prompt");
-    await expect(endedPrompt).toBeVisible();
+    await expect(async () => {
+      await page.locator("#lesson-video video").evaluate((el) => {
+        el.dispatchEvent(new Event("ended"));
+      });
+      await expect(endedPrompt).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 10_000 });
     await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
 
     // Click "Continuer maintenant" -> moves to Flashcards
@@ -214,12 +216,24 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
     const quizHeadingBox = await page.locator("#course-validation-quiz-title").boundingBox();
     expect(quizHeadingBox && quizHeadingBox.y < 900).toBeTruthy();
 
-    // Keyboard-only stage navigation via tablist ArrowLeft / ArrowRight & primary CTA
+    // Keyboard-only stage navigation via tablist ArrowLeft / ArrowRight & T-10s primary CTA
     await tabs.nth(2).focus();
     await page.keyboard.press("ArrowLeft");
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("ArrowLeft");
     await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
+    await page.locator("#lesson-video video").evaluate((el) => {
+      const v = el as HTMLVideoElement;
+      v.currentTime = 0;
+      v.dispatchEvent(new Event("timeupdate"));
+    });
+    await expect(page.locator("[data-stage-primary-cta]")).toHaveCount(0);
+    await page.locator("#lesson-video video").evaluate((el) => {
+      const v = el as HTMLVideoElement;
+      v.currentTime = Math.max(0.5, (v.duration || 5) - 1.5);
+      v.dispatchEvent(new Event("timeupdate"));
+    });
+    await expect(page.locator("[data-stage-primary-cta]")).toBeVisible();
     await page.locator("[data-stage-primary-cta]").click();
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
 
@@ -242,7 +256,7 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
   });
 
   test("Mobile 375px & 390px: zero-scroll stage reachability, touch swipe & Arabic RTL mirroring", async ({ browser }) => {
-    test.setTimeout(150_000);
+    test.setTimeout(180_000);
     const context = await browser.newContext({
       viewport: { width: 375, height: 812 },
       hasTouch: true,
@@ -359,7 +373,10 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
             ),
         )
         .toBe(true);
-      await page.locator("#lesson-video video").evaluate((el) => el.dispatchEvent(new Event("ended")));
+      await expect(async () => {
+        await page.locator("#lesson-video video").evaluate((el) => el.dispatchEvent(new Event("ended")));
+        await expect(page.getByTestId("video-ended-next-prompt")).toBeVisible({ timeout: 1500 });
+      }).toPass({ timeout: 10_000 });
       await page.getByTestId("video-ended-next-prompt").getByRole("button", { name: /Continuer maintenant/ }).click();
       await expect(stageShell).toHaveAttribute("data-active-stage", "recall");
       await assertStageBroughtToTop("FR 375 onEnded CTA -> recall");

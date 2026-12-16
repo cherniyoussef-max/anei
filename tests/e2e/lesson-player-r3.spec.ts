@@ -250,36 +250,53 @@ test.describe.serial("Lesson Player Round 3 Ergonomics & Arabic RTL", () => {
       await v.play();
     });
 
-    // Topbar & primary CTA overlay remain visible initially, then hide after 3s of playback
-    const topbar = page.locator(".lesson-stage-topbar");
-    await expect(topbar).toHaveCSS("opacity", "1");
+    // Entry shows lesson title + chapter intro for 3s, then hides everything (video-only)
+    await expect(page.getByTestId("fs-intro-banner")).toBeVisible();
+    await expect(shell).toHaveClass(/is-overlay-hidden/);
+    await expect
+      .poll(
+        async () => ({
+          introCount: await page.getByTestId("fs-intro-banner").count(),
+          hiddenClass: await shell.evaluate((el) => el.classList.contains("is-overlay-hidden")),
+        }),
+        { timeout: 6000 },
+      )
+      .toEqual({ introCount: 0, hiddenClass: true });
+
+    // Mouse move / tap wakes controls overlay (top bar + center trio + bottom HUD), then auto-hides after 3s
+    const fsTop = page.getByTestId("fs-controls-top");
+    await page.mouse.move(700, 400);
+    await expect(shell).not.toHaveClass(/is-overlay-hidden/);
+    await expect(fsTop).toHaveCSS("opacity", "1");
+    await expect(page.getByTestId("fs-center-controls")).toBeVisible();
+
     await expect
       .poll(
         async () => ({
           hiddenClass: await shell.evaluate((el) => el.classList.contains("is-overlay-hidden")),
-          topbarOpacity: await topbar.evaluate((el) => getComputedStyle(el).opacity),
+          fsTopOpacity: await fsTop.evaluate((el) => getComputedStyle(el).opacity),
         }),
         { timeout: 6000 },
       )
-      .toEqual({ hiddenClass: true, topbarOpacity: "0" });
+      .toEqual({ hiddenClass: true, fsTopOpacity: "0" });
 
-    // Mouse move wakes overlay immediately
-    await page.mouse.move(700, 400);
+    // Wake controls again cleanly
+    await page.mouse.move(680, 420);
     await expect(shell).not.toHaveClass(/is-overlay-hidden/);
-    await expect(topbar).toHaveCSS("opacity", "1");
+    await expect(fsTop).toHaveCSS("opacity", "1");
 
-    // Open settings menu while playing -> overlay locks visible past 3.5s & panel stays inside video bounds
+    // Open settings menu while playing -> overlay locks visible past 3.5s & panel stays inside safe area bounds
     await page.getByRole("button", { name: "Paramètres du lecteur" }).click();
     const settingsSheet = page.locator(".lesson-player-settings-sheet");
     await expect(settingsSheet).toBeVisible();
-    await expect(settingsSheet).toHaveAttribute("data-sheet-mode", "in-player");
+    await expect(settingsSheet).toHaveAttribute("data-sheet-mode", "side-panel");
     const fsSheetBox = await settingsSheet.boundingBox();
     expect(fsSheetBox).not.toBeNull();
     expect(fsSheetBox!.y).toBeGreaterThanOrEqual(0);
     expect(fsSheetBox!.y + fsSheetBox!.height).toBeLessThanOrEqual(900);
     await page.waitForTimeout(3300);
     await expect(shell).not.toHaveClass(/is-overlay-hidden/);
-    await expect(topbar).toHaveCSS("opacity", "1");
+    await expect(fsTop).toHaveCSS("opacity", "1");
     await settingsSheet.locator(".lesson-player-settings-close").click();
 
     // Pause -> overlay stays visible
@@ -298,11 +315,11 @@ test.describe.serial("Lesson Player Round 3 Ergonomics & Arabic RTL", () => {
       await v.play();
     });
     await page.keyboard.press("Tab");
-    await page.locator('[data-stage-tab="recall"]').focus();
+    await page.locator("[data-stage-compact-menu-trigger]").focus();
     await page.waitForTimeout(3200);
     await expect(shell).not.toHaveClass(/is-overlay-hidden/);
 
-    // Video ended overlay stays visible and displays next step preview
+    // Video ended overlay stays visible and displays next step preview without spinner
     await videoEl.evaluate(async (el) => {
       const v = el as HTMLVideoElement;
       v.loop = false;
@@ -578,10 +595,13 @@ test.describe.serial("Lesson Player Round 3 Ergonomics & Arabic RTL", () => {
     await dispatchTouchSwipe(page.locator("#lesson-recall .lesson-recall-head"), -100, 0, 8, 0.5);
     await expect(shell).toHaveAttribute("data-active-stage", "video");
 
+    // Verify single-line stage tabs & no extra count badge on 375px portrait
+    await assertTabsSingleLineAndNoExtraBadge(page);
+
     // 4. Fullscreen at 375x667 AR: video fills screen (>=95%), swipe-down <80px snaps back, >=80px exits
     await page.locator("[data-player-fullscreen-toggle]").click();
     await expect(shell).toHaveAttribute("data-fullscreen", "true");
-    await assertTabsSingleLineAndNoExtraBadge(page);
+    await expect(page.getByTestId("fs-intro-banner")).toBeVisible();
 
     const fsBox = await videoEl.boundingBox();
     expect(fsBox).not.toBeNull();

@@ -487,13 +487,13 @@ export function LessonValidationQuiz({
                       optionBorder = "border-slate-100 bg-slate-50/50 text-slate-600";
                     }
                   } else if (isChecked) {
-                    optionBorder = "border-[#0056D2] bg-[#F0F6FF] text-[#0056D2] font-semibold";
+                    optionBorder = "border-[#2559D6] bg-[#EFF4FF] text-[#0B172A] font-semibold ring-1 ring-[#2559D6]/20";
                   }
 
                   return (
                     <label
                       key={opt.id}
-                      className={`flex min-h-11 items-center gap-2.5 sm:gap-3 px-2.5 py-2 sm:p-3 rounded-xl border text-xs sm:text-sm cursor-pointer transition-all select-none ${optionBorder}`}
+                      className={`flex min-h-14 items-center gap-2.5 sm:gap-3 px-3 py-2.5 sm:p-3.5 rounded-xl border text-xs sm:text-sm cursor-pointer transition-all select-none ${optionBorder}`}
                     >
                       <input
                         type={question.type === "MULTIPLE_CHOICE" ? "checkbox" : "radio"}

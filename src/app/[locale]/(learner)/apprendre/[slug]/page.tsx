@@ -30,6 +30,7 @@ import { LessonPracticeAction } from "@/components/learning/LessonPracticeAction
 import { LessonStageWorkspace } from "@/components/learning/LessonStageWorkspace";
 import { LessonValidationQuiz } from "@/components/learning/LessonValidationQuiz";
 import { LessonDocumentStage } from "@/components/learning/LessonDocumentStage";
+import { CourseRoomShell, CourseSyllabusToggleButton } from "@/components/learning/CourseRoomShell";
 import type { Locale } from "@/types";
 import "./course-room.css";
 
@@ -152,7 +153,7 @@ export default async function CourseRoomPage({
     }
     redirect(`/${locale}/dashboard/formations`);
   }
-  const discussion = focused ? [] : (await getCourseDiscussion(session.user.id, data.course.id)) ?? [];
+  const discussion = (await getCourseDiscussion(session.user.id, data.course.id)) ?? [];
 
   const c = labels[locale];
   const ar = locale === "ar";
@@ -220,10 +221,8 @@ export default async function CourseRoomPage({
   const hasPublishedAssessments = finalAssessments.length > 0;
   const hasPassedAllAssessments = hasPublishedAssessments && finalAssessments.every((a) => a.bestAttempt?.passed);
   const pendingMandatoryQuiz = allLessonsDone && hasPublishedAssessments && !hasPassedAllAssessments;
-  const NotesContainer = focused ? "details" : "section";
-
   return (
-    <div className={`course-room coursera-style${focused ? " is-focus-mode" : ""}`}>
+    <CourseRoomShell locale={locale} courseTitle={title} initialFocusMode={focused}>
       {/* 1. COURSERA MINIMAL TOP BAR */}
       <header className="course-top-strip" id="overview-bar">
         <div className="course-top-strip-left">
@@ -232,11 +231,12 @@ export default async function CourseRoomPage({
             <span>{c.back}</span>
           </Link>
           <span className="course-top-sep" aria-hidden="true">/</span>
-          <span className="course-top-course-title truncate" title={title}>
+          <span className="course-top-course-title" title={title}>
             {title}
           </span>
         </div>
         <div className="course-top-strip-right">
+          <CourseSyllabusToggleButton locale={locale} />
           <div className="course-top-progress-info">
             <span className="course-top-progress-text">
               {c.lesson} <span dir="ltr">{activeLessonIndex + 1}/{data.lessons.length}</span> • <span dir="ltr">{progressPercent}%</span><span className="hidden sm:inline"> {c.completed}</span>
@@ -523,7 +523,6 @@ export default async function CourseRoomPage({
             </div>
           )}
 
-          {!focused && <>
           {/* TABS NAVIGATION (Required by tests: navigation named "Sections de la formation") */}
           <nav
             className="course-room-tabs"
@@ -621,16 +620,13 @@ export default async function CourseRoomPage({
             </section>
           )}
 
-          </>}
-
-          {/* Keep timestamped notes available from the video in both modes. */}
+          {/* Keep timestamped notes available in DOM; hidden via CSS in Focus mode. */}
           {learningData && (
-            <NotesContainer
-              className={focused ? "course-section-card course-focus-notes" : "course-section-card"}
+            <section
+              className="course-section-card"
               id="notes"
               aria-labelledby="course-notes-title"
             >
-              {focused ? <summary id="course-notes-title">{ar ? "ملاحظاتي" : en ? "My notes" : "Mes notes"}</summary> :
               <div className="course-overview-header" style={{ marginBottom: 16 }}>
                 <h2 id="course-notes-title">
                   {ar ? "ملاحظاتي الشخصية والتطبيقية" : "Mes notes personnelles & Réflexions"}
@@ -640,17 +636,16 @@ export default async function CourseRoomPage({
                     ? "سجل أفكارك وتطبيقاتك لصفك مع ربطها بتوقيت الفيديو (اضغط N أثناء المشاهدة)."
                     : "Consignez vos observations et stratégies pour votre classe, indexées sur le chrono de la vidéo."}
                 </p>
-              </div>}
+              </div>
               <LessonNotesDrawer
                 lessonId={activeLesson?.id ?? ""}
                 initialNotes={learningData.notes}
                 locale={locale as Locale}
                 lessonTitle={ar ? activeLesson?.titleAr ?? "" : activeLesson?.titleFr ?? ""}
               />
-            </NotesContainer>
+            </section>
           )}
 
-          {!focused && <>
           {/* TAB SECTION: CLASSROOM PRACTICE ACTION */}
           {learningData && learningData.practiceAction && (
             <section
@@ -722,11 +717,10 @@ export default async function CourseRoomPage({
               </div>
             </section>
           ) : null}
-          </>}
         </main>
 
-        {/* SIDEBAR SYLLABUS DRAWER (28%) */}
-        {!focused && <aside className="course-syllabus-drawer" id="programme" aria-labelledby="course-programme-title">
+        {/* SIDEBAR SYLLABUS DRAWER (collapsible on desktop via data-syllabus-toggle, hidden in Focus mode) */}
+        <aside className="course-syllabus-drawer" id="programme" aria-labelledby="course-programme-title">
           <header className="course-syllabus-header">
             <div>
               <h2 id="course-programme-title">{c.programmeTitle}</h2>
@@ -750,10 +744,12 @@ export default async function CourseRoomPage({
                     const item = progress.get(lesson.id);
                     const current = activeLesson?.id === lesson.id;
                     const isComplete = item?.completed;
+                    const lessonItemTitle = ar ? lesson.titleAr : lesson.titleFr;
                     return (
                       <Link
                         href={lessonHref(lesson.id)}
                         key={lesson.id}
+                        title={lessonItemTitle}
                         className={`course-syllabus-item ${isComplete ? "is-complete" : ""} ${current ? "is-current" : ""}`}
                         aria-current={current ? "true" : undefined}
                       >
@@ -767,7 +763,7 @@ export default async function CourseRoomPage({
                           )}
                         </span>
                         <div className="course-syllabus-item-copy">
-                          <strong className="course-syllabus-item-title">{ar ? lesson.titleAr : lesson.titleFr}</strong>
+                          <strong className="course-syllabus-item-title">{lessonItemTitle}</strong>
                           <span className="course-syllabus-item-meta">
                             <span dir="ltr">{Math.max(1, Math.round(lesson.durationSeconds / 60))}</span>{" "}
                             {ar ? "د" : "min"}
@@ -789,17 +785,19 @@ export default async function CourseRoomPage({
                 <div className="course-syllabus-group-items">
                   {data.assessments.map(({ assessment, attemptCount, bestAttempt }) => {
                     const attemptsLeft = assessment.maxAttempts - attemptCount;
+                    const assessmentTitle = ar ? assessment.titleAr : assessment.titleFr;
                     return (
                       <Link
                         key={assessment.id}
                         href={`/${locale}/apprendre/${slug}/quiz/${assessment.id}`}
+                        title={assessmentTitle}
                         className="course-syllabus-item is-assessment"
                       >
                         <span className="course-syllabus-item-status is-quiz">
                           <Award size={13} />
                         </span>
                         <div className="course-syllabus-item-copy">
-                          <strong className="course-syllabus-item-title">{ar ? assessment.titleAr : assessment.titleFr}</strong>
+                          <strong className="course-syllabus-item-title">{assessmentTitle}</strong>
                           <span className="course-syllabus-item-meta">
                             {bestAttempt ? (
                               <span dir="ltr">{bestAttempt.percentage}%</span>
@@ -817,8 +815,8 @@ export default async function CourseRoomPage({
               </div>
             ) : null}
           </div>
-        </aside>}
+        </aside>
       </div>
-    </div>
+    </CourseRoomShell>
   );
 }
