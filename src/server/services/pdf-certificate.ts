@@ -4,6 +4,8 @@
  * Zero external runtime dependencies, instantaneous generation, 100% serverless/Node safe.
  */
 
+import { encodeQrMatrix } from "@/lib/qr-core";
+
 export type CertificatePdfData = {
   studentName: string;
   courseTitle: string;
@@ -26,6 +28,38 @@ function sanitizePdfText(str: string): string {
     .trim();
 }
 
+function buildPdfQrCommands(rawUrl: string, boxX: number, boxY: number, boxSize: number): string[] {
+  const matrix = encodeQrMatrix(rawUrl);
+  const padding = 5;
+  const innerSize = boxSize - padding * 2;
+  const mod = innerSize / matrix.size;
+  const commands: string[] = [
+    "1 1 1 rg",
+    `${boxX} ${boxY} ${boxSize} ${boxSize} re f`,
+    "0.88 0.85 0.78 RG 0.5 w",
+    `${boxX} ${boxY} ${boxSize} ${boxSize} re S`,
+    "0.031 0.176 0.333 rg",
+  ];
+  for (let r = 0; r < matrix.size; r += 1) {
+    let runStart = -1;
+    for (let c = 0; c <= matrix.size; c += 1) {
+      const dark = c < matrix.size && matrix.modules[r][c];
+      if (dark && runStart === -1) {
+        runStart = c;
+      } else if (!dark && runStart !== -1) {
+        const x = (boxX + padding + runStart * mod).toFixed(2);
+        const y = (boxY + padding + (matrix.size - 1 - r) * mod).toFixed(2);
+        const w = ((c - runStart) * mod).toFixed(2);
+        const h = mod.toFixed(2);
+        commands.push(`${x} ${y} ${w} ${h} re f`);
+        runStart = -1;
+      }
+    }
+  }
+  commands.push(`BT /F1 6.5 Tf 0.45 0.42 0.35 rg ${(boxX + 10).toFixed(1)} ${(boxY - 9).toFixed(1)} Td (Scan QR to verify) Tj ET`);
+  return commands;
+}
+
 /**
  * Builds an official A4 Landscape (842 x 595 pt) ANEI Certificate PDF.
  */
@@ -42,9 +76,8 @@ export function generateCertificatePdf(data: CertificatePdfData): Buffer {
     day: "numeric",
   });
   const sanitizedDate = sanitizePdfText(dateStr);
-  const verifyUrl = sanitizePdfText(
-    data.verificationUrl || `https://platform.anei.tn/fr/certificats/${data.certificateCode}`
-  );
+  const rawVerifyUrl = data.verificationUrl || `https://platform.anei.tn/fr/verifier/${data.certificateCode}`;
+  const verifyUrl = sanitizePdfText(rawVerifyUrl);
 
   // Helper to approximate text width for centering (average char width ~ 0.52 * fontSize)
   function textX(text: string, fontSize: number, centerTarget: number = width / 2): number {
@@ -124,7 +157,7 @@ export function generateCertificatePdf(data: CertificatePdfData): Buffer {
     // Competencies / Level Summary
     `BT /F1 10 Tf 0.45 0.40 0.32 rg ${textX("Formation certifiante professionnelle conforme aux standards d'inclusion et d'accessibilite ANEI", 10)} 280 Td (Formation certifiante professionnelle conforme aux standards d'inclusion et d'accessibilite ANEI) Tj ET`,
 
-    // Bottom Metadata Card (Left: Issue Date, Right: Unique Code)
+    // Bottom Metadata Card (Left: Issue Date, Unique Code, Verify URL)
     `BT /F1 10 Tf 0.3 0.3 0.3 rg 90 195 Td (Date de delivrance :) Tj ET`,
     `BT /F2 10 Tf 0.031 0.176 0.333 rg 195 195 Td (${sanitizedDate}) Tj ET`,
 
@@ -132,7 +165,10 @@ export function generateCertificatePdf(data: CertificatePdfData): Buffer {
     `BT /F2 10 Tf 0.788 0.569 0.247 rg 220 178 Td (${code}) Tj ET`,
 
     `BT /F1 9 Tf 0.48 0.48 0.48 rg 90 160 Td (Verification publique en ligne :) Tj ET`,
-    `BT /F1 8.5 Tf 0.031 0.176 0.333 rg 90 146 Td (${verifyUrl}) Tj ET`,
+    `BT /F1 8 Tf 0.031 0.176 0.333 rg 90 146 Td (${verifyUrl}) Tj ET`,
+
+    // Vector Verification QR Code
+    ...buildPdfQrCommands(rawVerifyUrl, 392, 102, 72),
 
     // Signatures Section (Two Pillars with Seals)
     // Left: Pedagogical Director

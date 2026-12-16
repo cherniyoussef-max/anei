@@ -23,6 +23,8 @@ import type { WebinarFormField } from "@/lib/webinars";
 
 const now = () => new Date();
 const id = () => crypto.randomUUID();
+const verificationCode = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 export const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType() {
@@ -3036,11 +3038,15 @@ export const certificates = pgTable(
       .notNull()
       .references(() => courses.id, { onDelete: "cascade" }),
     code: text("code").notNull(),
+    verificationCode: text("verification_code").notNull().$defaultFn(verificationCode),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedReason: text("revoked_reason"),
     fileUrl: text("file_url"),
     issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().$defaultFn(now),
   },
   (table) => [
     uniqueIndex("certificate_code_unique").on(table.code),
+    uniqueIndex("certificate_verification_code_unique").on(table.verificationCode),
     uniqueIndex("certificate_user_course_unique").on(table.userId, table.courseId),
   ],
 );
@@ -4629,4 +4635,70 @@ export type PractitionerLevelRow = typeof practitionerLevel.$inferSelect;
 export type PractitionerApprovalRow = typeof practitionerApproval.$inferSelect;
 export type PractitionerRenewalReminderRow = typeof practitionerRenewalReminder.$inferSelect;
 
+export const publicCv = pgTable(
+  "public_cv",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(false),
+    indexingEnabled: boolean("indexing_enabled").notNull().default(false),
+    slug: text("slug"),
+    headlineFr: text("headline_fr").notNull().default(""),
+    headlineAr: text("headline_ar").notNull().default(""),
+    aboutFr: text("about_fr").notNull().default(""),
+    aboutAr: text("about_ar").notNull().default(""),
+    skills: jsonb("skills").$type<string[]>().notNull().default([]),
+    showCertificates: boolean("show_certificates").notNull().default(true),
+    showTracks: boolean("show_tracks").notNull().default(true),
+    showLevel: boolean("show_level").notNull().default(true),
+    selectedCertificateIds: jsonb("selected_certificate_ids").$type<string[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    uniqueIndex("public_cv_user_unique").on(table.userId),
+    uniqueIndex("public_cv_slug_unique").on(table.slug).where(sql`${table.slug} IS NOT NULL`),
+    index("public_cv_enabled_indexing_idx")
+      .on(table.enabled, table.indexingEnabled)
+      .where(sql`${table.enabled} = true`),
+    check(
+      "public_cv_slug_format_check",
+      sql`${table.slug} IS NULL OR (char_length(${table.slug}) >= 3 AND char_length(${table.slug}) <= 40 AND ${table.slug} ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$')`,
+    ),
+    check("public_cv_headline_fr_len_check", sql`char_length(${table.headlineFr}) <= 140`),
+    check("public_cv_headline_ar_len_check", sql`char_length(${table.headlineAr}) <= 140`),
+    check("public_cv_about_fr_len_check", sql`char_length(${table.aboutFr}) <= 600`),
+    check("public_cv_about_ar_len_check", sql`char_length(${table.aboutAr}) <= 600`),
+    check(
+      "public_cv_skills_array_check",
+      sql`jsonb_typeof(${table.skills}) = 'array' AND jsonb_array_length(${table.skills}) <= 15`,
+    ),
+    check(
+      "public_cv_selected_certs_array_check",
+      sql`jsonb_typeof(${table.selectedCertificateIds}) = 'array'`,
+    ),
+  ],
+);
 
+export const publicCvSlugRedirect = pgTable(
+  "public_cv_slug_redirect",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    oldSlug: text("old_slug").notNull(),
+    publicCvId: text("public_cv_id")
+      .notNull()
+      .references(() => publicCv.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    uniqueIndex("public_cv_slug_redirect_old_slug_unique").on(table.oldSlug),
+    index("public_cv_slug_redirect_cv_idx").on(table.publicCvId),
+    index("public_cv_slug_redirect_expires_idx").on(table.expiresAt),
+  ],
+);
+
+export type PublicCvRow = typeof publicCv.$inferSelect;
+export type PublicCvSlugRedirectRow = typeof publicCvSlugRedirect.$inferSelect;

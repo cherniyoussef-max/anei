@@ -215,6 +215,7 @@ export type PersonaFeature =
   | "student.resources"
   | "student.certificates"
   | "student.application"
+  | "student.public_cv"
   | "student.profile"
   | "teacher.overview"
   | "teacher.cohorts"
@@ -224,6 +225,7 @@ export type PersonaFeature =
   | "avs.overview"
   | "avs.availability"
   | "avs.directory"
+  | "avs.public_cv"
   | "avs.profile"
   | "parent.overview"
   | "parent.children"
@@ -240,6 +242,7 @@ export type PersonaFeature =
   | "specialist.availability"
   | "specialist.interventions"
   | "specialist.messages"
+  | "specialist.public_cv"
   | "specialist.profile"
   | "organization.overview"
   | "organization.partnership"
@@ -254,6 +257,7 @@ export const PERSONA_FEATURES: Record<Persona, readonly PersonaFeature[]> = {
     "student.resources",
     "student.certificates",
     "student.application",
+    "student.public_cv",
     "student.profile",
   ],
   TEACHER: [
@@ -267,6 +271,7 @@ export const PERSONA_FEATURES: Record<Persona, readonly PersonaFeature[]> = {
     "avs.overview",
     "avs.availability",
     "avs.directory",
+    "avs.public_cv",
     "avs.profile",
   ],
   PARENT: [
@@ -287,6 +292,7 @@ export const PERSONA_FEATURES: Record<Persona, readonly PersonaFeature[]> = {
     "specialist.availability",
     "specialist.interventions",
     "specialist.messages",
+    "specialist.public_cv",
     "specialist.profile",
   ],
   ORGANIZATION: [
@@ -319,7 +325,8 @@ export type PersonaPortalIconName =
   | "GraduationCap"
   | "BookOpen"
   | "CalendarDays"
-  | "FileCheck2";
+  | "FileCheck2"
+  | "IdCard";
 
 export type PersonaNavItemDescriptor = {
   feature: PersonaFeature;
@@ -338,6 +345,7 @@ export const PERSONA_NAV_DESCRIPTORS: Record<Persona, readonly PersonaNavItemDes
     { feature: "student.resources", path: "/dashboard/ressources", icon: "BookOpen", fr: "Mes ressources", ar: "مواردي" },
     { feature: "student.certificates", path: "/dashboard/certificats", icon: "Contact", fr: "Mes certificats", ar: "شهاداتي" },
     { feature: "student.application", path: "/candidature", icon: "FileCheck2", fr: "Ma candidature", ar: "طلبي" },
+    { feature: "student.public_cv", path: "/dashboard/cv-public", icon: "IdCard", fr: "Mon CV public", ar: "سيرتي العامة" },
     { feature: "student.profile", path: "/dashboard/profil", icon: "UserCheck", fr: "Profil", ar: "الملف الشخصي" },
   ],
   TEACHER: [
@@ -349,6 +357,7 @@ export const PERSONA_NAV_DESCRIPTORS: Record<Persona, readonly PersonaNavItemDes
   AVS: [
     { feature: "avs.overview", path: "/avs/espace", icon: "LayoutDashboard", fr: "Vue d’ensemble", ar: "نظرة عامة" },
     { feature: "avs.availability", path: "/avs/espace/disponibilites", icon: "CalendarDays", fr: "Disponibilités", ar: "التوافر والمواعيد" },
+    { feature: "avs.public_cv", path: "/avs/espace/cv-public", icon: "IdCard", fr: "Mon CV public", ar: "سيرتي العامة" },
     { feature: "avs.directory", path: "/avs", icon: "Contact", fr: "Annuaire public", ar: "الدليل العام" },
   ],
   PARENT: [
@@ -368,6 +377,7 @@ export const PERSONA_NAV_DESCRIPTORS: Record<Persona, readonly PersonaNavItemDes
     { feature: "specialist.availability", path: "/specialist/disponibilites", icon: "CalendarDays", fr: "Disponibilités", ar: "التوافر والمواعيد" },
     { feature: "specialist.interventions", path: "/specialist/interventions", icon: "Contact", fr: "Interventions", ar: "التدخلات" },
     { feature: "specialist.messages", path: "/specialist/messages", icon: "MessageSquare", fr: "Messagerie", ar: "الرسائل" },
+    { feature: "specialist.public_cv", path: "/specialist/cv-public", icon: "IdCard", fr: "Mon CV public", ar: "سيرتي العامة" },
   ],
   ORGANIZATION: [
     { feature: "organization.overview", path: "/organization", icon: "LayoutDashboard", fr: "Vue d’ensemble", ar: "نظرة عامة" },

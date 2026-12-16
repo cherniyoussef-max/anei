@@ -12,6 +12,9 @@ import { SpecialistProfileBookingSection } from "@/components/interactive/Specia
 import { getSpecialistCategoryMeta } from "@/lib/specialist-categories";
 import { computeFreeSlots } from "@/server/practitioners/profile";
 import { addDaysIso, getTunisNowParts } from "@/server/practitioners/availability-math";
+import { getPractitionerPublicStatus } from "@/server/practitioner-applications/public";
+import { listCompletedTracks } from "@/server/tracks/public";
+import { PractitionerCredentialsBadges } from "@/components/practitioners/PractitionerCredentialsBadges";
 
 export const dynamic = "force-dynamic";
 
@@ -98,7 +101,11 @@ export default async function SpecialistDetailPage({
     .join("")
     .toUpperCase() || "SP";
 
-  const isSpecialistActive = Boolean(profile.userId && (await hasActivePersona(profile.userId, "SPECIALIST")));
+  const [isSpecialistActive, practitionerStatus, completedTracks] = await Promise.all([
+    profile.userId ? hasActivePersona(profile.userId, "SPECIALIST") : Promise.resolve(false),
+    profile.userId ? getPractitionerPublicStatus(profile.userId) : Promise.resolve(null),
+    profile.userId ? listCompletedTracks(profile.userId) : Promise.resolve([]),
+  ]);
   const { dateIso: tunisToday } = getTunisNowParts();
   const freeSlots =
     isSpecialistActive && profile.availabilityStatusLabel !== "UNAVAILABLE"
@@ -161,6 +168,12 @@ export default async function SpecialistDetailPage({
                   <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 leading-tight">
                     {profile.displayName}
                   </h1>
+
+                  <PractitionerCredentialsBadges
+                    locale={locale}
+                    practitionerStatus={practitionerStatus}
+                    completedTracks={completedTracks}
+                  />
 
                   <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-slate-600 pt-1">
                     <div className="flex items-center gap-1.5">

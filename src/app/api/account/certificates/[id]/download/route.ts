@@ -32,13 +32,14 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 
   // Dynamic high-resolution vector PDF generation on the fly
   try {
+    const baseUrl = env.APP_URL.replace(/\/$/, "");
     const pdfBuffer = generateCertificatePdf({
       studentName: session.user.name,
       courseTitle: certificate.courseTitleFr,
       courseCategory: certificate.courseCategory ?? "Formation Professionnelle Inclusive",
       certificateCode: certificate.code,
       issuedAt: certificate.issuedAt ? new Date(certificate.issuedAt) : new Date(),
-      verificationUrl: `https://platform.anei.tn/fr/certificats/${certificate.code}`,
+      verificationUrl: `${baseUrl}/fr/verifier/${certificate.verificationCode}`,
     });
 
     return new Response(new Uint8Array(pdfBuffer), {

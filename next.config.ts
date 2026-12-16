@@ -28,6 +28,16 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
+  async rewrites() {
+    return {
+      beforeFiles: [
+        {
+          source: "/:locale(fr|ar|en)/cv/:slug",
+          destination: "/cv-public/:locale/:slug",
+        },
+      ],
+    };
+  },
   async redirects() {
     return [
       {

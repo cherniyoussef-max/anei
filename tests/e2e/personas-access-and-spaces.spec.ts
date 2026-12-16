@@ -72,8 +72,8 @@ test("STUDENT sees strictly learner navigation and is server-blocked from all ot
     await expect(sidebar).toBeVisible();
 
     const sidebarLinks = sidebar.locator("a");
-    // + "Mon parcours" (tracks) and "Ma candidature" (applications) from phase 2.
-    await expect(sidebarLinks).toHaveCount(8);
+    // + "Mon parcours", "Ma candidature" and "Mon CV public" from phase 2.
+    await expect(sidebarLinks).toHaveCount(9);
 
     const expectedHrefs = [
       "/fr/dashboard",

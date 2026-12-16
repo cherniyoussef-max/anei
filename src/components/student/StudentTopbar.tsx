@@ -13,6 +13,7 @@ const PAGE_LABELS = {
   "rendez-vous": { en: "My appointments", fr: "Mes rendez-vous", ar: "مواعيدي" },
   ressources: { en: "My resources", fr: "Mes ressources", ar: "مواردي" },
   certificats: { en: "My certificates", fr: "Mes certificats", ar: "شهاداتي" },
+  "cv-public": { en: "My public CV", fr: "Mon CV public", ar: "سيرتي العامة" },
   profil: { en: "Profile and security", fr: "Profil et sécurité", ar: "الملف الشخصي والأمان" },
   notifications: { en: "Notifications", fr: "Notifications", ar: "الإشعارات" },
 };

@@ -96,12 +96,14 @@ export async function POST(
     }
 
     const code = `ANEI-${new Date().getFullYear()}-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
+    const verificationCode = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
     const [inserted] = await tx
       .insert(certificates)
       .values({
         userId,
         courseId,
         code,
+        verificationCode,
         issuedAt: new Date(),
       })
       .returning({ id: certificates.id, code: certificates.code });

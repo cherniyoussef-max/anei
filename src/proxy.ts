@@ -121,6 +121,8 @@ export function proxy(request: NextRequest) {
     pathname.includes("/parent") ||
     pathname.includes("/teacher") ||
     pathname.includes("/apprendre") ||
+    pathname.includes("/cv/") ||
+    pathname.includes("/verifier/") ||
     pathname.includes("/auth");
 
   if (isDynamicRoute) {
