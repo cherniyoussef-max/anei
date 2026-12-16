@@ -617,15 +617,23 @@ export function PractitionerDashboardClient({
       {/* Tab 2: Availability & Schedule Management */}
       {activeTab === "availability" && (
         <form onSubmit={handleAvailabilitySave} className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 sm:p-8 space-y-6">
-          <div className="border-b border-slate-100 pb-4">
-            <h3 className="text-lg font-bold text-slate-900">
-              {ar ? "إدارة التوفر وجدول المواعيد الأسبوعي والمناطق" : "Gestion des Disponibilités & Planning Hebdomadaire"}
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {ar
-                ? "حدد أوقات استقبال المرضى والتلاميذ، وصيغ التدخل (حضوري أو عن بعد)، ومناطق الخدمة."
-                : "Configurez votre statut, vos modalités d'intervention, vos créneaux réguliers et zones couvertes."}
-            </p>
+          <div className="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900">
+                {ar ? "إدارة التوفر وجدول المواعيد الأسبوعي والمناطق" : "Gestion des Disponibilités & Planning Hebdomadaire"}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {ar
+                  ? "حدد أوقات استقبال المرضى والتلاميذ، وصيغ التدخل (حضوري أو عن بعد)، ومناطق الخدمة."
+                  : "Configurez votre statut, vos modalités d'intervention, vos créneaux réguliers et zones couvertes."}
+              </p>
+            </div>
+            <Link
+              href={`/${locale}/specialist/disponibilites`}
+              className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#2559D6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1745B8]"
+            >
+              <span>{ar ? "إدارة الجدول والعطل" : "Ouvrir l’agenda complet & jours fériés"}</span>
+            </Link>
           </div>
 
           {availabilityMsg && (

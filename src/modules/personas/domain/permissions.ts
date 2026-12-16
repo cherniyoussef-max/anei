@@ -220,6 +220,7 @@ export type PersonaFeature =
   | "teacher.assistant"
   | "teacher.profile"
   | "avs.overview"
+  | "avs.availability"
   | "avs.directory"
   | "avs.profile"
   | "parent.overview"
@@ -234,6 +235,7 @@ export type PersonaFeature =
   | "specialist.patients"
   | "specialist.requests"
   | "specialist.consultations"
+  | "specialist.availability"
   | "specialist.interventions"
   | "specialist.messages"
   | "specialist.profile"
@@ -259,6 +261,7 @@ export const PERSONA_FEATURES: Record<Persona, readonly PersonaFeature[]> = {
   ],
   AVS: [
     "avs.overview",
+    "avs.availability",
     "avs.directory",
     "avs.profile",
   ],
@@ -277,6 +280,7 @@ export const PERSONA_FEATURES: Record<Persona, readonly PersonaFeature[]> = {
     "specialist.patients",
     "specialist.requests",
     "specialist.consultations",
+    "specialist.availability",
     "specialist.interventions",
     "specialist.messages",
     "specialist.profile",
@@ -309,7 +313,8 @@ export type PersonaPortalIconName =
   | "Inbox"
   | "MessageSquare"
   | "GraduationCap"
-  | "BookOpen";
+  | "BookOpen"
+  | "CalendarDays";
 
 export type PersonaNavItemDescriptor = {
   feature: PersonaFeature;
@@ -336,6 +341,7 @@ export const PERSONA_NAV_DESCRIPTORS: Record<Persona, readonly PersonaNavItemDes
   ],
   AVS: [
     { feature: "avs.overview", path: "/avs/espace", icon: "LayoutDashboard", fr: "Vue d’ensemble", ar: "نظرة عامة" },
+    { feature: "avs.availability", path: "/avs/espace/disponibilites", icon: "CalendarDays", fr: "Disponibilités", ar: "التوافر والمواعيد" },
     { feature: "avs.directory", path: "/avs", icon: "Contact", fr: "Annuaire public", ar: "الدليل العام" },
   ],
   PARENT: [
@@ -352,6 +358,7 @@ export const PERSONA_NAV_DESCRIPTORS: Record<Persona, readonly PersonaNavItemDes
     { feature: "specialist.patients", path: "/specialist/patients", icon: "Users", fr: "Patients", ar: "المتعلّمون" },
     { feature: "specialist.requests", path: "/specialist/demandes", icon: "Inbox", fr: "Demandes de suivi", ar: "طلبات المتابعة" },
     { feature: "specialist.consultations", path: "/specialist/consultations", icon: "Inbox", fr: "Consultations", ar: "الاستشارات" },
+    { feature: "specialist.availability", path: "/specialist/disponibilites", icon: "CalendarDays", fr: "Disponibilités", ar: "التوافر والمواعيد" },
     { feature: "specialist.interventions", path: "/specialist/interventions", icon: "Contact", fr: "Interventions", ar: "التدخلات" },
     { feature: "specialist.messages", path: "/specialist/messages", icon: "MessageSquare", fr: "Messagerie", ar: "الرسائل" },
   ],

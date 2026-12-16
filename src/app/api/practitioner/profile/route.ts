@@ -1,31 +1,46 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
-import { db } from "@/server/db";
-import { avsProfiles, auditLogs } from "@/server/db/schema";
 import { getSession } from "@/server/auth/session";
-import { hasActivePersona } from "@/server/queries/personas";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import { isImpersonationActive } from "@/server/auth/impersonation";
 import { consumeRateLimit } from "@/server/security/rate-limit";
+import { resolveOwnedPractitionerProfile } from "@/server/practitioners/auth";
+import {
+  practitionerSelfUpdateSchema,
+  updatePractitionerProfile,
+  type PractitionerDirectoryType,
+} from "@/server/practitioners/profile";
 
-const profileUpdateSchema = z.object({
-  contactPhone: z.string().max(30).optional().nullable(),
-  whatsappPhone: z.string().max(30).optional().nullable(),
-  showPhonePublicly: z.boolean().optional(),
-  inPersonPriceMillimes: z.number().int().min(0).max(500000).optional(),
-  onlineVisioPriceMillimes: z.number().int().min(0).max(500000).optional(),
-  workplaceName: z.string().max(150).optional().nullable(),
-  workplaceAddress: z.string().max(250).optional().nullable(),
-  cityFr: z.string().max(100).optional(),
-  cityAr: z.string().max(100).optional(),
-  governorateFr: z.string().max(100).optional(),
-  governorateAr: z.string().max(100).optional(),
-  bioFr: z.string().max(3000).optional(),
-  bioAr: z.string().max(3000).optional(),
-});
+const profilePatchBodySchema = practitionerSelfUpdateSchema.extend({
+  profileId: z.string().min(1).max(64).optional(),
+  directoryType: z.enum(["AVS", "SPECIALIST"]).optional(),
+}).strict();
+
+export async function GET(request: Request) {
+  const session = await getSession();
+  if (!session?.user) {
+    return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
+  }
+
+  const url = new URL(request.url);
+  const dirParam = url.searchParams.get("directoryType");
+  const requestedDirectoryType: PractitionerDirectoryType | null =
+    dirParam === "AVS" || dirParam === "SPECIALIST" ? dirParam : null;
+  const requestedProfileId = url.searchParams.get("profileId");
+
+  const resolved = await resolveOwnedPractitionerProfile({
+    userId: session.user.id,
+    requestedDirectoryType,
+    requestedProfileId,
+  });
+  if (!resolved.ok) {
+    return NextResponse.json({ ok: false, error: resolved.error }, { status: resolved.status });
+  }
+
+  return NextResponse.json({ ok: true, profile: resolved.profile });
+}
 
 export async function PATCH(request: Request) {
   if (!isTrustedMutation(request)) {
@@ -36,69 +51,64 @@ export async function PATCH(request: Request) {
   if (!session?.user) {
     return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
   }
-  if (!await hasActivePersona(session.user.id, "SPECIALIST")) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
 
   if (await isImpersonationActive(await headers())) {
     return NextResponse.json(
       { ok: false, error: "MUTATION_BLOCKED_IN_IMPERSONATION" },
-      { status: 403 }
+      { status: 403 },
     );
   }
 
-  const rate = await consumeRateLimit(`practitioner-profile-update:${session.user.id}`, 20, 60, { fallbackLimit: 10 });
+  const rate = await consumeRateLimit(`practitioner-profile-update:${session.user.id}`, 20, 60, {
+    fallbackLimit: 10,
+  });
   if (!rate.allowed) {
-    return NextResponse.json({ ok: false, error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });
+    return NextResponse.json(
+      { ok: false, error: "RATE_LIMITED" },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
+    );
   }
 
   const rawBody = await readLimitedJson(request).catch(() => null);
-  const parsed = profileUpdateSchema.safeParse(rawBody);
+  const parsed = profilePatchBodySchema.safeParse(rawBody);
   if (!parsed.success) {
-    return NextResponse.json({ ok: false, error: "INVALID_INPUT", issues: parsed.error.flatten() }, { status: 400 });
-  }
-
-  // Find practitioner's profile
-  const [profile] = await db
-    .select({ id: avsProfiles.id })
-    .from(avsProfiles)
-    .where(and(eq(avsProfiles.userId, session.user.id), eq(avsProfiles.directoryType, "SPECIALIST")))
-    .limit(1);
-
-  if (!profile) {
     return NextResponse.json(
-      { ok: false, error: "PROFILE_NOT_FOUND", message: "Aucun profil praticien associé à ce compte." },
-      { status: 404 }
+      { ok: false, error: "INVALID_INPUT", issues: parsed.error.flatten() },
+      { status: 400 },
     );
   }
 
-  const data = parsed.data;
-  const [updated] = await db
-    .update(avsProfiles)
-    .set({
-      contactPhone: data.contactPhone !== undefined ? data.contactPhone : undefined,
-      whatsappPhone: data.whatsappPhone !== undefined ? data.whatsappPhone : undefined,
-      showPhonePublicly: data.showPhonePublicly !== undefined ? data.showPhonePublicly : undefined,
-      inPersonPriceMillimes: data.inPersonPriceMillimes !== undefined ? data.inPersonPriceMillimes : undefined,
-      onlineVisioPriceMillimes: data.onlineVisioPriceMillimes !== undefined ? data.onlineVisioPriceMillimes : undefined,
-      workplaceName: data.workplaceName !== undefined ? data.workplaceName : undefined,
-      workplaceAddress: data.workplaceAddress !== undefined ? data.workplaceAddress : undefined,
-      cityFr: data.cityFr !== undefined ? data.cityFr : undefined,
-      cityAr: data.cityAr !== undefined ? data.cityAr : undefined,
-      governorateFr: data.governorateFr !== undefined ? data.governorateFr : undefined,
-      governorateAr: data.governorateAr !== undefined ? data.governorateAr : undefined,
-      bioFr: data.bioFr !== undefined ? data.bioFr : undefined,
-      bioAr: data.bioAr !== undefined ? data.bioAr : undefined,
-      updatedAt: new Date(),
-    })
-    .where(eq(avsProfiles.id, profile.id))
-    .returning();
-
-  await db.insert(auditLogs).values({
-    actorUserId: session.user.id,
-    action: "practitioner.profile.update",
-    entityType: "avs_profiles",
-    entityId: profile.id,
-    metadata: { updatedFields: Object.keys(data) },
+  const { profileId, directoryType, ...updatePayload } = parsed.data;
+  const resolved = await resolveOwnedPractitionerProfile({
+    userId: session.user.id,
+    requestedDirectoryType: directoryType ?? null,
+    requestedProfileId: profileId ?? null,
   });
 
-  return NextResponse.json({ ok: true, profile: updated });
+  if (!resolved.ok) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: resolved.error,
+        message:
+          resolved.status === 404
+            ? "Aucun profil praticien associé à ce compte."
+            : "Accès refusé.",
+      },
+      { status: resolved.status },
+    );
+  }
+
+  const result = await updatePractitionerProfile({
+    profileId: resolved.profile.id,
+    actor: { mode: "self", userId: session.user.id },
+    input: updatePayload,
+  });
+
+  if (!result.ok) {
+    const status = result.error === "FORBIDDEN" ? 403 : result.error === "NOT_FOUND" ? 404 : 400;
+    return NextResponse.json({ ok: false, error: result.error, issues: result.issues }, { status });
+  }
+
+  return NextResponse.json({ ok: true, profile: result.profile });
 }
