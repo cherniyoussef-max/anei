@@ -606,9 +606,10 @@ export async function evaluateCourseCompletion(
   let certificateCode: string | null = null;
   if (outcome.courseCompleted) {
     const code = `ANEI-${nowDate.getFullYear()}-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
+    const verificationCode = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
     const [inserted] = await tx
       .insert(certificates)
-      .values({ userId: enrollment.userId, courseId: enrollment.courseId, code })
+      .values({ userId: enrollment.userId, courseId: enrollment.courseId, code, verificationCode })
       .onConflictDoNothing({ target: [certificates.userId, certificates.courseId] })
       .returning({ code: certificates.code });
     if (inserted) {

@@ -173,7 +173,14 @@ export async function getLearnerResourcesPage(userId: string, limit = 30) {
 
 export async function getLearnerCertificatesPage(userId: string, limit = 30) {
   return db.select({
-    certificate: { id: certificates.id, code: certificates.code, issuedAt: certificates.issuedAt, fileUrl: certificates.fileUrl },
+    certificate: {
+      id: certificates.id,
+      code: certificates.code,
+      verificationCode: certificates.verificationCode,
+      revokedAt: certificates.revokedAt,
+      issuedAt: certificates.issuedAt,
+      fileUrl: certificates.fileUrl,
+    },
     course: { titleFr: courses.titleFr, titleAr: courses.titleAr },
   }).from(certificates).innerJoin(courses, eq(certificates.courseId, courses.id)).where(eq(certificates.userId, userId)).orderBy(desc(certificates.issuedAt)).limit(Math.min(50, Math.max(1, limit)));
 }
@@ -182,6 +189,8 @@ export async function getOwnedCertificateForDownload(userId: string, certificate
   const [row] = await db.select({
     id: certificates.id,
     code: certificates.code,
+    verificationCode: certificates.verificationCode,
+    revokedAt: certificates.revokedAt,
     fileUrl: certificates.fileUrl,
     issuedAt: certificates.issuedAt,
     courseTitleFr: courses.titleFr,
