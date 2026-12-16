@@ -1,12 +1,12 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, BookOpen, GraduationCap, Users } from "lucide-react";
-import { DirectionalIcon } from "@/components/ui/Icon";
+import { BookOpen, GraduationCap, Users } from "lucide-react";
 import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
 import { getAssignedCohortsWithRosterForTeacher } from "@/server/queries/teacher-assignments";
-import { LearnerEmptyState } from "@/components/student/LearnerPages";
-import { PersonaMetricCard, PersonaPanel, PersonaRow } from "@/modules/personas/components/PersonaPages";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { PageHeader } from "@/components/spaces/PageHeader";
+import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
+import { PersonaPanel, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
 export const dynamic = "force-dynamic";
 
@@ -35,52 +35,58 @@ export default async function TeacherCohortsPage({ params }: { params: Promise<{
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">
-            {ar ? "مساحة المكوّن" : "Espace formateur"}
-          </span>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-            {ar ? "المجموعات والمتعلمون" : "Mes cohortes & apprenants"}
-          </h1>
-          <p className="mt-1 text-sm text-[#64748B]">
-            {ar
-              ? "عرض المجموعات وقوائم المتعلمين المرتبطة حصريًا بالدورات المسندة إليك."
-              : "Groupes et apprenants rattachés exclusivement aux cours qui vous sont attribués."}
-          </p>
-        </div>
-        <Link
-          href={`/${locale}/teacher`}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0056D2] hover:text-[#0056D2]"
-        >
-          <DirectionalIcon icon={ArrowLeft} size={16} />
-          <span>{ar ? "العودة إلى النظرة العامة" : "Retour à l'aperçu"}</span>
-        </Link>
-      </div>
+      <PageHeader
+        eyebrow={ar ? "مساحة المكوّن" : "Espace formateur"}
+        title={ar ? "المجموعات والمتعلمون" : "Mes cohortes & apprenants"}
+        description={
+          ar
+            ? "عرض المجموعات وقوائم المتعلمين المرتبطة حصريًا بالدورات المسندة إليك."
+            : "Groupes et apprenants rattachés exclusivement aux cours qui vous sont attribués."
+        }
+        secondaryAction={{
+          label: ar ? "العودة إلى النظرة العامة" : "Retour à l'aperçu",
+          href: `/${locale}/teacher`,
+        }}
+      />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <PersonaMetricCard
-          icon={BookOpen}
-          tone="navy"
-          label={ar ? "المجموعات المسندة" : "Cohortes attribuées"}
-          value={cohorts.length}
-        />
-        <PersonaMetricCard
-          icon={Users}
-          tone="gold"
-          label={ar ? "المتعلمون في مجموعاتك" : "Apprenants dans vos cohortes"}
-          value={totalLearners}
-        />
-      </div>
+      <SpaceStatRow
+        stats={[
+          {
+            key: "cohorts",
+            icon: BookOpen,
+            label: ar ? "المجموعات المسندة" : "Cohortes attribuées",
+            value: cohorts.length,
+          },
+          {
+            key: "learners",
+            icon: Users,
+            label: ar ? "المتعلمون في مجموعاتك" : "Apprenants dans vos cohortes",
+            value: totalLearners,
+          },
+        ]}
+        emptyHint={{
+          text: ar
+            ? "ستظهر هنا إحصاءات المجموعات والمتعلمين بعد إسناد الدورات."
+            : "Les statistiques de vos cohortes s'afficheront ici dès votre première affectation.",
+        }}
+      />
 
       {cohorts.length === 0 ? (
         <PersonaPanel title={ar ? "المجموعات" : "Cohortes"}>
-          <LearnerEmptyState
+          <EmptyState
+            locale={locale}
             icon={BookOpen}
+            compact
             title={ar ? "لا توجد مجموعة مسندة بعد" : "Aucune cohorte attribuée pour le moment"}
-            body={ar
-              ? "ستظهر هنا المجموعات وقوائم المتعلمين بمجرد ربطها بدوراتك المسندة."
-              : "Les cohortes associées à vos cours attribués apparaîtront ici dès leur mise en place."}
+            description={
+              ar
+                ? "ستظهر هنا المجموعات وقوائم المتعلمين بمجرد ربطها بدوراتك المسندة."
+                : "Les cohortes associées à vos cours attribués apparaîtront ici dès leur mise en place."
+            }
+            action={{
+              href: `/${locale}/teacher/classe-inclusive`,
+              label: ar ? "فتح قسمي الدامج" : "Ouvrir ma classe inclusive",
+            }}
           />
         </PersonaPanel>
       ) : (
@@ -113,10 +119,11 @@ export default async function TeacherCohortsPage({ params }: { params: Promise<{
                 </p>
 
                 {learners.length === 0 ? (
-                  <LearnerEmptyState
-                    icon={GraduationCap}
+                  <EmptyState
+                    compact
+                    icon="graduation"
                     title={ar ? "لا يوجد متعلم مسجّل في هذه المجموعة" : "Aucun apprenant inscrit dans cette cohorte"}
-                    body={ar
+                    description={ar
                       ? "لم يتم تسجيل أي متعلم في هذه المجموعة حتى الآن."
                       : "Aucun apprenant n'est encore rattaché à cette cohorte."}
                   />

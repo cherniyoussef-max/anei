@@ -3,7 +3,6 @@ import Link from "next/link";
 import {
   GraduationCap,
   Clock,
-  Sparkles,
   BookOpen,
   Search,
   CheckCircle2,
@@ -12,13 +11,17 @@ import {
   Video,
 } from "lucide-react";
 import { isLocale, formatMillimes } from "@/lib/i18n";
+import { localizeCourseCategory, localizeCourseMode, localizeTrainerName } from "@/lib/arabic-locale";
 import { requireActivePersona } from "@/server/auth/session";
 import { searchPublishedCourses, type CourseSearchInput } from "@/server/queries/catalog";
 import { getLearnerCoursesPage } from "@/server/queries/account";
 import { getPaymentCapabilities } from "@/server/payments";
 import { CheckoutButton } from "@/components/commerce/CheckoutButton";
 import { DirectionalIcon } from "@/components/ui/Icon";
-import { PersonaMetricCard } from "@/modules/personas/components/PersonaPages";
+import { PageHeader } from "@/components/spaces/PageHeader";
+import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
+import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +47,6 @@ export default async function ParentFormationsPage({
   const q = one(raw.q)?.trim().toLowerCase() || "";
   const selectedCategory = one(raw.category)?.trim() || "";
 
-  // 1. Fetch published courses
   const filters: Omit<CourseSearchInput, "page" | "pageSize"> = {
     q: q || undefined,
     category: selectedCategory || undefined,
@@ -52,8 +54,6 @@ export default async function ParentFormationsPage({
   };
 
   const catalogData = await searchPublishedCourses({ ...filters, page: 1, pageSize: 36 });
-
-  // 2. Fetch parent's own enrollments
   const enrolledRows = await getLearnerCoursesPage(session.user.id);
   const enrolledCourseIds = new Set(enrolledRows.map((r) => r.course.id));
   const progressMap = new Map(
@@ -62,143 +62,136 @@ export default async function ParentFormationsPage({
       { progressPercent: r.enrollment.progressPercent, status: r.enrollment.status, slug: r.course.slug },
     ])
   );
-
-  // 3. Payment capabilities
   const capabilities = getPaymentCapabilities();
 
-  // Filter for display based on tab
   const displayedCourses =
     tab === "mes-formations"
       ? catalogData.items.filter((c) => enrolledCourseIds.has(c.id))
       : catalogData.items;
 
+  const tabItems = [
+    {
+      key: "catalogue",
+      label: ar ? "جميع الدورات" : "Toutes les formations",
+      count: catalogData.total,
+      href: `/${locale}/parent/formations?tab=catalogue${q ? `&q=${encodeURIComponent(q)}` : ""}`,
+    },
+    {
+      key: "mes-formations",
+      label: ar ? "دوراتي المشتركة" : "Mes formations",
+      count: enrolledRows.length,
+      href: `/${locale}/parent/formations?tab=mes-formations`,
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">
-            {ar ? "مساحة الوالدين · التكوين والمرافقة" : "Espace Famille · Formations"}
-          </span>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-            {ar ? "الدورات والورشات التدريبية" : "Formations & Ateliers pour parents"}
-          </h1>
-          <p className="mt-1 text-sm text-[#64748B] max-w-2xl">
-            {ar
-              ? "مسارات تدريبية تطبيقية يؤطرها أخصائيون في التربية الدامجة لمرافقة طفلك ودعم احتياجاته اليومية والمدرسية."
-              : "Des formations concrètes animées par des spécialistes pour mieux comprendre et accompagner les besoins éducatifs de votre enfant."}
-          </p>
-        </div>
+      <PageHeader
+        eyebrow={ar ? "مساحة الوالدين · التكوين والمرافقة" : "Espace Famille · Formations"}
+        title={ar ? "الدورات والورشات التدريبية" : "Formations & Ateliers pour parents"}
+        description={
+          ar
+            ? "مسارات تدريبية تطبيقية يؤطرها أخصائيون في التربية الدامجة لمرافقة طفلك ودعم احتياجاته اليومية والمدرسية."
+            : "Des formations concrètes animées par des spécialistes pour mieux comprendre et accompagner les besoins éducatifs de votre enfant."
+        }
+        secondaryAction={{
+          label: ar ? "الكتالوج العام للأكاديمية" : "Catalogue public ANEI",
+          href: `/${locale}/formations`,
+        }}
+      />
 
-        <Link
-          href={`/${locale}/formations`}
-          target="_blank"
-          className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] transition shadow-xs"
-        >
-          <span>{ar ? "الكتالوج العام للأكاديمية" : "Catalogue public ANEI"}</span>
-          <DirectionalIcon icon={ArrowRight} size={13} />
-        </Link>
-      </div>
-
-      {/* Bento Stats */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <PersonaMetricCard
-          icon={GraduationCap}
-          tone="navy"
-          label={ar ? "الدورات المتاحة" : "Formations disponibles"}
-          value={catalogData.total}
-        />
-        <PersonaMetricCard
-          icon={CheckCircle2}
-          tone="gold"
-          label={ar ? "دوراتي المسجلة" : "Mes formations inscrites"}
-          value={enrolledRows.length}
-        />
-        <PersonaMetricCard
-          icon={BookOpen}
-          tone="navy"
-          label={ar ? "ورشات تطبيقية مباشرة" : "Ateliers interactifs"}
-          value={catalogData.categories.length}
-        />
-      </div>
+      <SpaceStatRow
+        stats={[
+          {
+            key: "available",
+            icon: GraduationCap,
+            label: ar ? "الدورات المتاحة" : "Formations disponibles",
+            value: catalogData.total,
+          },
+          {
+            key: "enrolled",
+            icon: CheckCircle2,
+            label: ar ? "دوراتي المسجلة" : "Mes formations inscrites",
+            value: enrolledRows.length,
+          },
+          {
+            key: "categories",
+            icon: BookOpen,
+            label: ar ? "مجالات التكوين" : "Thématiques",
+            value: catalogData.categories.length,
+          },
+        ]}
+        emptyHint={{
+          text: ar
+            ? "ابدأ باختيار دورة من الكتالوج لمرافقة طفلك."
+            : "Choisissez une première formation pour accompagner votre enfant.",
+        }}
+      />
 
       {/* Search & Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
-        {/* Navigation Tabs */}
-        <div className="flex rounded-lg border border-[#E2E8F0] bg-white p-1">
-          <Link
-            href={`/${locale}/parent/formations?tab=catalogue${q ? `&q=${encodeURIComponent(q)}` : ""}`}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
-              tab === "catalogue"
-                ? "bg-[#0056D2] text-white shadow-xs"
-                : "text-[#64748B] hover:text-[#0F172A]"
-            }`}
-          >
-            {ar ? `جميع الدورات (${catalogData.total})` : `Toutes les formations (${catalogData.total})`}
-          </Link>
-          <Link
-            href={`/${locale}/parent/formations?tab=mes-formations`}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
-              tab === "mes-formations"
-                ? "bg-[#0056D2] text-white shadow-xs"
-                : "text-[#64748B] hover:text-[#0F172A]"
-            }`}
-          >
-            {ar ? `دوراتي المشتركة (${enrolledRows.length})` : `Mes formations (${enrolledRows.length})`}
-          </Link>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#DFE5EE] pb-4">
+        <SegmentedFilter
+          items={tabItems}
+          activeKey={tab}
+          ariaLabel={ar ? "تصفية الدورات" : "Filtrer les formations"}
+          mobileMode="scroll"
+        />
 
-        {/* Search bar */}
-        <form method="get" className="relative flex-1 max-w-xs">
+        <form method="get" className="relative w-full sm:max-w-xs">
           {tab !== "catalogue" && <input type="hidden" name="tab" value={tab} />}
           <Search
             size={15}
-            className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[#94A3B8]"
+            className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-[#68758A]"
+            aria-hidden="true"
           />
           <input
             type="search"
             name="q"
             defaultValue={q}
+            aria-label={ar ? "بحث في الدورات" : "Rechercher une formation"}
             placeholder={ar ? "بحث في الدورات..." : "Rechercher une formation..."}
-            className="w-full rounded-lg border border-[#E2E8F0] bg-white py-2 ps-9 pe-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0056D2] focus:outline-hidden"
+            className="w-full min-h-[44px] rounded-[8px] border border-[#DFE5EE] bg-white py-2 ps-10 pe-3 text-sm text-[#0B172A] placeholder:text-[#68758A] focus:border-[#2559D6] focus:outline-none focus:ring-2 focus:ring-[#2559D6]/15"
           />
         </form>
       </div>
 
       {/* Courses Catalog Grid */}
       {displayedCourses.length === 0 ? (
-        <div className="rounded-xl border border-[#E2E8F0] bg-white p-12 text-center shadow-xs">
-          <GraduationCap size={36} className="mx-auto text-[#94A3B8]" />
-          <h3 className="mt-3 text-lg font-semibold text-[#0F172A]">
-            {tab === "mes-formations"
+        <EmptyState
+          locale={locale}
+          icon={GraduationCap}
+          title={
+            tab === "mes-formations"
               ? ar
                 ? "لم تسجل في أي دورة بعد"
                 : "Vous n'êtes inscrit à aucune formation pour le moment"
               : ar
                 ? "لا توجد نتائج مطابقة لبحثك"
-                : "Aucune formation ne correspond à votre recherche"}
-          </h3>
-          <p className="mt-1 text-xs text-[#64748B]">
-            {tab === "mes-formations"
+                : "Aucune formation ne correspond à votre recherche"
+          }
+          description={
+            tab === "mes-formations"
               ? ar
                 ? "اختر من كتالوج الدورات أعلاه لبدء التعلم ومرافقة طفلك."
                 : "Explorez le catalogue de formations pour vous inscrire et débuter votre apprentissage."
               : ar
                 ? "جرب البحث بكلمات أخرى أو تصفح كل الكتالوج."
-                : "Essayez avec d'autres termes de recherche."}
-          </p>
-          {tab === "mes-formations" && (
-            <Link
-              href={`/${locale}/parent/formations?tab=catalogue`}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0056D2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
-            >
-              <Sparkles size={14} />
-              <span>{ar ? "استكشاف كتالوج الدورات" : "Découvrir le catalogue"}</span>
-            </Link>
-          )}
-        </div>
+                : "Essayez avec d'autres termes de recherche."
+          }
+          action={
+            tab === "mes-formations"
+              ? {
+                  label: ar ? "استكشاف كتالوج الدورات" : "Découvrir le catalogue",
+                  href: `/${locale}/parent/formations?tab=catalogue`,
+                }
+              : {
+                  label: ar ? "إعادة ضبط البحث" : "Réinitialiser",
+                  href: `/${locale}/parent/formations`,
+                }
+          }
+        />
       ) : (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {displayedCourses.map((course) => {
             const isEnrolled = enrolledCourseIds.has(course.id);
             const enrollmentInfo = progressMap.get(course.id);
@@ -208,77 +201,74 @@ export default async function ParentFormationsPage({
             return (
               <div
                 key={course.id}
-                className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-5 shadow-xs hover:border-[#0056D2]/40 transition"
+                className="flex flex-col justify-between rounded-[12px] border border-[#DFE5EE] bg-white p-5 hover:border-[#2559D6]/40 transition-colors"
               >
                 <div>
-                  {/* Badges */}
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <span className="rounded-md bg-[#F0F6FF] px-2 py-0.5 text-[11px] font-semibold text-[#0056D2]">
-                      {course.category}
+                    <span className="rounded-md bg-[#EEF4FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#2559D6]">
+                      {localizeCourseCategory(course.category, locale)}
                     </span>
                     {isEnrolled ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200">
-                        <CheckCircle2 size={11} />
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#14765A] border border-[#A7F3D0]">
+                        <CheckCircle2 size={11} aria-hidden="true" />
                         {ar ? "مسجل" : "Inscrit"}
                       </span>
                     ) : (
-                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-[#0F172A]">
+                      <span className="rounded-full bg-[#F6F8FB] px-2.5 py-0.5 text-[11px] font-bold text-[#0B172A] tabular-nums" dir="ltr">
                         {formatMillimes(course.priceMillimes, locale)}
                       </span>
                     )}
                   </div>
 
-                  {/* Course Title */}
-                  <h3 className="text-sm font-semibold text-[#0F172A] line-clamp-2 leading-snug">
+                  <h3 className="text-sm font-semibold text-[#0B172A] line-clamp-2 leading-snug">
                     {title}
                   </h3>
 
-                  {/* Summary */}
-                  <p className="mt-2 text-xs text-[#64748B] line-clamp-3 leading-relaxed">
+                  <p className="mt-2 text-xs text-[#68758A] line-clamp-3 leading-relaxed">
                     {summary}
                   </p>
 
-                  {/* Meta facts */}
-                  <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#E2E8F0] pt-3 text-[11px] text-[#64748B]">
+                  <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#DFE5EE] pt-3 text-xs text-[#68758A]">
                     {course.trainerName && (
                       <span className="inline-flex items-center gap-1">
-                        <User size={12} className="text-[#0056D2]" />
-                        <span>{course.trainerName}</span>
+                        <User size={12} className="text-[#2559D6]" aria-hidden="true" />
+                        <span>{localizeTrainerName(course.trainerName, locale)}</span>
                       </span>
                     )}
                     {course.durationMinutes && (
-                      <span className="inline-flex items-center gap-1">
-                        <Clock size={12} className="text-[#0056D2]" />
-                        <span>{Math.round(course.durationMinutes / 60)}h</span>
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <Clock size={12} className="text-[#2559D6]" aria-hidden="true" />
+                        <span dir="ltr">{Math.round(course.durationMinutes / 60)}h</span>
                       </span>
                     )}
                     <span className="inline-flex items-center gap-1">
-                      <Video size={12} className="text-[#0056D2]" />
-                      <span>{course.mode === "online" ? (ar ? "عن بعد" : "En ligne") : course.mode}</span>
+                      <Video size={12} className="text-[#2559D6]" aria-hidden="true" />
+                      <span>{localizeCourseMode(course.mode, locale)}</span>
                     </span>
                   </div>
                 </div>
 
-                {/* Footer Actions */}
-                <div className="mt-5 border-t border-[#E2E8F0] pt-4">
+                <div className="mt-5 border-t border-[#DFE5EE] pt-4">
                   {isEnrolled ? (
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between text-[11px] font-semibold text-[#0F172A]">
+                      <div className="flex items-center justify-between text-xs font-semibold text-[#0B172A]">
                         <span>{ar ? "نسبة التقدم" : "Progression"}</span>
-                        <span dir="ltr" className="text-[#0056D2]">{enrollmentInfo?.progressPercent ?? 0}%</span>
+                        <span dir="ltr" className="text-[#2559D6] tabular-nums">
+                          {enrollmentInfo?.progressPercent ?? 0}%
+                        </span>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-[#DFE5EE] overflow-hidden">
                         <div
-                          className="h-full bg-[#0056D2] transition-all"
+                          className="h-full bg-[#2559D6] transition-all"
                           style={{ width: `${enrollmentInfo?.progressPercent ?? 0}%` }}
                         />
                       </div>
                       <Link
                         href={`/${locale}/apprendre/${course.slug}`}
-                        className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#0056D2] py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#00419E] transition"
+                        className="mt-2 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[8px] bg-[#2559D6] py-2.5 text-sm font-semibold text-white hover:bg-[#1745B8] active:scale-[0.97] transition-all duration-150"
                       >
                         <span>{ar ? "متابعة التكوين" : "Accéder à la formation"}</span>
-                        <DirectionalIcon icon={ArrowRight} size={13} />
+                        <DirectionalIcon icon={ArrowRight} size={14} />
                       </Link>
                     </div>
                   ) : (

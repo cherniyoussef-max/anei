@@ -245,11 +245,11 @@ export function LearnerProfileForm({
       </div>
 
       {/* Action Footer */}
-      <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-4 flex-wrap">
+      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] sm:static z-10 -mx-2 px-2 py-3 sm:mx-0 sm:px-0 sm:py-0 sm:pt-4 border-t border-[#DFE5EE] bg-white/95 backdrop-blur-sm sm:bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <button
           type="submit"
           disabled={state === "saving"}
-          className="min-h-[44px] py-2.5 px-6 bg-[#082D55] hover:bg-[#0E3B6C] text-white text-xs font-bold rounded-xl shadow-xs transition-colors disabled:opacity-50"
+          className="min-h-[44px] w-full sm:w-auto py-2.5 px-6 bg-[#2559D6] hover:bg-[#1745B8] active:scale-[0.97] text-white text-sm font-semibold rounded-[8px] transition-all duration-150 disabled:opacity-50"
         >
           {state === "saving"
             ? ar
@@ -261,13 +261,13 @@ export function LearnerProfileForm({
         </button>
 
         {state === "done" && (
-          <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg" role="status">
+          <span className="text-xs font-semibold text-[#14765A] bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-2 rounded-[8px]" role="status">
             {ar ? "تم حفظ التعديلات بنجاح." : "Modifications enregistrées avec succès."}
           </span>
         )}
 
         {state === "error" && (
-          <span className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-lg" role="alert">
+          <span className="text-xs font-semibold text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 rounded-[8px]" role="alert">
             {errorMessage}
           </span>
         )}

@@ -1,32 +1,111 @@
 import Link from "next/link";
-import { type LucideIcon, Search, AlertCircle, BookOpen, UserX, Calendar } from "lucide-react";
-import { Icon } from "@/components/ui/Icon";
+import {
+  type LucideIcon,
+  Search,
+  AlertCircle,
+  BookOpen,
+  UserX,
+  Calendar,
+  Inbox,
+  MessageSquare,
+  Award,
+  Users,
+  Building2,
+  Sparkles,
+  ArrowRight,
+  GraduationCap,
+} from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
+
+export type EmptyStateIconKey =
+  | "search"
+  | "calendar"
+  | "course"
+  | "book"
+  | "user"
+  | "alert"
+  | "inbox"
+  | "message"
+  | "award"
+  | "users"
+  | "building"
+  | "sparkles"
+  | "graduation";
+
+export type EmptyStateAction = {
+  label: string;
+  href?: string;
+  onClick?: () => void;
+  external?: boolean;
+};
 
 export type EmptyStateProps = {
   locale?: Locale;
   title: string;
   description: string;
-  icon?: "search" | "calendar" | "course" | "book" | "user" | "alert";
-  action?: {
-    label: string;
-    href: string;
-    external?: boolean;
-  };
-  secondaryAction?: {
-    label: string;
-    href: string;
-  };
+  icon?: EmptyStateIconKey | LucideIcon;
+  action?: EmptyStateAction;
+  secondaryAction?: EmptyStateAction;
+  compact?: boolean;
+  className?: string;
 };
 
-const ICON_MAP: Record<string, LucideIcon> = {
+const ICON_MAP: Record<EmptyStateIconKey, LucideIcon> = {
   search: Search,
   calendar: Calendar,
   course: BookOpen,
   book: BookOpen,
   user: UserX,
   alert: AlertCircle,
+  inbox: Inbox,
+  message: MessageSquare,
+  award: Award,
+  users: Users,
+  building: Building2,
+  sparkles: Sparkles,
+  graduation: GraduationCap,
 };
+
+function ActionControl({
+  action,
+  variant,
+}: {
+  action: EmptyStateAction;
+  variant: "primary" | "secondary";
+}) {
+  const base =
+    variant === "primary"
+      ? "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[8px] bg-[#2559D6] px-4 py-2.5 text-sm font-semibold text-white transition-[background-color,transform] duration-150 ease-out hover:bg-[#1745B8] active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+      : "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[8px] border border-[#C9D2DF] bg-white px-4 py-2.5 text-sm font-semibold text-[#0B172A] transition-[background-color,border-color,transform] duration-150 ease-out hover:bg-[#F1F4F8] active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]";
+
+  const content = (
+    <>
+      <span>{action.label}</span>
+      {variant === "primary" ? <DirectionalIcon icon={ArrowRight} size={15} /> : null}
+    </>
+  );
+
+  if (action.href) {
+    return (
+      <Link
+        href={action.href}
+        prefetch={true}
+        target={action.external ? "_blank" : undefined}
+        rel={action.external ? "noopener noreferrer" : undefined}
+        className={base}
+      >
+        {content}
+      </Link>
+    );
+  }
+
+  return (
+    <button type="button" onClick={action.onClick} className={base}>
+      {content}
+    </button>
+  );
+}
 
 export function EmptyState({
   title,
@@ -34,51 +113,39 @@ export function EmptyState({
   icon = "search",
   action,
   secondaryAction,
+  compact = false,
+  className = "",
 }: EmptyStateProps) {
-  const IconComponent = ICON_MAP[icon] || Search;
+  const IconComponent: LucideIcon =
+    typeof icon === "string" ? ICON_MAP[icon] ?? Search : icon;
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className="w-full text-center py-12 px-6 sm:py-16 sm:px-8 rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 my-6 transition-all"
+      data-testid="space-empty-state"
+      className={`w-full rounded-[12px] border border-[#DFE5EE] bg-[#F8FAFC] text-center ${
+        compact ? "px-5 py-7" : "px-6 py-10 sm:py-12"
+      } ${className}`}
     >
-      <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 shadow-2xs text-[#0b1f4b] grid place-items-center mx-auto mb-4">
-        <IconComponent size={26} strokeWidth={1.8} className="text-[#0b1f4b]" aria-hidden="true" />
+      <div className="mx-auto mb-3.5 grid h-12 w-12 place-items-center rounded-[12px] border border-[#D8E5FD] bg-[#EEF4FF] text-[#2559D6]">
+        <IconComponent size={22} strokeWidth={1.8} aria-hidden="true" />
       </div>
 
-      <h3 className="text-lg sm:text-xl font-bold font-sans text-slate-900 mb-2 tracking-tight">
+      <h3 className="text-base font-bold text-[#0B172A] leading-snug text-balance">
         {title}
       </h3>
 
-      <p className="text-sm text-slate-600 max-w-lg mx-auto mb-6 leading-relaxed">
+      <p className="mx-auto mt-1.5 max-w-md text-sm text-[#68758A] leading-relaxed">
         {description}
       </p>
 
       {(action || secondaryAction) && (
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          {action && (
-            <Link
-              href={action.href}
-              prefetch={true}
-              target={action.external ? "_blank" : undefined}
-              rel={action.external ? "noopener noreferrer" : undefined}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#0b1f4b] hover:bg-[#1b3a7a] text-white text-xs sm:text-sm font-semibold transition-all shadow-xs"
-            >
-              <span>{action.label}</span>
-              <Icon name="arrow" directional size={15} />
-            </Link>
-          )}
-
-          {secondaryAction && (
-            <Link
-              href={secondaryAction.href}
-              prefetch={true}
-              className="inline-flex items-center justify-center px-4 py-2.5 rounded-full border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-medium transition-colors"
-            >
-              <span>{secondaryAction.label}</span>
-            </Link>
-          )}
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+          {action ? <ActionControl action={action} variant="primary" /> : null}
+          {secondaryAction ? (
+            <ActionControl action={secondaryAction} variant="secondary" />
+          ) : null}
         </div>
       )}
     </div>

@@ -13,6 +13,7 @@ import { AccountSecurityPanel } from "@/components/account/AccountSecurityPanel"
 import { LearnerProfileForm } from "@/components/student/LearnerProfileForm";
 import { LearnerFamilyLinksPanel } from "@/components/student/LearnerFamilyLinksPanel";
 import { Icon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/spaces/PageHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -63,46 +64,39 @@ export default async function ProfilePage({ params }: { params: Promise<{ locale
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-      {/* Page Title & Breadcrumbs */}
-      <div>
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
-          <span>{ar ? "فضاء التعلم" : "Espace Apprenant"}</span>
-          <span className="text-slate-300">•</span>
-          <span className="text-[#082D55]">{ar ? "الملف الشخصي" : "Profil & Sécurité"}</span>
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-          {ar ? "الملف الشخصي وإعدادات الأمان" : "Profil & Paramètres de Sécurité"}
-        </h1>
-        <p className="text-sm text-slate-500 mt-1 leading-relaxed">
-          {ar
+      <PageHeader
+        eyebrow={ar ? "فضاء التعلم • الملف الشخصي" : "Espace Apprenant • Profil"}
+        title={ar ? "الملف الشخصي وإعدادات الأمان" : "Profil & Paramètres de Sécurité"}
+        description={
+          ar
             ? "حدّث بياناتك الشخصية والتعليمية، وتابع وسائل الاتصال المعتمدة وأمان حسابك."
-            : "Gérez vos informations d'apprentissage, vos coordonnées certifiées et la sécurité de votre compte."}
-        </p>
-      </div>
+            : "Gérez vos informations d'apprentissage, vos coordonnées certifiées et la sécurité de votre compte."
+        }
+      />
 
-      {/* Identity Summary Card (Stripe/Vercel style) */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-[#082D55] text-amber-300 font-bold text-xl flex items-center justify-center shrink-0 shadow-sm border border-slate-200/40">
+      {/* Identity Summary Card */}
+      <div className="bg-white rounded-[12px] border border-[#DFE5EE] p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-4 min-w-0 w-full sm:w-auto">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-[12px] bg-[#0B172A] text-white font-bold text-lg flex items-center justify-center shrink-0">
             {initials}
           </div>
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg font-bold text-slate-900 leading-snug">
-                {session.user.name || "Apprenant"}
+              <h2 className="text-lg font-bold text-[#0B172A] leading-snug break-words">
+                {session.user.name || (ar ? "متعلم" : "Apprenant")}
               </h2>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#082D55] border border-blue-200">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EEF4FF] text-[#2559D6] border border-[#2559D6]/15">
                 {ar ? "حساب متعلم ANEI" : "Apprenant ANEI"}
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5 font-mono" dir="ltr">
+            <p className="text-xs text-[#68758A] mt-0.5 font-mono break-all" dir="ltr">
               {session.user.email}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-xs font-semibold self-stretch sm:self-auto justify-center">
-          <Icon name="check" size={15} className="text-emerald-700" />
+        <div className="flex items-center gap-2 px-3.5 py-2 rounded-[8px] bg-[#ECFDF5] border border-[#A7F3D0] text-[#14765A] text-xs font-semibold self-stretch sm:self-auto justify-center shrink-0">
+          <Icon name="check" size={15} className="text-[#14765A]" />
           <span>{ar ? "جلسة مصادق عليها" : "Session active sécurisée"}</span>
         </div>
       </div>

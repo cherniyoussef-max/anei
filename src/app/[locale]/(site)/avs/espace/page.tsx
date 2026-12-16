@@ -2,12 +2,15 @@ import { notFound } from "next/navigation";
 import { Users, User, CalendarDays, Mail, ClipboardCheck } from "lucide-react";
 import { desc, eq } from "drizzle-orm";
 import { isLocale } from "@/lib/i18n";
+import { selectArabicNounForm } from "@/lib/arabic-locale";
 import { requireActivePersona } from "@/server/auth/session";
 import { getAssignedStudentsForAvs } from "@/server/queries/relationships";
 import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointments";
 import { getPractitionerProfile } from "@/server/practitioners/profile";
-import { LearnerEmptyState } from "@/components/student/LearnerPages";
-import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { PageHeader } from "@/components/spaces/PageHeader";
+import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
+import { PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 import { db } from "@/server/db";
 import { avsBookingRequests } from "@/server/db/schema";
 import { BookingNotifications } from "@/components/practitioner/BookingNotifications";
@@ -37,21 +40,24 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
     (b) => b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION",
   ).length;
 
+  const pendingBookingLabelAr = selectArabicNounForm(pendingBookingsCount, {
+    singular: "طلب موعد واحد",
+    dual: "طلبي موعد",
+    plural: `${pendingBookingsCount} طلبات مواعيد`,
+    many: `${pendingBookingsCount} طلب موعد`,
+  });
+
   return (
     <div className="space-y-6">
-      <div>
-        <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">
-          {ar ? "مساحة مرافق الحياة المدرسية" : "Espace AVS"}
-        </span>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-          {ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
-        </h1>
-        <p className="mt-1 text-sm text-[#64748B]">
-          {ar
+      <PageHeader
+        eyebrow={ar ? "مساحة مرافق الحياة المدرسية" : "Espace AVS"}
+        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        description={
+          ar
             ? "لوحة التحكم الخاصة بك: إدارة طلبات المواعيد من الأولياء، وتحيين ملفك في الدليل العام، ومتابعة التلاميذ."
-            : "Votre tableau de bord : gestion des demandes de rendez-vous des parents, mise à jour de votre profil dans l'annuaire, et suivi des élèves."}
-        </p>
-      </div>
+            : "Votre tableau de bord : gestion des demandes de rendez-vous des parents, mise à jour de votre profil dans l'annuaire, et suivi des élèves."
+        }
+      />
 
       <PersonaPrimaryActionCard
         icon={pendingBookingsCount > 0 ? Mail : ClipboardCheck}
@@ -59,8 +65,10 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
         title={
           pendingBookingsCount > 0
             ? ar
-              ? `معالجة ${pendingBookingsCount} طلب موعد وارد`
-              : `Traiter ${pendingBookingsCount} demande(s) de rendez-vous`
+              ? `معالجة ${pendingBookingLabelAr}`
+              : pendingBookingsCount === 1
+                ? "Traiter 1 demande de rendez-vous"
+                : `Traiter ${pendingBookingsCount} demandes de rendez-vous`
             : ar
               ? "إدارة التوافر وملفك في الدليل العام"
               : "Mettre à jour vos disponibilités et votre fiche annuaire"
@@ -75,11 +83,11 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
               : "Maintenez vos créneaux et informations de contact à jour pour rester visible auprès des familles."
         }
         primaryAction={{
-          href: "#avs-booking-manager",
+          href: pendingBookingsCount > 0 ? "#avs-booking-manager" : `/${locale}/avs/espace/disponibilites`,
           label:
             pendingBookingsCount > 0
               ? ar ? "مراجعة الطلبات" : "Gérer les demandes"
-              : ar ? "إدارة الجدول والملف" : "Ouvrir le gestionnaire",
+              : ar ? "تنظيم التوافر" : "Configurer mes disponibilités",
         }}
         secondaryAction={{
           href: `/${locale}/avs`,
@@ -87,31 +95,46 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
         }}
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <PersonaMetricCard
-          icon={Mail}
-          tone="gold"
-          label={ar ? "طلبات المواعيد الواردة" : "Demandes de RDV"}
-          value={bookingRequests.length}
-          sub={pendingBookingsCount > 0 ? (ar ? `${pendingBookingsCount} بانتظار الرد` : `${pendingBookingsCount} en attente`) : undefined}
-        />
-        <PersonaMetricCard
-          icon={Users}
-          tone="navy"
-          label={ar ? "المتعلمون المسندون" : "Apprenants attribués"}
-          value={assignedStudents.length}
-        />
-        <PersonaMetricCard
-          icon={CalendarDays}
-          tone="gold"
-          label={ar ? "المواعيد القادمة" : "Prochains rendez-vous"}
-          value={upcomingAppointments.length}
-        />
-      </div>
+      <SpaceStatRow
+        heading={ar ? "مؤشرات النشاط" : "Indicateurs clés"}
+        stats={[
+          {
+            key: "bookings",
+            icon: Mail,
+            label: ar ? "طلبات المواعيد الواردة" : "Demandes de RDV",
+            value: bookingRequests.length,
+            sub:
+              pendingBookingsCount > 0
+                ? ar
+                  ? `${pendingBookingsCount} بانتظار الرد`
+                  : `${pendingBookingsCount} en attente`
+                : undefined,
+            href: "#avs-booking-manager",
+          },
+          {
+            key: "students",
+            icon: Users,
+            label: ar ? "المتعلمون المسندون" : "Apprenants attribués",
+            value: assignedStudents.length,
+          },
+          {
+            key: "appointments",
+            icon: CalendarDays,
+            label: ar ? "المواعيد القادمة" : "Prochains rendez-vous",
+            value: upcomingAppointments.length,
+          },
+        ]}
+        emptyHint={{
+          text: ar
+            ? "حدّث ملفك المهني وجدول توافرك لاستقبال أول طلبات العائلات."
+            : "Complétez votre fiche et vos disponibilités pour recevoir vos premières demandes.",
+          actionLabel: ar ? "تحديث التوافر" : "Mes disponibilités",
+          actionHref: `/${locale}/avs/espace/disponibilites`,
+        }}
+      />
 
       <BookingNotifications userId={session.user.id} locale={locale} workspace="avs" />
 
-      {/* Main Interactive Manager: Incoming Bookings & Public Profile */}
       <div id="avs-booking-manager" className="scroll-mt-20">
         <AvsDashboardManager
           locale={locale}
@@ -120,15 +143,20 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
         />
       </div>
 
-      {/* Existing Operational Panels */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7">
           <PersonaPanel title={ar ? "المتعلمون المسندون رسميًا" : "Apprenants attribués"}>
             {assignedStudents.length === 0 ? (
-              <LearnerEmptyState
+              <EmptyState
+                locale={locale}
                 icon={Users}
+                compact
                 title={ar ? "لا يوجد متعلم مسند بعد" : "Aucun apprenant attribué pour le moment"}
-                body={ar ? "لا يوجد متعلم مسند إليك حاليًا. تأكد من اكتمال ملفك في الدليل." : "Aucun apprenant ne vous est encore attribué. Vérifiez que votre fiche annuaire est bien complète."}
+                description={
+                  ar
+                    ? "لا يوجد متعلم مسند إليك حاليًا. تأكد من اكتمال ملفك في الدليل."
+                    : "Aucun apprenant ne vous est encore attribué. Vérifiez que votre fiche annuaire est bien complète."
+                }
                 action={{ href: "#avs-booking-manager", label: ar ? "تحديث ملفي" : "Vérifier ma fiche" }}
               />
             ) : (
@@ -149,11 +177,18 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
         <div className="lg:col-span-5">
           <PersonaPanel title={ar ? "المواعيد البيداغوجية" : "Prochains rendez-vous"}>
             {upcomingAppointments.length === 0 ? (
-              <LearnerEmptyState
+              <EmptyState
+                locale={locale}
                 icon={CalendarDays}
+                compact
                 title={ar ? "لا يوجد موعد قريب" : "Aucun rendez-vous à venir"}
-                body={ar ? "ستظهر هنا المواعيد المؤكدة القادمة." : "Vos prochains rendez-vous confirmés apparaîtront ici."}
-                action={{ href: `/${locale}/avs/espace/profil`, label: ar ? "ملفي والأمان" : "Mon profil et sécurité" }}
+                description={
+                  ar ? "ستظهر هنا المواعيد المؤكدة القادمة." : "Vos prochains rendez-vous confirmés apparaîtront ici."
+                }
+                action={{
+                  href: `/${locale}/avs/espace/profil`,
+                  label: ar ? "ملفي والأمان" : "Mon profil et sécurité",
+                }}
               />
             ) : (
               <ul>
@@ -162,7 +197,10 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
                     key={appointment.id}
                     icon={CalendarDays}
                     title={`${contact.firstName} ${contact.lastName}`}
-                    meta={new Date(appointment.startAt).toLocaleString(ar ? "ar-TN" : "fr-TN", { dateStyle: "medium", timeStyle: "short" })}
+                    meta={new Date(appointment.startAt).toLocaleString(ar ? "ar-TN" : "fr-TN", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
                   />
                 ))}
               </ul>

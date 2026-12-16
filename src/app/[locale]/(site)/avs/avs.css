@@ -111,6 +111,19 @@
   gap: .45rem;
   margin-block: .8rem clamp(1.25rem, 3vw, 2rem);
 }
+@media (max-width: 640px) {
+  .anei-avs-topics {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    padding-block-end: .25rem;
+    scrollbar-width: none;
+  }
+  .anei-avs-topics a {
+    flex: none;
+    white-space: nowrap;
+  }
+}
 .anei-avs-topics a {
   display: inline-flex;
   align-items: center;

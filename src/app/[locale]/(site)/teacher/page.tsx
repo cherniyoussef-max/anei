@@ -2,13 +2,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, BookOpen, Users, GraduationCap, CalendarDays, IdCard } from "lucide-react";
 import { isLocale } from "@/lib/i18n";
+import { selectArabicNounForm } from "@/lib/arabic-locale";
 import { requireActivePersona } from "@/server/auth/session";
 import { getAssignedCoursesForTeacher, getAssignedLearnerCountForTeacher, getCohortCountForTeacher } from "@/server/queries/teacher-assignments";
 import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointments";
 import { getTeacherProfileForUser } from "@/server/services/persona-profiles";
-import { LearnerEmptyState } from "@/components/student/LearnerPages";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { DirectionalIcon } from "@/components/ui/Icon";
-import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
+import { PageHeader } from "@/components/spaces/PageHeader";
+import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
+import { PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
 export default async function TeacherPortalPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
@@ -24,6 +27,19 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
     getTeacherProfileForUser(session.user.id),
   ]);
 
+  const cohortLabelAr = selectArabicNounForm(cohortCount, {
+    singular: "مجموعة واحدة",
+    dual: "مجموعتين",
+    plural: `${cohortCount} مجموعات`,
+    many: `${cohortCount} مجموعة`,
+  });
+  const learnerLabelAr = selectArabicNounForm(learnerCount, {
+    singular: "متعلم واحد",
+    dual: "متعلمَين",
+    plural: `${learnerCount} متعلّمين`,
+    many: `${learnerCount} متعلّم`,
+  });
+
   const primaryAction = cohortCount > 0
     ? { href: `/${locale}/teacher/cohortes`, label: ar ? "عرض المجموعات" : "Voir mes cohortes" }
     : { href: `/${locale}/teacher/classe-inclusive`, label: ar ? "فتح قسمي الدامج" : "Ouvrir ma classe inclusive" };
@@ -33,11 +49,15 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
 
   return (
     <div className="space-y-6">
-      <div>
-        <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">{ar ? "مساحة المكوّن" : "Espace formateur"}</span>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">{ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}</h1>
-        <p className="mt-1 text-sm text-[#64748B]">{ar ? "نظرة عامة على دوراتك والمتعلمين الموكلين إليك." : "Vue d'ensemble de vos cours attribués et des apprenants dans votre périmètre."}</p>
-      </div>
+      <PageHeader
+        eyebrow={ar ? "مساحة المكوّن" : "Espace formateur"}
+        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        description={
+          ar
+            ? "نظرة عامة على دوراتك والمتعلمين الموكلين إليك."
+            : "Vue d'ensemble de vos cours attribués et des apprenants dans votre périmètre."
+        }
+      />
 
       <PersonaPrimaryActionCard
         icon={cohortCount > 0 ? Users : BookOpen}
@@ -45,8 +65,8 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
         title={
           cohortCount > 0
             ? ar
-              ? `متابعة ${cohortCount} مجموعة و${learnerCount} متعلّم`
-              : `Suivre ${cohortCount} cohorte(s) et ${learnerCount} apprenant(s)`
+              ? `متابعة ${cohortLabelAr} و${learnerLabelAr}`
+              : `Suivre ${cohortCount} ${cohortCount === 1 ? "cohorte" : "cohortes"} et ${learnerCount} ${learnerCount === 1 ? "apprenant" : "apprenants"}`
             : ar
               ? "إعداد التكييفات البيداغوجية لقسمك الدامج"
               : "Préparer les adaptations de votre classe inclusive"
@@ -64,11 +84,39 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
         secondaryAction={secondaryAction}
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <PersonaMetricCard icon={BookOpen} tone="navy" label={ar ? "الدورات المسندة" : "Cours attribués"} value={assignedCourses.length} />
-        <PersonaMetricCard icon={Users} tone="gold" label={ar ? "المجموعات" : "Cohortes"} value={cohortCount} />
-        <PersonaMetricCard icon={GraduationCap} tone="cream" label={ar ? "المتعلمون المصرَّح بهم" : "Apprenants autorisés"} value={learnerCount} />
-      </div>
+      <SpaceStatRow
+        heading={ar ? "مؤشرات التدريس" : "Indicateurs clés"}
+        stats={[
+          {
+            key: "courses",
+            icon: BookOpen,
+            label: ar ? "الدورات المسندة" : "Cours attribués",
+            value: assignedCourses.length,
+            href: `/${locale}/teacher/cohortes`,
+          },
+          {
+            key: "cohorts",
+            icon: Users,
+            label: ar ? "المجموعات" : "Cohortes",
+            value: cohortCount,
+            href: `/${locale}/teacher/cohortes`,
+          },
+          {
+            key: "learners",
+            icon: GraduationCap,
+            label: ar ? "المتعلمون المصرَّح بهم" : "Apprenants autorisés",
+            value: learnerCount,
+            href: `/${locale}/teacher/cohortes`,
+          },
+        ]}
+        emptyHint={{
+          text: ar
+            ? "ستظهر هنا إحصاءات دوراتك ومجموعاتك فور إسناد أول مجموعة إليك."
+            : "Vos statistiques de cours et cohortes apparaîtront ici dès votre première affectation.",
+          actionLabel: ar ? "فتح القسم الدامج" : "Ma classe inclusive",
+          actionHref: `/${locale}/teacher/classe-inclusive`,
+        }}
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7">
@@ -76,7 +124,10 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
             title={ar ? "دوراتي" : "Mes cours"}
             action={
               assignedCourses.length > 0 ? (
-                <Link href={`/${locale}/teacher/cohortes`} className="inline-flex items-center gap-1 text-xs font-semibold text-[#0056D2] hover:underline">
+                <Link
+                  href={`/${locale}/teacher/cohortes`}
+                  className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-[#2559D6] hover:text-[#1745B8]"
+                >
                   <span>{ar ? "عرض المجموعات" : "Voir les cohortes"}</span>
                   <DirectionalIcon icon={ArrowRight} size={13} aria-hidden="true" />
                 </Link>
@@ -84,13 +135,20 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
             }
           >
             {assignedCourses.length === 0 ? (
-              <LearnerEmptyState
+              <EmptyState
+                locale={locale}
                 icon={BookOpen}
+                compact
                 title={ar ? "لا توجد دورة مسندة بعد" : "Aucun cours attribué pour le moment"}
-                body={ar
-                  ? "لا توجد دورة مسندة إليك بعد. يمكنك البدء بتجهيز قسمك الدامج أو استشارة المساعد البيداغوجي."
-                  : "Vos cours et groupes apparaîtront ici dès qu'une affectation sera effectuée. Préparez déjà vos supports dans Ma classe inclusive."}
-                action={{ href: `/${locale}/teacher/classe-inclusive`, label: ar ? "فتح قسمي الدامج" : "Ouvrir ma classe inclusive" }}
+                description={
+                  ar
+                    ? "لا توجد دورة مسندة إليك بعد. يمكنك البدء بتجهيز قسمك الدامج أو استشارة المساعد البيداغوجي."
+                    : "Vos cours et groupes apparaîtront ici dès qu'une affectation sera effectuée. Préparez déjà vos supports dans Ma classe inclusive."
+                }
+                action={{
+                  href: `/${locale}/teacher/classe-inclusive`,
+                  label: ar ? "فتح قسمي الدامج" : "Ouvrir ma classe inclusive",
+                }}
               />
             ) : (
               <ul>
@@ -102,7 +160,7 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
                     trailing={
                       <Link
                         href={`/${locale}/teacher/cohortes`}
-                        className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-[#E2E8F0] px-2.5 text-xs font-semibold text-[#0056D2] hover:border-[#0056D2] hover:bg-[#F0F6FF]"
+                        className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[8px] border border-[#DFE5EE] px-3 text-xs font-semibold text-[#2559D6] hover:border-[#2559D6] hover:bg-[#EEF4FF]"
                       >
                         <span>{ar ? "المجموعات" : "Cohortes"}</span>
                         <DirectionalIcon icon={ArrowRight} size={12} aria-hidden="true" />
@@ -118,11 +176,18 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
         <div className="lg:col-span-5">
           <PersonaPanel title={ar ? "المواعيد القادمة" : "Prochains rendez-vous"}>
             {upcomingAppointments.length === 0 ? (
-              <LearnerEmptyState
+              <EmptyState
+                locale={locale}
                 icon={CalendarDays}
+                compact
                 title={ar ? "لا يوجد موعد قريب" : "Aucun rendez-vous à venir"}
-                body={ar ? "ستظهر هنا مواعيد المتابعة المبرمجة مع المتعلمين." : "Vos prochains rendez-vous de suivi apparaîtront ici."}
-                action={{ href: `/${locale}/teacher/assistant`, label: ar ? "استشارة المساعد البيداغوجي" : "Consulter le conseiller IA" }}
+                description={
+                  ar ? "ستظهر هنا مواعيد المتابعة المبرمجة مع المتعلمين." : "Vos prochains rendez-vous de suivi apparaîtront ici."
+                }
+                action={{
+                  href: `/${locale}/teacher/assistant`,
+                  label: ar ? "استشارة المساعد البيداغوجي" : "Consulter le conseiller IA",
+                }}
               />
             ) : (
               <ul>
@@ -131,7 +196,10 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
                     key={appointment.id}
                     icon={CalendarDays}
                     title={`${contact.firstName} ${contact.lastName}`}
-                    meta={new Date(appointment.startAt).toLocaleString(ar ? "ar-TN" : "fr-TN", { dateStyle: "medium", timeStyle: "short" })}
+                    meta={new Date(appointment.startAt).toLocaleString(ar ? "ar-TN" : "fr-TN", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
                   />
                 ))}
               </ul>
@@ -145,21 +213,38 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {profile.discipline && (
               <div className="flex items-start gap-3">
-                <IdCard size={18} strokeWidth={1.75} className="mt-0.5 flex-none text-[#0056D2]" />
-                <div><dt className="text-xs text-[#64748B]">{ar ? "التخصص" : "Discipline"}</dt><dd className="text-sm font-semibold text-[#0F172A]">{profile.discipline}</dd></div>
+                <IdCard size={18} strokeWidth={1.75} className="mt-0.5 flex-none text-[#2559D6]" aria-hidden="true" />
+                <div>
+                  <dt className="text-xs text-[#68758A]">{ar ? "التخصص" : "Discipline"}</dt>
+                  <dd className="text-sm font-semibold text-[#0B172A]">{profile.discipline}</dd>
+                </div>
               </div>
             )}
             {profile.qualification && (
-              <div><dt className="text-xs text-[#64748B]">{ar ? "المؤهل" : "Qualification"}</dt><dd className="text-sm font-semibold text-[#0F172A]">{profile.qualification}</dd></div>
+              <div>
+                <dt className="text-xs text-[#68758A]">{ar ? "المؤهل" : "Qualification"}</dt>
+                <dd className="text-sm font-semibold text-[#0B172A]">{profile.qualification}</dd>
+              </div>
             )}
             {profile.experienceYears != null && (
-              <div><dt className="text-xs text-[#64748B]">{ar ? "سنوات الخبرة" : "Expérience"}</dt><dd className="text-sm font-semibold text-[#0F172A]">{profile.experienceYears}</dd></div>
+              <div>
+                <dt className="text-xs text-[#68758A]">{ar ? "سنوات الخبرة" : "Expérience"}</dt>
+                <dd className="text-sm font-semibold text-[#0B172A] tabular-nums" dir="ltr">
+                  {profile.experienceYears}
+                </dd>
+              </div>
             )}
             {profile.levelsTaught && profile.levelsTaught.length > 0 && (
-              <div><dt className="text-xs text-[#64748B]">{ar ? "المستويات المُدرَّسة" : "Niveaux enseignés"}</dt><dd className="text-sm font-semibold text-[#0F172A]">{profile.levelsTaught.join(", ")}</dd></div>
+              <div>
+                <dt className="text-xs text-[#68758A]">{ar ? "المستويات المُدرَّسة" : "Niveaux enseignés"}</dt>
+                <dd className="text-sm font-semibold text-[#0B172A]">{profile.levelsTaught.join(", ")}</dd>
+              </div>
             )}
             {profile.professionalInstitution && (
-              <div><dt className="text-xs text-[#64748B]">{ar ? "المؤسسة أو الهيئة الموظِّفة" : "Établissement / Employeur"}</dt><dd className="text-sm font-semibold text-[#0F172A]">{profile.professionalInstitution}</dd></div>
+              <div>
+                <dt className="text-xs text-[#68758A]">{ar ? "المؤسسة أو الهيئة الموظِّفة" : "Établissement / Employeur"}</dt>
+                <dd className="text-sm font-semibold text-[#0B172A]">{profile.professionalInstitution}</dd>
+              </div>
             )}
           </dl>
         </PersonaPanel>

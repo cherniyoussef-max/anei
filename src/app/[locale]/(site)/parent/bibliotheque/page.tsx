@@ -1,13 +1,10 @@
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import {
   BookOpen,
   Download,
   Search,
   CheckCircle2,
-  ArrowRight,
   FileText,
-  Sparkles,
   Layers,
 } from "lucide-react";
 import { isLocale, formatMillimes } from "@/lib/i18n";
@@ -16,8 +13,10 @@ import { searchPublishedResources, type ResourceSearchInput } from "@/server/que
 import { getLearnerResourcesPage } from "@/server/queries/account";
 import { getPaymentCapabilities } from "@/server/payments";
 import { CheckoutButton } from "@/components/commerce/CheckoutButton";
-import { DirectionalIcon } from "@/components/ui/Icon";
-import { PersonaMetricCard } from "@/modules/personas/components/PersonaPages";
+import { PageHeader } from "@/components/spaces/PageHeader";
+import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
+import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +30,7 @@ const TYPE_LABEL: Record<string, { fr: string; ar: string }> = {
   sheet: { fr: "Fiche d'activité / Grille", ar: "بطاقة نشاط / شبكة" },
   tool: { fr: "Boîte à outils", ar: "حقيبة أدوات" },
   manual: { fr: "Manuel professionnel", ar: "دليل مهني" },
+  PDF: { fr: "Document PDF", ar: "ملف PDF" },
 };
 
 export default async function ParentBibliothequePage({
@@ -50,7 +50,6 @@ export default async function ParentBibliothequePage({
   const q = one(raw.q)?.trim().toLowerCase() || "";
   const selectedType = one(raw.type)?.trim() || "";
 
-  // 1. Fetch published resources
   const filters: Omit<ResourceSearchInput, "page" | "pageSize"> = {
     q: q || undefined,
     type: selectedType || undefined,
@@ -58,147 +57,136 @@ export default async function ParentBibliothequePage({
   };
 
   const catalogData = await searchPublishedResources({ ...filters, page: 1, pageSize: 36 });
-
-  // 2. Fetch parent's purchased resources
   const purchasedRows = await getLearnerResourcesPage(session.user.id);
   const purchasedIds = new Set(purchasedRows.map((r) => r.resource.id));
-
-  // 3. Payment capabilities
   const capabilities = getPaymentCapabilities();
 
-  // Filter based on selected tab
   const displayedResources =
     tab === "mes-achats"
       ? catalogData.items.filter((r) => purchasedIds.has(r.id))
       : catalogData.items;
 
+  const tabItems = [
+    {
+      key: "catalogue",
+      label: ar ? "جميع الموارد" : "Toutes les ressources",
+      count: catalogData.total,
+      href: `/${locale}/parent/bibliotheque?tab=catalogue${q ? `&q=${encodeURIComponent(q)}` : ""}`,
+    },
+    {
+      key: "mes-achats",
+      label: ar ? "مواردي" : "Mes ressources",
+      count: purchasedRows.length,
+      href: `/${locale}/parent/bibliotheque?tab=mes-achats`,
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">
-            {ar ? "مساحة الوالدين · المكتبة الرقمية" : "Espace Famille · Librairie"}
-          </span>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-            {ar ? "المكتبة التربوية والموارد التطبيقية" : "Bibliothèque & Ressources pour parents"}
-          </h1>
-          <p className="mt-1 text-sm text-[#64748B] max-w-2xl">
-            {ar
-              ? "حمّل أدلة عملية، بطاقات أنشطة ملائمة، وأدوات تواصل مصممة لدعم طفلك ومساعدته في تخطي الصعوبات المدرسية."
-              : "Guides pratiques, fiches d'activités adaptées et supports de communication pour accompagner le quotidien scolaire et familial de votre enfant."}
-          </p>
-        </div>
+      <PageHeader
+        eyebrow={ar ? "مساحة الوالدين · المكتبة الرقمية" : "Espace Famille · Librairie"}
+        title={ar ? "المكتبة التربوية والموارد التطبيقية" : "Bibliothèque & Ressources pour parents"}
+        description={
+          ar
+            ? "حمّل أدلة عملية، بطاقات أنشطة ملائمة، وأدوات تواصل مصممة لدعم طفلك ومساعدته في تخطي الصعوبات المدرسية."
+            : "Guides pratiques, fiches d'activités adaptées et supports de communication pour accompagner le quotidien scolaire et familial de votre enfant."
+        }
+        secondaryAction={{
+          label: ar ? "المكتبة العامة للمنصة" : "Bibliothèque publique",
+          href: `/${locale}/bibliotheque`,
+        }}
+      />
 
-        <Link
-          href={`/${locale}/bibliotheque`}
-          target="_blank"
-          className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] transition shadow-xs"
-        >
-          <span>{ar ? "المكتبة العامة للمنصة" : "Bibliothèque publique"}</span>
-          <DirectionalIcon icon={ArrowRight} size={13} />
-        </Link>
-      </div>
-
-      {/* Bento Metric Row */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <PersonaMetricCard
-          icon={BookOpen}
-          tone="navy"
-          label={ar ? "الموارد المتاحة" : "Ressources disponibles"}
-          value={catalogData.total}
-        />
-        <PersonaMetricCard
-          icon={Download}
-          tone="gold"
-          label={ar ? "مواردي المشتراة" : "Mes ressources achetées"}
-          value={purchasedRows.length}
-        />
-        <PersonaMetricCard
-          icon={Layers}
-          tone="navy"
-          label={ar ? "أنواع الأدوات" : "Types de supports"}
-          value={catalogData.types.length || 4}
-        />
-      </div>
+      <SpaceStatRow
+        stats={[
+          {
+            key: "resources",
+            icon: BookOpen,
+            label: ar ? "الموارد المتاحة" : "Ressources disponibles",
+            value: catalogData.total,
+          },
+          {
+            key: "purchased",
+            icon: Download,
+            label: ar ? "مواردي المشتراة" : "Mes ressources achetées",
+            value: purchasedRows.length,
+          },
+          {
+            key: "types",
+            icon: Layers,
+            label: ar ? "أنواع الأدوات" : "Types de supports",
+            value: catalogData.types.length || 4,
+          },
+        ]}
+        emptyHint={{
+          text: ar ? "الموارد التربوية تظهر هنا." : "Les ressources pratiques apparaîtront ici.",
+        }}
+      />
 
       {/* Search & Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
-        {/* Navigation Tabs */}
-        <div className="flex rounded-lg border border-[#E2E8F0] bg-white p-1">
-          <Link
-            href={`/${locale}/parent/bibliotheque?tab=catalogue${q ? `&q=${encodeURIComponent(q)}` : ""}`}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
-              tab === "catalogue"
-                ? "bg-[#0056D2] text-white shadow-xs"
-                : "text-[#64748B] hover:text-[#0F172A]"
-            }`}
-          >
-            {ar ? `جميع الموارد (${catalogData.total})` : `Toutes les ressources (${catalogData.total})`}
-          </Link>
-          <Link
-            href={`/${locale}/parent/bibliotheque?tab=mes-achats`}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
-              tab === "mes-achats"
-                ? "bg-[#0056D2] text-white shadow-xs"
-                : "text-[#64748B] hover:text-[#0F172A]"
-            }`}
-          >
-            {ar ? `مواردي (${purchasedRows.length})` : `Mes ressources (${purchasedRows.length})`}
-          </Link>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#DFE5EE] pb-4">
+        <SegmentedFilter
+          items={tabItems}
+          activeKey={tab}
+          ariaLabel={ar ? "تصفية الموارد" : "Filtrer les ressources"}
+          mobileMode="scroll"
+        />
 
-        {/* Search */}
-        <form method="get" className="relative flex-1 max-w-xs">
+        <form method="get" className="relative w-full sm:max-w-xs">
           {tab !== "catalogue" && <input type="hidden" name="tab" value={tab} />}
           <Search
             size={15}
-            className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[#94A3B8]"
+            className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-[#68758A]"
+            aria-hidden="true"
           />
           <input
             type="search"
             name="q"
             defaultValue={q}
+            aria-label={ar ? "بحث في الموارد والأدلة" : "Rechercher une ressource"}
             placeholder={ar ? "بحث في الموارد والأدلة..." : "Rechercher une ressource..."}
-            className="w-full rounded-lg border border-[#E2E8F0] bg-white py-2 ps-9 pe-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0056D2] focus:outline-hidden"
+            className="w-full min-h-[44px] rounded-[8px] border border-[#DFE5EE] bg-white py-2 ps-10 pe-3 text-sm text-[#0B172A] placeholder:text-[#68758A] focus:border-[#2559D6] focus:outline-none focus:ring-2 focus:ring-[#2559D6]/15"
           />
         </form>
       </div>
 
       {/* Resources Catalog Grid */}
       {displayedResources.length === 0 ? (
-        <div className="rounded-xl border border-[#E2E8F0] bg-white p-12 text-center shadow-xs">
-          <BookOpen size={36} className="mx-auto text-[#94A3B8]" />
-          <h3 className="mt-3 text-lg font-semibold text-[#0F172A]">
-            {tab === "mes-achats"
+        <EmptyState
+          locale={locale}
+          icon={BookOpen}
+          title={
+            tab === "mes-achats"
               ? ar
                 ? "لم تقم بشراء أو تحميل موارد بعد"
                 : "Vous n'avez acheté aucune ressource pour le moment"
               : ar
                 ? "لا توجد موارد مطابقة لبحثك"
-                : "Aucune ressource ne correspond à votre recherche"}
-          </h3>
-          <p className="mt-1 text-xs text-[#64748B]">
-            {tab === "mes-achats"
+                : "Aucune ressource ne correspond à votre recherche"
+          }
+          description={
+            tab === "mes-achats"
               ? ar
                 ? "تصفح المكتبة لاقتناء أدلة ومطبوعات موجهة لمرافقة طفلك."
                 : "Consultez le catalogue pour acquérir des outils d'accompagnement utiles."
               : ar
                 ? "جرب البحث بكلمات أخرى أو تصفح كل الموارد."
-                : "Essayez avec d'autres mots-clés."}
-          </p>
-          {tab === "mes-achats" && (
-            <Link
-              href={`/${locale}/parent/bibliotheque?tab=catalogue`}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0056D2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
-            >
-              <Sparkles size={14} />
-              <span>{ar ? "استكشاف المكتبة التربوية" : "Explorer la bibliothèque"}</span>
-            </Link>
-          )}
-        </div>
+                : "Essayez avec d'autres mots-clés."
+          }
+          action={
+            tab === "mes-achats"
+              ? {
+                  label: ar ? "استكشاف المكتبة التربوية" : "Explorer la bibliothèque",
+                  href: `/${locale}/parent/bibliotheque?tab=catalogue`,
+                }
+              : {
+                  label: ar ? "إعادة ضبط البحث" : "Réinitialiser",
+                  href: `/${locale}/parent/bibliotheque`,
+                }
+          }
+        />
       ) : (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {displayedResources.map((resource) => {
             const isPurchased = purchasedIds.has(resource.id);
             const title = ar ? resource.titleAr : resource.titleFr;
@@ -211,54 +199,49 @@ export default async function ParentBibliothequePage({
             return (
               <div
                 key={resource.id}
-                className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-5 shadow-xs hover:border-[#0056D2]/40 transition"
+                className="flex flex-col justify-between rounded-[12px] border border-[#DFE5EE] bg-white p-5 hover:border-[#2559D6]/40 transition-colors"
               >
                 <div>
-                  {/* Badges */}
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <span className="rounded-md bg-[#F0F6FF] px-2 py-0.5 text-[11px] font-semibold text-[#0056D2]">
+                    <span className="rounded-md bg-[#EEF4FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#2559D6]">
                       {ar ? typeInfo.ar : typeInfo.fr}
                     </span>
                     {isPurchased ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200">
-                        <CheckCircle2 size={11} />
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#14765A] border border-[#A7F3D0]">
+                        <CheckCircle2 size={11} aria-hidden="true" />
                         {ar ? "مقتنى" : "Débloqué"}
                       </span>
                     ) : (
-                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-[#0F172A]">
+                      <span className="rounded-full bg-[#F6F8FB] px-2.5 py-0.5 text-[11px] font-bold text-[#0B172A] tabular-nums" dir="ltr">
                         {formatMillimes(resource.priceMillimes, locale)}
                       </span>
                     )}
                   </div>
 
-                  {/* Title */}
-                  <h3 className="text-sm font-semibold text-[#0F172A] line-clamp-2 leading-snug">
+                  <h3 className="text-sm font-semibold text-[#0B172A] line-clamp-2 leading-snug">
                     {title}
                   </h3>
 
-                  {/* Description */}
-                  <p className="mt-2 text-xs text-[#64748B] line-clamp-3 leading-relaxed">
+                  <p className="mt-2 text-xs text-[#68758A] line-clamp-3 leading-relaxed">
                     {description}
                   </p>
 
-                  {/* Facts */}
-                  <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#E2E8F0] pt-3 text-[11px] text-[#64748B]">
+                  <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#DFE5EE] pt-3 text-xs text-[#68758A]">
                     <span className="inline-flex items-center gap-1">
-                      <FileText size={12} className="text-[#0056D2]" />
+                      <FileText size={12} className="text-[#2559D6]" aria-hidden="true" />
                       <span>{resource.audienceAr && ar ? resource.audienceAr : resource.audienceFr}</span>
                     </span>
                   </div>
                 </div>
 
-                {/* Footer Actions */}
-                <div className="mt-5 border-t border-[#E2E8F0] pt-4">
+                <div className="mt-5 border-t border-[#DFE5EE] pt-4">
                   {isPurchased ? (
                     <a
                       href={`/api/resources/${resource.id}/download`}
                       download
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#0056D2] py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#00419E] transition"
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[8px] bg-[#2559D6] py-2.5 text-sm font-semibold text-white hover:bg-[#1745B8] active:scale-[0.97] transition-all duration-150"
                     >
-                      <Download size={13} />
+                      <Download size={14} aria-hidden="true" />
                       <span>{ar ? "تحميل المورد (PDF)" : "Télécharger le document"}</span>
                     </a>
                   ) : (

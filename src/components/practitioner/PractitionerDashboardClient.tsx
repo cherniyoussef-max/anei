@@ -2,7 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { CalendarDays, CheckCircle2, Clock, Video, Building2 } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/spaces/PageHeader";
+import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
+import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
+import { EmptyState } from "@/components/ui/EmptyState";
 import type { Locale } from "@/types";
 
 export interface PractitionerBookingItem {
@@ -282,100 +287,86 @@ export function PractitionerDashboardClient({
   }
 
   return (
-    <div className="space-y-8" dir={ar ? "rtl" : "ltr"}>
-      {bookingError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{bookingError}</p>}
-      {/* Top Header */}
-      <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 sm:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-6">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-[#082D55] text-xs font-bold mb-2">
-              <Icon name="check" size={13} />
-              <span>{profile.directoryType === "SPECIALIST" ? (ar ? "فضاء الأخصائي" : "Espace spécialiste") : (ar ? "فضاء المرافق المدرسي" : "Espace AVS")}</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
-              {profile.displayName}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              {ar
-                ? "إدارة طلبات الاستشارات الحضورية وعن بعد."
-                : "Consultez vos demandes de rendez-vous en cabinet et à distance."}
-            </p>
-          </div>
+    <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
+      {bookingError && (
+        <p role="alert" className="rounded-[10px] border border-[#FECACA] bg-[#FEF2F2] p-3 text-sm text-[#B91C1C]">
+          {bookingError}
+        </p>
+      )}
 
-          <div className="flex items-center gap-2">
-            <Link
-              href={`/${locale}/${profile.directoryType === "SPECIALIST" ? "specialistes" : "avs"}`}
-              className="py-2.5 px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors inline-flex items-center gap-1.5"
-            >
-              <Icon name="user" size={14} />
-              <span>{ar ? "معاينة ملفي في الدليل" : "Voir ma fiche publique"}</span>
-            </Link>
-          </div>
-        </div>
+      <PageHeader
+        eyebrow={
+          profile.directoryType === "SPECIALIST"
+            ? ar
+              ? "فضاء الأخصائي"
+              : "Espace spécialiste"
+            : ar
+              ? "فضاء المرافق المدرسي"
+              : "Espace AVS"
+        }
+        title={profile.displayName}
+        description={
+          ar
+            ? "إدارة طلبات الاستشارات الحضورية وعن بعد."
+            : "Consultez vos demandes de rendez-vous en cabinet et à distance."
+        }
+        secondaryAction={{
+          label: ar ? "معاينة ملفي في الدليل" : "Voir ma fiche publique",
+          href: `/${locale}/${profile.directoryType === "SPECIALIST" ? "specialistes" : "avs"}`,
+        }}
+      />
 
-        {/* 4 Financial KPIs */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-6">
-          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              {ar ? "الحصص بالعيادة" : "Séances Cabinet"}
-            </span>
-            <div className="text-2xl font-bold text-slate-900 mt-1">
-              {inPersonCount}
-            </div>
-            <span className="text-[11px] text-emerald-700 font-semibold mt-0.5 block">
-              {ar ? "0% اقتطاع (على عين المكان)" : "0% commission ANEI"}
-            </span>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-blue-50/50 border border-blue-100">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#082D55]">
-              {ar ? "استشارات مرئية" : "Téléconsultations"}
-            </span>
-            <div className="text-2xl font-bold text-[#082D55] mt-1">
-              {onlineVisioCount}
-            </div>
-            <span className="text-[11px] text-slate-500 font-medium mt-0.5 block">
-              {ar ? "طلبات عن بعد" : "Demandes à distance"}
-            </span>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-100">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
-              {ar ? "الجلسات المكتملة" : "Séances terminées"}
-            </span>
-            <div className="text-2xl font-bold text-emerald-900 mt-1">
-              {completedBookings.length}
-            </div>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-100">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-              {ar ? "الدفع قيد الانتظار" : "Paiement en attente"}
-            </span>
-            <div className="text-2xl font-bold text-amber-900 mt-1">
-              {pendingPayment}
-            </div>
-            <span className="text-[11px] text-amber-700 font-medium mt-0.5 block">
-              {ar ? "طلبات تحتاج إلى تحقق الدفع" : "Demandes en attente de paiement"}
-            </span>
-          </div>
-        </div>
-      </div>
+      <SpaceStatRow
+        stats={[
+          {
+            key: "inperson",
+            icon: Building2,
+            label: ar ? "الحصص بالعيادة" : "Séances Cabinet",
+            value: inPersonCount,
+            sub: ar ? "0% اقتطاع" : "0% commission ANEI",
+          },
+          {
+            key: "online",
+            icon: Video,
+            label: ar ? "استشارات مرئية" : "Téléconsultations",
+            value: onlineVisioCount,
+          },
+          {
+            key: "completed",
+            icon: CheckCircle2,
+            label: ar ? "الجلسات المكتملة" : "Séances terminées",
+            value: completedBookings.length,
+          },
+          {
+            key: "pendingPay",
+            icon: Clock,
+            label: ar ? "الدفع قيد الانتظار" : "Paiement en attente",
+            value: pendingPayment,
+          },
+        ]}
+        emptyHint={{
+          text: ar
+            ? "لا توجد حجوزات مسجلة حتى الآن. تأكد من إعداد توافرك الأسبوعي."
+            : "Aucune consultation enregistrée pour le moment. Pensez à configurer vos disponibilités.",
+          actionLabel: ar ? "ضبط التوافر" : "Mes disponibilités",
+          actionHref: `/${locale}/${profile.directoryType === "SPECIALIST" ? "specialist/disponibilites" : "avs/espace/disponibilites"}`,
+        }}
+      />
 
       {/* Pending Requests Alert Banner */}
       {pendingBookings.length > 0 && (
-        <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="bg-amber-50/90 border border-amber-200 rounded-[12px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center font-bold text-lg shrink-0 shadow-xs">
+            <div className="w-10 h-10 rounded-[10px] bg-amber-600 text-white flex items-center justify-center shrink-0">
               <Icon name="calendar" size={18} />
             </div>
             <div>
               <h3 className="text-sm sm:text-base font-bold text-amber-950">
                 {ar
-                  ? `لديك ${pendingBookings.length} طلب موعد جديد بانتظار تأكيدكم!`
-                  : `Vous avez ${pendingBookings.length} nouvelle(s) demande(s) de rendez-vous en attente !`}
+                  ? `لديك ${pendingBookings.length} طلب موعد جديد بانتظار تأكيدكم`
+                  : `Vous avez ${pendingBookings.length} demande(s) de rendez-vous en attente`}
               </h3>
-              <p className="text-xs text-amber-800 mt-0.5">
+              <p className="text-xs text-amber-900 mt-0.5">
                 {ar
                   ? "يرجى تأكيد أو رفض المواعيد حتى يتم إشعار العائلة وتجهيز رابط الاستشارة أو استقبالهم بالعيادة."
                   : "Veuillez valider ou refuser les demandes afin de notifier immédiatement les familles."}
@@ -386,74 +377,53 @@ export function PractitionerDashboardClient({
           <button
             type="button"
             onClick={() => setActiveTab("bookings")}
-            className="py-2 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-xs shrink-0 self-start sm:self-auto"
+            className="min-h-[44px] py-2 px-4 rounded-[8px] bg-amber-700 hover:bg-amber-800 active:scale-[0.97] text-white text-xs font-semibold transition-all shrink-0 self-start sm:self-auto"
           >
-            {ar ? "معاينة الطلبات الآن ←" : "Traiter les demandes →"}
+            {ar ? "معاينة الطلبات الآن" : "Traiter les demandes"}
           </button>
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200">
-        <button
-          type="button"
-          onClick={() => setActiveTab("bookings")}
-          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
-            activeTab === "bookings"
-              ? "border-[#082D55] text-[#082D55]"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <span>{ar ? "المواعيد والحجوزات" : "Rendez-vous & Consultations"}</span>
-          <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-            pendingBookings.length > 0 ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-600"
-          }`}>
-            {bookings.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("availability")}
-          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all ${
-            activeTab === "availability"
-              ? "border-[#082D55] text-[#082D55]"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          {ar ? "المواعيد والمناطق" : "Mes Disponibilités & Lieux"}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("profile")}
-          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all ${
-            activeTab === "profile"
-              ? "border-[#082D55] text-[#082D55]"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          {ar ? "بيانات الملف والأسعار" : "Mon Profil & Tarifs"}
-        </button>
-      </div>
+      <SegmentedFilter
+        items={[
+          {
+            key: "bookings",
+            label: ar ? "المواعيد والحجوزات" : "Rendez-vous & Consultations",
+            count: bookings.length,
+          },
+          {
+            key: "availability",
+            label: ar ? "المواعيد والمناطق" : "Disponibilités & Lieux",
+          },
+          {
+            key: "profile",
+            label: ar ? "بيانات الملف والأسعار" : "Profil & Tarifs",
+          },
+        ]}
+        activeKey={activeTab}
+        onSelect={(k) => setActiveTab(k as "bookings" | "availability" | "profile")}
+        ariaLabel={ar ? "أقسام الاستشارات" : "Sections consultations"}
+        mobileMode="scroll"
+      />
 
       {/* Tab 1: Bookings List */}
       {activeTab === "bookings" && (
         <div className="space-y-4">
           {bookings.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
-              <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 mx-auto flex items-center justify-center mb-3">
-                <Icon name="calendar" size={22} />
-              </div>
-              <h3 className="text-base font-bold text-slate-800">
-                {ar ? "لا توجد حجوزات مواعيد بعد" : "Aucun rendez-vous pour le moment"}
-              </h3>
-              <p className="text-xs text-slate-500 mt-1">
-                {ar
+            <EmptyState
+              locale={locale}
+              icon={CalendarDays}
+              title={ar ? "لا توجد حجوزات مواعيد بعد" : "Aucun rendez-vous pour le moment"}
+              description={
+                ar
                   ? "ستظهر هنا كافة طلبات الأولياء فور حجز موعد عبر ملفك في الدليل الوطني."
-                  : "Les demandes de consultations des familles apparaîtront ici en temps réel."}
-              </p>
-            </div>
+                  : "Les demandes de consultations des familles apparaîtront ici en temps réel."
+              }
+              action={{
+                label: ar ? "ضبط جدول التوافر" : "Configurer mes disponibilités",
+                href: `/${locale}/${profile.directoryType === "SPECIALIST" ? "specialist/disponibilites" : "avs/espace/disponibilites"}`,
+              }}
+            />
           ) : (
             <div className="grid grid-cols-1 gap-4">
               {bookings.map((booking) => {
