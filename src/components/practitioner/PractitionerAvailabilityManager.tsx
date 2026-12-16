@@ -18,6 +18,7 @@ import {
   Video,
 } from "lucide-react";
 import type { Locale } from "@/types";
+import { PageHeader } from "@/components/shell/PageHeader";
 import type {
   AvailabilityStatusLabel,
   AcceptedModalities,
@@ -478,46 +479,43 @@ export function PractitionerAvailabilityManager({
 
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
-      {/* Header */}
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-[#DFE5EE] pb-5">
-        <div className="space-y-1">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#2559D6]">
-            {directoryType === "SPECIALIST"
-              ? ar
-                ? "مساحة الأخصائي · الجدول الزمني"
-                : "Espace Spécialiste · Agenda"
-              : ar
-                ? "مساحة مرافق الحياة المدرسية · الجدول الزمني"
-                : "Espace AVS · Agenda"}
-          </span>
-          <h1 className="text-2xl font-bold tracking-tight text-[#0B172A] sm:text-3xl">
-            {ar ? "إدارة التوافر والمواعيد" : "Gestion des disponibilités"}
-          </h1>
-          <p className="text-sm text-[#68758A] max-w-2xl">
-            {ar ? (
-              <>
-                اضبط فترات عملك الأسبوعية حسب الصيغة، وأضف العطل والاستثناءات بتوقيت تونس{" "}
-                <bdi dir="ltr" className="whitespace-nowrap">(Africa/Tunis)</bdi>.
-              </>
-            ) : (
-              <>
-                Configurez vos plages horaires hebdomadaires par modalité et vos jours d’absence à l’heure de Tunis{" "}
-                <bdi dir="ltr" className="whitespace-nowrap">(Africa/Tunis)</bdi>.
-              </>
-            )}
-          </p>
-        </div>
-
-        {publicProfileHref && (
-          <Link
-            href={publicProfileHref}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[9px] border border-[#C9D2DF] bg-white px-4 py-2 text-sm font-semibold text-[#0B172A] transition-colors duration-150 hover:bg-[#F1F4F8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
-          >
-            <span>{ar ? "معاينة ملفي العام" : "Voir ma fiche publique"}</span>
-            <ExternalLink size={16} aria-hidden="true" />
-          </Link>
-        )}
-      </header>
+      <PageHeader
+        locale={locale}
+        eyebrow={
+          directoryType === "SPECIALIST"
+            ? ar
+              ? "مساحة الأخصائي · الجدول الزمني"
+              : "Espace Spécialiste · Agenda"
+            : ar
+              ? "مساحة مرافق الحياة المدرسية · الجدول الزمني"
+              : "Espace AVS · Agenda"
+        }
+        title={ar ? "إدارة التوافر والمواعيد" : "Gestion des disponibilités"}
+        description={
+          ar ? (
+            <>
+              اضبط فترات عملك الأسبوعية حسب الصيغة، وأضف العطل والاستثناءات بتوقيت تونس{" "}
+              <bdi dir="ltr" className="whitespace-nowrap">(Africa/Tunis)</bdi>.
+            </>
+          ) : (
+            <>
+              Configurez vos plages horaires hebdomadaires par modalité et vos jours d’absence à l’heure de Tunis{" "}
+              <bdi dir="ltr" className="whitespace-nowrap">(Africa/Tunis)</bdi>.
+            </>
+          )
+        }
+        secondaryAction={
+          publicProfileHref ? (
+            <Link
+              href={publicProfileHref}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[9px] border border-[#C9D2DF] bg-white px-4 py-2 text-sm font-semibold text-[#0B172A] transition-colors duration-150 hover:bg-[#F1F4F8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+            >
+              <span>{ar ? "معاينة ملفي العام" : "Voir ma fiche publique"}</span>
+              <ExternalLink size={16} aria-hidden="true" />
+            </Link>
+          ) : undefined
+        }
+      />
 
       {/* General status & modality bar */}
       <section

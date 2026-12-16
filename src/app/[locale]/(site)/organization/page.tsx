@@ -8,6 +8,7 @@ import { getOrganizationMembers } from "@/server/queries/organizations";
 import { listCohorts } from "@/server/queries/cohorts";
 import { organizationRoleAtLeast } from "@/modules/relationships/domain/permissions";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
 export default async function OrganizationPortalPage({ params }: { params: Promise<{ locale: string }> }) {
@@ -40,11 +41,16 @@ export default async function OrganizationPortalPage({ params }: { params: Promi
 
   return (
     <div className="space-y-6">
-      <div>
-        <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">{ar ? "مساحة المؤسسة" : "Espace organisation"}</span>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">{ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}</h1>
-        <p className="mt-1 text-sm text-[#64748B]">{ar ? "نظرة عامة على مؤسساتك وفق دورك في كل منها." : "Vue d'ensemble de vos organisations, selon votre rôle dans chacune."}</p>
-      </div>
+      <PageHeader
+        locale={locale}
+        eyebrow={ar ? "مساحة المؤسسة" : "Espace organisation"}
+        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        description={
+          ar
+            ? "نظرة عامة على مؤسساتك وفق دورك في كل منها."
+            : "Vue d'ensemble de vos organisations, selon votre rôle dans chacune."
+        }
+      />
 
       <PersonaPrimaryActionCard
         icon={Building2}

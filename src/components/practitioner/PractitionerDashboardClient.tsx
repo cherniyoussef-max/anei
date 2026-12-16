@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/shell/PageHeader";
 import type { Locale } from "@/types";
 
 export interface PractitionerBookingItem {
@@ -284,37 +285,33 @@ export function PractitionerDashboardClient({
   return (
     <div className="space-y-8" dir={ar ? "rtl" : "ltr"}>
       {bookingError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{bookingError}</p>}
-      {/* Top Header */}
-      <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 sm:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-6">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-[#082D55] text-xs font-bold mb-2">
-              <Icon name="check" size={13} />
-              <span>{profile.directoryType === "SPECIALIST" ? (ar ? "فضاء الأخصائي" : "Espace spécialiste") : (ar ? "فضاء المرافق المدرسي" : "Espace AVS")}</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
-              {profile.displayName}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              {ar
-                ? "إدارة طلبات الاستشارات الحضورية وعن بعد."
-                : "Consultez vos demandes de rendez-vous en cabinet et à distance."}
-            </p>
-          </div>
+      <PageHeader
+        locale={locale}
+        eyebrow={
+          profile.directoryType === "SPECIALIST"
+            ? ar
+              ? "فضاء الأخصائي · الاستشارات"
+              : "Espace spécialiste · Consultations"
+            : ar
+              ? "فضاء المرافق المدرسي · الاستشارات"
+              : "Espace AVS · Consultations"
+        }
+        title={profile.displayName}
+        description={
+          ar
+            ? "إدارة طلبات الاستشارات الحضورية وعن بعد."
+            : "Consultez vos demandes de rendez-vous en cabinet et à distance."
+        }
+        secondaryAction={{
+          href: `/${locale}/${profile.directoryType === "SPECIALIST" ? "specialistes" : "avs"}`,
+          label: ar ? "معاينة ملفي في الدليل" : "Voir ma fiche publique",
+          icon: <Icon name="user" size={14} />,
+        }}
+      />
 
-          <div className="flex items-center gap-2">
-            <Link
-              href={`/${locale}/${profile.directoryType === "SPECIALIST" ? "specialistes" : "avs"}`}
-              className="py-2.5 px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors inline-flex items-center gap-1.5"
-            >
-              <Icon name="user" size={14} />
-              <span>{ar ? "معاينة ملفي في الدليل" : "Voir ma fiche publique"}</span>
-            </Link>
-          </div>
-        </div>
-
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6">
         {/* 4 Financial KPIs */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               {ar ? "الحصص بالعيادة" : "Séances Cabinet"}

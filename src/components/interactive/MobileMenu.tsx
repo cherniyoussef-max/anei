@@ -12,6 +12,7 @@ import { Icon } from "@/components/ui/Icon";
 import { authClient, useSession } from "@/lib/auth-client";
 import Image from "next/image";
 import { HeaderSearchCombobox } from "@/components/search/HeaderSearchCombobox";
+import { LanguageSwitch } from "@/components/shell/LanguageSwitch";
 
 const emptySubscribe = () => () => {};
 
@@ -36,15 +37,6 @@ export function MobileMenu({ locale }: { locale: Locale }) {
     ["actualites", c.nav.news],
     ["contact", c.nav.contact],
   ];
-
-  const currentSegments = pathname.split("/");
-  const arSegments = [...currentSegments];
-  arSegments[1] = "ar";
-  const arTarget = arSegments.join("/") || "/ar";
-
-  const frSegments = [...currentSegments];
-  frSegments[1] = "fr";
-  const frTarget = frSegments.join("/") || "/fr";
 
   function closeMenu() {
     setOpen(false);
@@ -236,42 +228,7 @@ export function MobileMenu({ locale }: { locale: Locale }) {
 
                 {/* Language Switch */}
                 <div className="mt-3 pt-3 border-t border-[#DFE5EE] shrink-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#68758A]">
-                      {ar ? "اللغة" : en ? "Language" : "Langue"}
-                    </span>
-                    <div
-                      className="flex items-center p-1 rounded-full bg-[#F6F8FB] border border-[#DFE5EE]"
-                      role="group"
-                      aria-label={ar ? "تغيير اللغة" : en ? "Switch language" : "Changer de langue"}
-                      dir="ltr"
-                    >
-                      <a
-                        href={arTarget}
-                        onClick={() => setOpen(false)}
-                        lang="ar"
-                        hrefLang="ar"
-                        aria-current={locale === "ar" ? "true" : undefined}
-                        className={`inline-flex items-center justify-center min-h-[36px] min-w-[44px] px-3 rounded-full text-xs font-semibold ${
-                          locale === "ar" ? "bg-[#0B172A] text-white" : "text-[#4A5468] hover:text-[#0B172A]"
-                        }`}
-                      >
-                        عربي
-                      </a>
-                      <a
-                        href={frTarget}
-                        onClick={() => setOpen(false)}
-                        lang="fr"
-                        hrefLang="fr"
-                        aria-current={locale === "fr" ? "true" : undefined}
-                        className={`inline-flex items-center justify-center min-h-[36px] min-w-[44px] px-3 rounded-full text-xs font-semibold ${
-                          locale === "fr" ? "bg-[#0B172A] text-white" : "text-[#4A5468] hover:text-[#0B172A]"
-                        }`}
-                      >
-                        FR
-                      </a>
-                    </div>
-                  </div>
+                  <LanguageSwitch locale={locale} variant="row" />
                 </div>
 
                 <div className="mt-auto pt-4 border-t border-[#DFE5EE] flex flex-col gap-2.5 shrink-0">

@@ -1,30 +1,49 @@
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
-import { getUserAvailableSpaces, requireOrganizationAccess } from "@/server/auth/session";
-import { getPersonaNavItems } from "@/modules/personas/domain/permissions";
-import { PersonaShell } from "@/modules/personas/components/PersonaShell";
+import { requireOrganizationAccess } from "@/server/auth/session";
+import { buildSpaceShellContext } from "@/server/auth/space-shell";
+import { AppShell } from "@/components/shell/AppShell";
 import "../../(learner)/dashboard/student-dashboard.css";
 
 export const dynamic = "force-dynamic";
 
-export default async function OrganizationLayout({ children, params }: {
-  children: React.ReactNode; params: Promise<{ locale: string }>;
+export default async function OrganizationLayout({
+  children,
+  params,
+}: {
+  children: React.ReactNode;
+  params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  const { session, hasOrganizationPersona, profileHref } = await requireOrganizationAccess(locale);
-  const availableSpaces = await getUserAvailableSpaces(locale, session.user.id, "ORGANIZATION");
-  const ar = locale === "ar";
-  const items = getPersonaNavItems(locale, "ORGANIZATION", {
+  const { session, memberships, hasOrganizationPersona, profileHref } =
+    await requireOrganizationAccess(locale);
+
+  const shell = await buildSpaceShellContext({
+    locale,
+    userId: session.user.id,
+    persona: "ORGANIZATION",
     hasOrganizationPersona: hasOrganizationPersona ? true : false,
+    firstOrgId: memberships[0]?.organization.id,
+    profileHref,
   });
-  return <PersonaShell
-    locale={locale}
-    roleLabel={ar ? "مساحة المؤسسة" : "Espace organisation"}
-    user={{ name: session.user.name, email: session.user.email }}
-    profileHref={profileHref}
-    base={`/${locale}/organization`}
-    items={items}
-    availableSpaces={availableSpaces}
-  >{children}</PersonaShell>;
+
+  return (
+    <AppShell
+      locale={locale}
+      persona={shell.persona}
+      roleLabel={shell.roleLabel}
+      navAriaLabel={shell.navAriaLabel}
+      user={{ name: session.user.name, email: session.user.email }}
+      items={shell.items}
+      bottomTabs={shell.bottomTabs}
+      moreItems={shell.moreItems}
+      profileHref={shell.profileHref}
+      base={shell.base}
+      availableSpaces={shell.availableSpaces}
+      notificationCount={shell.notificationCount}
+    >
+      {children}
+    </AppShell>
+  );
 }

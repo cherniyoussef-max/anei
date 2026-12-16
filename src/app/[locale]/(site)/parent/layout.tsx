@@ -1,28 +1,45 @@
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
-import { getUserAvailableSpaces } from "@/server/auth/session";
-import { getPersonaNavItems } from "@/modules/personas/domain/permissions";
-import { PersonaShell } from "@/modules/personas/components/PersonaShell";
+import { buildSpaceShellContext } from "@/server/auth/space-shell";
+import { AppShell } from "@/components/shell/AppShell";
 import "../../(learner)/dashboard/student-dashboard.css";
 
 export const dynamic = "force-dynamic";
 
-export default async function ParentLayout({ children, params }: {
-  children: React.ReactNode; params: Promise<{ locale: string }>;
+export default async function ParentLayout({
+  children,
+  params,
+}: {
+  children: React.ReactNode;
+  params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const session = await requireActivePersona(locale, "PARENT");
-  const availableSpaces = await getUserAvailableSpaces(locale, session.user.id, "PARENT");
-  const ar = locale === "ar";
-  return <PersonaShell
-    locale={locale}
-    roleLabel={ar ? "مساحة الوالدين" : "Espace parent"}
-    user={{ name: session.user.name, email: session.user.email }}
-    profileHref={`/${locale}/parent/profil`}
-    base={`/${locale}/parent`}
-    items={getPersonaNavItems(locale, "PARENT")}
-    availableSpaces={availableSpaces}
-  >{children}</PersonaShell>;
+  const shell = await buildSpaceShellContext({
+    locale,
+    userId: session.user.id,
+    persona: "PARENT",
+    profileHref: `/${locale}/parent/profil`,
+  });
+
+  return (
+    <AppShell
+      locale={locale}
+      persona={shell.persona}
+      roleLabel={shell.roleLabel}
+      navAriaLabel={shell.navAriaLabel}
+      user={{ name: session.user.name, email: session.user.email }}
+      items={shell.items}
+      bottomTabs={shell.bottomTabs}
+      moreItems={shell.moreItems}
+      profileHref={shell.profileHref}
+      base={shell.base}
+      availableSpaces={shell.availableSpaces}
+      notificationCount={shell.notificationCount}
+    >
+      {children}
+    </AppShell>
+  );
 }

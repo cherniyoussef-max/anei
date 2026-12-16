@@ -132,19 +132,6 @@ html[lang="ar"] .public-auth-experience :is(h1, h2, h3, h4) {
 }
 
 .public-experience .account-menu { position: relative; }
-.public-experience .account-chip { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; padding-block: 4px; padding-inline: 4px 9px; border: 1px solid var(--public-border-subtle); border-radius: var(--public-radius-control); background: var(--public-surface-card); color: var(--public-text-primary); cursor: pointer; list-style: none; }
-.public-experience .account-chip::-webkit-details-marker { display: none; }
-.public-experience .account-chip > span:first-child { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--public-brand-navy) !important; color: white; }
-.public-experience .account-chip > span:nth-child(2) { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.public-experience .account-chip > svg { color: var(--public-text-muted); transition: transform 160ms var(--public-ease-out, ease); }
-.public-experience .account-menu[open] .account-chip > svg { transform: rotate(90deg); }
-[dir="rtl"] .public-experience .account-menu[open] .account-chip > svg { transform: rotate(-90deg); }
-.public-experience .account-menu-panel { position: absolute; z-index: 40; inset-block-start: calc(100% + 9px); inset-inline-end: 0; width: 224px; display: grid; padding: 7px; border: 1px solid var(--public-border-subtle); border-radius: var(--public-radius-card); background: var(--public-surface-card); box-shadow: var(--public-shadow-raised); transform-origin: top right; }
-[dir="rtl"] .public-experience .account-menu-panel { transform-origin: top left; }
-.public-experience .account-menu-panel :is(a, button) { min-height: 44px; display: flex; align-items: center; gap: 10px; border: 0; border-radius: 8px; padding: 9px 10px; background: transparent; color: var(--public-text-secondary); font-size: .75rem; font-weight: 700; text-align: start; }
-.public-experience .account-menu-signout { border-block-start: 1px solid var(--public-border-subtle) !important; border-radius: 0 0 8px 8px !important; margin-block-start: 5px; padding-block-start: 12px !important; }
-.public-experience .account-menu-signout > svg { transform: rotate(-45deg); }
-[dir="rtl"] .public-experience .account-menu-signout > svg { transform: rotate(45deg); }
 
 .public-experience .btn-secondary,
 .public-auth-experience .btn-secondary {

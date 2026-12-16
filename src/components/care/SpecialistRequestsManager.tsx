@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Check, X, Clock, Users, AlertCircle, CheckCircle2, UserX, MessageSquare } from "lucide-react";
 import type { Locale } from "@/types";
+import { PageHeader } from "@/components/shell/PageHeader";
 
 type RequestItem = {
   id: string;
@@ -180,57 +181,61 @@ export function SpecialistRequestsManager({
 
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
-      {/* Header and Tabs */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[#E2E8F0] pb-4">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-[#0056D2]">
-            {ar ? "إدارة المتابعات" : "Prise en charge"}
-          </span>
-          <h1 className="mt-1 text-2xl font-bold text-[#0F172A] sm:text-3xl">
-            {ar ? "طلبات المتابعة والملفات النشطة" : "Demandes de suivi & File active"}
-          </h1>
-          <p className="mt-1 text-sm text-[#64748B]">
-            {ar
-              ? "متابعة طلبات الأولياء وإدارة الأطفال المسندين إليك بكل سرية وأمان."
-              : "Consultez les demandes des parents et gérez vos prises en charge en toute confidentialité."}
-          </p>
-        </div>
+      <PageHeader
+        locale={locale}
+        eyebrow={ar ? "إدارة المتابعات" : "Prise en charge"}
+        title={ar ? "طلبات المتابعة والملفات النشطة" : "Demandes de suivi & File active"}
+        description={
+          ar
+            ? "متابعة طلبات الأولياء وإدارة الأطفال المسندين إليك بكل سرية وأمان."
+            : "Consultez les demandes des parents et gérez vos prises en charge en toute confidentialité."
+        }
+      />
 
-        <div className="flex rounded-xl border border-[#E2E8F0] bg-white p-1 shadow-xs">
-          <button
-            type="button"
-            onClick={() => setTab("pending")}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
-              tab === "pending"
-                ? "bg-[#0056D2] text-white"
-                : "text-[#64748B] hover:text-[#0056D2]"
-            }`}
-          >
-            {ar ? "الطلبات الجديدة" : "Nouvelles demandes"} ({pendingRequests.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("active")}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
-              tab === "active"
-                ? "bg-[#0056D2] text-white"
-                : "text-[#64748B] hover:text-[#0056D2]"
-            }`}
-          >
-            {ar ? "الملفات النشطة" : "File active"} ({activeCaseload.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("history")}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
-              tab === "history"
-                ? "bg-[#0056D2] text-white"
-                : "text-[#64748B] hover:text-[#0056D2]"
-            }`}
-          >
-            {ar ? "الأرشيف" : "Historique"} ({historyRequests.length})
-          </button>
-        </div>
+      <div
+        role="tablist"
+        aria-label={ar ? "تصفية الطلبات" : "Filtrer les demandes"}
+        className="inline-flex flex-wrap rounded-xl border border-[#E2E8F0] bg-white p-1 shadow-xs"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "pending"}
+          onClick={() => setTab("pending")}
+          className={`min-h-10 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+            tab === "pending"
+              ? "bg-[#0056D2] text-white"
+              : "text-[#64748B] hover:text-[#0056D2]"
+          }`}
+        >
+          {ar ? "الطلبات الجديدة" : "Nouvelles demandes"} ({pendingRequests.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "active"}
+          onClick={() => setTab("active")}
+          className={`min-h-10 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+            tab === "active"
+              ? "bg-[#0056D2] text-white"
+              : "text-[#64748B] hover:text-[#0056D2]"
+          }`}
+        >
+          {ar ? "الملفات النشطة" : "File active"} ({activeCaseload.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "history"}
+          onClick={() => setTab("history")}
+          className={`min-h-10 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+            tab === "history"
+              ? "bg-[#0056D2] text-white"
+              : "text-[#64748B] hover:text-[#0056D2]"
+          }`}
+        >
+          {ar ? "الأرشيف" : "Historique"} ({historyRequests.length})
+        </button>
       </div>
 
       {message && (

@@ -18,6 +18,7 @@ import { getLearnerCoursesPage } from "@/server/queries/account";
 import { getPaymentCapabilities } from "@/server/payments";
 import { CheckoutButton } from "@/components/commerce/CheckoutButton";
 import { DirectionalIcon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { PersonaMetricCard } from "@/modules/personas/components/PersonaPages";
 
 export const dynamic = "force-dynamic";
@@ -74,31 +75,25 @@ export default async function ParentFormationsPage({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">
-            {ar ? "مساحة الوالدين · التكوين والمرافقة" : "Espace Famille · Formations"}
-          </span>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-            {ar ? "الدورات والورشات التدريبية" : "Formations & Ateliers pour parents"}
-          </h1>
-          <p className="mt-1 text-sm text-[#64748B] max-w-2xl">
-            {ar
-              ? "مسارات تدريبية تطبيقية يؤطرها أخصائيون في التربية الدامجة لمرافقة طفلك ودعم احتياجاته اليومية والمدرسية."
-              : "Des formations concrètes animées par des spécialistes pour mieux comprendre et accompagner les besoins éducatifs de votre enfant."}
-          </p>
-        </div>
-
-        <Link
-          href={`/${locale}/formations`}
-          target="_blank"
-          className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] transition shadow-xs"
-        >
-          <span>{ar ? "الكتالوج العام للأكاديمية" : "Catalogue public ANEI"}</span>
-          <DirectionalIcon icon={ArrowRight} size={13} />
-        </Link>
-      </div>
+      <PageHeader
+        eyebrow={ar ? "مساحة الوالدين · التكوين والمرافقة" : "Espace Famille · Formations"}
+        title={ar ? "الدورات والورشات التدريبية" : "Formations & Ateliers pour parents"}
+        description={
+          ar
+            ? "مسارات تدريبية تطبيقية يؤطرها أخصائيون في التربية الدامجة لمرافقة طفلك ودعم احتياجاته اليومية والمدرسية."
+            : "Des formations concrètes animées par des spécialistes pour mieux comprendre et accompagner les besoins éducatifs de votre enfant."
+        }
+        secondaryAction={
+          <Link
+            href={`/${locale}/formations`}
+            target="_blank"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] transition shadow-xs"
+          >
+            <span>{ar ? "الكتالوج العام للأكاديمية" : "Catalogue public ANEI"}</span>
+            <DirectionalIcon icon={ArrowRight} size={13} />
+          </Link>
+        }
+      />
 
       {/* Bento Stats */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

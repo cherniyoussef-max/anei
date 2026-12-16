@@ -30,6 +30,7 @@ import { LessonPracticeAction } from "@/components/learning/LessonPracticeAction
 import { LessonStageWorkspace } from "@/components/learning/LessonStageWorkspace";
 import { LessonValidationQuiz } from "@/components/learning/LessonValidationQuiz";
 import { LessonDocumentStage } from "@/components/learning/LessonDocumentStage";
+import { ShellBreadcrumbTitle } from "@/components/shell/AppBreadcrumbs";
 import type { Locale } from "@/types";
 import "./course-room.css";
 
@@ -224,6 +225,7 @@ export default async function CourseRoomPage({
 
   return (
     <div className={`course-room coursera-style${focused ? " is-focus-mode" : ""}`}>
+      <ShellBreadcrumbTitle title={title} />
       {/* 1. COURSERA MINIMAL TOP BAR */}
       <header className="course-top-strip" id="overview-bar">
         <div className="course-top-strip-left">

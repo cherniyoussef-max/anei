@@ -8,6 +8,7 @@ import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointment
 import { getTeacherProfileForUser } from "@/server/services/persona-profiles";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
 import { DirectionalIcon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
 export default async function TeacherPortalPage({ params }: { params: Promise<{ locale: string }> }) {
@@ -33,11 +34,15 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
 
   return (
     <div className="space-y-6">
-      <div>
-        <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">{ar ? "مساحة المكوّن" : "Espace formateur"}</span>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">{ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}</h1>
-        <p className="mt-1 text-sm text-[#64748B]">{ar ? "نظرة عامة على دوراتك والمتعلمين الموكلين إليك." : "Vue d'ensemble de vos cours attribués et des apprenants dans votre périmètre."}</p>
-      </div>
+      <PageHeader
+        eyebrow={ar ? "مساحة المكوّن" : "Espace formateur"}
+        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        description={
+          ar
+            ? "نظرة عامة على دوراتك والمتعلمين الموكلين إليك."
+            : "Vue d'ensemble de vos cours attribués et des apprenants dans votre périmètre."
+        }
+      />
 
       <PersonaPrimaryActionCard
         icon={cohortCount > 0 ? Users : BookOpen}

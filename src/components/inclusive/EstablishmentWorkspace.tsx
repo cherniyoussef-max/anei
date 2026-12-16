@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { DirectionalIcon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   DIFFICULTIES,
   SERVICE_TYPES,
@@ -71,12 +72,15 @@ export interface EstablishmentNewsItem {
   date: string;
 }
 
+type EstablishmentTabKey = "home" | "prof" | "ask" | "track" | "part" | "eval" | "news";
+
 interface EstablishmentWorkspaceProps {
   locale: Locale;
   initialEstablishment: EstablishmentData;
   initialRequests: ServiceRequestItem[];
   initialRegisteredEventIds?: string[];
   initialNewsItems?: EstablishmentNewsItem[];
+  initialTab?: EstablishmentTabKey;
 }
 
 const RESOURCES_DEF = [
@@ -120,11 +124,10 @@ export function EstablishmentWorkspace({
   initialRequests,
   initialRegisteredEventIds,
   initialNewsItems,
+  initialTab = "home",
 }: EstablishmentWorkspaceProps) {
   const ar = locale === "ar";
-  const [activeTab, setActiveTab] = useState<
-    "home" | "prof" | "ask" | "track" | "part" | "eval" | "news"
-  >("home");
+  const [activeTab, setActiveTab] = useState<EstablishmentTabKey>(initialTab);
   const [establishment, setEstablishment] = useState<EstablishmentData>(initialEstablishment);
   const [requests, setRequests] = useState<ServiceRequestItem[]>(initialRequests);
   const [openRequestId, setOpenRequestId] = useState<string | null>(null);
@@ -421,44 +424,40 @@ export function EstablishmentWorkspace({
 
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
-      {/* Top Banner Header */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0056D2]/10 text-[#0056D2]">
-              <Building2 className="w-4 h-4 stroke-[1.8]" />
-            </span>
-            <h1 className="text-xl font-bold text-[#0A192F]">
-              {establishment.name || (ar ? "المؤسسة الشريكة" : "Établissement partenaire")}
-            </h1>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            {ar
-              ? `${establishment.level} · جهة ${establishment.region} · اتفاقية الشراكة : ${
-                  establishment.partnershipStage >= 3 ? "سارية المفعول" : "قيد الإمضاء"
-                }`
-              : `${establishment.level} · Région ${establishment.region} · Convention de partenariat : ${
-                  establishment.partnershipStage >= 3 ? "Active" : "En cours"
-                }`}
-          </p>
-        </div>
-
-        {/* Quick CTA to Ask a Service */}
-        <button
-          type="button"
-          onClick={() => setActiveTab("ask")}
-          className="bg-[#0056D2] hover:bg-[#00419e] text-white text-xs font-semibold px-4 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-xs transition-colors self-start md:self-auto"
-        >
-          <PlusCircle className="w-4 h-4 stroke-[2]" />
-          <span>{ar ? "طلب خدمة أو تدخل" : "Demander un service"}</span>
-        </button>
-      </div>
+      <PageHeader
+        locale={locale}
+        eyebrow={ar ? "فضاء المؤسسة الشريكة" : "Espace organisation · Partenariat"}
+        title={establishment.name || (ar ? "المؤسسة الشريكة" : "Établissement partenaire")}
+        description={
+          ar
+            ? `${establishment.level} · جهة ${establishment.region} · اتفاقية الشراكة : ${
+                establishment.partnershipStage >= 3 ? "سارية المفعول" : "قيد الإمضاء"
+              }`
+            : `${establishment.level} · Région ${establishment.region} · Convention de partenariat : ${
+                establishment.partnershipStage >= 3 ? "Active" : "En cours"
+              }`
+        }
+        primaryAction={
+          <button
+            type="button"
+            onClick={() => setActiveTab("ask")}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0056D2] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#00419e]"
+          >
+            <PlusCircle className="h-4 w-4 stroke-[2]" aria-hidden="true" />
+            <span>{ar ? "طلب خدمة أو تدخل" : "Demander un service"}</span>
+          </button>
+        }
+      />
 
       {/* Tabs Bar */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
+      <div
+        role="tablist"
+        aria-label={ar ? "أقسام فضاء الشراكة" : "Sections de l'espace partenariat"}
+        className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2"
+      >
         {[
-          { key: "home", icon: Building2, fr: "Accueil", ar: "الرئيسية" },
-          { key: "prof", icon: FileText, fr: "Profil de l'établissement", ar: "ملف المؤسسة" },
+          { key: "home", icon: Building2, fr: "Tableau de partenariat", ar: "لوحة الشراكة" },
+          { key: "prof", icon: FileText, fr: "Fiche établissement", ar: "بطاقة المؤسسة" },
           { key: "ask", icon: PlusCircle, fr: "Demander un service", ar: "طلب خدمة" },
           {
             key: "track",
@@ -467,7 +466,7 @@ export function EstablishmentWorkspace({
             ar: "متابعة الطلبات",
             badge: pendingRequestsCount > 0 ? String(pendingRequestsCount) : undefined,
           },
-          { key: "part", icon: Handshake, fr: "Partenariat & Convention", ar: "اتفاقية الشراكة" },
+          { key: "part", icon: Handshake, fr: "Convention", ar: "اتفاقية الشراكة" },
           { key: "eval", icon: CheckCircle2, fr: "Auto-évaluation", ar: "التقييم الذاتي" },
           { key: "news", icon: Bell, fr: "Annonces & Formations", ar: "الإعلانات والتكوين" },
         ].map((tab) => {
@@ -477,17 +476,19 @@ export function EstablishmentWorkspace({
             <button
               key={tab.key}
               type="button"
-              onClick={() => setActiveTab(tab.key as typeof activeTab)}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.key as EstablishmentTabKey)}
+              className={`flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
                 active
                   ? "bg-[#0A192F] text-white shadow-xs"
-                  : "bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50 hover:text-slate-900"
+                  : "border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
               }`}
             >
-              <Icon className="w-3.5 h-3.5 stroke-[1.8]" />
+              <Icon className="h-3.5 w-3.5 stroke-[1.8]" aria-hidden="true" />
               <span>{ar ? tab.ar : tab.fr}</span>
               {tab.badge && (
-                <span className="text-[10px] bg-[#0056D2] text-white px-1.5 py-0.2 rounded-full font-mono">
+                <span className="rounded-full bg-[#0056D2] px-1.5 py-0.5 font-mono text-[10px] text-white">
                   {tab.badge}
                 </span>
               )}

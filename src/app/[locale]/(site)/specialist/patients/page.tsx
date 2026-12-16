@@ -7,6 +7,7 @@ import { getAssignedStudentsForSpecialist } from "@/server/queries/relationships
 import { getSpecialistCaseload } from "@/server/queries/care-relationships";
 import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointments";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { PersonaMetricCard, PersonaPanel, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
 export const dynamic = "force-dynamic";
@@ -32,28 +33,25 @@ export default async function SpecialistPatientsPage({ params }: { params: Promi
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">
-            {ar ? "مساحة الأخصائي" : "Espace spécialiste"}
-          </span>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-            {ar ? "متابعة المتعلّمين المسندين" : "Patients & apprenants suivis"}
-          </h1>
-          <p className="mt-1 text-sm text-[#64748B]">
-            {ar
-              ? "الملفات النشطة، طلبات المتابعة الجارية، والوصول المباشر إلى المراسلة الآمنة مع الأولياء."
-              : "Dossiers actifs attribués, demandes en attente et accès direct à la messagerie sécurisée."}
-          </p>
-        </div>
-        <Link
-          href={`/${locale}/specialist/demandes`}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0056D2] hover:text-[#0056D2]"
-        >
-          <Inbox size={16} aria-hidden="true" />
-          <span>{ar ? "طلبات المتابعة" : "Demandes de suivi"}</span>
-        </Link>
-      </div>
+      <PageHeader
+        locale={locale}
+        eyebrow={ar ? "مساحة الأخصائي" : "Espace spécialiste"}
+        title={ar ? "متابعة المتعلّمين المسندين" : "Patients & apprenants suivis"}
+        description={
+          ar
+            ? "الملفات النشطة، طلبات المتابعة الجارية، والوصول المباشر إلى المراسلة الآمنة مع الأولياء."
+            : "Dossiers actifs attribués, demandes en attente et accès direct à la messagerie sécurisée."
+        }
+        secondaryAction={
+          <Link
+            href={`/${locale}/specialist/demandes`}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0056D2] hover:text-[#0056D2]"
+          >
+            <Inbox size={16} aria-hidden="true" />
+            <span>{ar ? "طلبات المتابعة" : "Demandes de suivi"}</span>
+          </Link>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <PersonaMetricCard
