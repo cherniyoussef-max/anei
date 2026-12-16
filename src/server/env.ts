@@ -3,6 +3,14 @@ import { isGoogleAuthConfigured } from "@/server/auth/google-config";
 
 const boolString = z.string().optional().transform((value) => value === "true");
 const optionalTrimmed = z.string().optional().transform((value) => value?.trim() || undefined);
+const optionalUrl = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z.string().url().optional(),
+);
+const clictopayBaseUrl = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z.string().url().default("http://localhost:4010/payment/rest"),
+);
 const csvOrigins = z.string().optional().transform((value) =>
   (value ?? "").split(",").map((item) => item.trim()).filter(Boolean),
 );
@@ -17,7 +25,7 @@ const schema = z.object({
   TRUST_PROXY_HEADERS: boolString,
   AUTH_REQUIRE_EMAIL_VERIFICATION: boolString,
   ENABLE_GOOGLE_AUTH: boolString,
-  ENABLE_FLOUCI: boolString,
+  ENABLE_CLICTOPAY: boolString,
   ENABLE_AI: boolString,
   ENABLE_WHATSAPP: boolString,
   ENABLE_WHATSAPP_AUTO_WELCOME: boolString,
@@ -60,12 +68,12 @@ const schema = z.object({
   SMTP_PASS: optionalTrimmed,
   SMTP_FROM: z.string().default("ANEI <no-reply@anei.local>"),
   REDIS_URL: optionalTrimmed,
-  FLOUCI_PUBLIC_KEY: optionalTrimmed,
-  FLOUCI_PRIVATE_KEY: optionalTrimmed,
-  FLOUCI_BASE_URL: z.string().url().default("https://developers.flouci.com"),
-  FLOUCI_ACCEPT_CARD: boolString,
+  CLICTOPAY_USERNAME: optionalTrimmed,
+  CLICTOPAY_PASSWORD: optionalTrimmed,
+  CLICTOPAY_BASE_URL: clictopayBaseUrl,
+  CLICTOPAY_RETURN_BASE_URL: optionalUrl,
   PAYMENT_ALLOW_MOCK: boolString,
-  PAYMENT_DEFAULT_PROVIDER: z.enum(["mock", "flouci"]).default("mock"),
+  PAYMENT_DEFAULT_PROVIDER: z.enum(["clictopay", "mock"]).default("mock"),
   CONTACT_EMAIL: z.string().email().default("contact@anei.local"),
   CONTACT_PHONE: optionalTrimmed,
   CONTACT_ADDRESS: z.string().default("Tunis, Tunisie"),
@@ -219,8 +227,14 @@ if (env.NODE_ENV === "production" && !isBuildPhase && !isLocalProductionSmoke) {
   if (env.ENABLE_GOOGLE_AUTH && (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET)) {
     throw new Error("Google auth is enabled but GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET are missing.");
   }
-  if (env.ENABLE_FLOUCI && (!env.FLOUCI_PUBLIC_KEY || !env.FLOUCI_PRIVATE_KEY)) {
-    throw new Error("Flouci is enabled but FLOUCI_PUBLIC_KEY/FLOUCI_PRIVATE_KEY are missing.");
+  if (env.ENABLE_CLICTOPAY && (!env.CLICTOPAY_USERNAME || !env.CLICTOPAY_PASSWORD || !env.CLICTOPAY_BASE_URL)) {
+    throw new Error("ClicToPay is enabled but CLICTOPAY_USERNAME/CLICTOPAY_PASSWORD/CLICTOPAY_BASE_URL are missing.");
+  }
+  if (env.ENABLE_CLICTOPAY && (isLocalUrl(env.CLICTOPAY_BASE_URL) || !env.CLICTOPAY_BASE_URL.startsWith("https://"))) {
+    throw new Error("CLICTOPAY_BASE_URL must be an HTTPS non-localhost URL in production.");
+  }
+  if (env.CLICTOPAY_RETURN_BASE_URL && (isLocalUrl(env.CLICTOPAY_RETURN_BASE_URL) || !env.CLICTOPAY_RETURN_BASE_URL.startsWith("https://"))) {
+    throw new Error("CLICTOPAY_RETURN_BASE_URL must be an HTTPS non-localhost URL in production.");
   }
   if (env.ENABLE_AI) {
     throw new Error("ENABLE_AI cannot be true in production until the AI provider/retrieval security implementation is complete.");
@@ -228,8 +242,8 @@ if (env.NODE_ENV === "production" && !isBuildPhase && !isLocalProductionSmoke) {
   if (env.ENABLE_ADMIN_MFA) {
     throw new Error("ENABLE_ADMIN_MFA cannot be true until the supported MFA flow and recovery UX are implemented.");
   }
-  if (env.PAYMENT_DEFAULT_PROVIDER === "flouci" && !env.ENABLE_FLOUCI) {
-    throw new Error("Flouci is the default payment provider but ENABLE_FLOUCI is false.");
+  if (env.PAYMENT_DEFAULT_PROVIDER === "clictopay" && !env.ENABLE_CLICTOPAY) {
+    throw new Error("ClicToPay is the default payment provider but ENABLE_CLICTOPAY is false.");
   }
   if (env.STORAGE_PROVIDER === "local") {
     throw new Error("Production protected media requires STORAGE_PROVIDER=s3-compatible.");
@@ -272,7 +286,9 @@ export const googleAuthConfigured = isGoogleAuthConfigured({
   clientId: env.GOOGLE_CLIENT_ID,
   clientSecret: env.GOOGLE_CLIENT_SECRET,
 });
-export const flouciConfigured = Boolean(env.ENABLE_FLOUCI && env.FLOUCI_PUBLIC_KEY && env.FLOUCI_PRIVATE_KEY);
+export const clictopayConfigured = Boolean(
+  env.ENABLE_CLICTOPAY && env.CLICTOPAY_USERNAME && env.CLICTOPAY_PASSWORD && env.CLICTOPAY_BASE_URL,
+);
 export const whatsappConfigured = Boolean(
   env.ENABLE_WHATSAPP && env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_APP_SECRET && env.WHATSAPP_VERIFY_TOKEN,
 );

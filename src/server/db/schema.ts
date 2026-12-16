@@ -1004,9 +1004,9 @@ export const orders = pgTable(
     index("orders_user_created_idx").on(table.userId, table.createdAt),
     check("orders_amount_nonnegative", sql`${table.amountMillimes} >= 0`),
     check("orders_currency_check", sql`${table.currency} in ('TND')`),
-    check("orders_status_check", sql`${table.status} in ('pending','paid','failed','expired','cancelled')`),
-    check("orders_provider_check", sql`${table.provider} in ('mock','flouci','free')`),
-    check("orders_item_type_check", sql`${table.itemType} in ('course','resource')`),
+    check("orders_status_check", sql`${table.status} in ('pending','paid','failed','expired','cancelled','partially_refunded','refunded')`),
+    check("orders_provider_check", sql`${table.provider} in ('mock','flouci','clictopay','free')`),
+    check("orders_item_type_check", sql`${table.itemType} in ('course','resource','booking')`),
   ],
 );
 
@@ -1021,8 +1021,10 @@ export const payments = pgTable(
     externalPaymentId: text("external_payment_id"),
     status: text("status").notNull().default("pending"),
     amountMillimes: integer("amount_millimes").notNull(),
+    refundedMillimes: integer("refunded_millimes").notNull().default(0),
     checkoutUrl: text("checkout_url"),
     raw: jsonb("raw").$type<Record<string, unknown>>(),
+    refundedAt: timestamp("refunded_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
   },
@@ -1031,8 +1033,37 @@ export const payments = pgTable(
     index("payments_status_created_idx").on(table.status, table.createdAt),
     uniqueIndex("payments_provider_external_unique").on(table.provider, table.externalPaymentId),
     check("payments_amount_nonnegative", sql`${table.amountMillimes} >= 0`),
-    check("payments_status_check", sql`${table.status} in ('pending','paid','failed','expired','cancelled')`),
-    check("payments_provider_check", sql`${table.provider} in ('mock','flouci')`),
+    check("payments_refunded_range", sql`${table.refundedMillimes} >= 0 and ${table.refundedMillimes} <= ${table.amountMillimes}`),
+    check("payments_status_check", sql`${table.status} in ('pending','paid','failed','expired','cancelled','partially_refunded','refunded')`),
+    check("payments_provider_check", sql`${table.provider} in ('mock','flouci','clictopay')`),
+  ],
+);
+
+export const paymentRefunds = pgTable(
+  "payment_refunds",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    paymentId: text("payment_id")
+      .notNull()
+      .references(() => payments.id, { onDelete: "cascade" }),
+    orderId: text("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    provider: text("provider").notNull(),
+    externalRefundId: text("external_refund_id"),
+    amountMillimes: integer("amount_millimes").notNull(),
+    reason: text("reason").notNull(),
+    status: text("status").notNull().default("succeeded"),
+    raw: jsonb("raw").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    index("payment_refunds_payment_idx").on(table.paymentId),
+    index("payment_refunds_order_idx").on(table.orderId),
+    check("payment_refunds_amount_positive", sql`${table.amountMillimes} > 0`),
+    check("payment_refunds_provider_check", sql`${table.provider} in ('mock','clictopay')`),
+    check("payment_refunds_status_check", sql`${table.status} in ('succeeded','failed')`),
   ],
 );
 
