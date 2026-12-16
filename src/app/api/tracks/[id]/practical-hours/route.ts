@@ -79,6 +79,7 @@ export async function POST(
       invalid_hours: 400,
       invalid_establishment: 400,
       supervisor_email_required: 400,
+      supervisor_is_self: 400,
       not_enrolled: 403,
       daily_limit_exceeded: 409,
     } as const;

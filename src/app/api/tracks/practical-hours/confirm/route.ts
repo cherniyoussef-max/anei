@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { rejectIfPreviewReadOnly } from "@/server/auth/api-session";
+import { getSession } from "@/server/auth/session";
 import { isTrustedMutation } from "@/server/security/origin";
 import { consumeRateLimit, requestFingerprint } from "@/server/security/rate-limit";
 import { readLimitedJson } from "@/server/security/request-body";
@@ -53,15 +54,18 @@ export async function POST(request: Request) {
     );
   }
 
+  const session = await getSession();
   const result = await decidePracticalHoursByToken(
     parsed.data.token,
     parsed.data.decision,
     parsed.data.reason,
+    session?.user.id ?? null,
   );
 
   if (result.kind !== "ok") {
     const statusMap = {
       invalid: 404,
+      supervisor_is_self: 403,
       already_used: 409,
       expired: 410,
     } as const;
@@ -74,5 +78,8 @@ export async function POST(request: Request) {
     );
   }
 
-  return NextResponse.json({ ok: true, status: result.status, hours: result.hours }, { headers: noStore });
+  return NextResponse.json(
+    { ok: true, status: result.status, confirmedVia: result.confirmedVia, hours: result.hours },
+    { headers: noStore },
+  );
 }

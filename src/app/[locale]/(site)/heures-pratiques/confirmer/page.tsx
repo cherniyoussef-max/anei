@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
+import { getSession } from "@/server/auth/session";
 import { getPracticalHoursConfirmationPreview } from "@/server/tracks/service";
 import { PracticalHoursConfirmClient } from "@/components/tracks/PracticalHoursConfirmClient";
 
@@ -17,7 +18,8 @@ export default async function PracticalHoursConfirmPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const { token = "" } = await searchParams;
-  const preview = await getPracticalHoursConfirmationPreview(token);
+  const session = await getSession();
+  const preview = await getPracticalHoursConfirmationPreview(token, session?.user.id ?? null);
 
   const serializedPreview =
     preview.state === "VALID"

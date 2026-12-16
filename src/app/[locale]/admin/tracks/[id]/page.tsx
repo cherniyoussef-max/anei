@@ -70,6 +70,11 @@ export default async function AdminEditTrackPage({
               }
             : null,
           enrollmentCounts: detail.enrollmentCounts,
+          practicalHoursLogs: detail.practicalHoursLogs.map((log) => ({
+            ...log,
+            confirmedAt: log.confirmedAt ? log.confirmedAt.toISOString() : null,
+            createdAt: log.createdAt.toISOString(),
+          })),
         }}
         courses={options.courses}
         assessments={options.assessments}

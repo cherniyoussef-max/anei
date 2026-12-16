@@ -27,6 +27,7 @@ export function PracticalHoursConfirmClient({
           expiresAt: string;
         };
       }
+    | { state: "SELF_FORBIDDEN" }
     | { state: "ALREADY_USED"; status: string }
     | { state: "EXPIRED" }
     | { state: "INVALID" };
@@ -52,7 +53,13 @@ export function PracticalHoursConfirmClient({
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (body.error === "ALREADY_USED") {
+        if (body.error === "SUPERVISOR_IS_SELF") {
+          setError(
+            ar
+              ? "لا يمكنك تأكيد ساعات تدريبك العملي بنفسك. يجب أن يتم التأكيد من طرف المشرف."
+              : "Vous ne pouvez pas confirmer vos propres heures pratiques. Cette validation doit être effectuée par votre superviseur.",
+          );
+        } else if (body.error === "ALREADY_USED") {
           setError(
             ar
               ? "تم استخدام هذا الرابط مسبقًا."
@@ -77,6 +84,24 @@ export function PracticalHoursConfirmClient({
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (preview.state === "SELF_FORBIDDEN") {
+    return (
+      <section className="mx-auto max-w-xl rounded-2xl border border-rose-200 bg-white p-6 sm:p-8 text-center space-y-3 shadow-2xs">
+        <span className="mx-auto grid h-12 w-12 place-items-center rounded-xl bg-rose-50 text-[#B91C1C]">
+          <ShieldAlert size={24} aria-hidden="true" />
+        </span>
+        <h1 className="text-xl font-bold text-[#0B172A]">
+          {ar ? "تأكيد ذاتي غير مسموح به" : "Auto-confirmation non autorisée"}
+        </h1>
+        <p className="text-sm text-[#68758A]">
+          {ar
+            ? "أنت مسجّل الدخول بصفتك المتعلّم صاحب هذا التصريح. يجب فتح الرابط من حساب أو متصفح المشرف الميداني لتأكيد الساعات."
+            : "Vous êtes connecté en tant qu’apprenant à l’origine de cette déclaration. Ce lien doit être ouvert et validé par votre superviseur."}
+        </p>
+      </section>
+    );
   }
 
   if (preview.state === "INVALID") {
