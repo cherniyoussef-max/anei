@@ -37,18 +37,21 @@
   font-family: var(--font-sans), "Plus Jakarta Sans", "Segoe UI", Tahoma, Arial, sans-serif;
 }
 
-[dir="rtl"] .student-app {
-  font-family: var(--font-cairo), "Segoe UI", Tahoma, Arial, sans-serif;
+[dir="rtl"] .student-app,
+html[lang="ar"] .student-app {
+  font-family: var(--font-arabic), "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif;
 }
 
-[dir="rtl"] .student-app :is(h1, h2, h3, h4, h5, h6, .student-welcome h1, .student-page-heading h1, .student-continue-copy h2, .student-section-heading h2, .learner-page-header h1) {
-  font-family: var(--font-cairo), "Segoe UI", Tahoma, Arial, sans-serif !important;
-  letter-spacing: 0 !important;
-  line-height: 1.35 !important;
+[dir="rtl"] .student-app :is(h1, h2, h3, h4, h5, h6, .student-welcome h1, .student-page-heading h1, .student-continue-copy h2, .student-section-heading h2, .learner-page-header h1),
+html[lang="ar"] .student-app :is(h1, h2, h3, h4, h5, h6, .student-welcome h1, .student-page-heading h1, .student-continue-copy h2, .student-section-heading h2, .learner-page-header h1) {
+  font-family: var(--font-arabic), "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif;
+  letter-spacing: 0;
+  line-height: 1.38;
 }
 
-[dir="rtl"] .student-app :is(p, .student-welcome p, .student-continue-copy p, .student-welcome-kicker, .student-summary-label, .student-summary-detail) {
-  line-height: 1.75 !important;
+[dir="rtl"] .student-app :is(p, .student-welcome p, .student-continue-copy p, .student-welcome-kicker, .student-summary-label, .student-summary-detail),
+html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p, .student-welcome-kicker, .student-summary-label, .student-summary-detail) {
+  line-height: 1.75;
 }
 
 .student-app a,
@@ -384,8 +387,13 @@
   text-transform: uppercase;
 }
 
-[dir="rtl"] .student-welcome-kicker {
+[dir="rtl"] .student-welcome-kicker,
+[dir="rtl"] .student-metric-kicker,
+[dir="rtl"] .student-course-item-category,
+[dir="rtl"] .student-date-month,
+[dir="rtl"] .student-agenda-type-pill {
   letter-spacing: 0;
+  text-transform: none;
 }
 
 .student-welcome-title {
@@ -499,6 +507,7 @@
 
 [dir="rtl"] .student-active-tag {
   letter-spacing: 0;
+  text-transform: none;
 }
 
 .student-pulse-dot {
@@ -519,6 +528,7 @@
 
 [dir="rtl"] .student-category-pill {
   letter-spacing: 0;
+  text-transform: none;
 }
 
 .student-hero-heading {
@@ -1040,7 +1050,7 @@
   font-size: 0.76rem;
   font-weight: 750;
   color: var(--brand-navy-950);
-  font-family: monospace;
+  font-family: inherit; font-variant-numeric: tabular-nums;
   min-width: 34px;
   text-align: end;
 }
@@ -1126,7 +1136,7 @@
   color: var(--brand-navy-950);
   font-size: 1.15rem;
   font-weight: 800;
-  font-family: monospace;
+  font-family: inherit; font-variant-numeric: tabular-nums;
   flex: 1;
   display: grid;
   place-items: center;
@@ -1360,7 +1370,7 @@
 
 .student-certificate-code {
   font-size: 0.72rem;
-  font-family: monospace;
+  font-family: inherit; font-variant-numeric: tabular-nums;
   color: var(--brand-cobalt-700);
   font-weight: 650;
 }
@@ -1664,7 +1674,7 @@
 /* Learner sub-pages */
 .learner-page { display: grid; gap: 28px; }
 .learner-page-header { display: flex; align-items: end; justify-content: space-between; gap: 28px; padding-block-end: 22px; border-block-end: 1px solid var(--border-subtle); }
-.learner-page-header h1 { margin: 0; font-family: var(--font-fraunces), Georgia, serif; font-weight: 600; color: var(--brand-navy-950); font-size: clamp(1.8rem, 3vw, 2.45rem); line-height: 1.12; letter-spacing: -0.025em; }
+.learner-page-header h1 { margin: 0; font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif; font-weight: 700; color: var(--brand-navy-950); font-size: clamp(1.8rem, 3vw, 2.45rem); line-height: 1.12; letter-spacing: -0.025em; }
 [dir="rtl"] .learner-page-header h1 { letter-spacing: 0; }
 .learner-page-header p { max-width: 64ch; margin: 8px 0 0; color: var(--text-muted); line-height: 1.65; }
 .student-secondary-action { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface-card); color: var(--text-primary); font-size: 0.86rem; font-weight: 720; white-space: nowrap; transition: color var(--duration-fast) ease, border-color var(--duration-fast) ease, transform var(--duration-fast) var(--ease-student); }

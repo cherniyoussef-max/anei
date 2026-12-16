@@ -828,7 +828,7 @@ export function SpecialistWorkspace({
                             disabled={!replyMessage.trim()}
                             className="bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs font-semibold px-3 py-2 rounded-xl transition-colors"
                           >
-                            <Send className="w-3.5 h-3.5" />
+                            <DirectionalIcon icon={Send} className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>

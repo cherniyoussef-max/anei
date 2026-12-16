@@ -58,11 +58,11 @@ export default async function WebinarDetailPage({
             <Link href={`/${locale}`} style={{ color: "#94a3b8", textDecoration: "none" }}>
               {ar ? "الرئيسية" : "Accueil"}
             </Link>
-            <span>{ar ? "‹" : "›"}</span>
+            <Icon name="chevron" directional size={14} aria-hidden="true" />
             <Link href={`/${locale}/webinaires`} style={{ color: "#94a3b8", textDecoration: "none" }}>
               {ar ? "الندوات" : "Webinaires"}
             </Link>
-            <span>{ar ? "‹" : "›"}</span>
+            <Icon name="chevron" directional size={14} aria-hidden="true" />
             <span style={{ color: "#e2e8f0" }}>{title}</span>
           </nav>
 

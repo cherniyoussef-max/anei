@@ -1,6 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatDate, formatMillimes, isLocale } from "@/lib/i18n";
+import {
+  localizeCourseCategory,
+  localizeCourseLevel,
+  localizeCourseMode,
+} from "@/lib/arabic-locale";
 import { requireAdminPermission } from "@/server/auth/session";
 import { getAdminCourseList } from "@/modules/admin/queries/admin-learning";
 import { AdminPageHeader } from "@/modules/admin/components/AdminPageHeader";
@@ -73,7 +78,7 @@ export default async function AdminCoursesPage({ params }: { params: Promise<{ l
                     <td>
                       <strong className="text-slate-900 block">{ar ? row.title_ar : row.title_fr}</strong>
                       <small className="admin-cell-subtitle text-slate-400">
-                        {row.category} · {row.mode}
+                        {localizeCourseCategory(row.category, locale)} · {localizeCourseMode(row.mode, locale)}
                       </small>
                     </td>
                     <td>
@@ -81,12 +86,12 @@ export default async function AdminCoursesPage({ params }: { params: Promise<{ l
                         {row.published ? (ar ? "منشورة" : "Publiée") : (ar ? "مسودة" : "Brouillon")}
                       </span>
                     </td>
-                    <td>{row.level}</td>
+                    <td>{localizeCourseLevel(row.level, locale)}</td>
                     <td className="numeric">
-                      {row.price_millimes ? formatMillimes(row.price_millimes, locale) : (ar ? "مجانية" : "Gratuite")}
+                      {row.price_millimes ? <bdi dir="ltr">{formatMillimes(row.price_millimes, locale)}</bdi> : (ar ? "مجانية" : "Gratuite")}
                     </td>
-                    <td className="numeric">{row.enrollments}</td>
-                    <td className="numeric">{row.completion_rate}%</td>
+                    <td className="numeric"><bdi dir="ltr">{row.enrollments}</bdi></td>
+                    <td className="numeric"><bdi dir="ltr">{row.completion_rate}%</bdi></td>
                     <td>{formatDate(row.updated_at, locale)}</td>
                     <td>
                       <div className="admin-row-actions">

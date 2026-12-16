@@ -34,7 +34,7 @@ export function LearnerAvsBookingsSection({
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#082D55] to-[#0A3D74] text-white shadow-md">
           <UserCheck size={26} strokeWidth={1.75} />
         </div>
-        <h3 className="mt-4 font-[family-name:var(--font-fraunces)] text-lg font-semibold text-[#082D55] sm:text-xl">
+        <h3 className="mt-4 font-sans text-lg font-semibold text-[#082D55] sm:text-xl">
           {ar ? "لا توجد طلبات مواعيد حاليًا" : "Aucune demande de rendez-vous"}
         </h3>
         <p className="mx-auto mt-2 max-w-lg text-sm text-[#7a7261]">
@@ -126,7 +126,7 @@ export function LearnerAvsBookingsSection({
                         className="object-cover"
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center font-[family-name:var(--font-fraunces)] text-lg font-bold text-[#082D55]">
+                      <div className="flex h-full w-full items-center justify-center font-sans text-lg font-bold text-[#082D55]">
                         {b.avsName.slice(0, 2).toUpperCase()}
                       </div>
                     )}

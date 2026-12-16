@@ -402,7 +402,7 @@ export default async function ParentPortalPage({
                       {c.durationMinutes && (
                         <span className="flex items-center gap-1 text-[10px] text-[#64748B]">
                           <Clock size={11} className="text-[#0056D2]" />
-                          <span>{Math.round(c.durationMinutes / 60)}h</span>
+                          <span><bdi dir="ltr">{Math.round(c.durationMinutes / 60)}</bdi> {ar ? "ساعة" : "h"}</span>
                         </span>
                       )}
                       <Link

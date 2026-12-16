@@ -61,7 +61,7 @@ export default async function AccessibilityPage({
           <div className="bg-white p-8 sm:p-10 rounded-2xl border border-[#dde9f8] shadow-xs">
             <div className="flex items-center gap-3 mb-4">
               <ShieldCheck className="w-6 h-6 text-[#8C651E]" />
-              <h2 className="text-xl sm:text-2xl font-bold font-serif text-[#0b1f4b]">
+              <h2 className="text-xl sm:text-2xl font-bold font-sans text-[#0b1f4b]">
                 {ar ? "1. حالة الامتثال والمعايير" : "1. État de conformité et référentiel"}
               </h2>
             </div>
@@ -130,7 +130,7 @@ export default async function AccessibilityPage({
           <div className="bg-white p-8 sm:p-10 rounded-2xl border border-[#dde9f8] shadow-xs">
             <div className="flex items-center gap-3 mb-4">
               <HeartHandshake className="w-6 h-6 text-[#8C651E]" />
-              <h2 className="text-xl sm:text-2xl font-bold font-serif text-[#0b1f4b]">
+              <h2 className="text-xl sm:text-2xl font-bold font-sans text-[#0b1f4b]">
                 {ar ? "2. الدعم والمساعدة في الوصول" : "2. Assistance et contact accessibilité"}
               </h2>
             </div>

@@ -284,7 +284,7 @@ export function AdminCareTable({
       {endTargetId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#E7E0D3] bg-white p-6 shadow-xl space-y-4">
-            <h3 className="font-[family-name:var(--font-fraunces)] text-lg font-semibold text-[#082D55]">
+            <h3 className="font-sans text-lg font-semibold text-[#082D55]">
               {ar ? "إنهاء متابعة إدارياً" : "Clôture administrative du suivi"}
             </h3>
             <p className="text-xs text-[#7a7261]">

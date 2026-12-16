@@ -49,6 +49,8 @@
 [dir="rtl"] :is(.anei-auth-progress h1, .anei-auth-login-intro h1) { line-height: 1.36; }
 .anei-auth-progress h1:focus { outline: none; }
 .anei-auth-progress p, .anei-auth-login-intro p { color: var(--auth-muted); max-inline-size: 64ch; line-height: 1.6; font-size: .975rem; }
+[dir="rtl"] :is(.anei-auth-progress p, .anei-auth-login-intro p),
+html[lang="ar"] :is(.anei-auth-progress p, .anei-auth-login-intro p) { line-height: 1.75; }
 
 .anei-auth-role-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(.75rem, 1.7vw, 1.1rem); min-inline-size: 0; }
 .anei-auth-role, .anei-auth-profile-summary {

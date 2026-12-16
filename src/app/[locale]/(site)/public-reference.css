@@ -35,13 +35,13 @@
 .public-experience,
 .v5-site-header,
 .v5-site-footer {
-  font-family: var(--font-poppins), Poppins, system-ui, sans-serif;
+  font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
 }
 
 [lang="ar"] .public-experience,
 [lang="ar"] .v5-site-header,
 [lang="ar"] .v5-site-footer {
-  font-family: var(--font-cairo), Cairo, var(--font-arabic), system-ui, sans-serif;
+  font-family: var(--font-arabic), "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif;
 }
 
 .public-experience :where(a, button, input, select, textarea):focus-visible {

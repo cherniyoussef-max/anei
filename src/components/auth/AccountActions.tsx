@@ -121,7 +121,7 @@ export function AccountActions({ locale, initialUser = null, publicStyle }: { lo
       <summary className="account-chip" aria-label={ar ? `قائمة حساب ${firstName}` : en ? `${firstName} account menu` : `Menu du compte de ${firstName}`}>
         <span>{initial}</span>
         <span>{firstName}</span>
-        <Icon name="chevron" size={15} />
+        <Icon name="chevron" directional size={15} />
       </summary>
       <div className="account-menu-panel">
         {isAdmin ? (
@@ -146,7 +146,7 @@ export function AccountActions({ locale, initialUser = null, publicStyle }: { lo
           </>
         )}
         <button className="account-menu-signout" type="button" onClick={logout} disabled={loggingOut} aria-busy={loggingOut}>
-          <Icon name="arrow" size={16} />
+          <Icon name="arrow" directional size={16} />
           {loggingOut ? (ar ? "جارٍ الخروج..." : en ? "Signing out..." : "Déconnexion...") : (ar ? "تسجيل الخروج" : en ? "Sign out" : "Se déconnecter")}
         </button>
         {logoutFailed ? <span className="logout-error" role="alert">{ar ? "تعذر تسجيل الخروج." : en ? "Unable to sign out." : "Déconnexion impossible."}</span> : null}

@@ -50,11 +50,11 @@
 }
 
 .anei-footer-brand-names [lang="ar"] {
-  font-family: var(--font-public-arabic), system-ui, sans-serif;
+  font-family: var(--font-arabic), "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif;
 }
 
-.anei-footer-brand-names [lang="fr"] {
-  font-family: var(--font-poppins), system-ui, sans-serif;
+html:not([lang="ar"]) .anei-footer-brand-names [lang="fr"] {
+  font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
 }
 
 .anei-footer-brand-primary {

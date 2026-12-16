@@ -45,7 +45,7 @@ export const INSTITUTION = {
       phone: "+216 71 840 100",
       email: "contact@anei.tn",
       hoursFr: "Lundi au Vendredi · 08h30 - 17h30",
-      hoursAr: "الإثنين إلى الجمعة · 08:30 - 17:30",
+      hoursAr: "الإثنين إلى الجمعة · \u206608:30 - 17:30\u2069",
       transitFr: "Métro 2 (Station Cité des Sciences) • Bus 35 & 44 • Accès autoroute RN8",
       transitAr: "مترو خفيف خط 2 (محطة مدينة العلوم) • حافلات خط 35 و 44",
       accessFr: "Accès PMR universel • Rampes d'accès • Parking réservé",
@@ -61,7 +61,7 @@ export const INSTITUTION = {
       phone: "+216 73 360 220",
       email: "sahel@anei.tn",
       hoursFr: "Lundi au Vendredi · 09h00 - 16h30",
-      hoursAr: "الإثنين إلى الجمعة · 09:00 - 16:30",
+      hoursAr: "الإثنين إلى الجمعة · \u206609:00 - 16:30\u2069",
       transitFr: "Métro du Sahel (Station Sahloul)",
       transitAr: "محطة مترو الساحل سهلول",
       accessFr: "Accessible PMR",
@@ -77,7 +77,7 @@ export const INSTITUTION = {
       phone: "+216 74 420 330",
       email: "sud@anei.tn",
       hoursFr: "Lundi au Vendredi · 09h00 - 16h30",
-      hoursAr: "الإثنين إلى الجمعة · 09:00 - 16:30",
+      hoursAr: "الإثنين إلى الجمعة · \u206609:00 - 16:30\u2069",
       transitFr: "Centre-ville Sfax • Lignes urbaines SORETRAS",
       transitAr: "وسط مدينة صفاقس • حافلات النقل الحضري",
       accessFr: "Accessible PMR",
@@ -89,7 +89,7 @@ export const INSTITUTION = {
   // TODO(owner): Confirm if campus offers Saturday morning appointments.
   generalHours: {
     fr: "Lun - Ven · 08:30 - 17:30",
-    ar: "الإثنين - الجمعة · 08:30 - 17:30",
+    ar: "الإثنين - الجمعة · \u206608:30 - 17:30\u2069",
   },
 
   // Social media accounts

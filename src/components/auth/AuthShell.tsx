@@ -82,7 +82,7 @@ export function AuthShell({ locale, mode, children, authenticatedEmail = null }:
                 disabled={signingOut}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#0A192F] transition-colors cursor-pointer"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <DirectionalIcon icon={LogOut} className="w-3.5 h-3.5" />
                 <span>{ar ? "تبديل الحساب" : "Changer de compte"}</span>
               </button>
             </div>
@@ -96,7 +96,7 @@ export function AuthShell({ locale, mode, children, authenticatedEmail = null }:
           )}
 
           {/* Minimalist Language Switcher */}
-          <div className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-slate-600" role="group" aria-label={ar ? "اللغة" : "Langue"}>
+          <div className={`flex items-center gap-1 text-xs font-semibold ${ar ? "" : "uppercase tracking-wider"} text-slate-600`} role="group" aria-label={ar ? "اللغة" : "Langue"}>
             <Link
               href={pathname?.replace(`/${locale}`, "/fr") || "/fr/connexion"}
               lang="fr"
@@ -150,7 +150,7 @@ export function AuthShell({ locale, mode, children, authenticatedEmail = null }:
             disabled={signingOut}
             className="font-semibold text-[#0056D2] inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <DirectionalIcon icon={LogOut} className="w-3.5 h-3.5" />
             <span>{ar ? "تبديل الحساب" : "Changer de compte"}</span>
           </button>
         ) : (

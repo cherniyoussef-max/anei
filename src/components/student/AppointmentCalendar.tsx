@@ -41,7 +41,7 @@ export function AppointmentCalendar({ locale, appointments }: { locale: Locale; 
             <DirectionalIcon icon={ChevronLeft} size={16} strokeWidth={1.75} />
           </button>
           <div>
-            <h2 id="calendar-title" className="font-[family-name:var(--font-fraunces)] text-base font-semibold capitalize text-[#082D55]">{monthLabel}</h2>
+            <h2 id="calendar-title" className="font-sans text-base font-semibold capitalize text-[#082D55]">{monthLabel}</h2>
             <p className="text-xs text-[#a39c8a]">{ar ? "التوقيت المحلي: تونس" : "Fuseau horaire : Africa/Tunis"}</p>
           </div>
           <button

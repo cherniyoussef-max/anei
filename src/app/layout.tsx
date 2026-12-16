@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { Plus_Jakarta_Sans, IBM_Plex_Sans_Arabic, Playfair_Display, Poppins, Cairo, Tajawal } from "next/font/google";
+import { Plus_Jakarta_Sans, IBM_Plex_Sans_Arabic } from "next/font/google";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -18,39 +18,6 @@ const ibmPlexSansArabic = IBM_Plex_Sans_Arabic({
   display: "swap",
   adjustFontFallback: true,
   fallback: ["Tahoma", "Arial", "sans-serif"],
-});
-const playfairDisplay = Playfair_Display({
-  subsets: ["latin"],
-  variable: "--font-playfair",
-  weight: ["600", "700"],
-  display: "swap",
-  adjustFontFallback: true,
-  fallback: ["Georgia", "serif"],
-});
-const poppins = Poppins({
-  subsets: ["latin"],
-  variable: "--font-poppins",
-  weight: ["400", "500", "600"],
-  display: "swap",
-  adjustFontFallback: true,
-  fallback: ["system-ui", "-apple-system", "Segoe UI", "sans-serif"],
-});
-const cairo = Cairo({
-  subsets: ["arabic"],
-  variable: "--font-cairo",
-  weight: ["600", "700"],
-  display: "swap",
-  adjustFontFallback: true,
-  fallback: ["Tahoma", "Arial", "sans-serif"],
-});
-
-const tajawal = Tajawal({
-  subsets: ["arabic"],
-  variable: "--font-public-arabic",
-  weight: ["400", "500", "700", "800"],
-  display: "swap",
-  adjustFontFallback: true,
-  fallback: ["Cairo", "Tahoma", "Arial", "sans-serif"],
 });
 
 function getMetadataBase(): URL {
@@ -118,7 +85,7 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
     <html
       lang={locale}
       dir={locale === "ar" ? "rtl" : "ltr"}
-      className={`${plusJakartaSans.variable} ${ibmPlexSansArabic.variable} ${playfairDisplay.variable} ${poppins.variable} ${cairo.variable} ${tajawal.variable}`}
+      className={`${plusJakartaSans.variable} ${ibmPlexSansArabic.variable}`}
       data-scroll-behavior="smooth"
     >
       <body>

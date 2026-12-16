@@ -451,7 +451,7 @@ export function CompleteProfileForm({
               disabled={signingOut}
               className="text-xs font-semibold text-slate-500 hover:text-[#0A192F] inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <DirectionalIcon icon={LogOut} className="w-3.5 h-3.5" />
               <span>{ar ? "تسجيل الدخول بحساب آخر" : "Utiliser un autre compte Google"}</span>
             </button>
           </div>

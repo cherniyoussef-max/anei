@@ -91,7 +91,6 @@ export function HeaderSearchCombobox({
   onNavigate,
   placeholder,
   accessibleLabel,
-  showKbdHint = false,
   showSubmitButton = false,
 }: {
   locale: Locale;
@@ -103,7 +102,6 @@ export function HeaderSearchCombobox({
   onNavigate?: () => void;
   placeholder: string;
   accessibleLabel: string;
-  showKbdHint?: boolean;
   showSubmitButton?: boolean;
 }) {
   const router = useRouter();
@@ -429,15 +427,6 @@ export function HeaderSearchCombobox({
             >
               <X size={14} aria-hidden="true" />
             </button>
-          )}
-
-          {showKbdHint && (
-            <kbd
-              dir="ltr"
-              className="inline-flex items-center justify-center shrink-0 rounded-[6px] border border-[#DFE5EE] bg-white px-2 py-0.5 text-[11px] font-medium text-[#4A5468] select-none"
-            >
-              Ctrl K
-            </kbd>
           )}
         </div>
 

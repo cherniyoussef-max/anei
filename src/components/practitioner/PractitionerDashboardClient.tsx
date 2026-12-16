@@ -475,8 +475,8 @@ export function PractitionerDashboardClient({
                   >
                     <div className="space-y-2 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-800 border border-slate-200">
-                          {booking.requestedDate} · {booking.requestedTimeSlot}
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${ar ? "" : "uppercase tracking-wider"} bg-slate-100 text-slate-800 border border-slate-200`}>
+                          <bdi dir="ltr">{booking.requestedDate} · {booking.requestedTimeSlot}</bdi>
                         </span>
 
                         {isOnline ? (
@@ -513,7 +513,12 @@ export function PractitionerDashboardClient({
 
                       <div>
                         <h4 className="text-base font-bold text-slate-900">
-                          {booking.childName} {booking.childAge ? `(${booking.childAge} ans)` : ""}
+                          {booking.childName}{" "}
+                          {booking.childAge
+                            ? ar
+                              ? <> (<bdi dir="ltr">{booking.childAge}</bdi> سنوات)</>
+                              : `(${booking.childAge} ans)`
+                            : ""}
                         </h4>
                         <div className="text-xs text-slate-600 flex flex-wrap items-center gap-3 mt-1.5">
                           <span>
@@ -522,8 +527,8 @@ export function PractitionerDashboardClient({
                           </span>
                           <span>
                             <strong>{ar ? "الهاتف : " : "Tél : "}</strong>
-                            <a href={`tel:${booking.parentPhone}`} className="text-emerald-700 hover:underline font-mono font-bold">
-                              {booking.parentPhone}
+                            <a href={`tel:${booking.parentPhone}`} className="text-emerald-700 hover:underline font-bold" dir="ltr">
+                              <bdi dir="ltr">{booking.parentPhone}</bdi>
                             </a>
                           </span>
                           <span>

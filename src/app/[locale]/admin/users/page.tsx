@@ -133,7 +133,7 @@ export default async function AdminUsers({
               <thead>
                 <tr>
                   <th>{ar ? "المستخدم" : "Utilisateur"}</th>
-                  <th>Email</th>
+                  <th>{ar ? "البريد الإلكتروني" : "Email"}</th>
                   <th>{ar ? "الدور" : "Rôle"}</th>
                   <th>{ar ? "الفئة" : "Catégorie"}</th>
                   <th>{ar ? "المزود" : "Connexion"}</th>
@@ -171,8 +171,8 @@ export default async function AdminUsers({
                       <span className="admin-provider">{item.provider === "google" ? "Google" : "Email"}</span>
                     </td>
                     <td>{item.last_activity ? formatDate(item.last_activity, locale) : "—"}</td>
-                    <td className="numeric">{item.enrollments}</td>
-                    <td className="numeric">{item.completion}%</td>
+                    <td className="numeric"><bdi dir="ltr">{item.enrollments}</bdi></td>
+                    <td className="numeric"><bdi dir="ltr">{item.completion}%</bdi></td>
                     <td>
                       <Link className="admin-row-link" href={`/${locale}/admin/users/${item.id}`}>
                         {ar ? "فتح" : "Ouvrir"}
@@ -198,7 +198,11 @@ export default async function AdminUsers({
               {ar ? "السابق" : "Précédent"}
             </Link>
             <span>
-              {ar ? `صفحة ${data.page} من ${data.totalPages}` : `Page ${data.page} sur ${data.totalPages}`}
+              {ar ? (
+                <>صفحة <bdi dir="ltr">{data.page}</bdi> من <bdi dir="ltr">{data.totalPages}</bdi></>
+              ) : (
+                `Page ${data.page} sur ${data.totalPages}`
+              )}
             </span>
             <Link
               aria-disabled={data.page >= data.totalPages}

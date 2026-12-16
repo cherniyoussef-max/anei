@@ -448,7 +448,7 @@ export function AuthForm({
           className="btn btn-ghost btn-block auth-back-step-btn"
           onClick={() => setRegisterStep(1)}
         >
-          {ar ? "← العودة لاختيار الصفة" : en ? "← Back to role selection" : "← Modifier mon rôle"}
+          {ar ? "→ العودة لاختيار الصفة" : en ? "← Back to role selection" : "← Modifier mon rôle"}
         </button>
       )}
     </form>

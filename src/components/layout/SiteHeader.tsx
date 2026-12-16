@@ -216,7 +216,6 @@ export function SiteHeader({
               onValueChange={setSearchQuery}
               placeholder={searchPlaceholder}
               accessibleLabel={searchAccessibleLabel}
-              showKbdHint
             />
           </div>
 
