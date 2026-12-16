@@ -8,6 +8,7 @@ import {
   GraduationCap,
   BookOpen,
   Award,
+  IdCard,
   UserCheck,
   Video,
   Menu,
@@ -46,6 +47,7 @@ function learnerItems(locale: Locale, activePersona: Persona): StudentNavItem[] 
     { feature: "student.live", href: `/${locale}/learning/live`, icon: Video, en: "Live & Webinars", fr: "Directs & Webinaires", ar: "البث المباشر والندوات", shortEn: "Live", shortFr: "Directs", shortAr: "مباشر" },
     { feature: "student.resources", href: `${base}/ressources`, icon: BookOpen, en: "My resources", fr: "Mes ressources", ar: "مواردي", shortEn: "Resources", shortFr: "Ressources", shortAr: "مواردي" },
     { feature: "student.certificates", href: `${base}/certificats`, icon: Award, en: "My certificates", fr: "Mes certificats", ar: "شهاداتي", shortEn: "Certificates", shortFr: "Certificats", shortAr: "شهاداتي" },
+    { feature: "student.public_cv", href: `${base}/cv-public`, icon: IdCard, en: "My public CV", fr: "Mon CV public", ar: "سيرتي العامة", shortEn: "Public CV", shortFr: "CV public", shortAr: "سيرتي" },
     { feature: "student.profile", href: `${base}/profil`, icon: UserCheck, en: "Profile", fr: "Profil", ar: "الملف الشخصي", shortEn: "Profile", shortFr: "Profil", shortAr: "الملف" },
   ];
   return allItems.filter((item) => hasPersonaFeature(activePersona, item.feature));

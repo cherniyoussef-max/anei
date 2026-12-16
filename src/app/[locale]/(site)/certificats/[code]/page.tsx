@@ -193,30 +193,61 @@ export default async function CertificatePage({
 
   if (!row) notFound();
 
+  const { env } = await import("@/server/env");
+  const { getCachedQrVectorData } = await import("@/server/services/qr");
+  const { QrCodeSvg } = await import("@/components/ui/QrCodeSvg");
+  const verifyPath = `/${locale}/verifier/${row.certificate.verificationCode}`;
+  const verifyAbsoluteUrl = `${env.APP_URL.replace(/\/$/, "")}${verifyPath}`;
+  const qrVector = await getCachedQrVectorData(verifyAbsoluteUrl);
+  const isRevoked = Boolean(row.certificate.revokedAt);
+
   return (
     <section className="certificate-page py-12 px-4 bg-[#F4F7FA]">
       <div className="max-w-2xl mx-auto space-y-6">
         {/* Verification Status Badge */}
-        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200/90 text-emerald-900 flex items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center flex-none">
-              <Icon name="check" size={20} />
-            </span>
-            <div>
-              <div className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-                {ar ? "شهادة رسمية موثقة" : "Certificat Officiel Vérifié"}
-              </div>
-              <div className="text-sm font-semibold text-emerald-950 mt-0.5">
-                {ar
-                  ? "مسجلة بالسجل الوطني للكفاءات لدى ANEI"
-                  : "Enregistré au registre national des compétences ANEI"}
+        {isRevoked ? (
+          <div className="p-4 rounded-2xl bg-red-50 border border-red-200/90 text-red-900 flex items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center flex-none">
+                <Icon name="shield" size={20} />
+              </span>
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider text-red-800">
+                  {ar ? "شهادة ملغاة" : "Certificat révoqué"}
+                </div>
+                <div className="text-sm font-semibold text-red-950 mt-0.5">
+                  {ar
+                    ? "تم إلغاء هذه الشهادة ولم تعد سارية."
+                    : "Ce certificat a été révoqué et n’est plus actif."}
+                </div>
               </div>
             </div>
+            <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-red-100 text-red-900 border border-red-200" dir="ltr">
+              {row.certificate.code}
+            </span>
           </div>
-          <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-200" dir="ltr">
-            {row.certificate.code}
-          </span>
-        </div>
+        ) : (
+          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200/90 text-emerald-900 flex items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center flex-none">
+                <Icon name="check" size={20} />
+              </span>
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                  {ar ? "شهادة رسمية موثقة" : "Certificat Officiel Vérifié"}
+                </div>
+                <div className="text-sm font-semibold text-emerald-950 mt-0.5">
+                  {ar
+                    ? "مسجلة بالسجل الوطني للكفاءات لدى ANEI"
+                    : "Enregistré au registre national des compétences ANEI"}
+                </div>
+              </div>
+            </div>
+            <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-200" dir="ltr">
+              {row.certificate.code}
+            </span>
+          </div>
+        )}
 
         {/* Certificate Card Document */}
         <div className="bg-white rounded-3xl border border-[#E3E8EF] p-8 sm:p-12 shadow-md text-center space-y-5 relative overflow-hidden">
@@ -271,6 +302,21 @@ export default async function CertificatePage({
               <span className="block text-[10px] text-slate-400 font-semibold uppercase">{ar ? "الرمز التعريفي" : "Identifiant unique"}</span>
               <strong className="font-mono text-[#B8925A]" dir="ltr">{row.certificate.code}</strong>
             </div>
+            <div className="w-px h-8 bg-slate-200 hidden sm:block" />
+            <div className="flex flex-col items-center gap-1.5">
+              <QrCodeSvg
+                vector={qrVector}
+                size={96}
+                label={ar ? "رمز التحقق QR" : "QR Code de vérification"}
+                className="rounded-lg border border-slate-200 bg-white"
+              />
+              <Link
+                href={verifyPath}
+                className="text-[11px] font-semibold text-[#1B3A5C] underline underline-offset-4 hover:text-[#2559D6]"
+              >
+                {ar ? "رابط التحقق الفوري" : "Vérification QR"}
+              </Link>
+            </div>
           </div>
 
           {/* Action: Download PDF */}
@@ -285,6 +331,13 @@ export default async function CertificatePage({
                 <span>{ar ? "تحميل الشهادة الرسمية (PDF A4)" : "Télécharger mon certificat officiel (PDF A4)"}</span>
               </a>
             )}
+            <Link
+              href={verifyPath}
+              className="btn btn-secondary px-5 py-2.5 rounded-full font-bold text-xs inline-flex items-center gap-1.5"
+            >
+              <Icon name="check" size={13} />
+              <span>{ar ? "صفحة التحقق" : "Page de vérification"}</span>
+            </Link>
             <Link
               href={`/${locale}/formations`}
               className="btn btn-secondary px-5 py-2.5 rounded-full font-bold text-xs inline-flex items-center gap-1.5"

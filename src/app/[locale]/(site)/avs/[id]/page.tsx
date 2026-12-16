@@ -12,6 +12,9 @@ import { AvsProfileBookingSection } from "@/components/interactive/AvsProfileBoo
 import { getAvsCertificationProof } from "@/server/services/avs-certification-engine";
 import { computeFreeSlots } from "@/server/practitioners/profile";
 import { addDaysIso, getTunisNowParts } from "@/server/practitioners/availability-math";
+import { getPractitionerPublicStatus } from "@/server/practitioner-applications/public";
+import { listCompletedTracks } from "@/server/tracks/public";
+import { PractitionerCredentialsBadges } from "@/components/practitioners/PractitionerCredentialsBadges";
 import {
   localizeAvsName,
   localizeAvsInitials,
@@ -120,7 +123,11 @@ export default async function AvsProfileDetailPage({
   const localizedDomains = [...new Set(domains.map((dom) => localizeDomain(dom, locale)))];
   const localizedMethods = [...new Set(methods.map((method) => localizeMethod(method, locale)))];
 
-  const isAvsActive = Boolean(profile.userId && (await hasActivePersona(profile.userId, "AVS")));
+  const [isAvsActive, practitionerStatus, completedTracks] = await Promise.all([
+    profile.userId ? hasActivePersona(profile.userId, "AVS") : Promise.resolve(false),
+    profile.userId ? getPractitionerPublicStatus(profile.userId) : Promise.resolve(null),
+    profile.userId ? listCompletedTracks(profile.userId) : Promise.resolve([]),
+  ]);
   const { dateIso: tunisToday } = getTunisNowParts();
   const freeSlots =
     isAvsActive && profile.availabilityStatusLabel !== "UNAVAILABLE"
@@ -171,6 +178,12 @@ export default async function AvsProfileDetailPage({
                 </div>
 
                 <p className="text-sm sm:text-base font-semibold text-slate-700">{specialty}</p>
+
+                <PractitionerCredentialsBadges
+                  locale={locale}
+                  practitionerStatus={practitionerStatus}
+                  completedTracks={completedTracks}
+                />
 
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 pt-0.5">
                   <span className="flex items-center gap-1.5 font-medium text-slate-700">

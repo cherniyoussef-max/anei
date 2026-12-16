@@ -1,0 +1,48 @@
+.public-cv-shell {
+  background-color: #f6f8fb;
+  min-height: calc(100vh - 120px);
+}
+
+.public-cv-card {
+  background: #ffffff;
+  border: 1px solid #dfe5ee;
+  border-radius: 14px;
+}
+
+@media print {
+  header,
+  footer,
+  nav,
+  .public-cv-no-print,
+  .prototype-public-live,
+  .site-header,
+  .site-footer {
+    display: none !important;
+  }
+
+  body,
+  .public-experience,
+  .public-cv-shell {
+    background: #ffffff !important;
+    min-height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .public-cv-card {
+    border: 1px solid #c9d2df !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .public-cv-container {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
