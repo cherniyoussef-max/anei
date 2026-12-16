@@ -2,12 +2,21 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatDate, formatMillimes, isLocale } from "@/lib/i18n";
 import { requireAdminPermission } from "@/server/auth/session";
+import { hasAdminPermission } from "@/modules/admin/domain/permissions";
 import { getAdminPaymentsList } from "@/modules/admin/queries/admin-operations";
 import { AdminPageHeader } from "@/modules/admin/components/AdminPageHeader";
 import { AdminSectionCard } from "@/modules/admin/components/AdminSectionCard";
 import { AdminFooter } from "@/modules/admin/components/AdminFooter";
+import { AdminPaymentActions } from "@/components/admin/AdminPaymentActions";
 
 export const dynamic = "force-dynamic";
+
+function formatProviderLabel(provider: string, ar: boolean) {
+  if (provider === "flouci") return ar ? "Flouci (قديم)" : "Flouci (ancien)";
+  if (provider === "clictopay") return "ClicToPay";
+  if (provider === "mock") return "Mock";
+  return provider;
+}
 
 export default async function AdminPaymentsPage({
   params,
@@ -18,7 +27,8 @@ export default async function AdminPaymentsPage({
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  await requireAdminPermission(locale, "orders.read");
+  const session = await requireAdminPermission(locale, "orders.read");
+  const canReconcile = hasAdminPermission(String(session.user.role), "payments.reconcile");
 
   const ar = locale === "ar";
   const query = await searchParams;
@@ -44,8 +54,8 @@ export default async function AdminPaymentsPage({
         title={ar ? "معاملات الدفع الإلكتروني" : "Transactions de paiement"}
         description={
           ar
-            ? `متابعة بوابات الدفع (Flouci) وحركات التحصيل بإجمالي ${formatMillimes(data.stats.total_amount, locale)}.`
-            : `Contrôle des flux monétiques (Flouci, Mock) pour un total encaissé de ${formatMillimes(data.stats.total_amount, locale)}.`
+            ? `متابعة بوابة الدفع (ClicToPay) وحركات التحصيل بإجمالي ${formatMillimes(data.stats.total_amount, locale)}.`
+            : `Contrôle des flux monétiques (ClicToPay, Mock) pour un total encaissé net de ${formatMillimes(data.stats.total_amount, locale)}.`
         }
         actions={
           <div className="flex items-center gap-2">
@@ -76,7 +86,7 @@ export default async function AdminPaymentsPage({
           <small>{ar ? "في انتظار التأكيد" : "en cours d'autorisation"}</small>
         </article>
         <article>
-          <span>{ar ? "حجم التحصيل" : "Volume total"}</span>
+          <span>{ar ? "حجم التحصيل الصافي" : "Volume net encaissé"}</span>
           <strong>{formatMillimes(data.stats.total_amount, locale)}</strong>
           <small>{ar ? "بالدينار التونسي" : "en TND validé"}</small>
         </article>
@@ -107,6 +117,8 @@ export default async function AdminPaymentsPage({
               <option value="all">{ar ? "جميع الحالات" : "Tous les statuts"}</option>
               <option value="paid">{ar ? "مؤكد (مدفوع)" : "Payé (Confirmé)"}</option>
               <option value="pending">{ar ? "قيد المعالجة" : "En attente"}</option>
+              <option value="partially_refunded">{ar ? "استرداد جزئي" : "Partiellement remboursé"}</option>
+              <option value="refunded">{ar ? "مسترد بالكامل" : "Remboursé"}</option>
               <option value="failed">{ar ? "فاشل / ملغى" : "Échoué / Annulé"}</option>
             </select>
           </label>
@@ -149,8 +161,8 @@ export default async function AdminPaymentsPage({
                     ) : null}
                   </td>
                   <td>
-                    <span className="text-xs font-semibold px-2 py-1 bg-slate-100 rounded text-slate-700 uppercase">
-                      {row.provider}
+                    <span className="text-xs font-semibold px-2 py-1 bg-slate-100 rounded text-slate-700">
+                      {formatProviderLabel(row.provider, ar)}
                     </span>
                   </td>
                   <td>
@@ -166,16 +178,23 @@ export default async function AdminPaymentsPage({
                     <span className="font-medium text-slate-900">{row.item_label}</span>
                   </td>
                   <td>
-                    <strong className="text-slate-900 tabular-nums">
+                    <strong className="text-slate-900 tabular-nums block">
                       {formatMillimes(row.amount_millimes, locale)}
                     </strong>
+                    {row.refunded_millimes > 0 ? (
+                      <small className="text-xs text-rose-700 tabular-nums block">
+                        {ar
+                          ? `مسترد: ${formatMillimes(row.refunded_millimes, locale)}`
+                          : `Remboursé : ${formatMillimes(row.refunded_millimes, locale)}`}
+                      </small>
+                    ) : null}
                   </td>
                   <td>
                     <span
                       className={`admin-status ${
                         row.status === "paid"
                           ? "is-success"
-                          : row.status === "pending"
+                          : row.status === "pending" || row.status === "partially_refunded"
                           ? "is-warning"
                           : "is-danger"
                       }`}
@@ -188,6 +207,14 @@ export default async function AdminPaymentsPage({
                         ? ar
                           ? "قيد التحقق"
                           : "En attente"
+                        : row.status === "partially_refunded"
+                        ? ar
+                          ? "استرداد جزئي"
+                          : "Partiel. remboursé"
+                        : row.status === "refunded"
+                        ? ar
+                          ? "مسترد"
+                          : "Remboursé"
                         : ar
                         ? "مرفوض"
                         : "Rejeté"}
@@ -195,12 +222,26 @@ export default async function AdminPaymentsPage({
                   </td>
                   <td className="text-sm text-slate-600">{formatDate(row.created_at, locale)}</td>
                   <td>
-                    <Link
-                      className="admin-row-link"
-                      href={`/${locale}/admin/orders?q=${row.order_id}`}
-                    >
-                      {ar ? "الطلب" : "Commande"}
-                    </Link>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <AdminPaymentActions
+                        paymentId={row.id}
+                        orderId={row.order_id}
+                        provider={row.provider}
+                        status={row.status}
+                        amountMillimes={row.amount_millimes}
+                        refundedMillimes={row.refunded_millimes}
+                        itemLabel={row.item_label}
+                        userName={row.user_name}
+                        locale={locale}
+                        canReconcile={canReconcile}
+                      />
+                      <Link
+                        className="admin-row-link"
+                        href={`/${locale}/admin/orders?q=${row.order_id}`}
+                      >
+                        {ar ? "الطلب" : "Commande"}
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ))}

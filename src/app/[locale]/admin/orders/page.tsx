@@ -155,7 +155,17 @@ export default async function AdminOrdersPage({
                   <td>
                     <div className="font-medium text-slate-900">{row.item_label}</div>
                     <span className="text-xs uppercase px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">
-                      {row.item_type === "course" ? (ar ? "دورة" : "Formation") : (ar ? "مورد" : "Ressource")}
+                      {row.item_type === "course"
+                        ? ar
+                          ? "دورة"
+                          : "Formation"
+                        : row.item_type === "booking"
+                        ? ar
+                          ? "موعد"
+                          : "Rendez-vous"
+                        : ar
+                        ? "مورد"
+                        : "Ressource"}
                     </span>
                   </td>
                   <td>
@@ -164,8 +174,18 @@ export default async function AdminOrdersPage({
                     </strong>
                   </td>
                   <td>
-                    <span className="text-xs font-semibold px-2 py-1 bg-slate-100 rounded text-slate-700 uppercase">
-                      {row.provider}
+                    <span className="text-xs font-semibold px-2 py-1 bg-slate-100 rounded text-slate-700">
+                      {row.provider === "flouci"
+                        ? ar
+                          ? "Flouci (قديم)"
+                          : "Flouci (ancien)"
+                        : row.provider === "clictopay"
+                        ? "ClicToPay"
+                        : row.provider === "free"
+                        ? ar
+                          ? "مجاني"
+                          : "Gratuit"
+                        : "Mock"}
                     </span>
                   </td>
                   <td>
@@ -173,7 +193,7 @@ export default async function AdminOrdersPage({
                       className={`admin-status ${
                         row.status === "paid"
                           ? "is-success"
-                          : row.status === "pending"
+                          : row.status === "pending" || row.status === "partially_refunded"
                           ? "is-warning"
                           : "is-danger"
                       }`}
@@ -186,6 +206,14 @@ export default async function AdminOrdersPage({
                         ? ar
                           ? "معلقة"
                           : "En attente"
+                        : row.status === "partially_refunded"
+                        ? ar
+                          ? "استرداد جزئي"
+                          : "Partiel. remboursée"
+                        : row.status === "refunded"
+                        ? ar
+                          ? "مستردة"
+                          : "Remboursée"
                         : ar
                         ? "فاشلة"
                         : "Échouée"}

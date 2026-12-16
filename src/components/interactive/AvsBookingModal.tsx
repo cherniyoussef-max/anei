@@ -104,6 +104,9 @@ export function AvsBookingModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [confirmedBookingId, setConfirmedBookingId] = useState("");
+  const [confirmedPayOnSite, setConfirmedPayOnSite] = useState(false);
+  const [isPaying, setIsPaying] = useState(false);
+  const [payError, setPayError] = useState("");
 
   const uPhone = (user as { phone?: string | null })?.phone;
   const uCity = (user as { city?: string | null })?.city;
@@ -135,6 +138,33 @@ export function AvsBookingModal({
   const feeMillimes = paysOnSite ? 0 : isSpecialist ? Math.round(baseMillimes * 0.15) : Math.round(baseMillimes * 0.1);
   const amountText = formatMillimes(baseMillimes + feeMillimes, locale);
 
+  async function handleStartClicToPay() {
+    if (!confirmedBookingId) return;
+    setIsPaying(true);
+    setPayError("");
+    try {
+      const res = await fetch("/api/payments/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ itemType: "booking", itemId: confirmedBookingId, locale }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { checkoutUrl?: string; error?: string };
+      if (!res.ok || !body.checkoutUrl) {
+        setPayError(
+          ar
+            ? "تعذر فتح صفحة الدفع. يمكنك المتابعة من مساحة مواعيدي."
+            : "Impossible d'ouvrir la page de paiement. Vous pouvez payer depuis « Mes rendez-vous ».",
+        );
+        setIsPaying(false);
+        return;
+      }
+      location.assign(body.checkoutUrl);
+    } catch {
+      setPayError(ar ? "تعذر الاتصال ببوابة الدفع." : "Impossible de contacter la passerelle de paiement.");
+      setIsPaying(false);
+    }
+  }
+
   async function handlePaymentAndSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!childName || !needDescription || !effectiveParentPhone) {
@@ -165,7 +195,7 @@ export function AvsBookingModal({
           requestedTimeSlot: selectedSlot,
           meetingType,
           notes,
-          paymentMethod: paysOnSite ? "PAY_ON_SITE" : "FLOUCI",
+          paymentMethod: paysOnSite ? "PAY_ON_SITE" : "CLICTOPAY",
           locale,
         }),
       });
@@ -190,6 +220,7 @@ export function AvsBookingModal({
       }
 
       setConfirmedBookingId(data.booking.id);
+      setConfirmedPayOnSite(paysOnSite);
       setStep(4);
       if (onSuccess) onSuccess();
     } catch (err: unknown) {
@@ -649,7 +680,32 @@ export function AvsBookingModal({
                     </div>
                   </div>
 
+                  {payError ? (
+                    <p role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 max-w-md mx-auto">
+                      {payError}
+                    </p>
+                  ) : null}
+
                   <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-3">
+                    {!confirmedPayOnSite && confirmedBookingId ? (
+                      <button
+                        type="button"
+                        disabled={isPaying}
+                        onClick={handleStartClicToPay}
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#0056D2] hover:bg-[#0044A8] disabled:opacity-50 text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-xs transition-all"
+                      >
+                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                        <span>
+                          {isPaying
+                            ? ar
+                              ? "جارٍ التحويل إلى ClicToPay…"
+                              : "Redirection vers ClicToPay…"
+                            : ar
+                            ? `الدفع عبر ClicToPay (${amountText})`
+                            : `Payer via ClicToPay (${amountText})`}
+                        </span>
+                      </button>
+                    ) : null}
                     <Link
                       href={`/${locale}/mes-rendez-vous`}
                       className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#1B3A5C] hover:bg-[#24476E] text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-xs transition-all"

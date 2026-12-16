@@ -280,8 +280,11 @@ export type AdminPaymentItem = {
   external_payment_id: string | null;
   status: string;
   amount_millimes: number;
+  refunded_millimes: number;
+  refunded_at: Date | string | null;
   checkout_url: string | null;
   created_at: Date | string;
+  item_type: string;
   item_label: string;
   user_id: string;
   user_name: string;
@@ -306,8 +309,9 @@ export async function getAdminPaymentsList(params: {
   const [itemsRes, totalRes, statsRes] = await Promise.all([
     db.execute<AdminPaymentItem>(sql`
       select 
-        p.id, p.order_id, p.provider, p.external_payment_id, p.status, p.amount_millimes, p.checkout_url, p.created_at,
-        o.item_label, o.user_id, u.name as user_name, u.email as user_email
+        p.id, p.order_id, p.provider, p.external_payment_id, p.status, p.amount_millimes,
+        p.refunded_millimes, p.refunded_at, p.checkout_url, p.created_at,
+        o.item_type, o.item_label, o.user_id, u.name as user_name, u.email as user_email
       from payments p
       join orders o on o.id = p.order_id
       join "user" u on u.id = o.user_id
@@ -325,10 +329,10 @@ export async function getAdminPaymentsList(params: {
     db.execute<{ total: number; paid: number; pending: number; failed: number; total_amount: number }>(sql`
       select 
         count(*)::int as total,
-        count(*) filter (where status = 'paid')::int as paid,
+        count(*) filter (where status in ('paid', 'partially_refunded'))::int as paid,
         count(*) filter (where status = 'pending')::int as pending,
-        count(*) filter (where status in ('failed', 'cancelled', 'expired'))::int as failed,
-        coalesce(sum(amount_millimes) filter (where status = 'paid'), 0)::int as total_amount
+        count(*) filter (where status in ('failed', 'cancelled', 'expired', 'refunded'))::int as failed,
+        coalesce(sum(amount_millimes - refunded_millimes) filter (where status in ('paid', 'partially_refunded')), 0)::int as total_amount
       from payments
     `),
   ]);

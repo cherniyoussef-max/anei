@@ -11,10 +11,12 @@ import {
   HelpCircle,
   ExternalLink,
   UserCheck,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import type { Locale } from "@/types";
 import type { getLearnerAvsBookings } from "@/server/queries/account";
+import { formatMillimes } from "@/lib/i18n";
 
 export type LearnerAvsBookingItem = Awaited<ReturnType<typeof getLearnerAvsBookings>>[number];
 
@@ -27,6 +29,34 @@ export function LearnerAvsBookingsSection({
 }) {
   const ar = locale === "ar";
   const [selectedBookingForHelp, setSelectedBookingForHelp] = useState<LearnerAvsBookingItem | null>(null);
+  const [payingBookingId, setPayingBookingId] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+
+  async function handlePayBooking(bookingId: string) {
+    setPayingBookingId(bookingId);
+    setPayError(null);
+    try {
+      const response = await fetch("/api/payments/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ itemType: "booking", itemId: bookingId, locale }),
+      });
+      const body = (await response.json().catch(() => ({}))) as { checkoutUrl?: string; error?: string };
+      if (!response.ok || !body.checkoutUrl) {
+        setPayError(
+          ar
+            ? "تعذر فتح صفحة الدفع. تحقق من إعدادات بوابة الدفع."
+            : "Impossible d'ouvrir le paiement ClicToPay. Vérifiez la configuration.",
+        );
+        setPayingBookingId(null);
+        return;
+      }
+      location.assign(body.checkoutUrl);
+    } catch {
+      setPayError(ar ? "تعذر الاتصال ببوابة الدفع." : "Impossible de contacter la passerelle de paiement.");
+      setPayingBookingId(null);
+    }
+  }
 
   if (bookings.length === 0) {
     return (
@@ -57,6 +87,11 @@ export function LearnerAvsBookingsSection({
 
   return (
     <div className="space-y-6">
+      {payError ? (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
+          {payError}
+        </div>
+      ) : null}
       <nav aria-label={ar ? "أدلة المواعيد" : "Annuaires de rendez-vous"} className="flex flex-wrap gap-3">
         <Link className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold" href={`/${locale}/avs`}>
           {ar ? "دليل المرافقين" : "Annuaire AVS"}
@@ -70,9 +105,11 @@ export function LearnerAvsBookingsSection({
       <div className="space-y-4">
         {bookings.map((b) => {
           const payStatus = b.paymentStatus;
-          const isHistoricPayment = ["HELD_IN_ESCROW", "RELEASED_TO_AVS", "REFUNDED_TO_PARENT"].includes(payStatus);
+          const isPaidEscrow = payStatus === "HELD_IN_ESCROW" || payStatus === "RELEASED_TO_AVS";
+          const isRefunded = payStatus === "REFUNDED_TO_PARENT";
           const feeTnd = (b.platformFeeMillimes / 1000).toFixed(3);
           const avsShareTnd = (b.avsPayoutMillimes / 1000).toFixed(3);
+          const canPayOnline = payStatus === "PENDING_PAYMENT" && b.status !== "DECLINED";
 
           return (
             <article
@@ -83,7 +120,16 @@ export function LearnerAvsBookingsSection({
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
                 {/* ESCROW BADGE */}
                 <div className="flex flex-wrap items-center gap-2">
-                  {isHistoricPayment && <span>{ar ? "معاملة سابقة · التحقق مطلوب" : "Paiement historique · vérification requise"}</span>}
+                  {isPaidEscrow && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                      {ar ? "مدفوع ومؤمّن" : "Payé · fonds sécurisés"}
+                    </span>
+                  )}
+                  {isRefunded && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                      {ar ? "تم الاسترداد" : "Remboursé"}
+                    </span>
+                  )}
                   {payStatus === "PENDING_PAYMENT" && <span>{ar ? "الدفع قيد الانتظار" : "Paiement en attente"}</span>}
                   {payStatus === "PAY_ON_SITE" && <span>{ar ? "الدفع في العيادة" : "Paiement au cabinet"}</span>}
                   {b.paymentReference && <span className="font-mono text-xs font-semibold text-slate-500">Réf. {b.paymentReference}</span>}
@@ -212,6 +258,26 @@ export function LearnerAvsBookingsSection({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {canPayOnline && (
+                    <button
+                      type="button"
+                      disabled={payingBookingId === b.id}
+                      onClick={() => handlePayBooking(b.id)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#0056D2] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#0044A8] disabled:opacity-50 transition shadow-xs"
+                    >
+                      <ShieldCheck size={14} />
+                      <span>
+                        {payingBookingId === b.id
+                          ? ar
+                            ? "جارٍ التحويل…"
+                            : "Redirection…"
+                          : ar
+                          ? `الدفع عبر ClicToPay (${formatMillimes(b.amountMillimes, locale)})`
+                          : `Payer via ClicToPay (${formatMillimes(b.amountMillimes, locale)})`}
+                      </span>
+                    </button>
+                  )}
+
                   {b.avsPhone && (
                     <a
                       href={`tel:${b.avsPhone}`}
