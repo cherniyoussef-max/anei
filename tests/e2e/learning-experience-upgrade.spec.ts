@@ -151,7 +151,9 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     const chaptersBtn = page.getByRole("button", { name: /Chapitres/ });
     if (await chaptersBtn.isVisible()) {
       await chaptersBtn.click();
-      await expect(page.getByRole("button", { name: /2\. La Triade Historique/ })).toBeVisible();
+      await expect(
+        page.locator("[data-player-chapters-menu]").getByRole("button", { name: /2\. La Triade Historique/ }),
+      ).toBeVisible();
       await chaptersBtn.click(); // close menu
     }
 
