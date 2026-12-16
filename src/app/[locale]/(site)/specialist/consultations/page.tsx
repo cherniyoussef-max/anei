@@ -30,7 +30,7 @@ export async function generateMetadata({
 }
 
 import { EmptyState } from "@/components/ui/EmptyState";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 
 export default async function PractitionerDashboardPage({
   params,
@@ -51,6 +51,7 @@ export default async function PractitionerDashboardPage({
     return (
       <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
         <PageHeader
+          locale={locale}
           eyebrow={ar ? "مساحة الأخصائي" : "Espace Spécialiste"}
           title={ar ? "الاستشارات والمواعيد" : "Consultations & rendez-vous"}
           description={

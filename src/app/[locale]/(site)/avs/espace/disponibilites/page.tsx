@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
 import {
@@ -17,7 +16,7 @@ import {
   type PractitionerModality,
 } from "@/server/practitioners/availability-math";
 import { PractitionerAvailabilityManager } from "@/components/practitioner/PractitionerAvailabilityManager";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +42,6 @@ export default async function AvsAvailabilityPage({
   if (!isLocale(locale)) notFound();
   const ar = locale === "ar";
   const session = await requireActivePersona(locale, "AVS");
-
   const profile = await getPractitionerProfile({
     userId: session.user.id,
     directoryType: "AVS",
@@ -53,6 +51,7 @@ export default async function AvsAvailabilityPage({
     return (
       <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
         <PageHeader
+          locale={locale}
           eyebrow={ar ? "مساحة المرافق AVS" : "Espace AVS"}
           title={ar ? "التوافر والمواعيد" : "Disponibilités & créneaux"}
         />

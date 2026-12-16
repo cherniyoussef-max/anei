@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { CalendarDays, CheckCircle2, Clock, Video, Building2 } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -295,14 +295,15 @@ export function PractitionerDashboardClient({
       )}
 
       <PageHeader
+        locale={locale}
         eyebrow={
           profile.directoryType === "SPECIALIST"
             ? ar
-              ? "فضاء الأخصائي"
-              : "Espace spécialiste"
+              ? "فضاء الأخصائي · الاستشارات"
+              : "Espace spécialiste · Consultations"
             : ar
-              ? "فضاء المرافق المدرسي"
-              : "Espace AVS"
+              ? "فضاء المرافق المدرسي · الاستشارات"
+              : "Espace AVS · Consultations"
         }
         title={profile.displayName}
         description={
@@ -313,6 +314,7 @@ export function PractitionerDashboardClient({
         secondaryAction={{
           label: ar ? "معاينة ملفي في الدليل" : "Voir ma fiche publique",
           href: `/${locale}/${profile.directoryType === "SPECIALIST" ? "specialistes" : "avs"}`,
+          icon: <Icon name="user" size={14} />,
         }}
       />
 

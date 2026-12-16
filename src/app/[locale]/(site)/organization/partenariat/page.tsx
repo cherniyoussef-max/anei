@@ -22,13 +22,33 @@ export async function generateMetadata({
   };
 }
 
+type EstablishmentTabKey = "home" | "prof" | "ask" | "track" | "part" | "eval" | "news";
+
+const ALLOWED_TABS = new Set<EstablishmentTabKey>([
+  "home",
+  "prof",
+  "ask",
+  "track",
+  "part",
+  "eval",
+  "news",
+]);
+
 export default async function EstablishmentPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<{ tab?: string | string[] }>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
+  const rawSearch = await searchParams;
+  const rawTab = Array.isArray(rawSearch.tab) ? rawSearch.tab[0] : rawSearch.tab;
+  const initialTab: EstablishmentTabKey =
+    rawTab && ALLOWED_TABS.has(rawTab as EstablishmentTabKey)
+      ? (rawTab as EstablishmentTabKey)
+      : "home";
 
   const session = await requireActivePersona(locale, "ORGANIZATION");
 
@@ -69,13 +89,14 @@ export default async function EstablishmentPage({
   }));
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+    <div className="space-y-6">
       <EstablishmentWorkspace
         locale={locale}
         initialEstablishment={formattedEstablishment}
         initialRequests={formattedRequests}
         initialRegisteredEventIds={registeredEventIds}
         initialNewsItems={newsItems}
+        initialTab={initialTab}
       />
     </div>
   );

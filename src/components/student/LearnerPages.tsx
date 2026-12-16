@@ -3,18 +3,20 @@ import Link from "next/link";
 import { ArrowRight, Check, PlayCircle, type LucideIcon } from "lucide-react";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { PageHeader } from "@/components/spaces/PageHeader";
 import { localizeCourseCategory } from "@/lib/arabic-locale";
 import type { Locale } from "@/types";
 import { getCourseVisual } from "@/lib/visuals";
+import { PageHeader } from "@/components/shell/PageHeader";
 
 export function LearnerPageHeader({
+  locale,
   title,
   description,
   action,
   secondaryAction,
   eyebrow,
 }: {
+  locale?: Locale;
   title: string;
   description: string;
   action?: React.ReactNode;
@@ -23,11 +25,11 @@ export function LearnerPageHeader({
 }) {
   return (
     <PageHeader
+      locale={locale}
       eyebrow={eyebrow}
       title={title}
       description={description}
-      primaryAction={action}
-      secondaryAction={secondaryAction}
+      secondaryAction={secondaryAction ?? action}
     />
   );
 }

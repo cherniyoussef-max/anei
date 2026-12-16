@@ -8,7 +8,7 @@ import { getOrganizationMembers } from "@/server/queries/organizations";
 import { listCohorts } from "@/server/queries/cohorts";
 import { organizationRoleAtLeast } from "@/modules/relationships/domain/permissions";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
@@ -43,11 +43,14 @@ export default async function OrganizationPortalPage({ params }: { params: Promi
   const totalMembers = orgDetails.reduce((acc, o) => acc + o.members.length, 0);
   const totalCohorts = orgDetails.reduce((acc, o) => acc + o.cohorts.length, 0);
 
+  const firstName = session.user.name.trim().split(/\s+/)[0] || session.user.name;
+
   return (
     <div className="space-y-6">
       <PageHeader
+        locale={locale}
         eyebrow={ar ? "مساحة المؤسسة" : "Espace organisation"}
-        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        title={ar ? `مرحبًا، ${firstName}` : `Bonjour, ${firstName}`}
         description={
           ar
             ? "نظرة عامة على مؤسساتك وفق دورك في كل منها."

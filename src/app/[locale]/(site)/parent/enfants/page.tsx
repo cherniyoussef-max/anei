@@ -6,10 +6,10 @@ import {
   getParentNonActiveLinkStates,
 } from "@/server/queries/relationships";
 import { getParentAllChildrenCareSummary } from "@/server/queries/care-notes-documents";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { ParentChildCareTeam } from "@/components/care/ParentChildCareTeam";
 import { AddChildButton } from "@/components/parent/AddChildButton";
 import { ParentLinkRequestsPanel } from "@/components/parent/ParentLinkRequestsPanel";
-import { PageHeader } from "@/components/spaces/PageHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +31,7 @@ export default async function ParentChildrenPage({
   return (
     <div className="space-y-6">
       <PageHeader
+        locale={locale}
         eyebrow={ar ? "مساحة الوالدين" : "Espace parent"}
         title={ar ? "أبنائي ومسار المتابعة" : "Mes enfants & suivi"}
         description={

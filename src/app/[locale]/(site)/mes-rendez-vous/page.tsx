@@ -3,7 +3,7 @@ import { isLocale } from "@/lib/i18n";
 import { requireUser } from "@/server/auth/session";
 import { getLearnerAvsBookings } from "@/server/queries/account";
 import { LearnerAvsBookingsSection } from "@/components/student/LearnerAvsBookingsSection";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 
 export default async function MyAppointmentsPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
@@ -12,14 +12,15 @@ export default async function MyAppointmentsPage({ params }: { params: Promise<{
   const { user } = await requireUser(locale, `/${locale}/mes-rendez-vous`);
   const bookings = await getLearnerAvsBookings(user.id);
   return (
-    <section className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6" aria-labelledby="my-appointments">
+    <div className="space-y-6">
       <PageHeader
-        eyebrow={ar ? "المتابعة والمواعيد" : "Suivi & accompagnement"}
+        locale={locale}
+        eyebrow={ar ? "المواعيد والمتابعة" : "Rendez-vous & Suivi"}
         title={ar ? "مواعيدي" : "Mes rendez-vous"}
         description={
           ar
-            ? "تابع حالة حجوزاتك مع المرافقين والأخصائيين وتأكد من روابط الجلسات."
-            : "Consultez l’état de vos demandes de rendez-vous et accédez à vos liens de séance."
+            ? "راجع مواعيدك المجدولة مع المرافقين والأخصائيين المعتمدين."
+            : "Consultez et gérez vos rendez-vous avec les accompagnants AVS et spécialistes agréés."
         }
         secondaryAction={{
           label: ar ? "دليل المرافقين" : "Annuaire AVS",
@@ -27,6 +28,6 @@ export default async function MyAppointmentsPage({ params }: { params: Promise<{
         }}
       />
       <LearnerAvsBookingsSection locale={locale} bookings={bookings} />
-    </section>
+    </div>
   );
 }

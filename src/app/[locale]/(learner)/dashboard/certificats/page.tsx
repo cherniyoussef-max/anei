@@ -4,7 +4,7 @@ import { Award, Download } from "lucide-react";
 import { formatDate, isLocale } from "@/lib/i18n";
 import { requireLearnerSpaceAccess } from "@/server/auth/session";
 import { getLearnerCertificatesPage } from "@/server/queries/account";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +19,7 @@ export default async function LearnerCertificatesPage({ params }: { params: Prom
   return (
     <div className="learner-page space-y-5">
       <PageHeader
+        locale={locale}
         title={ar ? "شهاداتي" : "Mes certificats"}
         description={
           ar

@@ -11,10 +11,10 @@ import {
   profileTypeToPersona,
   personaPortalPath,
   hasPersonaFeature,
-  getPersonaNavItems,
   resolveLearnerSpaceAccessCheck,
   resolveAvailableSpaces,
 } from "../../src/modules/personas/domain/permissions";
+import { getSpaceNavigation } from "../../src/modules/personas/domain/navigation";
 
 test("isPersona accepts only the six canonical values", () => {
   for (const persona of personas) assert.equal(isPersona(persona), true);
@@ -115,7 +115,7 @@ test("every persona has exactly one portal path, and STUDENT/PARENT paths are di
 });
 
 test("STUDENT navigation is isolated to learner-only routes and never shows cross-persona links", () => {
-  const nav = getPersonaNavItems("fr", "STUDENT");
+  const { items: nav } = getSpaceNavigation("fr", "STUDENT");
   assert.deepEqual(
     nav.map((item) => item.href),
     [
@@ -136,11 +136,19 @@ test("STUDENT navigation is isolated to learner-only routes and never shows cros
 });
 
 test("ORGANIZATION navigation omits partnership when user only has org membership without active ORGANIZATION persona", () => {
-  const membershipOnly = getPersonaNavItems("fr", "ORGANIZATION", { hasOrganizationPersona: false });
-  assert.deepEqual(membershipOnly.map((i) => i.href), ["/fr/organization"]);
+  const membershipOnly = getSpaceNavigation("fr", "ORGANIZATION", { hasOrganizationPersona: false });
+  assert.deepEqual(membershipOnly.items.map((i) => i.href), ["/fr/organization"]);
 
-  const activePersona = getPersonaNavItems("fr", "ORGANIZATION", { hasOrganizationPersona: true });
-  assert.deepEqual(activePersona.map((i) => i.href), ["/fr/organization", "/fr/organization/partenariat"]);
+  const activePersona = getSpaceNavigation("fr", "ORGANIZATION", { hasOrganizationPersona: true });
+  assert.deepEqual(
+    activePersona.items.map((i) => i.href),
+    [
+      "/fr/organization",
+      "/fr/organization/partenariat",
+      "/fr/organization/partenariat?tab=track",
+      "/fr/organization/profil",
+    ],
+  );
 });
 
 test("resolveLearnerSpaceAccessCheck enforces STUDENT persona on learner routes while allowing org-staff fallback when requested", () => {

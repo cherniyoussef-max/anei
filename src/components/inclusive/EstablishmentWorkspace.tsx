@@ -3,12 +3,9 @@
 import React, { useState, useMemo } from "react";
 import {
   Building2,
-  FileText,
   PlusCircle,
   Clock,
-  Handshake,
   CheckCircle2,
-  Bell,
   Send,
   MessageSquare,
   Calendar,
@@ -19,7 +16,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { DirectionalIcon } from "@/components/ui/Icon";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -75,12 +72,15 @@ export interface EstablishmentNewsItem {
   date: string;
 }
 
+type EstablishmentTabKey = "home" | "prof" | "ask" | "track" | "part" | "eval" | "news";
+
 interface EstablishmentWorkspaceProps {
   locale: Locale;
   initialEstablishment: EstablishmentData;
   initialRequests: ServiceRequestItem[];
   initialRegisteredEventIds?: string[];
   initialNewsItems?: EstablishmentNewsItem[];
+  initialTab?: EstablishmentTabKey;
 }
 
 const RESOURCES_DEF = [
@@ -124,11 +124,10 @@ export function EstablishmentWorkspace({
   initialRequests,
   initialRegisteredEventIds,
   initialNewsItems,
+  initialTab = "home",
 }: EstablishmentWorkspaceProps) {
   const ar = locale === "ar";
-  const [activeTab, setActiveTab] = useState<
-    "home" | "prof" | "ask" | "track" | "part" | "eval" | "news"
-  >("home");
+  const [activeTab, setActiveTab] = useState<EstablishmentTabKey>(initialTab);
   const [establishment, setEstablishment] = useState<EstablishmentData>(initialEstablishment);
   const [requests, setRequests] = useState<ServiceRequestItem[]>(initialRequests);
   const [openRequestId, setOpenRequestId] = useState<string | null>(null);
@@ -443,7 +442,8 @@ export function EstablishmentWorkspace({
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
       <PageHeader
-        eyebrow={ar ? "مساحة المؤسسة" : "Espace établissement"}
+        locale={locale}
+        eyebrow={ar ? "فضاء المؤسسة الشريكة" : "Espace organisation · Partenariat"}
         title={establishment.name || (ar ? "المؤسسة الشريكة" : "Établissement partenaire")}
         description={
           ar

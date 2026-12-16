@@ -10,7 +10,6 @@ import {
   Phone,
   HelpCircle,
   ExternalLink,
-  UserCheck,
   ShieldCheck,
   X,
 } from "lucide-react";

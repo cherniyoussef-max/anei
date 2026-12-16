@@ -4,7 +4,7 @@ import { formatDate, isLocale } from "@/lib/i18n";
 import type { Locale } from "@/types";
 import { requireLearnerSpaceAccess } from "@/server/auth/session";
 import { getLearnerResourcesPage } from "@/server/queries/account";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 
 export const dynamic = "force-dynamic";
@@ -52,6 +52,7 @@ export default async function LearnerResourcesPage({
   return (
     <div className="learner-page space-y-5">
       <PageHeader
+        locale={locale}
         title={ar ? "مواردي" : "Mes ressources"}
         description={
           ar

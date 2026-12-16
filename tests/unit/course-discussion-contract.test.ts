@@ -32,5 +32,5 @@ test("enrolled course route lives in the learner shell and exposes real question
   assert.equal(courseRoom.includes("getLearningCourse(session.user.id, slug)"), true);
   assert.equal(courseRoom.includes("getCourseDiscussion(session.user.id, data.course.id)"), true);
   assert.equal(courseRoom.includes("<CourseDiscussion"), true);
-  assert.equal(learnerLayout.includes("<StudentShell"), true);
+  assert.equal(learnerLayout.includes("<AppShell"), true);
 });

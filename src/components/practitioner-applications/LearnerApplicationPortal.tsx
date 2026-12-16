@@ -18,6 +18,7 @@ import {
   Video,
   XCircle,
 } from "lucide-react";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import {
   APPLICATION_DOCUMENT_MAX_BYTES,
@@ -541,33 +542,39 @@ export function LearnerApplicationPortal({ locale, initialData, isPreviewReadOnl
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      {/* Header */}
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#2559D6]">
-            {ar ? "الاعتماد المهني · ANEI" : en ? "Accreditation · ANEI" : "Agrément professionnel · ANEI"}
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0B172A] sm:text-3xl">
-            {ar ? "طلبي للانضمام كمرافق أو مختص" : en ? "My Practitioner Application" : "Ma candidature AVS & Spécialiste"}
-          </h1>
-          <p className="mt-1.5 max-w-2xl text-sm text-[#475569]">
-            {ar
-              ? "تابع مراحل التحقق من ملفك، وأرفق وثائقك بأمان، واجتز التقييم والمقابلة للحصول على اعتماد ANEI."
-              : "Suivez l’avancement de votre agrément étape par étape, déposez vos pièces justificatives et préparez votre entretien."}
-          </p>
-        </div>
-
-        {canCreateNew && activeApplication && !showCreateForm && !isPreviewReadOnly ? (
-          <button
-            type="button"
-            onClick={() => setShowCreateForm(true)}
-            className="inline-flex min-h-11 items-center gap-2 rounded-[9px] bg-[#2559D6] px-4 py-2.5 text-sm font-semibold text-white transition-transform duration-150 hover:bg-[#1745B8] active:scale-[0.98]"
-          >
-            <FileCheck2 className="h-4 w-4" aria-hidden="true" />
-            <span>{ar ? "طلب جديد" : "Nouvelle candidature"}</span>
-          </button>
-        ) : null}
-      </header>
+      <PageHeader
+        eyebrow={
+          ar
+            ? "الاعتماد المهني · ANEI"
+            : en
+              ? "Accreditation · ANEI"
+              : "Agrément professionnel · ANEI"
+        }
+        title={
+          ar
+            ? "طلبي للانضمام كمرافق أو مختص"
+            : en
+              ? "My Practitioner Application"
+              : "Ma candidature AVS & Spécialiste"
+        }
+        description={
+          ar
+            ? "تابع مراحل التحقق من ملفك، وأرفق وثائقك بأمان، واجتز التقييم والمقابلة للحصول على اعتماد ANEI."
+            : "Suivez l’avancement de votre agrément étape par étape, déposez vos pièces justificatives et préparez votre entretien."
+        }
+        primaryAction={
+          canCreateNew && activeApplication && !showCreateForm && !isPreviewReadOnly ? (
+            <button
+              type="button"
+              onClick={() => setShowCreateForm(true)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-[9px] bg-[#2559D6] px-4 py-2.5 text-sm font-semibold text-white transition-transform duration-150 hover:bg-[#1745B8] active:scale-[0.98]"
+            >
+              <FileCheck2 className="h-4 w-4" aria-hidden="true" />
+              <span>{ar ? "طلب جديد" : "Nouvelle candidature"}</span>
+            </button>
+          ) : undefined
+        }
+      />
 
       {isPreviewReadOnly ? (
         <div

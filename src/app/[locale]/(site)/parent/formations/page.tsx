@@ -18,7 +18,7 @@ import { getLearnerCoursesPage } from "@/server/queries/account";
 import { getPaymentCapabilities } from "@/server/payments";
 import { CheckoutButton } from "@/components/commerce/CheckoutButton";
 import { DirectionalIcon } from "@/components/ui/Icon";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
 import { EmptyState } from "@/components/ui/EmptyState";

@@ -75,7 +75,7 @@ test.describe("Inclusive Dashboard Spaces Verification", () => {
       await expect(page.locator("text=Erreur inattendue")).not.toBeVisible();
 
       // Must show the Specialist Workspace Heading
-      await expect(page.getByRole("heading", { name: /Espace Spécialiste/ })).toBeVisible();
+      await expect(page.getByRole("heading", { name: /Interventions & Conseil pédagogique/ })).toBeVisible();
     } finally {
       await specialist.cleanup();
     }

@@ -9,7 +9,7 @@ import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointment
 import { getTeacherProfileForUser } from "@/server/services/persona-profiles";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { DirectionalIcon } from "@/components/ui/Icon";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
@@ -47,11 +47,14 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
     ? { href: `/${locale}/teacher/classe-inclusive`, label: ar ? "القسم الدامج" : "Ma classe inclusive" }
     : { href: `/${locale}/teacher/assistant`, label: ar ? "المستشار البيداغوجي" : "Conseiller IA" };
 
+  const firstName = session.user.name.trim().split(/\s+/)[0] || session.user.name;
+
   return (
     <div className="space-y-6">
       <PageHeader
+        locale={locale}
         eyebrow={ar ? "مساحة المكوّن" : "Espace formateur"}
-        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        title={ar ? `مرحبًا، ${firstName}` : `Bonjour, ${firstName}`}
         description={
           ar
             ? "نظرة عامة على دوراتك والمتعلمين الموكلين إليك."

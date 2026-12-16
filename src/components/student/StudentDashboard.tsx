@@ -18,12 +18,10 @@ import {
   ExternalLink,
   ShieldCheck,
   Check,
-  Video,
   ArrowUpRight,
   Brain,
   Sparkles,
   Compass,
-  type LucideIcon,
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { getCourseVisual } from "@/lib/visuals";
@@ -31,6 +29,7 @@ import { localizeCourseCategory, selectArabicNounForm } from "@/lib/arabic-local
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { DailyReviewModal, type DailyReviewCard } from "@/components/learning/DailyReviewModal";
+import { PageHeader } from "@/components/shell/PageHeader";
 
 export type StudentTrackRoadmapProp = {
   slug: string;
@@ -191,32 +190,21 @@ export function StudentDashboard({
     : displayedCourses;
 
   const hasAnyMetrics = courses.length > 0 || completedLessonsTotal > 0 || certificates.length > 0;
-  const visibleMetricsCount =
-    (courses.length > 0 ? 1 : 0) +
-    (inProgressCourses.length > 0 ? 1 : 0) +
-    (completedLessonsTotal > 0 ? 1 : 0) +
-    (certificates.length > 0 ? 1 : 0);
 
   return (
     <div className="student-dashboard-home">
-      {/* 1. COMPACT GREETING HEADER */}
-      <header className="student-welcome-header">
-        <div className="student-welcome-info">
-          <p className="student-welcome-kicker">
-            {ar ? "أكاديمية ANEI · مساحة المتعلم" : en ? "ANEI Academy · Learner Space" : "Académie ANEI · Espace Apprenant"}
-          </p>
-          <h1 className="student-welcome-title">
-            {ar ? `مرحبًا، ${firstName}` : `Bonjour, ${firstName}`}
-          </h1>
-          <p className="student-welcome-subtitle">
-            {ar
-              ? "تابع تقدمك الدراسي واستكمل وحداتك التدريبية."
-              : en
+      <PageHeader
+        locale={locale}
+        eyebrow={ar ? "أكاديمية ANEI · مساحة المتعلم" : en ? "ANEI Academy · Learner Space" : "Académie ANEI · Espace Apprenant"}
+        title={ar ? `مرحبًا، ${firstName}` : `Bonjour, ${firstName}`}
+        description={
+          ar
+            ? "تابع تقدمك الدراسي واستكمل وحداتك التدريبية للحصول على شهادتك الرسمية."
+            : en
               ? "Track your momentum and pick up right where you left off."
-              : "Suivez votre rythme d’apprentissage et reprenez là où vous vous êtes arrêté."}
-          </p>
-        </div>
-      </header>
+              : "Suivez votre rythme d’apprentissage et reprenez exactement là où vous vous êtes arrêté."
+        }
+      />
 
       {/* 2. NEXT STEP HERO "CONTINUE LEARNING" COCKPIT (first viewport at 375x667) */}
       <section className="student-hero-section" data-testid="next-step-card" aria-labelledby="continue-hero-title">
@@ -446,7 +434,7 @@ export function StudentDashboard({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold text-[#2559D6]">
-                {ar ? "التثبيت الذهني اليومي" : "Révision mémorielle du jour"}
+                {ar ? "التثبيت الذهني اليومي (SM-2)" : "Ancrage mémoriel quotidien (SM-2)"}
               </span>
               <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EEF4FF] text-[#1745B8]">
                 {dailyReview && dailyReview.dueCount > 0 ? (
@@ -469,17 +457,17 @@ export function StudentDashboard({
                     <>
                       <bdi dir="ltr">{dailyReview.dueCount}</bdi>{" "}
                       {selectArabicNounForm(dailyReview.dueCount, {
-                        singular: "بطاقة",
-                        dual: "بطاقتان",
-                        plural: "بطاقات",
+                        singular: "بطاقة مفهوم",
+                        dual: "بطاقتان مفهوم",
+                        plural: "بطاقات مفهوم",
                       })}{" "}
-                      مستحقة للمراجعة اليوم
+                      مستحقة للمراجعة اليوم{" "}
                     </>
                   )
-                  : `${dailyReview.dueCount} notion(s) prêtes pour révision aujourd'hui`
+                  : `${dailyReview.dueCount} notion(s) prêtes pour révision aujourd'hui `
                 : ar
-                ? "جميع مراجعاتك لليوم مكتملة بنجاح"
-                : "Toutes vos révisions du jour sont à jour"}
+                ? "جميع مراجعاتك لليوم مكتملة بنجاح "
+                : "Toutes vos révisions du jour sont à jour "}
             </strong>
           </div>
         </div>
@@ -524,9 +512,7 @@ export function StudentDashboard({
         ) : (
           <div
             data-testid="space-stat-row"
-            className={`grid gap-3 ${
-              visibleMetricsCount <= 2 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1 sm:grid-cols-3"
-            }`}
+            className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
           >
             {/* Metric 1: Progression globale */}
             <div className="student-metric-card">
@@ -554,8 +540,8 @@ export function StudentDashboard({
               </div>
             </div>
 
-            {/* Metric 2: Formations actives (only when > 0) */}
-            {inProgressCourses.length > 0 ? (
+            {/* Metric 2: Formations actives */}
+            {inProgressCourses.length > 0 || courses.length > 0 ? (
               <div className="student-metric-card">
                 <div className="student-metric-top">
                   <span className="student-metric-kicker">{ar ? "الدورات النشطة" : "Formations actives"}</span>
@@ -574,8 +560,8 @@ export function StudentDashboard({
               </div>
             ) : null}
 
-            {/* Metric 3: Leçons validées (only when > 0) */}
-            {completedLessonsTotal > 0 ? (
+            {/* Metric 3: Leçons validées */}
+            {completedLessonsTotal > 0 || courses.length > 0 ? (
               <div className="student-metric-card">
                 <div className="student-metric-top">
                   <span className="student-metric-kicker">{ar ? "الدروس المنجزة" : "Leçons validées"}</span>
@@ -593,8 +579,8 @@ export function StudentDashboard({
               </div>
             ) : null}
 
-            {/* Metric 4: Certifications (only when > 0 and fewer than 3 cards shown above) */}
-            {certificates.length > 0 && visibleMetricsCount <= 3 ? (
+            {/* Metric 4: Certifications */}
+            {certificates.length > 0 || courses.length > 0 ? (
               <div className="student-metric-card">
                 <div className="student-metric-top">
                   <span className="student-metric-kicker">{ar ? "الشهادات المحصلة" : "Certifications obtenues"}</span>

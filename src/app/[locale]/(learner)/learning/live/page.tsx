@@ -4,7 +4,7 @@ import { ArrowRight, BookOpen, Calendar, Clock, Globe, Video } from "lucide-reac
 import { isLocale } from "@/lib/i18n";
 import { requireUser } from "@/server/auth/session";
 import { getLiveSessionsForLearner } from "@/server/queries/live";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { DirectionalIcon } from "@/components/ui/Icon";
 
@@ -29,6 +29,8 @@ export default async function LearnerLiveSessionsPage({
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       <PageHeader
+        locale={locale}
+        eyebrow={ar ? "الجلسات التفاعلية" : "Directs & mentorat"}
         title={ar ? "الندوات واللقاءات المباشرة" : "Directs & Webinaires en Direct"}
         description={
           ar

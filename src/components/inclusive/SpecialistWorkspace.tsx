@@ -2,12 +2,9 @@
 
 import React, { useState, useMemo } from "react";
 import {
-  Stethoscope,
   Inbox,
   Calendar,
-  Building2,
   Lightbulb,
-  User,
   Send,
   AlertTriangle,
   ChevronDown,
@@ -18,7 +15,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { DirectionalIcon } from "@/components/ui/Icon";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -352,8 +349,9 @@ export function SpecialistWorkspace({
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
       <PageHeader
-        eyebrow={ar ? "التدخلات والمستشار التربوي" : "Interventions & Conseil Pédagogique"}
-        title={ar ? "مساحة الأخصائي" : "Espace Spécialiste"}
+        locale={locale}
+        eyebrow={ar ? "مساحة الأخصائي · التدخلات المؤسساتية" : "Espace Spécialiste · Interventions"}
+        title={ar ? "التدخلات والتوجيه المؤسساتي" : "Interventions & Conseil pédagogique"}
         description={
           ar
             ? `الممارس: ${specialistName} · الحالة: ${localizedAvailability}`

@@ -9,9 +9,10 @@ import { listCohorts } from "@/server/queries/cohorts";
 import { listCrmPipelines, searchCrmContacts } from "@/server/queries/crm";
 import { listTeacherAssignments } from "@/server/queries/teacher-assignments";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
-import { PersonaPanel, PersonaRow } from "@/modules/personas/components/PersonaPages";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
+import { ShellBreadcrumbTitle } from "@/components/shell/AppBreadcrumbs";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
+import { PersonaPanel, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
 export const dynamic = "force-dynamic";
 
@@ -65,10 +66,17 @@ export default async function OrganizationTenantPage({
 
   return (
     <div className="space-y-6">
+      <ShellBreadcrumbTitle title={organization.name} />
       <PageHeader
-        eyebrow={`${ar ? "مساحة المؤسسة" : "Espace organisation"} · ${membership.role}`}
+        locale={locale}
+        eyebrow={ar ? "مساحة المؤسسة" : "Espace organisation"}
+        badge={
+          <span className="rounded-full bg-[#F0F6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#0056D2]">
+            {ar ? "الدور:" : "Rôle :"} {membership.role}
+          </span>
+        }
         title={organization.name}
-        description={`@${organization.slug}`}
+        description={<span dir="ltr">@{organization.slug}</span>}
         secondaryAction={{
           label: ar ? "كل المؤسسات" : "Toutes mes organisations",
           href: `/${locale}/organization`,

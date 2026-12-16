@@ -8,7 +8,7 @@ import { Search, MapPin, UserCheck, ShieldCheck, AlertCircle, Clock, CheckCircle
 import type { Locale } from "@/types";
 import type { SpecialistDirectoryItem } from "@/server/queries/care-relationships";
 import { TUNISIA_LOCATIONS } from "@/lib/tunisia/locations";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
 import { EmptyState } from "@/components/ui/EmptyState";
 

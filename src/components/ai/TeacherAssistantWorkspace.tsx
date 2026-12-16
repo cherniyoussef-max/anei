@@ -2,7 +2,6 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import {
-  GraduationCap,
   Sparkles,
   BookOpen,
   Send,
@@ -17,7 +16,7 @@ import {
   ThumbsDown,
 } from "lucide-react";
 import { DirectionalIcon } from "@/components/ui/Icon";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 
 interface Citation {
   id: string;
@@ -245,7 +244,8 @@ export function TeacherAssistantWorkspace({
   return (
     <div dir={isRtl ? "rtl" : "ltr"} className="w-full max-w-5xl mx-auto flex flex-col gap-5 py-2 sm:py-4">
       <PageHeader
-        eyebrow={isRtl ? "خاص بالمعلمين" : "Espace Enseignants"}
+        locale={locale}
+        eyebrow={isRtl ? "مساحة المكوّن · الذكاء البيداغوجي" : "Espace Enseignants · Conseiller IA"}
         title={isRtl ? "المستشار البيداغوجي للتربية الدامجة" : "Conseiller Pédagogique Spécialisé IA"}
         description={
           isRtl

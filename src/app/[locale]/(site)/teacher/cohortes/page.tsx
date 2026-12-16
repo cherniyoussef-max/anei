@@ -4,7 +4,7 @@ import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
 import { getAssignedCohortsWithRosterForTeacher } from "@/server/queries/teacher-assignments";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { PersonaPanel, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
@@ -36,6 +36,7 @@ export default async function TeacherCohortsPage({ params }: { params: Promise<{
   return (
     <div className="space-y-6">
       <PageHeader
+        locale={locale}
         eyebrow={ar ? "مساحة المكوّن" : "Espace formateur"}
         title={ar ? "المجموعات والمتعلمون" : "Mes cohortes & apprenants"}
         description={

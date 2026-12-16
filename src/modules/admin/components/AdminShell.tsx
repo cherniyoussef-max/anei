@@ -7,6 +7,7 @@ import { AneiLogo } from "@/components/brand/AneiLogo";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { AdminViewAsMenu } from "@/modules/admin/components/AdminViewAsMenu";
 import { ADMIN_STAFF_ROLE_LABELS, type AdminStaffRole } from "@/modules/admin/domain/permissions";
+import { LanguageSwitch } from "@/components/shell/LanguageSwitch";
 import type { Locale } from "@/types";
 import {
   LayoutDashboard,
@@ -382,13 +383,7 @@ export function AdminShell({
             </Link>
 
             {/* Language Switcher */}
-            <Link
-              href={`/${ar ? "fr" : "ar"}${pathname.replace(/^\/(fr|ar|en)/, "")}`}
-              hrefLang={ar ? "fr" : "ar"}
-              className="text-[12px] font-bold text-slate-700 hover:text-[#0056D2] px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 transition-colors"
-            >
-              {ar ? "FR" : "العربية"}
-            </Link>
+            <LanguageSwitch locale={locale} variant="compact" />
 
             {/* Admin Avatar */}
             <div className="flex items-center gap-2 ps-2 border-s border-slate-200">

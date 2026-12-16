@@ -57,7 +57,7 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     await page.waitForLoadState("load");
 
     // Existing features intact (Additive check)
-    await expect(page.locator("aside[aria-label='Espace apprenant']")).toBeVisible();
+    await expect(page.locator("aside[aria-label='Espace Apprenant']")).toBeVisible();
     await expect(page.getByText("Progression générale")).toBeVisible();
     await expect(page.getByText("Formations actives")).toBeVisible();
     await expect(page.getByText("Leçons validées")).toBeVisible();

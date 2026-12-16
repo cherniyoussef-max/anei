@@ -10,7 +10,7 @@ import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointment
 import { getSpecialistProfileForUser } from "@/server/services/persona-profiles";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { DirectionalIcon } from "@/components/ui/Icon";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
@@ -52,11 +52,14 @@ export default async function SpecialistPortalPage({ params }: { params: Promise
       ? { href: `/${locale}/specialist/patients`, label: ar ? "عرض المتعلمين" : "Voir mes patients" }
       : { href: `/${locale}/specialist/interventions`, label: ar ? "التدخلات" : "Interventions" };
 
+  const firstName = session.user.name.trim().split(/\s+/)[0] || session.user.name;
+
   return (
     <div className="space-y-6">
       <PageHeader
+        locale={locale}
         eyebrow={ar ? "مساحة الأخصائي" : "Espace spécialiste"}
-        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        title={ar ? `مرحبًا، ${firstName}` : `Bonjour, ${firstName}`}
         description={
           ar
             ? "نظرة عامة على المتابَعين والمواعيد القادمة."

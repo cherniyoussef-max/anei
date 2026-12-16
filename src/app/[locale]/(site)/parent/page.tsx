@@ -35,8 +35,8 @@ import {
   searchPublishedCourses,
   searchPublishedResources,
 } from "@/server/queries/catalog";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { PersonaPanel, PersonaPrimaryActionCard } from "@/modules/personas/components/PersonaPages";
-import { PageHeader } from "@/components/spaces/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { BookingNotifications } from "@/components/practitioner/BookingNotifications";
@@ -141,13 +141,15 @@ export default async function ParentPortalPage({
     many: `${linkedStudents.length} ملف طفل`,
   });
 
+  const firstName = session.user.name.trim().split(/\s+/)[0] || session.user.name;
+
   return (
     <div className="space-y-6">
       <BookingNotifications userId={session.user.id} locale={locale} workspace="requester" />
-
       <PageHeader
+        locale={locale}
         eyebrow={ar ? "مساحة الوالدين · لوحة القيادة" : "Espace Famille · Vue d'ensemble"}
-        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        title={ar ? `مرحبًا، ${firstName}` : `Bonjour, ${firstName}`}
         description={
           ar
             ? "تابع مسار أبنائك المرتبطين بحسابك، ملفاتهم التربوية (PPS)، وتكويناتك ومواردك التربوية."

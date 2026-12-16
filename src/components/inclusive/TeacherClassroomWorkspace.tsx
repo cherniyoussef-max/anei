@@ -3,7 +3,6 @@
 import React, { useState, useMemo, useCallback } from "react";
 import JSZip from "jszip";
 import {
-  Users,
   FileCheck2,
   FilePenLine,
   HelpCircle,
@@ -24,9 +23,8 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { DirectionalIcon } from "@/components/ui/Icon";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
-import { EmptyState } from "@/components/ui/EmptyState";
 import {
   DIFFICULTIES,
   ADAPTATIONS,
@@ -581,7 +579,8 @@ export function TeacherClassroomWorkspace({
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
       <PageHeader
-        eyebrow={ar ? "مساحة المكوّن" : "Espace enseignant"}
+        locale={locale}
+        eyebrow={ar ? "فضاء المكوّن · القسم الدامج" : "Espace formateur · Classe inclusive"}
         title={ar ? "قسمي الدامج" : "Ma classe inclusive"}
         description={
           ar

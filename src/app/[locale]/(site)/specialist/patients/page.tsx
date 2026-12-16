@@ -7,7 +7,7 @@ import { getAssignedStudentsForSpecialist } from "@/server/queries/relationships
 import { getSpecialistCaseload } from "@/server/queries/care-relationships";
 import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointments";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { PersonaPanel, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
@@ -35,6 +35,7 @@ export default async function SpecialistPatientsPage({ params }: { params: Promi
   return (
     <div className="space-y-6">
       <PageHeader
+        locale={locale}
         eyebrow={ar ? "مساحة الأخصائي" : "Espace spécialiste"}
         title={ar ? "متابعة المتعلّمين المسندين" : "Patients & apprenants suivis"}
         description={
@@ -45,6 +46,7 @@ export default async function SpecialistPatientsPage({ params }: { params: Promi
         secondaryAction={{
           label: ar ? "طلبات المتابعة" : "Demandes de suivi",
           href: `/${locale}/specialist/demandes`,
+          icon: <Inbox size={16} aria-hidden="true" />,
         }}
       />
 

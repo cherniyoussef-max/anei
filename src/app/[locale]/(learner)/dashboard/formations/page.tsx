@@ -6,7 +6,7 @@ import { localizeCourseCategory } from "@/lib/arabic-locale";
 import { requireLearnerSpaceAccess } from "@/server/auth/session";
 import { getLearnerCoursesPage } from "@/server/queries/account";
 import { LearnerCourseList } from "@/components/student/LearnerPages";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
 import { EmptyState } from "@/components/ui/EmptyState";
 
@@ -90,6 +90,7 @@ export default async function LearnerCoursesPage({
   return (
     <div className="learner-page space-y-5">
       <PageHeader
+        locale={locale}
         title={ar ? "دوراتي" : "Mes formations"}
         description={
           ar

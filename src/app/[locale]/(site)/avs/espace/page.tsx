@@ -8,7 +8,7 @@ import { getAssignedStudentsForAvs } from "@/server/queries/relationships";
 import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointments";
 import { getPractitionerProfile } from "@/server/practitioners/profile";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 import { db } from "@/server/db";
@@ -47,11 +47,14 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
     many: `${pendingBookingsCount} طلب موعد`,
   });
 
+  const firstName = session.user.name.trim().split(/\s+/)[0] || session.user.name;
+
   return (
     <div className="space-y-6">
       <PageHeader
+        locale={locale}
         eyebrow={ar ? "مساحة مرافق الحياة المدرسية" : "Espace AVS"}
-        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        title={ar ? `مرحبًا، ${firstName}` : `Bonjour, ${firstName}`}
         description={
           ar
             ? "لوحة التحكم الخاصة بك: إدارة طلبات المواعيد من الأولياء، وتحيين ملفك في الدليل العام، ومتابعة التلاميذ."

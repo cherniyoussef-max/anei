@@ -13,7 +13,7 @@ import { AccountSecurityPanel } from "@/components/account/AccountSecurityPanel"
 import { LearnerProfileForm } from "@/components/student/LearnerProfileForm";
 import { LearnerFamilyLinksPanel } from "@/components/student/LearnerFamilyLinksPanel";
 import { Icon } from "@/components/ui/Icon";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -65,7 +65,8 @@ export default async function ProfilePage({ params }: { params: Promise<{ locale
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-8">
       <PageHeader
-        eyebrow={ar ? "فضاء التعلم • الملف الشخصي" : "Espace Apprenant • Profil"}
+        locale={locale}
+        eyebrow={ar ? "فضاء التعلم" : "Espace Apprenant"}
         title={ar ? "الملف الشخصي وإعدادات الأمان" : "Profil & Paramètres de Sécurité"}
         description={
           ar

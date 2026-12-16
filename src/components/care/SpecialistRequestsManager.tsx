@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Check, X, Clock, Users, AlertCircle, CheckCircle2, UserX, MessageSquare } from "lucide-react";
 import type { Locale } from "@/types";
-import { PageHeader } from "@/components/spaces/PageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
 import { EmptyState } from "@/components/ui/EmptyState";
 
@@ -184,6 +184,7 @@ export function SpecialistRequestsManager({
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
       <PageHeader
+        locale={locale}
         eyebrow={ar ? "إدارة المتابعات" : "Prise en charge"}
         title={ar ? "طلبات المتابعة والملفات النشطة" : "Demandes de suivi & File active"}
         description={
