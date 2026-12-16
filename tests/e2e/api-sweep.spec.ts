@@ -18,6 +18,8 @@ const INTENTIONAL_PUBLIC_ANONYMOUS_200_ROUTES = new Set([
   "/api/auth/assurance/status",
   "/api/auth/reset-password",
   "/api/auth/[...all]",
+  // Certificate QR verification: public by design, 128-bit code, rate limited, name + course only.
+  "/api/verifier/[code]",
 ]);
 
 type PersonaKey = "STUDENT" | "PARENT" | "AVS" | "TEACHER" | "SPECIALIST" | "ORGANIZATION" | "ADMIN";
