@@ -132,7 +132,8 @@ test.describe("RTL bidirectional shell guarantees (375px Arabic + nav mirroring)
     await expectHorizontalRtlOrder(page.locator(".student-mobile-nav a"), 3);
 
     const directionalSvgs = page.locator("main svg.rtl\\:-scale-x-100");
-    expect(await directionalSvgs.count()).toBeGreaterThan(0);
+    // The dashboard streams its cards in; wait for them instead of counting the skeleton.
+    await expect(directionalSvgs.first()).toBeVisible({ timeout: 15_000 });
     expect(await isHorizontallyMirrored(directionalSvgs.first())).toBe(true);
   });
 
