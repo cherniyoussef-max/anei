@@ -71,7 +71,12 @@ export function classifyStorageObjectAccess(
       : { access: "resource" };
   }
 
-  if (objectKey.startsWith("care/") || objectKey.startsWith("certificate/")) {
+  if (
+    objectKey.startsWith("care/") ||
+    objectKey.startsWith("certificate/") ||
+    objectKey.startsWith("practitioner-applications/") ||
+    objectKey.startsWith("staging/practitioner-applications/")
+  ) {
     return { access: "deny" };
   }
 

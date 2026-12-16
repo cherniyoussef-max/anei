@@ -1434,6 +1434,7 @@ export const practitionerPromotions = pgTable(
     interviewNotes: text("interview_notes"),
     interviewScore: integer("interview_score"),
     interviewScheduledAt: timestamp("interview_scheduled_at", { withTimezone: true }),
+    interviewVideoUrl: text("interview_video_url"),
     qualifyingCourseIds: jsonb("qualifying_course_ids").$type<string[]>().notNull().default([]),
     promotedByAdminId: text("promoted_by_admin_id").references(() => user.id, { onDelete: "set null" }),
     promotedAt: timestamp("promoted_at", { withTimezone: true }),
@@ -2886,7 +2887,7 @@ export const outboxEvent = pgTable(
     index("outbox_event_processing_idx").on(table.status, table.lockedAt),
     index("outbox_event_org_created_idx").on(table.organizationId, table.createdAt),
     check("outbox_event_status_check", sql`${table.status} in ('PENDING','PROCESSING','SUCCEEDED','FAILED')`),
-    check("outbox_event_event_type_check", sql`${table.eventType} in ('WHATSAPP_TEMPLATE_SEND','AUTOMATION_TRIGGER','WHATSAPP_AI_REPLY','BROADCAST_EMAIL_SEND','CONTACT_EMAIL_SEND','CRM_AUTOMATION_EXECUTE')`),
+    check("outbox_event_event_type_check", sql`${table.eventType} in ('WHATSAPP_TEMPLATE_SEND','AUTOMATION_TRIGGER','WHATSAPP_AI_REPLY','BROADCAST_EMAIL_SEND','CONTACT_EMAIL_SEND','CRM_AUTOMATION_EXECUTE','PRACTITIONER_APPLICATION_EMAIL')`),
     check("outbox_event_attempts_nonnegative", sql`${table.attempts} >= 0`),
     check("outbox_event_max_attempts_positive", sql`${table.maxAttempts} > 0`),
     check("outbox_event_payload_version_positive", sql`${table.payloadVersion} > 0`),
@@ -4198,4 +4199,219 @@ export const adminStaffRole = pgTable(
 );
 
 export type AdminStaffRoleRow = typeof adminStaffRole.$inferSelect;
+
+// -----------------------------------------------------------------------------
+// Phase 2 (Agent 16): Practitioner applications, private documents, levels,
+// approvals, annual renewals, and reminder de-duplication.
+// -----------------------------------------------------------------------------
+
+export const practitionerApplication = pgTable(
+  "practitioner_application",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    target: text("target").notNull(),
+    specialistCategory: text("specialist_category"),
+    path: text("path").notNull(),
+    trackId: text("track_id"),
+    status: text("status").notNull().default("DRAFT"),
+    documentsStatus: text("documents_status").notNull().default("PENDING"),
+    examStatus: text("exam_status").notNull().default("NOT_STARTED"),
+    interviewStatus: text("interview_status").notNull().default("NOT_SCHEDULED"),
+    equivalenceAssessmentId: text("equivalence_assessment_id").references(() => learningAssessment.id, {
+      onDelete: "set null",
+    }),
+    examAttemptId: text("exam_attempt_id").references(() => learningAttempt.id, { onDelete: "set null" }),
+    examScorePercent: integer("exam_score_percent"),
+    examCheckedAt: timestamp("exam_checked_at", { withTimezone: true }),
+    promotionId: text("promotion_id").references(() => practitionerPromotions.id, { onDelete: "set null" }),
+    cityFr: text("city_fr"),
+    cityAr: text("city_ar"),
+    governorateFr: text("governorate_fr"),
+    governorateAr: text("governorate_ar"),
+    specialtyFr: text("specialty_fr"),
+    specialtyAr: text("specialty_ar"),
+    motivation: text("motivation"),
+    equivalenceDiplomaTitle: text("equivalence_diploma_title"),
+    equivalenceInstitution: text("equivalence_institution"),
+    locale: text("locale").notNull().default("fr"),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decidedBy: text("decided_by").references(() => user.id, { onDelete: "set null" }),
+    decisionReason: text("decision_reason"),
+    decidedLevel: integer("decided_level"),
+    reapplyEligibleAt: timestamp("reapply_eligible_at", { withTimezone: true }),
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+    documentsPurgeAfter: timestamp("documents_purge_after", { withTimezone: true }),
+    documentsPurgedAt: timestamp("documents_purged_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    uniqueIndex("practitioner_application_open_user_target_unique")
+      .on(table.userId, table.target)
+      .where(sql`${table.status} in ('DRAFT','SUBMITTED','DOCUMENTS_REVIEW','EXAM','INTERVIEW','DECISION')`),
+    index("practitioner_application_user_idx").on(table.userId, table.createdAt),
+    index("practitioner_application_status_idx").on(table.status, table.submittedAt),
+    index("practitioner_application_purge_idx")
+      .on(table.documentsPurgeAfter)
+      .where(sql`${table.documentsPurgedAt} is null and ${table.documentsPurgeAfter} is not null`),
+    check("practitioner_application_target_check", sql`${table.target} in ('AVS','SPECIALIST')`),
+    check("practitioner_application_path_check", sql`${table.path} in ('TRACK','EQUIVALENCE')`),
+    check(
+      "practitioner_application_status_check",
+      sql`${table.status} in ('DRAFT','SUBMITTED','DOCUMENTS_REVIEW','EXAM','INTERVIEW','DECISION','APPROVED','REJECTED','WITHDRAWN')`,
+    ),
+    check(
+      "practitioner_application_documents_status_check",
+      sql`${table.documentsStatus} in ('PENDING','IN_REVIEW','ACCEPTED','REJECTED')`,
+    ),
+    check(
+      "practitioner_application_exam_status_check",
+      sql`${table.examStatus} in ('NOT_STARTED','ASSIGNED','PASSED','FAILED')`,
+    ),
+    check(
+      "practitioner_application_interview_status_check",
+      sql`${table.interviewStatus} in ('NOT_SCHEDULED','SCHEDULED','PASSED','FAILED')`,
+    ),
+    check("practitioner_application_locale_check", sql`${table.locale} in ('fr','ar','en')`),
+    check(
+      "practitioner_application_decided_level_check",
+      sql`${table.decidedLevel} is null or ${table.decidedLevel} between 1 and 3`,
+    ),
+    check(
+      "practitioner_application_exam_score_check",
+      sql`${table.examScorePercent} is null or ${table.examScorePercent} between 0 and 100`,
+    ),
+  ],
+);
+
+export const applicationDocument = pgTable(
+  "application_document",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    applicationId: text("application_id")
+      .notNull()
+      .references(() => practitionerApplication.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    objectKey: text("object_key").notNull(),
+    originalName: text("original_name").notNull(),
+    mime: text("mime").notNull(),
+    size: integer("size").notNull(),
+    sha256: text("sha256").notNull(),
+    status: text("status").notNull().default("PENDING"),
+    reviewerId: text("reviewer_id").references(() => user.id, { onDelete: "set null" }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reason: text("reason"),
+    issuedAt: timestamp("issued_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    deletedFromStorageAt: timestamp("deleted_from_storage_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    uniqueIndex("application_document_object_key_unique").on(table.objectKey),
+    index("application_document_app_idx").on(table.applicationId, table.type, table.createdAt),
+    index("application_document_b3_expiry_idx")
+      .on(table.expiresAt)
+      .where(sql`${table.type} = 'CRIMINAL_RECORD_B3' and ${table.deletedFromStorageAt} is null and ${table.expiresAt} is not null`),
+    check(
+      "application_document_type_check",
+      sql`${table.type} in ('ID','DIPLOMA','LICENCE','CRIMINAL_RECORD_B3','OTHER')`,
+    ),
+    check(
+      "application_document_mime_check",
+      sql`${table.mime} in ('application/pdf','image/jpeg','image/png')`,
+    ),
+    check("application_document_size_check", sql`${table.size} > 0 and ${table.size} <= 10485760`),
+    check("application_document_status_check", sql`${table.status} in ('PENDING','ACCEPTED','REJECTED')`),
+  ],
+);
+
+export const practitionerLevel = pgTable(
+  "practitioner_level",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    target: text("target").notNull(),
+    applicationId: text("application_id").references(() => practitionerApplication.id, { onDelete: "set null" }),
+    level: integer("level").notNull(),
+    givenBy: text("given_by").references(() => user.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(),
+    validFrom: timestamp("valid_from", { withTimezone: true }).notNull().$defaultFn(now),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    index("practitioner_level_user_target_idx").on(table.userId, table.target, table.validFrom, table.createdAt),
+    check("practitioner_level_target_check", sql`${table.target} in ('AVS','SPECIALIST')`),
+    check("practitioner_level_level_check", sql`${table.level} between 1 and 3`),
+  ],
+);
+
+export const practitionerApproval = pgTable(
+  "practitioner_approval",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    target: text("target").notNull(),
+    applicationId: text("application_id").references(() => practitionerApplication.id, { onDelete: "set null" }),
+    practitionerProfileId: text("practitioner_profile_id").references(() => avsProfiles.id, { onDelete: "set null" }),
+    status: text("status").notNull().default("ACTIVE"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }).notNull(),
+    approvedBy: text("approved_by").references(() => user.id, { onDelete: "set null" }),
+    renewalDueAt: timestamp("renewal_due_at", { withTimezone: true }).notNull(),
+    lastRenewedAt: timestamp("last_renewed_at", { withTimezone: true }),
+    b3ExpiresAt: timestamp("b3_expires_at", { withTimezone: true }),
+    suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+    suspendedBy: text("suspended_by").references(() => user.id, { onDelete: "set null" }),
+    suspensionReason: text("suspension_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    uniqueIndex("practitioner_approval_user_target_unique").on(table.userId, table.target),
+    index("practitioner_approval_renewal_idx").on(table.status, table.renewalDueAt),
+    check("practitioner_approval_target_check", sql`${table.target} in ('AVS','SPECIALIST')`),
+    check("practitioner_approval_status_check", sql`${table.status} in ('ACTIVE','RENEWAL_DUE','SUSPENDED')`),
+  ],
+);
+
+export const practitionerRenewalReminder = pgTable(
+  "practitioner_renewal_reminder",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    approvalId: text("approval_id")
+      .notNull()
+      .references(() => practitionerApproval.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    step: text("step").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    uniqueIndex("practitioner_renewal_reminder_cycle_step_unique").on(table.approvalId, table.dueAt, table.step),
+    check(
+      "practitioner_renewal_reminder_step_check",
+      sql`${table.step} in ('DAYS_30','DAYS_7','DAYS_0','B3_EXPIRED')`,
+    ),
+  ],
+);
+
+export type PractitionerApplicationRow = typeof practitionerApplication.$inferSelect;
+export type ApplicationDocumentRow = typeof applicationDocument.$inferSelect;
+export type PractitionerLevelRow = typeof practitionerLevel.$inferSelect;
+export type PractitionerApprovalRow = typeof practitionerApproval.$inferSelect;
+export type PractitionerRenewalReminderRow = typeof practitionerRenewalReminder.$inferSelect;
+
 
