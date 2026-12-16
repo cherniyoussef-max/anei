@@ -38,7 +38,7 @@ Every existing lesson defaults to `mediaProvider = 'internal'`; `getLearningCour
 
 ## Config / env
 
-`ENABLE_CLOUDFLARE_STREAM`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_STREAM_API_TOKEN`, `CLOUDFLARE_STREAM_CUSTOMER_CODE` (all optional/dev-safe; production guard mirrors `ENABLE_WHATSAPP`/`ENABLE_FLOUCI`: enabling without full config throws at boot). `cloudflareStreamConfigured` export fails the feature closed (503) when absent — the rest of the LMS is unaffected.
+`ENABLE_CLOUDFLARE_STREAM`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_STREAM_API_TOKEN`, `CLOUDFLARE_STREAM_CUSTOMER_CODE` (all optional/dev-safe; production guard mirrors `ENABLE_WHATSAPP`/`ENABLE_CLICTOPAY`: enabling without full config throws at boot). `cloudflareStreamConfigured` export fails the feature closed (503) when absent — the rest of the LMS is unaffected.
 
 ## Important files
 

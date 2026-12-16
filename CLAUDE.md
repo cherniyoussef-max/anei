@@ -9,7 +9,7 @@ Production Next.js full-stack LMS. Source code is authoritative; documentation m
 - Better Auth
 - Redis
 - Private S3-compatible storage
-- Payment integrations including Flouci and mock/local flows
+- Payment integrations including ClicToPay and mock/local flows
 
 ## Development workflow
 

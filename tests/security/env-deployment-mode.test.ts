@@ -76,8 +76,8 @@ test("staging with a non-mock default provider does not get a mock exemption", (
   const { ok, output } = loadEnv({
     ANEI_DEPLOYMENT_ENV: "staging",
     PAYMENT_ALLOW_MOCK: "true",
-    PAYMENT_DEFAULT_PROVIDER: "flouci",
-    ENABLE_FLOUCI: "false",
+    PAYMENT_DEFAULT_PROVIDER: "clictopay",
+    ENABLE_CLICTOPAY: "false",
   });
   assert.equal(ok, false);
   assert.match(output, /Mock payments are forbidden in production/);
@@ -95,10 +95,11 @@ test("explicit ANEI_DEPLOYMENT_ENV=production behaves identically to the default
 
 test("production with a real payment provider is unaffected by the staging mechanism", () => {
   const { ok, output } = loadEnv({
-    PAYMENT_DEFAULT_PROVIDER: "flouci",
-    ENABLE_FLOUCI: "true",
-    FLOUCI_PUBLIC_KEY: "pub",
-    FLOUCI_PRIVATE_KEY: "priv",
+    PAYMENT_DEFAULT_PROVIDER: "clictopay",
+    ENABLE_CLICTOPAY: "true",
+    CLICTOPAY_USERNAME: "merchant_user",
+    CLICTOPAY_PASSWORD: "merchant_password",
+    CLICTOPAY_BASE_URL: "https://ipay.clictopay.com/payment/rest",
   });
   assert.equal(ok, true, output);
 });

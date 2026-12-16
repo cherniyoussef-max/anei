@@ -28,10 +28,11 @@ const validProductionEnv: Record<string, string> = {
   STORAGE_REGION: "eu-west-1",
   STORAGE_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
   STORAGE_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-  PAYMENT_DEFAULT_PROVIDER: "flouci",
-  ENABLE_FLOUCI: "true",
-  FLOUCI_PUBLIC_KEY: "flouci_pub_key_example",
-  FLOUCI_PRIVATE_KEY: "flouci_priv_key_example",
+  PAYMENT_DEFAULT_PROVIDER: "clictopay",
+  ENABLE_CLICTOPAY: "true",
+  CLICTOPAY_USERNAME: "anei_merchant_user",
+  CLICTOPAY_PASSWORD: "anei_merchant_password",
+  CLICTOPAY_BASE_URL: "https://ipay.clictopay.com/payment/rest",
   PAYMENT_ALLOW_MOCK: "false",
 };
 
@@ -108,6 +109,24 @@ test("production rejects mock payments (PAYMENT_ALLOW_MOCK=true or PAYMENT_DEFAU
   const { ok, output } = runEnvCheck({ PAYMENT_ALLOW_MOCK: "true", PAYMENT_DEFAULT_PROVIDER: "mock" });
   assert.equal(ok, false);
   assert.match(output, /Mock payments are forbidden in production/);
+});
+
+test("production rejects localhost CLICTOPAY_BASE_URL", () => {
+  const { ok, output } = runEnvCheck({ CLICTOPAY_BASE_URL: "http://localhost:4010/payment/rest" });
+  assert.equal(ok, false);
+  assert.match(output, /CLICTOPAY_BASE_URL must be an HTTPS non-localhost URL in production/);
+});
+
+test("production rejects 127.0.0.1 CLICTOPAY_BASE_URL even with HTTPS", () => {
+  const { ok, output } = runEnvCheck({ CLICTOPAY_BASE_URL: "https://127.0.0.1:4010/payment/rest" });
+  assert.equal(ok, false);
+  assert.match(output, /CLICTOPAY_BASE_URL must be an HTTPS non-localhost URL in production/);
+});
+
+test("production rejects ENABLE_CLICTOPAY=true when credentials are missing", () => {
+  const { ok, output } = runEnvCheck({ CLICTOPAY_USERNAME: undefined, CLICTOPAY_PASSWORD: undefined });
+  assert.equal(ok, false);
+  assert.match(output, /ClicToPay is enabled but CLICTOPAY_USERNAME\/CLICTOPAY_PASSWORD\/CLICTOPAY_BASE_URL are missing/);
 });
 
 test("production rejects STORAGE_PROVIDER=local", () => {

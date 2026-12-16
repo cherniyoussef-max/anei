@@ -343,7 +343,7 @@ run_project() {
     AUTH_REQUIRE_EMAIL_VERIFICATION="false" \
     ENABLE_ADMIN_MFA="false" \
     ENABLE_GOOGLE_AUTH="false" \
-    ENABLE_FLOUCI="false" \
+    ENABLE_CLICTOPAY="false" \
     ENABLE_AI="false" \
     ENABLE_WHATSAPP="false" \
     ENABLE_MCP="false" \

@@ -3,7 +3,7 @@
  * src/app/api/admin/storage/presign-upload/route.ts) transitively import
  * src/server/auth/session.ts / src/server/auth/admin.ts, guarded by
  * `import "server-only"`, which throws outside a Next.js server context
- * (same constraint documented in tests/unit/flouci-webhook-route.test.ts).
+ * (same constraint documented in tests/unit/clictopay-return-route.test.ts).
  * Behavioral coverage of the entitlement/signing logic these routes call
  * lives in tests/integration/storage-authorization.test.ts; this file
  * covers the request-handling contract (auth-before-work ordering, no

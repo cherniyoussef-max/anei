@@ -128,10 +128,10 @@ ANEI components each phase must not duplicate.
 - **Migrations**: four new tables.
 - **Security requirements**: webhook signature verification (Meta's `X-Hub-Signature-
   256`) is mandatory before any payload is trusted — same "verify server-to-server,
-  never trust the payload's own claims" discipline as `flouci.ts`'s
-  `authorization()` check; idempotent processing keyed on `metaMessageId`.
+  never trust the payload's own claims" discipline as `clictopay.ts`'s
+  server-side verification; idempotent processing keyed on `metaMessageId`.
 - **Tests**: integration test suite modeled directly on
-  `tests/integration/flouci-webhook.test.ts` — signature-invalid rejection, replayed-
+  `tests/integration/clictopay-return.test.ts` — signature-invalid rejection, replayed-
   webhook idempotency (same event processed twice → one `whatsappMessage`/status
   update), and out-of-order delivery/read status updates handled correctly.
 - **Dependencies**: Phase 3 (`conversation`).
@@ -139,7 +139,7 @@ ANEI components each phase must not duplicate.
 - **Definition of Done**: inbound messages create/append to a `conversation`; outbound
   sends update `whatsappMessage.status` on delivery/read webhooks; replayed webhooks are
   provably idempotent (test-covered, not just asserted).
-- **Reuses**: `flouci.ts` webhook signature-verification pattern; `JobQueue` (§11 of
+- **Reuses**: `clictopay.ts` server-side verification pattern; `JobQueue` (§11 of
   `ARCHITECTURE.md`) for outbound sends so a Meta API timeout doesn't block the
   triggering request.
 

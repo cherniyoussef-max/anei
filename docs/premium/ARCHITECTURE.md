@@ -197,10 +197,10 @@ whatsapp_opt_in(user_id | contact_id, phone, opted_in_at, opted_out_at)
 
 - `meta_message_id`/`whatsapp_message_id` uniqueness is the idempotency boundary for
   Meta's at-least-once webhook delivery — reusing the exact pattern already proven in
-  `payments_provider_external_unique` for Flouci. A webhook handler upserts on this key
+  `payments_provider_external_unique` for ClicToPay. A webhook handler upserts on this key
   and never double-processes a delivery/read status update.
-  The existing `tests/integration/flouci-webhook.test.ts` conventions (real-Postgres
-  idempotency test, signature verification test) are the template for the WhatsApp
+  The existing `tests/integration/clictopay-return.test.ts` conventions (real-Postgres
+  idempotency test, tamper/replay verification test) are the template for the WhatsApp
   webhook's test suite.
 - OTP verification (used for account/phone verification, §7) sends a one-time template
   message and stores only a hash of the code, mirroring Better Auth's password/token
@@ -375,5 +375,5 @@ orders in this session's storage-authorization audit.
 | AI | `src/server/ai/contracts.ts` (all five interfaces) | concrete implementations + storage tables |
 | Storage/media | `signedMediaUrl`/`signedDownloadUrl`/entitlement-before-signing | Cloudflare Stream branch, `media_provider` column |
 | Verification/invitation TTL | `verification` table pattern (hash + expiry) | `account_invitation` |
-| Webhook idempotency | Flouci webhook signature+idempotency pattern | WhatsApp webhook |
+| Payment verification & idempotency | ClicToPay server-to-server verification + `payments_provider_external_unique` | WhatsApp webhook |
 | Localization | FR/AR + RTL everywhere | unchanged, applies to all new UI |

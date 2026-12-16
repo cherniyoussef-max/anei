@@ -1,15 +1,13 @@
 /**
  * Behavioral regression coverage for the checkout/payment service
- * (src/server/services/checkout.ts) against a real database, following the
- * pattern in tests/integration/flouci-webhook.test.ts. The Flouci gateway is
- * used as the non-mock provider under test (mock provider `verify()` always
- * returns "pending" and never grants, so it cannot exercise the
- * paid/mismatch/downgrade paths); its outbound fetch is stubbed so no network
- * call is made.
+ * (src/server/services/checkout.ts) against a real database. The ClicToPay
+ * gateway is used as the non-mock provider under test; its outbound fetch is
+ * stubbed deterministically so no external network call is made.
  */
-process.env.ENABLE_FLOUCI = "true";
-process.env.FLOUCI_PUBLIC_KEY = "test-public-key";
-process.env.FLOUCI_PRIVATE_KEY = "test-private-key";
+process.env.ENABLE_CLICTOPAY = "true";
+process.env.CLICTOPAY_USERNAME = "test-merchant-user";
+process.env.CLICTOPAY_PASSWORD = "test-merchant-password";
+process.env.CLICTOPAY_BASE_URL = "http://localhost:4010/payment/rest";
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -69,8 +67,8 @@ async function seedOrderAndPayment(
 ) {
   const orderId = crypto.randomUUID();
   const paymentId = crypto.randomUUID();
-  const externalPaymentId = `flouci-ext-${crypto.randomUUID()}`;
-  const provider = opts.provider ?? "flouci";
+  const externalPaymentId = `clictopay-ext-${crypto.randomUUID()}`;
+  const provider = opts.provider ?? "clictopay";
   await client.query(
     `insert into orders (id, user_id, item_type, item_id, item_label, amount_millimes, status, provider, idempotency_key, created_at, updated_at)
      values ($1, $2, $3, $4, 'Item', $5, 'pending', $6, $7, now(), now())`,
@@ -94,11 +92,22 @@ async function cleanup(client: Client, userIds: string[], resourceIds: string[] 
   if (courseIds.length) await client.query("delete from courses where id = any($1)", [courseIds]);
 }
 
-function flouciVerifyResponse(status: "SUCCESS" | "PENDING" | "FAILURE" | "EXPIRED", amount: number, developerTrackingId: string) {
-  return new Response(JSON.stringify({ success: true, result: { status, amount, developer_tracking_id: developerTrackingId } }), {
-    status: 200,
-    headers: { "content-type": "application/json" },
-  });
+function clictopayVerifyResponse(orderStatus: number, amount: number, orderNumber: string, actionCode = 0) {
+  return new Response(
+    JSON.stringify({
+      errorCode: "0",
+      orderStatus,
+      actionCode,
+      amount,
+      currency: "788",
+      orderNumber,
+      cardAuthInfo: { pan: "411111******1111", cardholderName: "TEST USER" },
+    }),
+    {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    },
+  );
 }
 
 async function withStubbedFetch<T>(impl: typeof fetch, run: () => Promise<T>) {
@@ -173,6 +182,7 @@ test("free items are checked out as already paid, grant entitlement immediately,
       });
 
       assert.equal(result.order.status, "paid");
+      assert.equal(result.order.provider, "free");
       assert.equal(result.order.amountMillimes, 0);
       assert.equal(result.payment, null);
 
@@ -204,7 +214,7 @@ test("a provider checkout-creation failure leaves the order failed, with no paym
               locale: "fr",
               itemType: "resource",
               itemId: resourceId,
-              provider: "flouci",
+              provider: "clictopay",
               idempotencyKey: crypto.randomUUID(),
             }),
           );
@@ -234,12 +244,36 @@ test("a provider PAID confirmation with a mismatched amount is rejected: no paid
 
     try {
       await withStubbedFetch(
-        (async () => flouciVerifyResponse("SUCCESS", 3000, orderId)) as typeof fetch,
-        () => verifyAndApplyByExternalId("flouci", externalPaymentId),
+        (async () => clictopayVerifyResponse(2, 3000, orderId)) as typeof fetch,
+        () => verifyAndApplyByExternalId("clictopay", externalPaymentId),
       );
 
       const order = await client.query("select status from orders where id = $1", [orderId]);
       assert.notEqual(order.rows[0].status, "paid", "an amount mismatch must never be accepted as paid");
+
+      const purchases = await client.query("select count(*) from purchases where order_id = $1", [orderId]);
+      assert.equal(Number(purchases.rows[0].count), 0);
+    } finally {
+      await cleanup(client, [userId], [resourceId]);
+    }
+  });
+});
+
+test("a provider PAID confirmation with a mismatched orderNumber is rejected: no paid state, no entitlement", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    const { verifyAndApplyByExternalId } = await import("../../src/server/services/checkout");
+    const userId = await seedUser(client, "Order Mismatch");
+    const resourceId = await seedResource(client, 5000);
+    const { orderId, externalPaymentId } = await seedOrderAndPayment(client, { userId, itemType: "resource", itemId: resourceId, amountMillimes: 5000 });
+
+    try {
+      await withStubbedFetch(
+        (async () => clictopayVerifyResponse(2, 5000, crypto.randomUUID())) as typeof fetch,
+        () => verifyAndApplyByExternalId("clictopay", externalPaymentId),
+      );
+
+      const order = await client.query("select status from orders where id = $1", [orderId]);
+      assert.notEqual(order.rows[0].status, "paid", "an orderNumber mismatch must never be accepted as paid");
 
       const purchases = await client.query("select count(*) from purchases where order_id = $1", [orderId]);
       assert.equal(Number(purchases.rows[0].count), 0);
@@ -258,16 +292,16 @@ test("an already-paid order is not downgraded by a later non-paid verification (
 
     try {
       await withStubbedFetch(
-        (async () => flouciVerifyResponse("SUCCESS", 5000, orderId)) as typeof fetch,
-        () => verifyAndApplyByExternalId("flouci", externalPaymentId),
+        (async () => clictopayVerifyResponse(2, 5000, orderId)) as typeof fetch,
+        () => verifyAndApplyByExternalId("clictopay", externalPaymentId),
       );
       const afterPaid = await client.query("select status from orders where id = $1", [orderId]);
       assert.equal(afterPaid.rows[0].status, "paid");
 
-      // A stale/retried verification later reports PENDING for the same payment.
+      // A stale/retried verification later reports REGISTERED (0) for the same payment.
       await withStubbedFetch(
-        (async () => flouciVerifyResponse("PENDING", 5000, orderId)) as typeof fetch,
-        () => verifyAndApplyByExternalId("flouci", externalPaymentId),
+        (async () => clictopayVerifyResponse(0, 5000, orderId)) as typeof fetch,
+        () => verifyAndApplyByExternalId("clictopay", externalPaymentId),
       );
       const afterStalePending = await client.query("select status from orders where id = $1", [orderId]);
       assert.equal(afterStalePending.rows[0].status, "paid", "a paid order must remain paid, never be downgraded by a later non-paid read");
@@ -291,8 +325,8 @@ test("cross-user isolation: verifying one user's payment never grants entitlemen
 
     try {
       await withStubbedFetch(
-        (async () => flouciVerifyResponse("SUCCESS", 5000, orderA.orderId)) as typeof fetch,
-        () => verifyAndApplyByExternalId("flouci", orderA.externalPaymentId),
+        (async () => clictopayVerifyResponse(2, 5000, orderA.orderId)) as typeof fetch,
+        () => verifyAndApplyByExternalId("clictopay", orderA.externalPaymentId),
       );
 
       const purchasesA = await client.query("select count(*) from purchases where user_id = $1 and resource_id = $2", [userA, resourceId]);
@@ -318,8 +352,8 @@ test("a course PAID confirmation grants an enrollment exactly once, preserving i
 
     try {
       await withStubbedFetch(
-        (async () => flouciVerifyResponse("SUCCESS", 12345, orderId)) as typeof fetch,
-        () => verifyAndApplyByExternalId("flouci", externalPaymentId),
+        (async () => clictopayVerifyResponse(2, 12345, orderId)) as typeof fetch,
+        () => verifyAndApplyByExternalId("clictopay", externalPaymentId),
       );
 
       const order = await client.query("select status, amount_millimes from orders where id = $1", [orderId]);
@@ -334,8 +368,8 @@ test("a course PAID confirmation grants an enrollment exactly once, preserving i
 
       // Duplicate confirmation must not create a second enrollment row.
       await withStubbedFetch(
-        (async () => flouciVerifyResponse("SUCCESS", 12345, orderId)) as typeof fetch,
-        () => verifyAndApplyByExternalId("flouci", externalPaymentId),
+        (async () => clictopayVerifyResponse(2, 12345, orderId)) as typeof fetch,
+        () => verifyAndApplyByExternalId("clictopay", externalPaymentId),
       );
       const enrollmentAfterDuplicate = await client.query("select count(*) from enrollments where user_id = $1 and course_id = $2", [userId, courseId]);
       assert.equal(Number(enrollmentAfterDuplicate.rows[0].count), 1);

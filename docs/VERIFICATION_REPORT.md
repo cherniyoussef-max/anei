@@ -62,7 +62,7 @@ The user's npm run reported 16 audit findings (4 moderate, 12 high). Those must 
 ## External verification still required before launch
 - Google OAuth real project/callback/consent screen;
 - real SMTP/domain deliverability;
-- Flouci official sandbox/merchant acceptance;
+- ClicToPay official sandbox/merchant acceptance;
 - ClicToPay official merchant contract/protocol if enabled;
 - private S3/R2 bucket IAM/CORS/lifecycle;
 - production reverse proxy/WAF/client-IP trust behavior;

@@ -14,7 +14,7 @@ Status is evidence-based for this repository only. Deployment controls still nee
 | CSP/clickjacking | Yes baseline | Header E2E | Verify all real provider/CDN origins without weakening policy. |
 | Request-size abuse | Yes custom JSON | Unit test | Add CDN/proxy global body limits for upload/API tiers. |
 | Rate limiting | Yes sensitive routes | Code/config review | Tune thresholds and distributed Redis behavior under staging load. |
-| Payment integrity | Yes architecture | DB uniqueness/services | Flouci sandbox replay/failure/reconciliation acceptance required. |
+| Payment integrity | Yes architecture | DB uniqueness/services | ClicToPay sandbox replay/failure/reconciliation/refund acceptance required. |
 | Protected files | Yes architecture | Entitlement + signed URL path | Configure bucket policy/CORS/IAM and malware/media pipeline. |
 | Database invariants | Yes | Versioned constraints/integration hook | Run migration suite from empty DB in CI/staging. |
 | Secrets/config fail-closed | Yes | env validation | Use real secret manager/rotation process. |

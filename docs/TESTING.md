@@ -60,11 +60,11 @@ Required staging acceptance journeys before production:
 - owned resource download + foreign-user/anonymous IDOR denial;
 - webinar registration/access;
 - ADMIN content operations and SUPER_ADMIN role protections;
-- Flouci sandbox success/failure/retry/reconciliation;
+- ClicToPay sandbox success/failure/retry/reconciliation/refund;
 - RTL keyboard/mobile accessibility smoke.
 
 ## Load
-`tests/load/k6-smoke.js` is bounded to ANEI local/staging public endpoints. Do not load-test Google, Flouci or ClicToPay. Mock external integrations and measure p50/p95/p99, errors, DB connections, CPU and memory.
+`tests/load/k6-smoke.js` is bounded to ANEI local/staging public endpoints. Do not load-test Google or ClicToPay. Mock external integrations and measure p50/p95/p99, errors, DB connections, CPU and memory.
 
 ## Security scope
 Only scan/test ANEI-owned local/staging hosts for which you have authorization. See `PENTEST_PLAN.md`.

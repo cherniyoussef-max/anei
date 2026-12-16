@@ -3,7 +3,7 @@
  * src/app/api/payments/verify/route.ts) transitively import
  * src/server/auth/session.ts, guarded by `import "server-only"`, which
  * throws outside a Next.js server context (same constraint documented in
- * tests/unit/flouci-webhook-route.test.ts). Behavioral coverage of the
+ * tests/unit/clictopay-return-route.test.ts). Behavioral coverage of the
  * service layer these routes call lives in
  * tests/integration/checkout-service.test.ts; this file covers the
  * request-handling contract (auth-before-work ordering, price authority)

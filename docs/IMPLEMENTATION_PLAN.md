@@ -51,8 +51,7 @@ This plan reflects the current repository, not the original prototype.
 
 ## Phase 4 — External provider acceptance
 - [ ] Google OAuth production consent/callback/branding validation.
-- [ ] Flouci official sandbox end-to-end payment/reconciliation tests.
-- [ ] ClicToPay merchant technical contract + implementation + certification if selected.
+- [ ] ClicToPay merchant technical contract + sandbox certification + production acceptance tests.
 - [ ] Payment reconciliation/finance operational runbook rehearsal.
 
 ## Phase 5 — AI (disabled until complete)

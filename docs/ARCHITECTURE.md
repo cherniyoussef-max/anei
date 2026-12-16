@@ -23,7 +23,7 @@ DNS → CDN/WAF → Load balancer / reverse proxy
 Next.js / future workers ── Redis
 Next.js / browser direct ── private S3-compatible object storage / CDN
 Next.js ── SMTP
-Next.js ── Google OAuth / Flouci / future certified ClicToPay adapter
+Next.js ── Google OAuth / ClicToPay adapter
 ```
 
 Web replicas are stateless. PostgreSQL owns durable business state. Redis is disposable acceleration/coordination, not authoritative storage. Large media never lives in the application image in production.

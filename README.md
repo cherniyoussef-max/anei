@@ -12,7 +12,7 @@ Production-oriented foundation for **Académie Nationale de l'Éducation Inclusi
 - Redis: distributed rate limiting; future cache/queues
 - S3-compatible private storage: signed uploads/downloads
 - Nodemailer; Mailpit locally
-- payment adapter: development mock, Flouci, ClicToPay fail-closed
+- payment adapter: ClicToPay (SMT / Monétique Tunisie) + development mock and local simulator
 - Docker + GitHub Actions + CodeQL/Dependabot
 
 ## UI/UX system
@@ -121,11 +121,8 @@ PAYMENT_DEFAULT_PROVIDER=mock
 ```
 The mock checkout is development-only and uses an explicit signed POST confirmation. Production configuration rejects mock payments.
 
-### Flouci
-Set `ENABLE_FLOUCI=true` only after official sandbox configuration and provide the merchant credentials. The application verifies provider state server-side before an entitlement is committed. See `docs/PAYMENTS_FLOUCI.md`.
-
 ### ClicToPay
-Keep `ENABLE_CLICTOPAY=false` until the official acquiring-bank/SMT merchant protocol, credentials and certification steps are provided. The project intentionally does not invent that API. See `docs/PAYMENTS_CLICTOPAY.md`.
+Set `ENABLE_CLICTOPAY=true`, `CLICTOPAY_USERNAME`, `CLICTOPAY_PASSWORD`, and `CLICTOPAY_BASE_URL` (for local testing, run `npx tsx scripts/fake-clictopay.ts` on port `4010` with `CLICTOPAY_BASE_URL=http://localhost:4010/payment/rest`). Production requires an HTTPS non-localhost `CLICTOPAY_BASE_URL` and `PAYMENT_DEFAULT_PROVIDER=clictopay`. The application verifies payment status server-side via `getOrderStatusExtended.do` before committing entitlements or escrow. See `docs/PAYMENTS.md`.
 
 ## Protected media
 Development demo media may live under `public/demo`.

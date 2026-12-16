@@ -14,7 +14,7 @@
  * test so the process.env assignments below land before src/server/env.ts
  * parses process.env at module-load time — static ESM imports would
  * otherwise be hoisted ahead of those assignments (same constraint as
- * tests/integration/flouci-webhook.test.ts).
+ * tests/integration/clictopay-return.test.ts).
  */
 process.env.STORAGE_PROVIDER = "s3-compatible";
 process.env.STORAGE_BUCKET = "anei-test-bucket";

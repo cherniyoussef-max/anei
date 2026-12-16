@@ -27,15 +27,13 @@
 | `CONTACT_ADDRESS` | yes when published | all | no | Approved academy address text. | academy-approved value |
 | `SECURITY_CONTACT_EMAIL` | recommended | staging/prod | no | Security disclosure contact/security.txt. | `security@example.tn` |
 | `LOG_LEVEL` | yes | all | no | Structured server log threshold. | `info` |
-| `ENABLE_FLOUCI` | optional | all | no | Flouci feature flag. | `false` |
-| `FLOUCI_PUBLIC_KEY` | if enabled | staging/prod | **yes** | Merchant credential. | provider value |
-| `FLOUCI_PRIVATE_KEY` | if enabled | staging/prod | **yes** | Merchant private credential. | provider secret |
-| `FLOUCI_BASE_URL` | if enabled | staging/prod | no | Verified provider API origin. | official provider URL |
-| `FLOUCI_ACCEPT_CARD` | optional | staging/prod | no | Provider checkout option if supported/configured. | `true` |
-| `PAYMENT_DEFAULT_PROVIDER` | yes | all | no | Active provider. `mock` is forbidden in production. | `flouci` |
+| `ENABLE_CLICTOPAY` | optional | all | no | ClicToPay feature flag. | `false` |
+| `CLICTOPAY_USERNAME` | if enabled | all | **yes** | Merchant API username. | provider value |
+| `CLICTOPAY_PASSWORD` | if enabled | all | **yes** | Merchant API password. | provider secret |
+| `CLICTOPAY_BASE_URL` | if enabled | all | no | ClicToPay REST API base URL (HTTPS non-localhost in prod). | `https://ipay.clictopay.com/payment/rest` |
+| `CLICTOPAY_RETURN_BASE_URL` | optional | staging/prod | no | Override base URL for ClicToPay return callback (defaults to `APP_URL`). | `https://...` |
+| `PAYMENT_DEFAULT_PROVIDER` | yes | all | no | Active provider (`clictopay` or `mock`). `mock` is forbidden in production. | `clictopay` |
 | `PAYMENT_ALLOW_MOCK` | dev/test only | dev/test | no | Enables local mock checkout. | `true` |
-| `ENABLE_CLICTOPAY` | no until certified | all | no | Must stay false until merchant-specific implementation/acceptance. | `false` |
-| `CLICKTOPAY_*` | later | staging/prod | mixed | Official merchant configuration only. | provider-supplied |
 | `STORAGE_PROVIDER` | yes | all | no | `local` dev or `s3-compatible` production. | `s3-compatible` |
 | `STORAGE_BUCKET` | if S3 | staging/prod | no | Private bucket name. | `anei-private` |
 | `STORAGE_ENDPOINT` | provider-dependent | staging/prod | no | R2/MinIO/custom S3 endpoint; blank for AWS S3. | `https://...` |

@@ -15,7 +15,7 @@
 
 ## 2. Executive Architecture Summary
 
-ANEI is a single Next.js 16 App Router application serving both the public/marketing site and an authenticated learner + admin experience, backed by PostgreSQL (Drizzle ORM) and Redis, used for both rate limiting (`src/server/security/rate-limit.ts`) and read-through query caching of the heavy admin user list/detail queries (`src/modules/admin/queries/admin-users.ts`, 60s TTL — VERIFIED, see §19). Auth is Better Auth with email/password + optional Google OAuth, role stored on the `user` row (`USER`/`ADMIN`/`SUPER_ADMIN`) plus a granular permission layer for admin routes. Payments are pluggable (`mock`, `flouci`, `clicktopay`-stub) behind a `PaymentGateway` interface; all payment status transitions are re-verified server-to-server against the provider — client/webhook-claimed status is never trusted directly. Private course video/documents and paid resources are served via time-limited S3-compatible signed URLs, gated by entitlement checks performed in the query layer (not in the storage module itself). The app is bilingual (French default, Arabic with RTL) via a `[locale]` URL segment, with locale/CSP/admin-header logic centralized in `src/proxy.ts` (Next middleware). Deployment target is a standalone Next.js server in Docker; CI runs typecheck/lint/unit/integration/security-audit/build/E2E via GitHub Actions plus a weekly CodeQL scan.
+ANEI is a single Next.js 16 App Router application serving both the public/marketing site and an authenticated learner + admin experience, backed by PostgreSQL (Drizzle ORM) and Redis, used for both rate limiting (`src/server/security/rate-limit.ts`) and read-through query caching of the heavy admin user list/detail queries (`src/modules/admin/queries/admin-users.ts`, 60s TTL — VERIFIED, see §19). Auth is Better Auth with email/password + optional Google OAuth, role stored on the `user` row (`USER`/`ADMIN`/`SUPER_ADMIN`) plus a granular permission layer for admin routes. Payments are pluggable (`clictopay`, `mock`) behind a `PaymentGateway` interface; all payment status transitions are re-verified server-to-server against the provider — client/redirect-claimed status is never trusted directly. Private course video/documents and paid resources are served via time-limited S3-compatible signed URLs, gated by entitlement checks performed in the query layer (not in the storage module itself). The app is bilingual (French default, Arabic with RTL) via a `[locale]` URL segment, with locale/CSP/admin-header logic centralized in `src/proxy.ts` (Next middleware). Deployment target is a standalone Next.js server in Docker; CI runs typecheck/lint/unit/integration/security-audit/build/E2E via GitHub Actions plus a weekly CodeQL scan.
 
 ## 3. Technology Stack
 
@@ -50,7 +50,7 @@ src/
   server/
     auth/                  Better Auth config, session/admin helpers, policy hooks
     db/                    Drizzle schema + Postgres pool client
-    payments/              PaymentGateway interface + mock/flouci/clicktopay implementations
+    payments/              PaymentGateway interface + clictopay/mock implementations
     queries/                Read-only data access (account, admin, catalog, home, news)
     services/               Transactional/write business logic (checkout, progress, mailer)
     security/               origin checks, rate limiting, request-body limits, logging
@@ -63,7 +63,7 @@ src/
   components/               Shared UI (ui/, layout/, learning/, interactive/, account/, auth/, sections/)
   lib/                      i18n, auth-client, security/origin-policy, data.ts (seed content)
   proxy.ts                  Next middleware-equivalent: locale/CSP/admin-header stamping
-drizzle/                    Sequential numbered SQL migrations (0000–0003)
+drizzle/                    Sequential numbered SQL migrations (0000–0077+)
 scripts/                    Operational scripts (migrate, seed, reset-db, smoke, security-audit, verify, etc.)
 tests/
   unit/, security/          node:test suites
@@ -78,7 +78,7 @@ Dockerfile, docker-compose.yml   Production image + dev-only local infra (Postgr
 ## 5. Architecture & Dependency Map
 
 Request flow (typical protected mutation):
-`route.ts` → `isTrustedMutation()` (origin/CSRF) → `getSession()`/`getAdminSession()`/`getAdminSessionFor(permission)` (auth+authz) → `consumeRateLimit()`/`adminMutationRateLimit()` (Redis or in-memory fallback) → `readLimitedJson()` + Zod schema (input validation) → service/query layer (Drizzle, often `db.transaction`) → PostgreSQL → (optional) external provider (Flouci, SMTP, S3) → JSON response, with `auditLogs` insert for admin/money-moving actions.
+`route.ts` → `isTrustedMutation()` (origin/CSRF) → `getSession()`/`getAdminSession()`/`getAdminSessionFor(permission)` (auth+authz) → `consumeRateLimit()`/`adminMutationRateLimit()` (Redis or in-memory fallback) → `readLimitedJson()` + Zod schema (input validation) → service/query layer (Drizzle, often `db.transaction`) → PostgreSQL → (optional) external provider (ClicToPay, SMTP, S3) → JSON response, with `auditLogs` insert for admin/money-moving actions.
 
 Pages follow: `page.tsx` (async server component) → `requireUser`/`requireAdmin`/`requireAdminPermission` (redirect-based) → query module → render, with interactive leaf components marked `"use client"`.
 
@@ -103,7 +103,7 @@ Pages follow: `page.tsx` (async server component) → `requireUser`/`requireAdmi
 |---|---|
 | `auth/` | Better Auth config (`index.ts`), session helpers (`session.ts`), admin session/rate-limit helpers (`admin.ts`), new-user default enforcement (`policy.ts`) |
 | `db/` | Drizzle schema (`schema.ts`, 22 tables) + Postgres pool client (`index.ts`) |
-| `payments/` | `PaymentGateway` interface + `mock.ts`, `flouci.ts`, `clicktopay.ts` (stub) |
+| `payments/` | `PaymentGateway` interface + `clictopay.ts`, `mock.ts` |
 | `queries/` | Read-only, parallelized (`Promise.all`) data access: `account.ts`, `admin.ts`, `catalog.ts`, `home.ts`, `news.ts` |
 | `services/` | Transactional write logic: `checkout.ts` (orders/payments/entitlements), `progress.ts` (lesson progress/certificates), `mailer.ts` |
 | `security/` | `origin.ts` (CSRF/origin check), `rate-limit.ts` (Redis+memory), `request-body.ts` (size-limited JSON reads), `request.ts` (request ID), `logger.ts` (redacting structured logger) |
@@ -151,7 +151,7 @@ Pages follow: `page.tsx` (async server component) → `requireUser`/`requireAdmi
 - **Logging redaction**: `src/server/security/logger.ts` redacts keys matching `/password|secret|token|authorization|cookie|api[-_]?key|refresh|access/i`, depth-capped recursion, truncates long strings/arrays.
 - **CSP**: `src/proxy.ts` sets a per-request nonce-based strict CSP (`strict-dynamic`, `frame-ancestors 'none'`).
 - **Route protection pattern** — scoped to **custom, user/admin-authenticated, state-changing `src/app/api/**` routes** (consistent across every such route sampled): origin check → auth/permission check → rate limit → Zod validation → business logic → audit log. Concrete examples: `src/app/api/admin/orders/[id]/reconcile/route.ts`, `src/app/api/admin/users/[id]/role/route.ts` (also uses `pg_advisory_xact_lock` to guard the "last super admin" invariant), `src/app/api/payments/verify/route.ts`.
-- **This pattern does not apply uniformly to every mutation-capable endpoint.** Routes with a different trust model follow a different, narrower sequence by necessity: Better Auth-managed endpoints (`/api/auth/*`) are handled entirely inside the `better-auth` library and rely on its own internal session/rate-limit/CSRF handling, not this app's `isTrustedMutation`/`consumeRateLimit`/audit-log pattern. External-provider webhooks (e.g. `src/app/api/payments/flouci/webhook/route.ts`) cannot perform an origin/session check against an unauthenticated third-party caller, and instead rely on re-verifying the claimed action server-to-server against the provider (§16) rather than the standard auth-gated sequence — see the documented gap in §16/§33 (no signature/HMAC verification on that specific webhook).
+- **This pattern does not apply uniformly to every mutation-capable endpoint.** Routes with a different trust model follow a different, narrower sequence by necessity: Better Auth-managed endpoints (`/api/auth/*`) are handled entirely inside the `better-auth` library and rely on its own internal session/rate-limit/CSRF handling, not this app's `isTrustedMutation`/`consumeRateLimit`/audit-log pattern. ClicToPay return callbacks (`src/app/api/payments/clictopay/return/route.ts`) look up the local order and call `getOrderStatusExtended.do` server-to-server rather than trusting query parameters.
 - **`x-anei-admin` header** is proxy-stamped from an unauthenticated path regex — used only for UI chrome decisions (hiding site header/footer), not as an authorization signal; actual admin authz is always re-checked server-side per route/page.
 - **Static security guardrails**: `scripts/security-audit.ts` scans source for forbidden patterns (`@ts-ignore`, `dangerouslySetInnerHTML`, `eval(`, `new Function(`, `child_process`, dead `href="#"`), run in CI.
 
@@ -172,8 +172,8 @@ Pages follow: `page.tsx` (async server component) → `requireUser`/`requireAdmi
 | `enrollments` | User↔course entitlement | unique per (user, course) | checkout, progress, catalog |
 | `lessonProgress` | Per-lesson watch progress | unique per (enrollment, lesson) | progress service |
 | `resources` | Downloadable paid content | — | catalog, checkout |
-| `orders` | Purchase intents | `amountMillimes`, `status` (check: pending/paid/failed/expired/cancelled), `provider` (check: mock/flouci/clicktopay/free), unique `(userId, idempotencyKey)` | checkout, payments |
-| `payments` | Per-order payment attempts | `externalPaymentId`, unique `(provider, externalPaymentId)`, FK cascade to orders | checkout, payments webhook/verify |
+| `orders` | Purchase intents | `amountMillimes`, `status` (check: pending/paid/failed/expired/cancelled/partially_refunded/refunded), `provider` (check: mock/flouci[legacy]/clictopay/free), unique `(userId, idempotencyKey)` | checkout, payments |
+| `payments` | Per-order payment attempts | `externalPaymentId`, `refundedMillimes`, unique `(provider, externalPaymentId)`, FK cascade to orders | checkout, payments return/verify/refund |
 | `purchases` | Resource entitlement grants | unique per order and per (user, resource) | checkout |
 | `webinars` / `webinarRegistrations` | Webinar catalog + signups | — | admin, public |
 | `avsProfiles` | AVS professional directory | — | catalog, admin |
@@ -213,15 +213,14 @@ Extensive Postgres `check` constraints enforce enums/ranges at the DB level in a
 
 ## 16. Payments / Orders / Entitlements
 
-- `PaymentGateway` interface (`src/server/payments/types.ts`): `isConfigured()`, `createCheckout()`, `verify()`. Three registered providers (`src/server/payments/index.ts`): `mock`, `flouci`, `clicktopay` (stub — `isConfigured()` always `false`, both methods throw; schema already models it as a valid enum value for future activation).
+- `PaymentGateway` interface (`src/server/payments/types.ts`): `isConfigured()`, `createCheckout()`, `verify()`, `refund()`. Two registered providers (`src/server/payments/index.ts`): `clictopay` and `mock`.
 - **mock** (`mock.ts`): active when `NODE_ENV !== "production" || env.PAYMENT_ALLOW_MOCK`. Uses HMAC-SHA256 token keyed on `BETTER_AUTH_SECRET`, verified with `crypto.timingSafeEqual` (length-checked first to avoid throw-on-mismatch).
-- **flouci** (`flouci.ts`): `createCheckout` posts to Flouci `/api/v2/generate_payment` with a webhook URL pointing at `/api/payments/flouci/webhook`; `verify(externalPaymentId)` calls Flouci `/api/v2/verify_payment/:id`.
+- **clictopay** (`clictopay.ts`): `createCheckout` posts form-encoded to `{CLICTOPAY_BASE_URL}/register.do`, `verify` calls `getOrderStatusExtended.do` (stripping card/PAN fields), and `refund` calls `refund.do`.
 - **Flow**: `POST /api/payments/create` → auth + rate limit (20/60) + origin check → `createOrderCheckout` → inserts `orders` (status `pending`) → gateway `createCheckout` → inserts `payments` row with `checkoutUrl`. Free items (`amountMillimes === 0`) skip payment and are granted immediately in one transaction.
-- **VERIFIED — payment verification is never trusted from client redirect or webhook payload**: `applyVerification()` (`checkout.ts`) is the single authority that flips status to `paid`, cross-checking the provider's returned `amountMillimes`/`merchantReference` against the DB-recorded order values ("Client totals never participate in this decision" — inline comment). The Flouci webhook handler (`src/app/api/payments/flouci/webhook/route.ts`) extracts **only** the `payment_id` from the incoming payload and discards any claimed status, always making a fresh server-to-server `verifyAndApplyByExternalId` call.
-- **Gap (flagged by specialist, not a fraud vector)**: the Flouci webhook route has no signature/HMAC verification and no rate limit on itself — mitigated because the webhook cannot force a fraudulent "paid" state (only triggers a real re-verify), but an attacker could spam it with arbitrary `payment_id` values to trigger outbound Flouci calls (minor cost/DoS surface).
+- **VERIFIED — payment verification is never trusted from client redirect**: `applyVerification()` (`checkout.ts`) is the single authority that flips status to `paid`, cross-checking the provider's returned `amountMillimes`/`merchantReference` against the DB-recorded order values ("Client totals never participate in this decision" — inline comment). `GET /api/payments/clictopay/return` discards query-param status and runs server-to-server `getOrderStatusExtended.do`.
 - User-facing verify endpoint (`/api/payments/verify`) requires `isTrustedMutation` + session + per-user rate limit (10/60s) + ownership check (`orders.userId === session.user.id`).
 - Mock completion (`/api/payments/mock/complete`) is dev-only (gated by `mockGateway.isConfigured()`), requires `isTrustedMutation`, validates the same HMAC token minted at checkout.
-- **Entitlement granting**: `grantPaidOrderTx(tx, order)` inserts into `enrollments` (course) or `purchases` (resource) via `onConflictDoNothing` on composite unique keys — idempotent regardless of how many times invoked — plus a `notifications` row and an `auditLogs` row (`action: "entitlement.granted"`) in the same transaction. Recovery path `grantOrder(orderId)` used by admin `/reconcile` only grants for orders already `paid` but missing an entitlement.
+- **Entitlement granting**: `grantPaidOrderTx(tx, order)` inserts into `enrollments` (course), `purchases` (resource), or updates `avsBookingRequests` (`HELD_IN_ESCROW`) — idempotent regardless of how many times invoked — plus a `notifications` row and an `auditLogs` row (`action: "entitlement.granted"`) in the same transaction. Recovery path `grantOrder(orderId)` used by admin `/reconcile` only grants for orders already `paid` but missing an entitlement.
 
 ## 17. Storage & Protected Media
 
@@ -268,7 +267,7 @@ Extensive Postgres `check` constraints enforce enums/ranges at the DB level in a
 
 Grouped by domain (`src/app/api/`):
 
-- **Payments**: `payments/create`, `payments/verify`, `payments/flouci/webhook`, `payments/mock/complete`.
+- **Payments**: `payments/create`, `payments/verify`, `payments/clictopay/return`, `payments/mock/complete`, `admin/payments/[id]/refund`.
 - **Progress**: `progress` (PUT lesson watch progress).
 - **Account**: `account/export` (data export).
 - **Admin** — **VERIFIED complete inventory** (12 `route.ts` files under `src/app/api/admin/`): `admin/avs`, `admin/contacts/[id]`, `admin/courses`, `admin/courses/[id]`, `admin/lessons`, `admin/modules`, `admin/news`, `admin/orders/[id]/reconcile`, `admin/resources`, `admin/storage/presign-upload`, `admin/users/[id]/role`, `admin/webinars`. No dedicated `admin/enrollments` or `admin/certificates` routes exist. See §21 for per-route audit-log coverage.
@@ -300,12 +299,12 @@ PATCH /api/admin/users/[id]/role
 CheckoutButton → POST /api/payments/create
   → isTrustedMutation + session + rate limit
   → createOrderCheckout(): idempotency-key lookup/reuse → insert orders(pending)
-  → gateway.createCheckout() (Flouci/mock) → insert payments row with checkoutUrl
+  → gateway.createCheckout() (ClicToPay/mock) → insert payments row with checkoutUrl
   → redirect user to provider checkout page
-Flouci webhook POST /api/payments/flouci/webhook (payload status discarded)
-  → verifyAndApplyByExternalId() → provider verify_payment API (server-to-server)
+ClicToPay return GET /api/payments/clictopay/return (query status discarded)
+  → verifyAndApplyPayment() → provider getOrderStatusExtended.do (server-to-server)
   → applyVerification(): cross-check amount/reference vs DB order → status=paid|failed
-  → grantPaidOrderTx(): onConflictDoNothing insert into enrollments/purchases + notification + auditLog
+  → grantPaidOrderTx(): onConflictDoNothing insert into enrollments/purchases or booking HELD_IN_ESCROW + notification + auditLog
 ```
 
 **D. Enrollment/access flow**
@@ -347,7 +346,7 @@ Admin mutation (client → API route) → isTrustedMutation → getAdminSessionF
 - **Integration** (`tests/integration/database.test.ts`): connects to `TEST_DATABASE_URL` or local default; **no-op skip** if unreachable — not guaranteed to run outside CI's Postgres service container.
 - **E2E** (`tests/e2e/public.spec.ts`, Playwright, `testDir: ./tests/e2e`, `fullyParallel: true`, chromium + mobile-chromium projects): locale rendering/RTL, anonymous access denial to `/dashboard`/`/admin`, Google sign-in button states, OAuth callback allowlisting, CSP/security headers, CSRF rejection on `/api/contact` and `/api/admin/courses`, full login flow for seeded learner and SUPER_ADMIN accounts verifying server-side admin authorization.
 - **Load** (`tests/load/k6-smoke.js`): 10 VUs/30s against 4 public GET paths only; thresholds `http_req_failed<1%`, `p95<1000ms`. Not run in CI.
-- **Coverage gaps** (INFERENCE): no tests for payment gateways (Flouci/mock/ClickToPay), checkout service, Redis caching, storage/signed-URL logic, admin CRUD flows, or enrollment/purchase/download E2E paths.
+- **Coverage**: unit, integration, security, and E2E suites cover ClicToPay gateway, return verification, refund, and course/AVS checkout flows against `scripts/fake-clictopay.ts`.
 - **Commands**: `npm run test` (unit+security), `npm run test:integration`, `npm run test:e2e`, `npm run test:load`, `npm run check` (full local gate: typecheck+lint+test+security:audit+build).
 
 ## 25. Infrastructure / Docker / CI/CD
@@ -369,7 +368,7 @@ Variable names by category (no values):
 - **Database**: `DATABASE_URL`, `DB_POOL_MAX`, `TEST_DATABASE_URL` (test-only)
 - **Email**: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`
 - **Cache**: `REDIS_URL`
-- **Payments**: `ENABLE_FLOUCI`, `FLOUCI_PUBLIC_KEY`, `FLOUCI_PRIVATE_KEY`, `FLOUCI_BASE_URL`, `FLOUCI_ACCEPT_CARD`, `PAYMENT_ALLOW_MOCK`, `ENABLE_CLICTOPAY`, `CLICKTOPAY_MERCHANT_ID`, `CLICKTOPAY_TERMINAL_ID`, `CLICKTOPAY_API_URL`, `CLICKTOPAY_API_KEY`, `CLICKTOPAY_RETURN_URL`, `PAYMENT_DEFAULT_PROVIDER`
+- **Payments**: `ENABLE_CLICTOPAY`, `CLICTOPAY_USERNAME`, `CLICTOPAY_PASSWORD`, `CLICTOPAY_BASE_URL`, `CLICTOPAY_RETURN_BASE_URL`, `PAYMENT_ALLOW_MOCK`, `PAYMENT_DEFAULT_PROVIDER`
 - **Contact/support**: `CONTACT_EMAIL`, `CONTACT_PHONE`, `CONTACT_ADDRESS`, `SECURITY_CONTACT_EMAIL`
 - **Storage**: `STORAGE_PROVIDER`, `STORAGE_BUCKET`, `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_FORCE_PATH_STYLE`, `STORAGE_DOWNLOAD_URL_TTL_SECONDS`, `STORAGE_MEDIA_URL_TTL_SECONDS`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`
 - **Misc**: `ENABLE_AI` (blocked in production), `LOG_LEVEL`, `SEED_DEMO_DATA`
@@ -378,15 +377,15 @@ Variable names by category (no values):
 ## 27. Security-Critical Invariants
 
 1. New users always get `role: "USER"` regardless of client input — enforced in `enforceNewUserDefaults()`, not the client (§8).
-2. Every custom, user/admin-authenticated, state-changing `src/app/api/**` route follows origin check → auth/permission check → rate limit → validation, in that order (§11, §22). This invariant applies to that specific route class only — it does not describe Better Auth-managed endpoints (`/api/auth/*`, governed by Better Auth's own internal handling) or external-provider webhooks (e.g. the Flouci webhook, which cannot perform an origin/session check against an unauthenticated third party and instead relies on server-to-server re-verification, §16).
-3. Payment status is never derived from client redirects or webhook payloads — always re-verified server-to-server and cross-checked against the DB-recorded order amount/reference (§16).
+2. Every custom, user/admin-authenticated, state-changing `src/app/api/**` route follows origin check → auth/permission check → rate limit → validation, in that order (§11, §22). This invariant applies to that specific route class only — it does not describe Better Auth-managed endpoints (`/api/auth/*`, governed by Better Auth's own internal handling) or ClicToPay browser return redirects (`GET /api/payments/clictopay/return`, which verifies status server-to-server, §16).
+3. Payment status is never derived from client redirects or query parameters — always re-verified server-to-server and cross-checked against the DB-recorded order amount/reference (§16).
 4. Entitlement grants are idempotent (`onConflictDoNothing` on composite unique keys) — safe to re-run from reconciliation paths (§16).
 5. Storage signed-URL functions perform no entitlement check themselves — callers must gate access before invoking them (§17).
 6. `orders.idempotencyKey` is uniquely constrained per user at the DB level, not just app logic (§12/§13).
 7. The "last SUPER_ADMIN" cannot be demoted — enforced via `pg_advisory_xact_lock` + guard in the role-change route (§9/§21).
 8. Admin mutation rate limiting applies even to already-authenticated admin sessions (§10).
 9. Request bodies are size-limited both by declared `Content-Length` and actual streamed bytes (§11).
-10. Mock payment provider is forbidden in production unless `PAYMENT_ALLOW_MOCK` is explicitly set (§16, §26).
+10. Mock payment provider is forbidden in production unless `PAYMENT_ALLOW_MOCK` is explicitly set in staging mode (§16, §26).
 
 ## 28. Business-Critical Invariants
 
@@ -398,17 +397,17 @@ Variable names by category (no values):
 
 ## 29. Extension Patterns
 
-**New authenticated API endpoint** (custom, user/admin-authenticated, state-changing `src/app/api/**` route): copy the pattern in `src/app/api/payments/verify/route.ts` or `src/app/api/progress/route.ts` — `isTrustedMutation()` → `getSession()` → `consumeRateLimit()` → Zod schema validation (often `.strict()`) → call a `services/`(write) or `queries/`(read) function → return typed JSON. Add a unit test alongside existing `tests/unit/*` if introducing new validation/security logic. **This pattern assumes a same-origin, cookie-authenticated caller** — it does not apply as-is to a Better Auth-managed endpoint or an external-provider webhook, which need their own trust model (see §11, §27 item 2).
+**New authenticated API endpoint** (custom, user/admin-authenticated, state-changing `src/app/api/**` route): copy the pattern in `src/app/api/payments/verify/route.ts` or `src/app/api/progress/route.ts` — `isTrustedMutation()` → `getSession()` → `consumeRateLimit()` → Zod schema validation (often `.strict()`) → call a `services/`(write) or `queries/`(read) function → return typed JSON. Add a unit test alongside existing `tests/unit/*` if introducing new validation/security logic. **This pattern assumes a same-origin, cookie-authenticated caller** — it does not apply as-is to a Better Auth-managed endpoint or an external-provider callback, which need their own trust model (see §11, §27 item 2).
 
 **New admin endpoint**: copy `src/app/api/admin/orders/[id]/reconcile/route.ts` — add the permission string to `adminPermissions` in `src/modules/admin/domain/permissions.ts` (and to `adminCapabilities` if `ADMIN` role should have it, not just `SUPER_ADMIN`), use `getAdminSessionFor("your.permission")`, call `adminMutationRateLimit(session.user.id)`, wrap DB writes in `db.transaction` if multi-step, insert an `auditLogs` row with a clear `action` string.
 
-**New DB table/migration**: inspect `drizzle/0003_course_modules.sql` for the numbered, backward-compatible migration convention; run `npm run db:generate` from the Drizzle schema change, review the generated SQL, add `check` constraints for enums following the `0001_integrity_constraints.sql` pattern, add composite unique indexes if idempotent writes are needed.
+**New DB table/migration**: inspect `drizzle/0003_course_modules.sql` for the numbered, backward-compatible migration convention; write additive SQL in `drizzle/`, add `check` constraints for enums following the `0001_integrity_constraints.sql` pattern, add composite unique indexes if idempotent writes are needed.
 
 **New admin permission**: add the literal to `adminPermissions` in `permissions.ts`; decide whether it belongs in `adminCapabilities` (grantable to `ADMIN`) or should remain `SUPER_ADMIN`-only by omission (mirroring the existing `users.role.change`/`courses.delete` pattern) — but if omitting deliberately, gate the route with `getSuperAdminSession()` directly rather than leaving a dead/misleading permission constant.
 
 **New page/form**: server component under `src/app/[locale]/...` fetches via a `queries/` module; if interactivity is needed, extract a `"use client"` leaf component (mirror `CheckoutButton`/`AuthForm`) that calls an API route with `fetch`. Validate on the server with Zod; there is no server-actions pattern to follow.
 
-**New payment feature**: implement the `PaymentGateway` interface (`src/server/payments/types.ts`), register in the `gateways` map (`index.ts`), route all state transitions through `applyVerification()` in `checkout.ts` — never trust the new provider's client callback/webhook payload for status; always call the provider's server-to-server verify API.
+**New payment feature**: implement the `PaymentGateway` interface (`src/server/payments/types.ts`), register in the `gateways` map (`index.ts`), route all state transitions through `applyVerification()` in `checkout.ts` — never trust the new provider's client callback/redirect payload for status; always call the provider's server-to-server verify API.
 
 **New LMS feature** (e.g. quizzes): follow the `courses → courseModules → lessons` hierarchy; extend `enrollments`/`lessonProgress` tables rather than inventing a parallel entitlement mechanism, since checkout/progress logic already assumes this shape.
 
@@ -424,16 +423,16 @@ Variable names by category (no values):
 | New-user safety | `src/server/auth/policy.ts` | Forces `role: "USER"` on every signup |
 | Session/admin gates | `src/server/auth/session.ts`, `src/server/auth/admin.ts` | `requireUser/Admin`, `getAdminSession(For)`, `adminMutationRateLimit` |
 | Permissions | `src/modules/admin/domain/permissions.ts` | Role/permission matrix, known `adminCapabilities` gap |
-| DB schema | `src/server/db/schema.ts` | All 22 tables, constraints, relations |
+| DB schema | `src/server/db/schema.ts` | Tables, constraints, relations |
 | DB client | `src/server/db/index.ts` | Pool config, hot-reload safety |
 | Origin/CSRF | `src/server/security/origin.ts`, `src/lib/security/origin-policy.ts` | CSRF defense used on every mutation route |
 | Rate limiting | `src/server/security/rate-limit.ts` | Redis+memory-fallback limiter |
 | Admin user caching | `src/modules/admin/queries/admin-users.ts` | Redis read-through cache (60s TTL, no invalidation) for admin user list/detail queries |
 | Request limits | `src/server/security/request-body.ts` | Body-size DoS defense |
-| Checkout | `src/server/services/checkout.ts` | Order/payment/entitlement state machine, idempotency |
+| Checkout | `src/server/services/checkout.ts` | Order/payment/entitlement state machine, idempotency, refunds |
 | Progress | `src/server/services/progress.ts` | Anti-forgery lesson completion, certificate issuance |
 | Payments interface | `src/server/payments/types.ts`, `index.ts` | Gateway abstraction, provider registry |
-| Flouci | `src/server/payments/flouci.ts` | Real payment provider integration |
+| ClicToPay | `src/server/payments/clictopay.ts` | Active payment provider integration |
 | Storage | `src/server/storage/index.ts` | Signed URL generation, upload validation |
 | Env config | `src/server/env.ts` | Zod schema + production hardening assertions |
 | Middleware | `src/proxy.ts` | Locale/CSP/admin-header stamping (no `/api` coverage) |
@@ -442,7 +441,7 @@ Variable names by category (no values):
 ## 31. Cross-Module Dependency Index
 
 - `app/api/**` → `server/security/*` (origin, rate-limit, request-body) → `server/auth/*` (session/admin) → `server/services/*` or `server/queries/*` → `server/db/schema.ts` (Drizzle) → PostgreSQL.
-- `server/services/checkout.ts` → `server/payments/*` (gateway calls) + `server/db/schema.ts` (orders/payments/purchases/enrollments/notifications/auditLogs).
+- `server/services/checkout.ts` → `server/payments/*` (gateway calls) + `server/db/schema.ts` (orders/payments/payment_refunds/purchases/enrollments/notifications/auditLogs).
 - `server/queries/account.ts`, `server/queries/catalog.ts` → `server/storage/index.ts` (signed URLs) — entitlement check happens in the query, not in storage.
 - `app/[locale]/**/page.tsx` → `server/auth/session.ts` (requireUser/Admin) → `server/queries/*`.
 - `modules/admin/**` → `modules/admin/domain/permissions.ts` + `server/auth/admin.ts` + `modules/admin/queries/*`.
@@ -474,8 +473,6 @@ npm run build
 - Two legacy French-slug admin routes (`utilisateurs`, `commandes`) exist only as redirects — dead weight (§21).
 - `scripts/build.ts` is a vestigial file not referenced by any npm script (§25, per specialist finding).
 - Redis rate-limiter silently degrades to per-instance in-memory limiting on any Redis error, not just when unconfigured — not logged/alerted (§19).
-- Flouci webhook endpoint has no signature verification or rate limiting (mitigated by re-verify design, but still a minor spam surface) (§16).
-- Zero automated test coverage found for payment gateways, checkout service, storage/signed-URL logic, and admin CRUD flows (§24).
 - No CI step builds/publishes the Docker image or runs the k6 load test (§25).
 - **VERIFIED — admin user cache staleness**: `src/modules/admin/queries/admin-users.ts` caches `getAdminUsers`/`getAdminUserDetail` results in Redis for 60s with no invalidation-on-write anywhere in the codebase. A role change via `/api/admin/users/[id]/role`, or any other write affecting a cached user's data, can leave the admin user list/detail views showing stale data (e.g. the pre-change role) for up to 60 seconds after the mutation commits (§19).
 - **No session revocation on admin role downgrade** (mixed evidence strength, see §9 for full breakdown): **VERIFIED** — `/api/admin/users/[id]/role` updates `user.role` and writes an audit log but never calls a session-revocation API; **VERIFIED** — `cookieCache.maxAge` is 60s. **INFERENCE** — the demoted user's existing session may retain elevated access during some portion of that window before a DB-backed session refresh picks up the new role. **UNKNOWN** — the exact real-world duration, since Better Auth's internal cookie-cache refresh implementation was not inspected.
@@ -489,7 +486,7 @@ npm run build
 
 ## 35. Open Questions / Unknowns
 
-- ClickToPay gateway activation readiness/timeline — currently a stub, explicitly blocked in production via `env.ts`.
+- Official SMT/acquiring bank contract confirmation for ClicToPay status codes, refund window, and callback URL support.
 - Whether `src/server/queue/contracts.ts` and `src/server/ai/contracts.ts` have any concrete implementation elsewhere in the repo not surfaced by this review (specialist found none, but did not exhaustively search every directory).
 - Exact refresh timing of Better Auth's internal `cookieCache` re-read (whether it strictly re-fetches from the DB at 60s or on a slightly different internal schedule) — the `maxAge: 60` config value is verified, but Better Auth's internal cache-refresh implementation was not traced line-by-line.
 
@@ -556,8 +553,8 @@ database:
   migration_count: 4
 
 payments:
-  providers: [mock, flouci, clicktopay_stub]
-  verification: "server-to-server, never trusts client/webhook payload"
+  providers: [clictopay, mock]
+  verification: "server-to-server, never trusts client/redirect payload"
   idempotency: "unique (userId, idempotencyKey) on orders; onConflictDoNothing on entitlement grants"
 
 security:
@@ -573,7 +570,7 @@ testing:
   integration: "tests/integration/database.test.ts (skips without TEST_DATABASE_URL)"
   e2e: "tests/e2e/public.spec.ts (Playwright)"
   load: "tests/load/k6-smoke.js (not wired into CI)"
-  coverage_gaps: [payments, checkout, storage, redis_caching, admin_crud]
+  coverage_gaps: [redis_caching, admin_crud]
 
 cache:
   admin_user_query_cache:
@@ -607,7 +604,7 @@ critical_files:
   - src/server/services/checkout.ts
   - src/server/services/progress.ts
   - src/server/payments/types.ts
-  - src/server/payments/flouci.ts
+  - src/server/payments/clictopay.ts
   - src/server/storage/index.ts
   - src/server/env.ts
   - src/proxy.ts

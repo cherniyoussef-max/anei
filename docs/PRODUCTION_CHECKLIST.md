@@ -23,7 +23,7 @@
 - [ ] ADMIN/SUPER_ADMIN MFA strategy approved before high-risk production administration.
 
 ## Payments
-- [ ] Flouci official sandbox acceptance tests complete if enabled.
+- [ ] ClicToPay official sandbox and production acceptance tests complete if enabled.
 - [ ] ClicToPay enabled only after official technical certification if used.
 - [ ] webhooks/provider verification/idempotency/reconciliation tested.
 
