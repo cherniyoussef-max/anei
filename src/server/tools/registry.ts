@@ -36,6 +36,8 @@ import {
 import { db } from "@/server/db";
 import { aiConversation, organization, organizationMembership, personaMembership, user } from "@/server/db/schema";
 import { and, eq, isNull } from "drizzle-orm";
+import type { AdminStaffRole } from "@/modules/admin/domain/permissions";
+import { getAdminStaffRolesForUser } from "@/server/queries/admin-staff-roles";
 
 const ALL_TOOLS: AnyToolDefinition[] = [
   searchKnowledgeTool,
@@ -85,6 +87,7 @@ export async function buildToolContext(aiContext: AiToolContext): Promise<{
   requestId: string;
   organizationId?: string | null;
   platformRole: "USER" | "ADMIN" | "SUPER_ADMIN";
+  adminStaffRoles?: readonly AdminStaffRole[];
   activePersona?: string;
   organizationRole?: "OWNER" | "MANAGER" | "STAFF" | "VIEWER";
 }> {
@@ -102,6 +105,7 @@ export async function buildToolContext(aiContext: AiToolContext): Promise<{
       requestId: aiContext.requestId,
       organizationId,
       platformRole: "USER",
+      adminStaffRoles: [],
       activePersona: undefined,
       organizationRole: undefined,
     };
@@ -125,17 +129,22 @@ export async function buildToolContext(aiContext: AiToolContext): Promise<{
     organizationRole = mapOrganizationRole(membership?.role ?? null);
   }
 
-  const [persona] = await db
-    .select({ persona: personaMembership.persona })
-    .from(personaMembership)
-    .where(
-      and(
-        eq(personaMembership.userId, aiContext.userId),
-        eq(personaMembership.status, "ACTIVE"),
-        eq(personaMembership.isPrimary, true)
+  const platformRole = mapPlatformRole(userRow.role);
+  const [persona, adminStaffRoles] = await Promise.all([
+    db
+      .select({ persona: personaMembership.persona })
+      .from(personaMembership)
+      .where(
+        and(
+          eq(personaMembership.userId, aiContext.userId),
+          eq(personaMembership.status, "ACTIVE"),
+          eq(personaMembership.isPrimary, true)
+        )
       )
-    )
-    .limit(1);
+      .limit(1)
+      .then((rows) => rows[0]),
+    platformRole === "ADMIN" ? getAdminStaffRolesForUser(aiContext.userId) : Promise.resolve([] as AdminStaffRole[]),
+  ]);
   const activePersona = persona?.persona;
 
   return {
@@ -143,7 +152,8 @@ export async function buildToolContext(aiContext: AiToolContext): Promise<{
     locale: aiContext.locale,
     requestId: aiContext.requestId,
     organizationId,
-    platformRole: mapPlatformRole(userRow.role),
+    platformRole,
+    adminStaffRoles,
     activePersona,
     organizationRole,
   };

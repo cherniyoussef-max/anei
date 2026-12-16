@@ -88,7 +88,7 @@ export default async function AdminUserDetail({ params, searchParams }: {
           <AdminUserCategorySelect
             userId={id}
             currentCategory={data.user.professional_post_status || data.user.profile_type || "LEARNER"}
-            canEdit={hasAdminPermission(String(session.user.role), "personas.manage")}
+            canEdit={hasAdminPermission(String(session.user.role), "personas.manage", session.adminStaffRoles)}
             locale={locale}
           />
           <AdminUserRole userId={id} role={data.user.role} canEdit={String(session.user.role)==="SUPER_ADMIN"}/>
@@ -104,7 +104,7 @@ export default async function AdminUserDetail({ params, searchParams }: {
       <article><span>{ar?"المدفوع":"Total payé"}</span><strong>{formatMillimes(data.user.paid_millimes,locale)}</strong></article>
     </section>
     
-    {hasAdminPermission(String(session.user.role), "users.manage") && (
+    {hasAdminPermission(String(session.user.role), "users.manage", session.adminStaffRoles) && (
       <AdminUserSupportConsole
         userId={id}
         user={data.user}
@@ -167,10 +167,11 @@ export default async function AdminUserDetail({ params, searchParams }: {
           currentPostStatus={data.user.professional_post_status}
           qualifyingCourses={qualifyingCoursesData}
           certificates={certificatesData}
+          canPromote={hasAdminPermission(String(session.user.role), "verification.manage", session.adminStaffRoles)}
         />
       ) : null}
       {tab === "sessions" ? <div><h2>{ar?"جلسات الحساب":"Sessions du compte"}</h2><div className="admin-list">{data.sessions.map((row) => {const item=row as Record<string,unknown>;return <article key={String(item.id)}><div><strong>{String(item.user_agent ?? (ar?"جهاز غير معروف":"Appareil inconnu"))}</strong><small>{item.ip_address?String(item.ip_address):"—"}</small></div><b>{formatDate(item.updated_at as Date,locale)}</b></article>})}</div><p className="admin-help">{ar?"يمكنك إنهاء وإبطال كافة الجلسات النشطة من لوحة دعم Super Admin أعلاه (قسم الأمان والجلسات).":"Vous pouvez révoquer l'ensemble des sessions actives depuis la console support ci-dessus (onglet Sécurité & Accès)."}</p></div>:null}
-      {tab === "personas" ? <div><h2>{ar?"الأدوار (Personas)":"Personas"}</h2><AdminUserPersonas userId={id} memberships={personaMemberships.map((m) => ({ persona: m.persona, status: m.status, isPrimary: m.isPrimary }))} canEdit={hasAdminPermission(String(session.user.role), "personas.manage")}/>
+      {tab === "personas" ? <div><h2>{ar?"الأدوار (Personas)":"Personas"}</h2><AdminUserPersonas userId={id} memberships={personaMemberships.map((m) => ({ persona: m.persona, status: m.status, isPrimary: m.isPrimary }))} canEdit={hasAdminPermission(String(session.user.role), "personas.manage", session.adminStaffRoles)}/>
         {teacherProfile && <article className="admin-persona-profile admin-persona-profile-first"><div><strong>{ar?"ملف التدريس":"Profil enseignant"}</strong><small>{[teacherProfile.discipline, teacherProfile.qualification, teacherProfile.experienceYears != null ? `${teacherProfile.experienceYears} ${ar?"سنة خبرة":"ans d'expérience"}` : null, teacherProfile.professionalInstitution].filter(Boolean).join(" · ") || (ar?"لا توجد تفاصيل":"Aucun détail")}</small></div></article>}
         {avsProfile && <article className="admin-persona-profile"><div><strong>{ar?"ملف AVS":"Profil AVS"}</strong><small>{[avsProfile.qualification, avsProfile.experienceYears != null ? `${avsProfile.experienceYears} ${ar?"سنة خبرة":"ans d'expérience"}` : null, avsProfile.interventionDomains?.join(", ")].filter(Boolean).join(" · ") || (ar?"لا توجد تفاصيل":"Aucun détail")}</small></div></article>}
         {specialistProfile && <article className="admin-persona-profile"><div><strong>{ar?"ملف الأخصائي":"Profil spécialiste"}</strong><small>{[specialistProfile.specialty, specialistProfile.qualification, specialistProfile.experienceYears != null ? `${specialistProfile.experienceYears} ${ar?"سنة خبرة":"ans d'expérience"}` : null, specialistProfile.practiceStructure].filter(Boolean).join(" · ") || (ar?"لا توجد تفاصيل":"Aucun détail")}</small></div></article>}
@@ -184,11 +185,13 @@ export default async function AdminUserDetail({ params, searchParams }: {
               ? "تتبع كافة العمليات والأنشطة والولوج المرتبطة بهذا المستخدم مباشرة في سجل التدقيق."
               : "Retrouvez l’ensemble des opérations, connexions et accès associés à cet utilisateur."}
           </p>
-          <div className="mt-3">
-            <Link className="admin-primary-button" href={`/${locale}/admin/audit?q=${data.user.email}`}>
-              {ar ? "عرض سجل تدقيق هذا المستخدم" : "Consulter le journal d’audit"}
-            </Link>
-          </div>
+          {hasAdminPermission(String(session.user.role), "audit.read", session.adminStaffRoles) ? (
+            <div className="mt-3">
+              <Link className="admin-primary-button" href={`/${locale}/admin/audit?q=${data.user.email}`}>
+                {ar ? "عرض سجل تدقيق هذا المستخدم" : "Consulter le journal d’audit"}
+              </Link>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>

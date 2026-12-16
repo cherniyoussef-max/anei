@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import crypto from "node:crypto";
-import { getAdminSession, adminMutationRateLimit } from "@/server/auth/admin";
+import { getAdminSession, getAdminSessionForAny, adminMutationRateLimit } from "@/server/auth/admin";
+import type { AdminPermission } from "@/modules/admin/domain/permissions";
 import { rejectIfPreviewReadOnly } from "@/server/auth/api-session";
 import { isTrustedMutation } from "@/server/security/origin";
 import { saveUploadedFile } from "@/server/storage/app-storage";
@@ -43,6 +44,19 @@ export async function POST(request: Request) {
 
   const rawCategory = String(formData.get("category") || "general").replace(/[^a-zA-Z0-9_-]/g, "");
   const category = rawCategory || "general";
+  const allowedPermissions: AdminPermission[] =
+    category === "resource"
+      ? ["resources.manage"]
+      : category === "course"
+        ? ["courses.update"]
+        : category === "news"
+          ? ["news.manage"]
+          : category === "avatar" || category === "certificate"
+            ? ["users.manage"]
+            : ["courses.update", "resources.manage", "news.manage"];
+  if (!(await getAdminSessionForAny(allowedPermissions))) {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore });
+  }
   const originalFilename = "name" in file ? (file as File).name : "upload.bin";
   const sanitizedFilename = originalFilename.replace(/[^a-zA-Z0-9._-]/g, "_");
   const contentType = normalizeMimeType(file.type) || "application/octet-stream";

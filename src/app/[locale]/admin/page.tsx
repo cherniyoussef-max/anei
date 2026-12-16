@@ -20,6 +20,7 @@ import {
 import { formatMillimes, isLocale } from "@/lib/i18n";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { requireAdminPermission } from "@/server/auth/session";
+import { hasAdminPermission, hasAnyAdminPermission } from "@/modules/admin/domain/permissions";
 import {
   loadAdminDashboardSnapshot,
   parseAdminPeriod,
@@ -44,7 +45,19 @@ export default async function AdminOverview({
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  await requireAdminPermission(locale, "overview.read");
+  const session = await requireAdminPermission(locale, "overview.read");
+  const role = String(session.user.role);
+  const staffRoles = session.adminStaffRoles;
+  const canPreviewSpaces = hasAdminPermission(role, "personas.preview", staffRoles);
+  const canReadCrm = hasAdminPermission(role, "crm.read", staffRoles);
+  const canReadCourses = hasAdminPermission(role, "courses.read", staffRoles);
+  const canReadUsers = hasAdminPermission(role, "users.read", staffRoles);
+  const canOpenAvs = hasAnyAdminPermission(role, ["verification.manage", "relationships.manage"], staffRoles);
+  const canManageLive = hasAdminPermission(role, "live.manage", staffRoles);
+  const canReadResults = hasAdminPermission(role, "results.read", staffRoles);
+  const canReadPayments = hasAdminPermission(role, "payments.read", staffRoles);
+  const hasQuickActions =
+    canReadCourses || canReadUsers || canReadCrm || canOpenAvs || canManageLive || canReadResults || canReadPayments;
   const period = parseAdminPeriod((await searchParams).period);
 
   const snapshot = await loadAdminDashboardSnapshot(period);
@@ -172,15 +185,17 @@ export default async function AdminOverview({
         }
         actions={
           <div className="flex items-center gap-2.5 flex-wrap">
-            <AdminViewAsMenu locale={locale} variant="button" />
+            {canPreviewSpaces ? <AdminViewAsMenu locale={locale} variant="button" /> : null}
 
-            <Link
-              href={`/${locale}/admin/marketing`}
-              className="h-9 px-3.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors shadow-2xs"
-            >
-              <TrendingUp className="h-4 w-4 text-[#0056D2]" />
-              <span>{ar ? "تحليل الجمهور والتسويق" : "Marketing & Audience"}</span>
-            </Link>
+            {canReadCrm ? (
+              <Link
+                href={`/${locale}/admin/marketing`}
+                className="h-9 px-3.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors shadow-2xs"
+              >
+                <TrendingUp className="h-4 w-4 text-[#0056D2]" />
+                <span>{ar ? "تحليل الجمهور والتسويق" : "Marketing & Audience"}</span>
+              </Link>
+            ) : null}
 
             <form className="flex items-center gap-1.5" method="get">
               <label htmlFor="period" className="sr-only">
@@ -224,55 +239,78 @@ export default async function AdminOverview({
       )}
 
       {/* Quick Action Navigation Grid */}
-      <AdminSectionCard
-        title={ar ? "الوصول السريع إلى الأدوات التنفيذية" : "Outils & Raccourcis Opérationnels"}
-        infoTooltip={ar ? "روابط سريعة لأكثر المهام استخداماً في الإدارة" : "Accès direct aux modules les plus fréquemment sollicités"}
-      >
-        <AdminActionGrid>
-          <AdminActionCard
-            title={ar ? "إدارة التكوينات والمحتوى" : "Gestion des Formations & Modules"}
-            description={ar ? "إضافة وتعديل الدورات، رفع الفيديوهات وتنظيم الوثائق." : "Créer et éditer les cours, vidéos Cloudflare Stream, chapitres et leçons."}
-            icon={BookOpen}
-            badge={overview ? (ar ? `${overview.publishedCourses} دورة` : `${overview.publishedCourses} cours`) : unavailableLabel}
-            href={`/${locale}/admin/courses`}
-          />
-          <AdminActionCard
-            title={ar ? "إدارة الحسابات والمستخدمين" : "Utilisateurs & Profils"}
-            description={ar ? "البحث، ترقية الحسابات، مراجعة الوثائق وتعيين الأدوار والصلاحيات." : "Filtrer les comptes, attribuer des rôles et instruire les agréments professionnels."}
-            icon={Users}
-            badge={overview ? (ar ? `${number.format(overview.totalUsers)} مستخدم` : `${number.format(overview.totalUsers)} comptes`) : unavailableLabel}
-            href={`/${locale}/admin/users`}
-          />
-          <AdminActionCard
-            title={ar ? "واتساب ومركز المحادثات CRM" : "WhatsApp CRM & Messagerie"}
-            description={ar ? "مراسلة المترشحين، استلام الإشعارات وتأكيد المواعيد عبر واتساب." : "Conversations en direct, relances automatiques et notifications WhatsApp Meta Cloud."}
-            icon={MessageSquare}
-            badge="WhatsApp API"
-            href={`/${locale}/admin/crm/whatsapp`}
-          />
-          <AdminActionCard
-            title={ar ? "دليل ومواعيد المرافقين (AVS)" : "Annuaire & Rendez-vous AVS"}
-            description={ar ? "متابعة طلبات المرافقة المدرسية وتأكيد الجلسات الحضورية وعن بعد." : "Instruire les dossiers d'accompagnement scolaire et valider les réservations."}
-            icon={ShieldCheck}
-            badge={ar ? "دليل المرافقين" : "Annuaire /avs"}
-            href={`/${locale}/admin/avs`}
-          />
-          <AdminActionCard
-            title={ar ? "الندوات التفاعلية والبث المباشر" : "Directs & Webinaires"}
-            description={ar ? "برمجة الندوات، إدارة قوائم الحضور وأكواد الدخول الآمنة." : "Planifier les sessions en direct, listes d'émargement et codes d'accès sécurisés."}
-            icon={Video}
-            badge={overview ? (ar ? `${overview.upcomingWebinars} قادمة` : `${overview.upcomingWebinars} à venir`) : unavailableLabel}
-            href={`/${locale}/admin/live`}
-          />
-          <AdminActionCard
-            title={ar ? "التقييمات والشهادات الرسمية" : "Évaluations & Certificats"}
-            description={ar ? "مراجعة نتائج الاختبارات الأكاديمية وإصدار الشهادات المعتمدة." : "Vérifier les scores des apprenants et valider la délivrance des diplômes ANEI."}
-            icon={Award}
-            badge={overview ? (ar ? `${number.format(overview.certificatesIssued)} شهادة` : `${number.format(overview.certificatesIssued)} délivrés`) : unavailableLabel}
-            href={`/${locale}/admin/assessments`}
-          />
-        </AdminActionGrid>
-      </AdminSectionCard>
+      {hasQuickActions ? (
+        <AdminSectionCard
+          title={ar ? "الوصول السريع إلى الأدوات التنفيذية" : "Outils & Raccourcis Opérationnels"}
+          infoTooltip={ar ? "روابط سريعة لأكثر المهام استخداماً في الإدارة" : "Accès direct aux modules les plus fréquemment sollicités"}
+        >
+          <AdminActionGrid>
+            {canReadCourses ? (
+              <AdminActionCard
+                title={ar ? "إدارة التكوينات والمحتوى" : "Gestion des Formations & Modules"}
+                description={ar ? "إضافة وتعديل الدورات، رفع الفيديوهات وتنظيم الوثائق." : "Créer et éditer les cours, vidéos Cloudflare Stream, chapitres et leçons."}
+                icon={BookOpen}
+                badge={overview ? (ar ? `${overview.publishedCourses} دورة` : `${overview.publishedCourses} cours`) : unavailableLabel}
+                href={`/${locale}/admin/courses`}
+              />
+            ) : null}
+            {canReadUsers ? (
+              <AdminActionCard
+                title={ar ? "إدارة الحسابات والمستخدمين" : "Utilisateurs & Profils"}
+                description={ar ? "البحث، ترقية الحسابات، مراجعة الوثائق وتعيين الأدوار والصلاحيات." : "Filtrer les comptes, attribuer des rôles et instruire les agréments professionnels."}
+                icon={Users}
+                badge={overview ? (ar ? `${number.format(overview.totalUsers)} مستخدم` : `${number.format(overview.totalUsers)} comptes`) : unavailableLabel}
+                href={`/${locale}/admin/users`}
+              />
+            ) : null}
+            {canReadCrm ? (
+              <AdminActionCard
+                title={ar ? "واتساب ومركز المحادثات CRM" : "WhatsApp CRM & Messagerie"}
+                description={ar ? "مراسلة المترشحين، استلام الإشعارات وتأكيد المواعيد عبر واتساب." : "Conversations en direct, relances automatiques et notifications WhatsApp Meta Cloud."}
+                icon={MessageSquare}
+                badge="WhatsApp API"
+                href={`/${locale}/admin/crm/whatsapp`}
+              />
+            ) : null}
+            {canOpenAvs ? (
+              <AdminActionCard
+                title={ar ? "دليل ومواعيد المرافقين (AVS)" : "Annuaire & Rendez-vous AVS"}
+                description={ar ? "متابعة طلبات المرافقة المدرسية وتأكيد الجلسات الحضورية وعن بعد." : "Instruire les dossiers d'accompagnement scolaire et valider les réservations."}
+                icon={ShieldCheck}
+                badge={ar ? "دليل المرافقين" : "Annuaire /avs"}
+                href={`/${locale}/admin/avs`}
+              />
+            ) : null}
+            {canManageLive ? (
+              <AdminActionCard
+                title={ar ? "الندوات التفاعلية والبث المباشر" : "Directs & Webinaires"}
+                description={ar ? "برمجة الندوات، إدارة قوائم الحضور وأكواد الدخول الآمنة." : "Planifier les sessions en direct, listes d'émargement et codes d'accès sécurisés."}
+                icon={Video}
+                badge={overview ? (ar ? `${overview.upcomingWebinars} قادمة` : `${overview.upcomingWebinars} à venir`) : unavailableLabel}
+                href={`/${locale}/admin/live`}
+              />
+            ) : null}
+            {canReadResults ? (
+              <AdminActionCard
+                title={ar ? "التقييمات والشهادات الرسمية" : "Évaluations & Certificats"}
+                description={ar ? "مراجعة نتائج الاختبارات الأكاديمية وإصدار الشهادات المعتمدة." : "Vérifier les scores des apprenants et valider la délivrance des diplômes ANEI."}
+                icon={Award}
+                badge={overview ? (ar ? `${number.format(overview.certificatesIssued)} شهادة` : `${number.format(overview.certificatesIssued)} délivrés`) : unavailableLabel}
+                href={`/${locale}/admin/assessments`}
+              />
+            ) : null}
+            {canReadPayments ? (
+              <AdminActionCard
+                title={ar ? "المدفوعات والطلبات" : "Commandes & Paiements"}
+                description={ar ? "متابعة المعاملات المالية والطلبات والمطابقة." : "Contrôler les commandes, transactions et rapprochements financiers."}
+                icon={CreditCard}
+                badge={ar ? "المالية" : "Finance"}
+                href={`/${locale}/admin/payments`}
+              />
+            ) : null}
+          </AdminActionGrid>
+        </AdminSectionCard>
+      ) : null}
 
       {/* Key KPI Performance Section */}
       <AdminSectionCard
@@ -320,13 +358,15 @@ export default async function AdminOverview({
           title={ar ? "مسار ترقية الممارسين" : "Funnel de Promotion AVS & Spécialistes"}
           infoTooltip={ar ? "مراحل الاعتماد الأكاديمي" : "Progression des candidats à l'agrément officiel"}
           headerActions={
-            <Link
-              href={`/${locale}/admin/users`}
-              className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
-            >
-              <span>{ar ? "إدارة" : "Gérer"}</span>
-              <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
-            </Link>
+            canReadUsers ? (
+              <Link
+                href={`/${locale}/admin/users`}
+                className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
+              >
+                <span>{ar ? "إدارة" : "Gérer"}</span>
+                <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
+              </Link>
+            ) : undefined
           }
         >
           <div className="grid grid-cols-3 gap-2.5 text-center">
@@ -359,13 +399,15 @@ export default async function AdminOverview({
           title={ar ? "الضمان المالي والعمولات" : "Séquestre & Ventilation Tarifs"}
           infoTooltip={ar ? "توزيع الإيرادات بين الفيديو والعيادة" : "Ventilation hybride visio sous séquestre vs cabinet 0%"}
           headerActions={
-            <Link
-              href={`/${locale}/admin/payments`}
-              className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
-            >
-              <span>{ar ? "تفاصيل" : "Paiements"}</span>
-              <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
-            </Link>
+            canReadPayments ? (
+              <Link
+                href={`/${locale}/admin/payments`}
+                className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
+              >
+                <span>{ar ? "تفاصيل" : "Paiements"}</span>
+                <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
+              </Link>
+            ) : undefined
           }
         >
           <div className="grid grid-cols-2 gap-2.5">
@@ -399,13 +441,15 @@ export default async function AdminOverview({
           title={ar ? "تحويل الندوات إلى تكوينات" : "Conversion Webinaires vers Formations"}
           infoTooltip={ar ? "تحويل المسجلين بالندوات لدورات مدفوعة" : "Taux de transformation des webinaires vers les cours"}
           headerActions={
-            <Link
-              href={`/${locale}/admin/live`}
-              className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
-            >
-              <span>{ar ? "الندوات" : "Webinaires"}</span>
-              <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
-            </Link>
+            canManageLive ? (
+              <Link
+                href={`/${locale}/admin/live`}
+                className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
+              >
+                <span>{ar ? "الندوات" : "Webinaires"}</span>
+                <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
+              </Link>
+            ) : undefined
           }
         >
           <div className="grid grid-cols-3 gap-2.5 text-center">
@@ -439,13 +483,15 @@ export default async function AdminOverview({
         title={ar ? "الذكاء الديموغرافي وقنوات التسجيل والتوازن الإقليمي" : "Intelligence Démographique & Équilibrage Territorial"}
         infoTooltip={ar ? "تحليل الطلب حسب الولاية ونوع الاضطراب" : "Répartition géographique et adéquation de l'offre et de la demande"}
         headerActions={
-          <Link
-            href={`/${locale}/admin/users`}
-            className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
-          >
-            <span>{ar ? "عرض المستخدمين" : "Consulter utilisateurs"}</span>
-            <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
-          </Link>
+          canReadUsers ? (
+            <Link
+              href={`/${locale}/admin/users`}
+              className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
+            >
+              <span>{ar ? "عرض المستخدمين" : "Consulter utilisateurs"}</span>
+              <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
+            </Link>
+          ) : undefined
         }
       >
         {!onboardingAnalytics ? (

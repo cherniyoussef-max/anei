@@ -28,6 +28,7 @@ export type AdminUserPromotionPanelProps = {
     issuedAt: Date | string;
     code: string;
   }>;
+  canPromote?: boolean;
 };
 
 export function AdminUserPromotionPanel({
@@ -37,6 +38,7 @@ export function AdminUserPromotionPanel({
   currentPostStatus,
   qualifyingCourses,
   certificates,
+  canPromote = true,
 }: AdminUserPromotionPanelProps) {
   const ar = locale === "ar";
 
@@ -486,20 +488,28 @@ export function AdminUserPromotionPanel({
 
         {/* Submit Button */}
         <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="py-3 px-6 bg-[#082D55] hover:bg-[#0E3B6C] text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#082D55] disabled:opacity-50"
-          >
-            <Icon name="award" size={16} />
-            <span>
-              {isSubmitting
-                ? ar ? "جاري الترقية..." : "Enregistrement..."
-                : ar
-                ? "المصادقة على الترقية ونشر الملف بالدليل"
-                : "Valider l'Agrément & Promouvoir"}
-            </span>
-          </button>
+          {canPromote ? (
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="py-3 px-6 bg-[#082D55] hover:bg-[#0E3B6C] text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#082D55] disabled:opacity-50"
+            >
+              <Icon name="award" size={16} />
+              <span>
+                {isSubmitting
+                  ? ar ? "جاري الترقية..." : "Enregistrement..."
+                  : ar
+                  ? "المصادقة على الترقية ونشر الملف بالدليل"
+                  : "Valider l'Agrément & Promouvoir"}
+              </span>
+            </button>
+          ) : (
+            <p className="text-xs text-slate-500">
+              {ar
+                ? "للاطلاع فقط: المصادقة على الترقية محجوزة لفريق التحقق والاعتماد."
+                : "Lecture seule : la validation d’agrément est réservée au rôle Vérification."}
+            </p>
+          )}
         </div>
       </form>
 

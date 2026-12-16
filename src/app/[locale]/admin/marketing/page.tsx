@@ -39,7 +39,7 @@ export default async function AdminMarketingPage({
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  await requireAdminPermission(locale, "overview.read");
+  await requireAdminPermission(locale, "crm.read");
 
   const query = await searchParams;
   const filters: MarketingAudienceFilters = {

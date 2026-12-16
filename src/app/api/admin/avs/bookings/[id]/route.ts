@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { avsBookingRequests } from "@/server/db/schema";
-import { getAdminSession, getSuperAdminSession, adminMutationRateLimit } from "@/server/auth/admin";
+import { getAdminSessionFor, getSuperAdminSession, adminMutationRateLimit } from "@/server/auth/admin";
 import { isTrustedMutation } from "@/server/security/origin";
 import { changePractitionerBooking } from "@/server/services/practitioner-bookings";
 import { readLimitedJson } from "@/server/security/request-body";
@@ -24,7 +24,7 @@ export async function PATCH(
     return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
   }
 
-  const session = await getAdminSession();
+  const session = await getAdminSessionFor("relationships.manage");
   if (!session || await isImpersonationActive(await headers())) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
 
   const rate = await adminMutationRateLimit(session.user.id);

@@ -15,11 +15,21 @@ export type AdminAvsManagerProps = {
       avsSpecialty?: string;
     }
   >;
+  canManageProfiles?: boolean;
+  canManageBookings?: boolean;
 };
 
-export function AdminAvsManager({ locale, initialProfiles, initialBookings }: AdminAvsManagerProps) {
+export function AdminAvsManager({
+  locale,
+  initialProfiles,
+  initialBookings,
+  canManageProfiles = true,
+  canManageBookings = true,
+}: AdminAvsManagerProps) {
   const ar = locale === "ar";
-  const [activeTab, setActiveTab] = useState<"profiles" | "bookings">("profiles");
+  const [activeTab, setActiveTab] = useState<"profiles" | "bookings">(
+    canManageProfiles ? "profiles" : "bookings",
+  );
   const [profiles, setProfiles] = useState<AvsProfileRow[]>(initialProfiles);
   const [bookings, setBookings] = useState(initialBookings);
 
@@ -232,74 +242,86 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
     <div className="space-y-6">
       {/* Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
-          <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-            {ar ? "إجمالي الملفات" : "Profils AVS"}
-          </div>
-          <div className="text-2xl font-extrabold text-[#082D55] mt-1">{profiles.length}</div>
-        </div>
+        {canManageProfiles ? (
+          <>
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
+              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                {ar ? "إجمالي الملفات" : "Profils AVS"}
+              </div>
+              <div className="text-2xl font-extrabold text-[#082D55] mt-1">{profiles.length}</div>
+            </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
-          <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-            {ar ? "المعتمدون ANEI" : "Certifiés ANEI"}
-          </div>
-          <div className="text-2xl font-extrabold text-amber-700 mt-1">{totalCertified}</div>
-        </div>
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
+              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                {ar ? "المعتمدون ANEI" : "Certifiés ANEI"}
+              </div>
+              <div className="text-2xl font-extrabold text-amber-700 mt-1">{totalCertified}</div>
+            </div>
+          </>
+        ) : null}
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
-          <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-            {ar ? "إجمالي طلبات المواعيد" : "Demandes de rendez-vous"}
-          </div>
-          <div className="text-2xl font-extrabold text-[#082D55] mt-1">{bookings.length}</div>
-        </div>
+        {canManageBookings ? (
+          <>
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
+              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                {ar ? "إجمالي طلبات المواعيد" : "Demandes de rendez-vous"}
+              </div>
+              <div className="text-2xl font-extrabold text-[#082D55] mt-1">{bookings.length}</div>
+            </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
-          <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-            {ar ? "طلبات قيد المعالجة" : "En attente"}
-          </div>
-          <div className="text-2xl font-extrabold text-emerald-600 mt-1">{totalPendingBookings}</div>
-        </div>
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
+              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                {ar ? "طلبات قيد المعالجة" : "En attente"}
+              </div>
+              <div className="text-2xl font-extrabold text-emerald-600 mt-1">{totalPendingBookings}</div>
+            </div>
+          </>
+        ) : null}
       </div>
 
       {/* Tabs */}
       <div className="flex border-b border-slate-200">
-        <button
-          type="button"
-          onClick={() => setActiveTab("profiles")}
-          className={`py-3 px-5 text-sm font-bold border-b-2 flex items-center gap-2 transition-all ${
-            activeTab === "profiles"
-              ? "border-[#082D55] text-[#082D55]"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <Icon name="award" size={16} />
-          <span>{ar ? "دليل المرافقين المدرسيين (AVS)" : "Annuaire des profils AVS"}</span>
-          <span className="px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-600 font-semibold">
-            {profiles.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("bookings")}
-          className={`py-3 px-5 text-sm font-bold border-b-2 flex items-center gap-2 transition-all ${
-            activeTab === "bookings"
-              ? "border-[#082D55] text-[#082D55]"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <Icon name="calendar" size={16} />
-          <span>{ar ? "سجل الحجوزات والمواعيد" : "Suivi des rendez-vous & réservations"}</span>
-          {totalPendingBookings > 0 && (
-            <span className="px-2 py-0.5 rounded-full text-xs bg-amber-500 text-white font-bold">
-              {totalPendingBookings}
+        {canManageProfiles ? (
+          <button
+            type="button"
+            onClick={() => setActiveTab("profiles")}
+            className={`py-3 px-5 text-sm font-bold border-b-2 flex items-center gap-2 transition-all ${
+              activeTab === "profiles"
+                ? "border-[#082D55] text-[#082D55]"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Icon name="award" size={16} />
+            <span>{ar ? "دليل المرافقين المدرسيين (AVS)" : "Annuaire des profils AVS"}</span>
+            <span className="px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-600 font-semibold">
+              {profiles.length}
             </span>
-          )}
-        </button>
+          </button>
+        ) : null}
+
+        {canManageBookings ? (
+          <button
+            type="button"
+            onClick={() => setActiveTab("bookings")}
+            className={`py-3 px-5 text-sm font-bold border-b-2 flex items-center gap-2 transition-all ${
+              activeTab === "bookings"
+                ? "border-[#082D55] text-[#082D55]"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Icon name="calendar" size={16} />
+            <span>{ar ? "سجل الحجوزات والمواعيد" : "Suivi des rendez-vous & réservations"}</span>
+            {totalPendingBookings > 0 && (
+              <span className="px-2 py-0.5 rounded-full text-xs bg-amber-500 text-white font-bold">
+                {totalPendingBookings}
+              </span>
+            )}
+          </button>
+        ) : null}
       </div>
 
       {/* TAB 1: PROFILES MANAGEMENT */}
-      {activeTab === "profiles" && (
+      {canManageProfiles && activeTab === "profiles" && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3 flex-1">
@@ -442,7 +464,7 @@ export function AdminAvsManager({ locale, initialProfiles, initialBookings }: Ad
       )}
 
       {/* TAB 2: ALL BOOKINGS & ESCROW MONITORING */}
-      {activeTab === "bookings" && (
+      {canManageBookings && activeTab === "bookings" && (
         <div className="space-y-4">
           {/* Escrow Financial KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">

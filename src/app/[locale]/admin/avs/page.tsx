@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { isLocale } from "@/lib/i18n";
-import { requireAdminPermission } from "@/server/auth/session";
+import { requireAnyAdminPermission } from "@/server/auth/session";
+import { hasAdminPermission } from "@/modules/admin/domain/permissions";
 import { db } from "@/server/db";
 import { avsBookingRequests, avsProfiles } from "@/server/db/schema";
 import { AdminAvsManager } from "@/components/admin/AdminAvsManager";
@@ -18,52 +19,56 @@ export default async function AdminAvsPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
 
-  await requireAdminPermission(locale, "overview.read");
+  const session = await requireAnyAdminPermission(locale, ["verification.manage", "relationships.manage"]);
+  const canManageProfiles = hasAdminPermission(String(session.user.role), "verification.manage", session.adminStaffRoles);
+  const canManageBookings = hasAdminPermission(String(session.user.role), "relationships.manage", session.adminStaffRoles);
 
   const [profiles, bookings] = await Promise.all([
-    db.select().from(avsProfiles).orderBy(desc(avsProfiles.createdAt)),
-    db
-      .select({
-        id: avsBookingRequests.id,
-        avsProfileId: avsBookingRequests.avsProfileId,
-        parentUserId: avsBookingRequests.parentUserId,
-        parentName: avsBookingRequests.parentName,
-        parentEmail: avsBookingRequests.parentEmail,
-        parentPhone: avsBookingRequests.parentPhone,
-        parentLocation: avsBookingRequests.parentLocation,
-        childName: avsBookingRequests.childName,
-        childAge: avsBookingRequests.childAge,
-        schoolName: avsBookingRequests.schoolName,
-        needDescription: avsBookingRequests.needDescription,
-        interventionDomain: avsBookingRequests.interventionDomain,
-        requestedDate: avsBookingRequests.requestedDate,
-        requestedTimeSlot: avsBookingRequests.requestedTimeSlot,
-        meetingType: avsBookingRequests.meetingType,
-        status: avsBookingRequests.status,
-        notes: avsBookingRequests.notes,
-        amountMillimes: avsBookingRequests.amountMillimes,
-        platformFeeMillimes: avsBookingRequests.platformFeeMillimes,
-        avsPayoutMillimes: avsBookingRequests.avsPayoutMillimes,
-        paymentStatus: avsBookingRequests.paymentStatus,
-        paymentMethod: avsBookingRequests.paymentMethod,
-        paymentReference: avsBookingRequests.paymentReference,
-        paidAt: avsBookingRequests.paidAt,
-        paymentMode: avsBookingRequests.paymentMode,
-        platformCommissionPercent: avsBookingRequests.platformCommissionPercent,
-        netPractitionerPayoutMillimes: avsBookingRequests.netPractitionerPayoutMillimes,
-        liveSessionId: avsBookingRequests.liveSessionId,
-        practitionerNotes: avsBookingRequests.practitionerNotes,
-        escrowStatus: avsBookingRequests.escrowStatus,
-        escrowReleasedAt: avsBookingRequests.escrowReleasedAt,
-        refundedAt: avsBookingRequests.refundedAt,
-        createdAt: avsBookingRequests.createdAt,
-        updatedAt: avsBookingRequests.updatedAt,
-        avsName: avsProfiles.displayName,
-        avsSpecialty: avsProfiles.specialtyFr,
-      })
-      .from(avsBookingRequests)
-      .innerJoin(avsProfiles, eq(avsBookingRequests.avsProfileId, avsProfiles.id))
-      .orderBy(desc(avsBookingRequests.createdAt)),
+    canManageProfiles ? db.select().from(avsProfiles).orderBy(desc(avsProfiles.createdAt)) : Promise.resolve([]),
+    canManageBookings
+      ? db
+          .select({
+            id: avsBookingRequests.id,
+            avsProfileId: avsBookingRequests.avsProfileId,
+            parentUserId: avsBookingRequests.parentUserId,
+            parentName: avsBookingRequests.parentName,
+            parentEmail: avsBookingRequests.parentEmail,
+            parentPhone: avsBookingRequests.parentPhone,
+            parentLocation: avsBookingRequests.parentLocation,
+            childName: avsBookingRequests.childName,
+            childAge: avsBookingRequests.childAge,
+            schoolName: avsBookingRequests.schoolName,
+            needDescription: avsBookingRequests.needDescription,
+            interventionDomain: avsBookingRequests.interventionDomain,
+            requestedDate: avsBookingRequests.requestedDate,
+            requestedTimeSlot: avsBookingRequests.requestedTimeSlot,
+            meetingType: avsBookingRequests.meetingType,
+            status: avsBookingRequests.status,
+            notes: avsBookingRequests.notes,
+            amountMillimes: avsBookingRequests.amountMillimes,
+            platformFeeMillimes: avsBookingRequests.platformFeeMillimes,
+            avsPayoutMillimes: avsBookingRequests.avsPayoutMillimes,
+            paymentStatus: avsBookingRequests.paymentStatus,
+            paymentMethod: avsBookingRequests.paymentMethod,
+            paymentReference: avsBookingRequests.paymentReference,
+            paidAt: avsBookingRequests.paidAt,
+            paymentMode: avsBookingRequests.paymentMode,
+            platformCommissionPercent: avsBookingRequests.platformCommissionPercent,
+            netPractitionerPayoutMillimes: avsBookingRequests.netPractitionerPayoutMillimes,
+            liveSessionId: avsBookingRequests.liveSessionId,
+            practitionerNotes: avsBookingRequests.practitionerNotes,
+            escrowStatus: avsBookingRequests.escrowStatus,
+            escrowReleasedAt: avsBookingRequests.escrowReleasedAt,
+            refundedAt: avsBookingRequests.refundedAt,
+            createdAt: avsBookingRequests.createdAt,
+            updatedAt: avsBookingRequests.updatedAt,
+            avsName: avsProfiles.displayName,
+            avsSpecialty: avsProfiles.specialtyFr,
+          })
+          .from(avsBookingRequests)
+          .innerJoin(avsProfiles, eq(avsBookingRequests.avsProfileId, avsProfiles.id))
+          .orderBy(desc(avsBookingRequests.createdAt))
+      : Promise.resolve([]),
   ]);
 
   const ar = locale === "ar";
@@ -85,6 +90,8 @@ export default async function AdminAvsPage({
         locale={locale}
         initialProfiles={profiles}
         initialBookings={bookings}
+        canManageProfiles={canManageProfiles}
+        canManageBookings={canManageBookings}
       />
 
       <AdminFooter locale={locale} />

@@ -66,6 +66,7 @@ export default async function AdminCrossDomainAnalyticsPage({
       listAuthorizedAnalyticsOrganizations({
         userId: session.user.id,
         platformRole,
+        adminStaffRoles: session.adminStaffRoles,
         search: orgSearchQuery,
         page: orgPageNum,
       }),
@@ -73,6 +74,7 @@ export default async function AdminCrossDomainAnalyticsPage({
         ? getDefaultAuthorizedAnalyticsOrganizationId({
             userId: session.user.id,
             platformRole,
+            adminStaffRoles: session.adminStaffRoles,
           })
         : Promise.resolve(null),
     ]);
@@ -148,6 +150,7 @@ export default async function AdminCrossDomainAnalyticsPage({
   const auth = await authorizeAdminAnalyticsAccess({
     userId: session.user.id,
     platformRole,
+    adminStaffRoles: session.adminStaffRoles,
     requestedOrganizationId: activeFilter.organizationId,
   });
 

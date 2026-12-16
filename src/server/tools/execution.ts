@@ -14,6 +14,7 @@ import { env } from "@/server/env";
 import { hasAdminPermission } from "@/modules/admin/domain/permissions";
 import { canManageTeacherAssignments } from "@/modules/lms/domain/permissions";
 import type { OrganizationRole } from "@/modules/relationships/domain/permissions";
+import { getAdminStaffRolesForUser } from "@/server/queries/admin-staff-roles";
 import { logger, sanitizeLogPayload } from "@/server/security/logger";
 import type {
   AnyToolDefinition,
@@ -55,7 +56,8 @@ export async function authorizeOrganizationProposalAccess(
     return { allowed: true };
   }
 
-  if (!hasAdminPermission(liveUser.role, "relationships.manage")) {
+  const staffRoles = liveUser.role === "ADMIN" ? await getAdminStaffRolesForUser(userId) : [];
+  if (!hasAdminPermission(liveUser.role, "relationships.manage", staffRoles)) {
     return { allowed: false, reason: "Platform admin relationships.manage permission required" };
   }
 

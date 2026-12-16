@@ -18,7 +18,7 @@ export default async function AdminCertificatesPage({
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  await requireAdminPermission(locale, "learning.read");
+  await requireAdminPermission(locale, "certificates.read");
 
   const ar = locale === "ar";
   const query = await searchParams;

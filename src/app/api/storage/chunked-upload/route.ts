@@ -55,8 +55,8 @@ export async function POST(request: Request) {
   }
 
   const isVideo = category === "video";
-  const permission = isVideo || category === "course" ? "courses.update" : category === "resource" ? "resources.manage" : null;
-  if (permission && !await getAdminSessionFor(permission)) {
+  const permission = category === "resource" ? "resources.manage" : "courses.update";
+  if (!await getAdminSessionFor(permission)) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore });
   }
   const videoUid = isVideo ? uploadId.replace(/-/g, "") : null;

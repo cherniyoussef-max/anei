@@ -5,7 +5,12 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { auth } from "@/server/auth";
 import type { Locale } from "@/types";
-import { hasAdminPermission, type AdminPermission } from "@/modules/admin/domain/permissions";
+import {
+  hasAdminPermission,
+  hasAnyAdminPermission,
+  type AdminPermission,
+  type AdminStaffRole,
+} from "@/modules/admin/domain/permissions";
 import {
   requireOrganizationAccessCheck,
   requirePersonaCheck,
@@ -16,6 +21,7 @@ import {
   type PersonaSpaceOption,
 } from "@/modules/personas/domain/permissions";
 import type { OrganizationRole } from "@/modules/relationships/domain/permissions";
+import { getAdminStaffRolesForUser } from "@/server/queries/admin-staff-roles";
 import { getUserPersonas } from "@/server/queries/personas";
 import {
   getOrganizationById,
@@ -37,6 +43,7 @@ import { resolveAssuredSessionState } from "@/server/auth/api-session";
  * the next request.
  */
 const getCachedSessionAssurance = cache((sessionId: string) => getSessionAssurance(sessionId));
+const getCachedAdminStaffRoles = cache((userId: string) => getAdminStaffRolesForUser(userId));
 
 const getAssuredSessionState = cache(async () => {
   const { session: current, assurance } = await resolveAssuredSessionState(
@@ -66,6 +73,10 @@ export async function getSessionWithAssurance() {
  * requireAdminPermission) must go through this, not getSession().
  * Wrapped in React's cache() so a single request (e.g. an admin layout and
  * page both authorizing) only pays for one DB round trip.
+ *
+ * Also loads admin_staff_role rows once per request for ADMIN users and caches
+ * them on the session object so individual permission checks require zero
+ * additional DB queries.
  */
 export const getFreshSession = cache(async () => {
   let reqHeaders: Headers;
@@ -77,7 +88,10 @@ export const getFreshSession = cache(async () => {
   const current = await auth.api.getSession({ headers: reqHeaders, query: { disableCookieCache: true } });
   if (!current) return null;
   const assurance = await getCachedSessionAssurance(current.session.id);
-  return assurance ? current : null;
+  if (!assurance) return null;
+  const adminStaffRoles: AdminStaffRole[] =
+    String(current.user.role) === "ADMIN" ? await getCachedAdminStaffRoles(current.user.id) : [];
+  return { ...current, adminStaffRoles };
 });
 
 /**
@@ -149,7 +163,9 @@ export async function requireAdmin(locale: Locale) {
   const assurance = await getCachedSessionAssurance(current.session.id);
   if (!assurance) redirect(`/${locale}/verification-channel?next=${encodeURIComponent(`/${locale}/admin`)}`);
   const role = current.user.role as string | undefined;
-  if (role !== "ADMIN" && role !== "SUPER_ADMIN") redirect(`/${locale}/dashboard`);
+  if (role !== "SUPER_ADMIN" && (role !== "ADMIN" || current.adminStaffRoles.length === 0)) {
+    redirect(`/${locale}/dashboard`);
+  }
   return current;
 }
 
@@ -158,7 +174,20 @@ export async function requireAdminPermission(locale: Locale, permission: AdminPe
   if (!current) redirect(`/${locale}/connexion?next=${encodeURIComponent(`/${locale}/admin`)}`);
   const assurance = await getCachedSessionAssurance(current.session.id);
   if (!assurance) redirect(`/${locale}/verification-channel?next=${encodeURIComponent(`/${locale}/admin`)}`);
-  if (!hasAdminPermission(String(current.user.role), permission)) redirect(`/${locale}/dashboard`);
+  if (!hasAdminPermission(String(current.user.role), permission, current.adminStaffRoles)) {
+    redirect(`/${locale}/dashboard`);
+  }
+  return current;
+}
+
+export async function requireAnyAdminPermission(locale: Locale, permissions: readonly AdminPermission[]) {
+  const current = await getFreshSession();
+  if (!current) redirect(`/${locale}/connexion?next=${encodeURIComponent(`/${locale}/admin`)}`);
+  const assurance = await getCachedSessionAssurance(current.session.id);
+  if (!assurance) redirect(`/${locale}/verification-channel?next=${encodeURIComponent(`/${locale}/admin`)}`);
+  if (!hasAnyAdminPermission(String(current.user.role), permissions, current.adminStaffRoles)) {
+    redirect(`/${locale}/dashboard`);
+  }
   return current;
 }
 

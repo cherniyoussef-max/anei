@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatDate, formatMillimes, isLocale } from "@/lib/i18n";
 import { requireAdminPermission } from "@/server/auth/session";
+import { hasAdminPermission } from "@/modules/admin/domain/permissions";
 import { getAdminPaymentsList } from "@/modules/admin/queries/admin-operations";
 import { AdminPageHeader } from "@/modules/admin/components/AdminPageHeader";
 import { AdminSectionCard } from "@/modules/admin/components/AdminSectionCard";
@@ -18,7 +19,8 @@ export default async function AdminPaymentsPage({
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  await requireAdminPermission(locale, "orders.read");
+  const session = await requireAdminPermission(locale, "payments.read");
+  const canReadMarketing = hasAdminPermission(String(session.user.role), "crm.read", session.adminStaffRoles);
 
   const ar = locale === "ar";
   const query = await searchParams;
@@ -52,9 +54,11 @@ export default async function AdminPaymentsPage({
             <Link className="admin-secondary-button" href={`/${locale}/admin/orders`}>
               {ar ? "سجل الطلبات" : "Commandes"}
             </Link>
-            <Link className="admin-secondary-button" href={`/${locale}/admin/marketing`}>
-              {ar ? "تحليلات المبيعات" : "Marketing & Ventes"}
-            </Link>
+            {canReadMarketing ? (
+              <Link className="admin-secondary-button" href={`/${locale}/admin/marketing`}>
+                {ar ? "تحليلات المبيعات" : "Marketing & Ventes"}
+              </Link>
+            ) : null}
           </div>
         }
       />

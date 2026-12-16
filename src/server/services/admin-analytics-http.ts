@@ -46,6 +46,7 @@ export async function handleAdminAnalyticsRequest(
     auth = await authorizeAdminAnalyticsAccess({
       userId: session.user.id,
       platformRole: String(session.user.role),
+      adminStaffRoles: session.adminStaffRoles,
       requestedOrganizationId: parsed.data.organizationId,
     });
   } catch {
@@ -112,6 +113,7 @@ export async function handleAdminAnalyticsRequest(
       listAuthorizedAnalyticsOrganizations({
         userId: session.user.id,
         platformRole: String(session.user.role),
+        adminStaffRoles: session.adminStaffRoles,
         search: parsed.data.orgQ,
         page: parsed.data.orgPage,
       }),

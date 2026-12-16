@@ -59,6 +59,13 @@ export default async function AdminUsers({
             ? `${data.total} حساب مسجل، مع إمكانية الترقية والفرز والبحث المتقدم.`
             : `${data.total} comptes enregistrés, filtrés et paginés côté serveur.`
         }
+        actions={
+          canEdit ? (
+            <Link className="admin-primary-button" href={`/${locale}/admin/team`}>
+              {ar ? "إدارة الفريق والأدوار" : "Équipe & Rôles"}
+            </Link>
+          ) : undefined
+        }
       />
 
       {/* Filter Section Card */}

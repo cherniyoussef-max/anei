@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { auditLogs, avsProfiles } from "@/server/db/schema";
-import { adminMutationRateLimit, getAdminSession } from "@/server/auth/admin";
+import { adminMutationRateLimit, getAdminSessionFor } from "@/server/auth/admin";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 
@@ -32,7 +32,7 @@ const schema = z.object({
 });
 
 export async function GET() {
-  const session = await getAdminSession();
+  const session = await getAdminSessionFor("verification.manage");
   if (!session) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
 
   const profiles = await db.select().from(avsProfiles).orderBy(avsProfiles.displayName);
@@ -41,7 +41,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
-  const session = await getAdminSession();
+  const session = await getAdminSessionFor("verification.manage");
   if (!session) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   const rate = await adminMutationRateLimit(session.user.id);
   if (!rate.allowed) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });

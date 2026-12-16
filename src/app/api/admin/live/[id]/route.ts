@@ -56,7 +56,7 @@ export async function PATCH(
 
   // Elevating scope to GLOBAL_WEBINAR or broadcasting requires SUPER_ADMIN
   if (parsed.data.scope === "GLOBAL_WEBINAR" || parsed.data.isBroadcastPushed) {
-    if (!hasAdminPermission(session.user.role, "live.broadcast.global")) {
+    if (!hasAdminPermission(session.user.role, "live.broadcast.global", session.adminStaffRoles)) {
       return NextResponse.json(
         { error: "FORBIDDEN", message: "Seul un Super Admin peut modifier un webinaire global ou activer la diffusion push." },
         { status: 403 }

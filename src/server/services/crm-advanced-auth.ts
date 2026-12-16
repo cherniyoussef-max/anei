@@ -1,8 +1,9 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/server/db";
 import { organization, organizationMembership } from "@/server/db/schema";
-import { hasAdminPermission, type AdminPermission } from "@/modules/admin/domain/permissions";
+import { hasAdminPermission, type AdminPermission, type AdminStaffRole } from "@/modules/admin/domain/permissions";
 import { organizationRoleAtLeast, type OrganizationRole } from "@/modules/relationships/domain/permissions";
+import { getAdminStaffRolesForUser } from "@/server/queries/admin-staff-roles";
 
 export type AdminCrmOrgAccessResult =
   | {
@@ -29,11 +30,16 @@ export type AdminCrmOrgAccessResult =
 export async function authorizeAdminCrmOrgAccess(input: {
   userId: string;
   platformRole: string | null | undefined;
+  adminStaffRoles?: readonly AdminStaffRole[];
   organizationId: string;
   platformPermission: Extract<AdminPermission, "crm.read" | "crm.manage">;
   minOrgRole?: OrganizationRole;
 }): Promise<AdminCrmOrgAccessResult> {
-  if (!input.userId || !hasAdminPermission(input.platformRole, input.platformPermission)) {
+  const staffRoles =
+    input.platformRole === "ADMIN"
+      ? (input.adminStaffRoles ?? (await getAdminStaffRolesForUser(input.userId)))
+      : [];
+  if (!input.userId || !hasAdminPermission(input.platformRole, input.platformPermission, staffRoles)) {
     return { allowed: false, status: 403, reason: "Platform admin permission required" };
   }
 

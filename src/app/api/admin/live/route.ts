@@ -42,7 +42,7 @@ export async function POST(request: Request) {
 
   // Creating a global broadcast requires exclusive SUPER_ADMIN permission
   if (parsed.data.scope === "GLOBAL_WEBINAR" || parsed.data.isBroadcastPushed) {
-    if (!hasAdminPermission(session.user.role, "live.broadcast.global")) {
+    if (!hasAdminPermission(session.user.role, "live.broadcast.global", session.adminStaffRoles)) {
       return NextResponse.json(
         { error: "FORBIDDEN", message: "Seul un Super Admin peut créer un webinaire global diffusé à toute la plateforme." },
         { status: 403 }

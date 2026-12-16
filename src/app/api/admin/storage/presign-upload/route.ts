@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getAdminSession, adminMutationRateLimit } from "@/server/auth/admin";
+import { getAdminSession, getAdminSessionFor, adminMutationRateLimit } from "@/server/auth/admin";
+import type { AdminPermission } from "@/modules/admin/domain/permissions";
 import { env } from "@/server/env";
 import { isTrustedMutation } from "@/server/security/origin";
 import { signedPutUploadUrl, signedUploadUrl } from "@/server/storage";
@@ -13,6 +14,13 @@ const schema = z.object({
   mode: z.enum(["post", "put"]).optional(),
 });
 
+const CATEGORY_PERMISSION: Record<z.infer<typeof schema>["category"], AdminPermission> = {
+  resource: "resources.manage",
+  course: "courses.update",
+  avatar: "users.manage",
+  certificate: "users.manage",
+};
+
 export async function POST(request: Request) {
   if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
   const session = await getAdminSession();
@@ -24,6 +32,11 @@ export async function POST(request: Request) {
 
   const parsed = schema.safeParse(await readLimitedJson(request).catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+
+  const requiredPermission = CATEGORY_PERMISSION[parsed.data.category];
+  if (!(await getAdminSessionFor(requiredPermission))) {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  }
 
   try {
     const signed = parsed.data.mode === "put"
