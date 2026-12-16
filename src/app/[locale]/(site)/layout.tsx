@@ -22,7 +22,7 @@ export default async function SiteLayout({ children, params }: Readonly<{ childr
   if (!isLocale(locale)) notFound();
   const reqHeaders = await headers();
   const pathname = reqHeaders.get("x-anei-pathname") ?? "";
-  const portalPrefixes = [`/${locale}/portal`, `/${locale}/teacher`, `/${locale}/parent`, `/${locale}/specialist`, `/${locale}/organization`, `/${locale}/avs/espace`];
+  const portalPrefixes = [`/${locale}/portal`, `/${locale}/teacher`, `/${locale}/parent`, `/${locale}/specialist`, `/${locale}/organization`, `/${locale}/avs/espace`, `/${locale}/mes-rendez-vous`];
   const isProfessionalPortal = portalPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 
   if (isProfessionalPortal) {

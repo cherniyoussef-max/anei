@@ -10,6 +10,8 @@ import { listCohorts } from "@/server/queries/cohorts";
 import { listCrmPipelines, searchCrmContacts } from "@/server/queries/crm";
 import { listTeacherAssignments } from "@/server/queries/teacher-assignments";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
+import { PageHeader } from "@/components/shell/PageHeader";
+import { ShellBreadcrumbTitle } from "@/components/shell/AppBreadcrumbs";
 import { PersonaMetricCard, PersonaPanel, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
 export const dynamic = "force-dynamic";
@@ -38,32 +40,27 @@ export default async function OrganizationTenantPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">
-              {ar ? "مساحة المؤسسة" : "Espace organisation"}
-            </span>
-            <span className="rounded-full bg-[#F0F6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#0056D2]">
-              {ar ? "الدور:" : "Rôle :"} {membership.role}
-            </span>
-          </div>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-            {organization.name}
-          </h1>
-          <p className="mt-1 text-sm text-[#64748B]" dir="ltr">
-            @{organization.slug}
-          </p>
-        </div>
-
-        <Link
-          href={`/${locale}/organization`}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0056D2] hover:text-[#0056D2]"
-        >
-          <DirectionalIcon icon={ArrowLeft} size={16} aria-hidden="true" />
-          <span>{ar ? "كل المؤسسات" : "Toutes mes organisations"}</span>
-        </Link>
-      </div>
+      <ShellBreadcrumbTitle title={organization.name} />
+      <PageHeader
+        locale={locale}
+        eyebrow={ar ? "مساحة المؤسسة" : "Espace organisation"}
+        badge={
+          <span className="rounded-full bg-[#F0F6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#0056D2]">
+            {ar ? "الدور:" : "Rôle :"} {membership.role}
+          </span>
+        }
+        title={organization.name}
+        description={<span dir="ltr">@{organization.slug}</span>}
+        secondaryAction={
+          <Link
+            href={`/${locale}/organization`}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0056D2] hover:text-[#0056D2]"
+          >
+            <DirectionalIcon icon={ArrowLeft} size={16} aria-hidden="true" />
+            <span>{ar ? "كل المؤسسات" : "Toutes mes organisations"}</span>
+          </Link>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <PersonaMetricCard

@@ -139,8 +139,8 @@ test("STUDENT sees strictly learner navigation and is server-blocked from all ot
     await page.goto("/fr/dashboard");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await assertNoHorizontalOverflow(page);
-    await page.getByRole("button", { name: "Menu" }).click();
-    const drawer = page.locator("dialog.student-mobile-drawer");
+    await page.getByRole("button", { name: "Plus" }).click();
+    const drawer = page.locator("dialog#app-more-sheet");
     await expect(drawer).toBeVisible();
     await expect(drawer.locator('a[href*="etablissement"]')).toHaveCount(0);
     await expect(drawer.locator('a[href*="specialiste"]')).toHaveCount(0);

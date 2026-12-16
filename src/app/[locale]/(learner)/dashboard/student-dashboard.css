@@ -358,10 +358,6 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
   margin-inline: auto;
 }
 
-.student-mobile-nav {
-  display: none;
-}
-
 /* 1. EDITORIAL WELCOME HEADER */
 .student-welcome-header {
   display: flex;
@@ -1970,8 +1966,6 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
   .student-topbar-actions { margin-inline-start: auto; }
   .student-assistant-action { width: 44px; padding: 0; justify-content: center; }
   .student-assistant-action span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .student-topbar .locale-switcher { padding-inline: 8px; }
-  .student-topbar .locale-switcher span { display: none; }
   .student-profile-chip { width: 44px; padding: 4px; }
   .student-profile-chip > strong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .student-content { padding: 26px 16px 104px; }
@@ -2021,24 +2015,6 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
   .student-empty-state { grid-template-columns: 40px minmax(0, 1fr); min-height: 0; padding: 15px; }
   .student-empty-state > span { width: 40px; height: 40px; }
   .student-empty-state > a { grid-column: 2; }
-  .student-mobile-nav {
-    position: fixed;
-    z-index: 30;
-    inset-inline: 10px;
-    inset-block-end: max(10px, env(safe-area-inset-bottom));
-    min-height: 68px;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    align-items: stretch;
-    padding: 6px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-object);
-    background: rgb(255 255 255 / 97%);
-    box-shadow: 0 14px 36px rgb(11 23 42 / 16%);
-  }
-  .student-mobile-nav :where(a, button) { min-width: 0; min-height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-muted); font-family: inherit; font-size: 0.75rem; font-weight: 650; }
-  .student-mobile-nav :where(a, button) span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .student-mobile-nav a.is-active { background: var(--surface-subtle); color: var(--brand-cobalt-600); }
   .learner-page { gap: 20px; }
   .learner-page-header { display: grid; align-items: start; gap: 16px; padding-block-end: 18px; }
   .learner-page-header h1 { font-size: 2.1rem; }
@@ -2104,6 +2080,7 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
 @media (prefers-reduced-motion: reduce) {
   .student-dashboard-view,
   .student-skeleton,
+  .app-more-sheet[open],
   .student-mobile-drawer[open], [dir="rtl"] .student-mobile-drawer[open] { animation: none; }
   .student-app :where(a, button, .student-progress-track) { transition-duration: 0.01ms; }
 }
@@ -2114,3 +2091,17 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
   .student-progress-track { border: 1px solid CanvasText; }
   .student-progress-track { forced-color-adjust: none; color: Highlight; }
 }
+
+/* Lesson focus mode (controlled by course room via html[data-lesson-focus="true"] or .course-room.is-focus-mode) */
+html[data-lesson-focus="true"] [data-shell-chrome],
+.app-shell-root:has(.course-room.is-focus-mode) [data-shell-chrome] {
+  display: none !important;
+}
+
+html[data-lesson-focus="true"] [data-shell-content],
+.app-shell-root:has(.course-room.is-focus-mode) [data-shell-content] {
+  padding-inline-start: 0 !important;
+  margin-inline-start: 0 !important;
+  transition: none !important;
+}
+

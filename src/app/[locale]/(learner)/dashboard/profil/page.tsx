@@ -13,6 +13,7 @@ import { AccountSecurityPanel } from "@/components/account/AccountSecurityPanel"
 import { LearnerProfileForm } from "@/components/student/LearnerProfileForm";
 import { LearnerFamilyLinksPanel } from "@/components/student/LearnerFamilyLinksPanel";
 import { Icon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/shell/PageHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -63,22 +64,15 @@ export default async function ProfilePage({ params }: { params: Promise<{ locale
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-      {/* Page Title & Breadcrumbs */}
-      <div>
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
-          <span>{ar ? "فضاء التعلم" : "Espace Apprenant"}</span>
-          <span className="text-slate-300">•</span>
-          <span className="text-[#082D55]">{ar ? "الملف الشخصي" : "Profil & Sécurité"}</span>
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-          {ar ? "الملف الشخصي وإعدادات الأمان" : "Profil & Paramètres de Sécurité"}
-        </h1>
-        <p className="text-sm text-slate-500 mt-1 leading-relaxed">
-          {ar
+      <PageHeader
+        eyebrow={ar ? "فضاء التعلم" : "Espace Apprenant"}
+        title={ar ? "الملف الشخصي وإعدادات الأمان" : "Profil & Paramètres de Sécurité"}
+        description={
+          ar
             ? "حدّث بياناتك الشخصية والتعليمية، وتابع وسائل الاتصال المعتمدة وأمان حسابك."
-            : "Gérez vos informations d'apprentissage, vos coordonnées certifiées et la sécurité de votre compte."}
-        </p>
-      </div>
+            : "Gérez vos informations d'apprentissage, vos coordonnées certifiées et la sécurité de votre compte."
+        }
+      />
 
       {/* Identity Summary Card (Stripe/Vercel style) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">

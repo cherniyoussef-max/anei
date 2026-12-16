@@ -41,10 +41,10 @@ test.describe("Public Header Redesign — French & Arabic RTL", () => {
       await expect(loginLink).toHaveAttribute("href", `/${locale}/connexion`);
       await expect(registerLink).toHaveAttribute("href", `/${locale}/inscription`);
 
-      const langGroup = header.getByRole("group", { name: ar ? "تغيير اللغة" : "Changer de langue" });
-      await expect(langGroup).toBeVisible();
-      const activeLang = langGroup.locator('a[aria-current="true"]');
-      await expect(activeLang).toContainText(ar ? "عربي" : "FR");
+      const langSwitch = header.locator("a.locale-switcher").first();
+      await expect(langSwitch).toBeVisible();
+      await expect(langSwitch).toContainText(ar ? "Français" : "عربي");
+      await expect(langSwitch).toHaveAttribute("hreflang", ar ? "fr" : "ar");
 
       // Row 2 nav items + opposite establishment/phone utility links
       const nav = header.getByRole("navigation", { name: ar ? "التنقل الرئيسي" : "Navigation principale" });
@@ -125,7 +125,7 @@ test.describe("Public Header Redesign — French & Arabic RTL", () => {
       await expect(brand).toBeVisible();
       await expect(loginLink).toBeVisible();
       await expect(registerLink).toBeVisible();
-      await expect(langGroup).toBeVisible();
+      await expect(langSwitch).toBeVisible();
       await header.screenshot({ path: await headerScreenshotPath(testInfo, `public-header-${locale}-375`) });
       await page.screenshot({ path: await headerScreenshotPath(testInfo, `public-page-above-fold-${locale}-375`) });
 
@@ -139,7 +139,7 @@ test.describe("Public Header Redesign — French & Arabic RTL", () => {
       await expect(page).toHaveURL(new RegExp(`/${locale}/recherche\\?q=TSA$`));
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-      // Mobile drawer opens, shows search + links + عربي/FR + auth, closes cleanly on Escape
+      // Mobile drawer opens, shows search + links + عربي/Français + auth, closes cleanly on Escape
       const menuBtn = header.locator('.mobile-menu-wrap button[aria-controls="public-mobile-menu"]');
       await menuBtn.click();
       const dialog = page.getByRole("dialog");
@@ -155,9 +155,9 @@ test.describe("Public Header Redesign — French & Arabic RTL", () => {
       await page.goto(`/${locale}/bibliotheque`, { waitUntil: "load" });
       await page.setViewportSize({ width: 1280, height: 900 });
       const targetLangLink = page
-        .locator("header.navbar-root")
-        .getByRole("group", { name: ar ? "تغيير اللغة" : "Changer de langue" })
-        .getByRole("link", { name: ar ? "FR" : "عربي" });
+        .locator("header.navbar-root a.locale-switcher")
+        .filter({ hasText: ar ? "Français" : "عربي" })
+        .first();
       await targetLangLink.click();
       await expect(page).toHaveURL(new RegExp(`/${ar ? "fr" : "ar"}/bibliotheque$`));
       await expect(page.locator("html")).toHaveAttribute("dir", ar ? "ltr" : "rtl");

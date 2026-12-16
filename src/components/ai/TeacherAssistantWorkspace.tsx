@@ -2,7 +2,6 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import {
-  GraduationCap,
   Sparkles,
   BookOpen,
   Send,
@@ -17,6 +16,7 @@ import {
   ThumbsDown,
 } from "lucide-react";
 import { DirectionalIcon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/shell/PageHeader";
 
 interface Citation {
   id: string;
@@ -243,40 +243,29 @@ export function TeacherAssistantWorkspace({
 
   return (
     <div dir={isRtl ? "rtl" : "ltr"} className="w-full max-w-5xl mx-auto flex flex-col gap-6 py-4">
-      {/* Workspace Banner */}
-      <div className="bg-[#002B49] rounded-2xl p-6 text-white border border-[#DDA74A]/30 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-xl bg-[#DDA74A]/20 border border-[#DDA74A]/40 flex items-center justify-center text-[#DDA74A] shrink-0">
-            <GraduationCap className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg md:text-xl font-bold tracking-tight text-white">
-                {isRtl ? "المستشار البيداغوجي للتربية الدامجة" : "Conseiller Pédagogique Spécialisé IA"}
-              </h1>
-              <span className="text-[11px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded bg-[#DDA74A]/20 text-[#DDA74A] border border-[#DDA74A]/40">
-                {isRtl ? "خاص بالمعلمين" : "Espace Enseignants"}
-              </span>
-            </div>
-            <p className="text-xs md:text-sm text-slate-300 mt-1 max-w-2xl leading-relaxed">
-              {isRtl
-                ? `مرحباً بك ${userName ? `أستاذ(ة) ${userName}` : ""}. فضاء مخصص لتطوير استراتيجيات التمايز البيداغوجي، تكييف الاختبارات والأنشطة الصفية.`
-                : `Bienvenue ${userName ? `${userName}` : ""}. Votre copilote pour concevoir des adaptations pédagogiques, fiches de différenciation et projets personnalisés.`}
-            </p>
-          </div>
-        </div>
-
-        {messages.length > 0 && (
-          <button
-            onClick={handleReset}
-            disabled={isLoading}
-            className="self-start md:self-center flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-medium text-slate-200 transition-colors focus:outline-none focus:ring-1 focus:ring-[#DDA74A]"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>{isRtl ? "محادثة جديدة" : "Nouvelle session"}</span>
-          </button>
-        )}
-      </div>
+      <PageHeader
+        locale={locale}
+        eyebrow={isRtl ? "مساحة المكوّن · الذكاء البيداغوجي" : "Espace Enseignants · Conseiller IA"}
+        title={isRtl ? "المستشار البيداغوجي للتربية الدامجة" : "Conseiller Pédagogique Spécialisé IA"}
+        description={
+          isRtl
+            ? `مرحباً بك ${userName ? `أستاذ(ة) ${userName}` : ""}. فضاء مخصص لتطوير استراتيجيات التمايز البيداغوجي، تكييف الاختبارات والأنشطة الصفية.`
+            : `Bienvenue ${userName ? `${userName}` : ""}. Votre copilote pour concevoir des adaptations pédagogiques, fiches de différenciation et projets personnalisés.`
+        }
+        primaryAction={
+          messages.length > 0 ? (
+            <button
+              type="button"
+              onClick={handleReset}
+              disabled={isLoading}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#0056D2] hover:text-[#0056D2]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isRtl ? "محادثة جديدة" : "Nouvelle session"}</span>
+            </button>
+          ) : undefined
+        }
+      />
 
       {/* Main Container */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col min-h-[580px] overflow-hidden">

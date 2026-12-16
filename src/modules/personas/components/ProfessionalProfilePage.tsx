@@ -2,6 +2,7 @@ import { ShieldCheck } from "lucide-react";
 import type { Locale } from "@/types";
 import { AccountSecurityPanel } from "@/components/account/AccountSecurityPanel";
 import { ProfileForm } from "@/components/account/ProfileForm";
+import { PageHeader } from "@/components/shell/PageHeader";
 
 export type ProfessionalProfileFact = {
   label: string;
@@ -45,14 +46,18 @@ export function ProfessionalProfilePage({
   const location = [city, governorate, country].filter(Boolean).join(ar ? "، " : ", ");
 
   return <div className="professional-profile-page">
-    <header className="professional-profile-header">
-      <div>
-        <p>{roleLabel}</p>
-        <h1>{ar ? "الملف الشخصي وإعدادات الأمان" : "Profil & Paramètres de Sécurité"}</h1>
-        <span>{ar ? "حدّث اسمك المعروض وراجع بياناتك المهنية وإعدادات حماية حسابك." : "Gérez votre identité, vos informations de contact et la sécurité de votre compte."}</span>
-      </div>
-      <span className="professional-profile-status"><ShieldCheck size={16} strokeWidth={1.75}/>{ar ? "ملف نشط" : "Profil actif"}</span>
-    </header>
+    <PageHeader
+      locale={locale}
+      eyebrow={roleLabel}
+      title={ar ? "الملف الشخصي وإعدادات الأمان" : "Profil & Paramètres de Sécurité"}
+      description={ar ? "حدّث اسمك المعروض وراجع بياناتك المهنية وإعدادات حماية حسابك." : "Gérez votre identité, vos informations de contact et la sécurité de votre compte."}
+      badge={
+        <span className="professional-profile-status">
+          <ShieldCheck size={16} strokeWidth={1.75} aria-hidden="true" />
+          {ar ? "ملف نشط" : "Profil actif"}
+        </span>
+      }
+    />
 
     <section className="professional-identity" aria-labelledby="professional-identity-title">
       <span className="professional-avatar" aria-hidden="true">{name.trim().charAt(0).toLocaleUpperCase(locale)}</span>

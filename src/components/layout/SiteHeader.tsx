@@ -11,6 +11,7 @@ import { INSTITUTION } from "@/lib/config/institution";
 import { MobileMenu } from "@/components/interactive/MobileMenu";
 import { AccountActions, type InitialAccountUser } from "@/components/auth/AccountActions";
 import { HeaderSearchCombobox } from "@/components/search/HeaderSearchCombobox";
+import { LanguageSwitch } from "@/components/shell/LanguageSwitch";
 
 export function SiteHeader({
   locale,
@@ -73,15 +74,7 @@ export function SiteHeader({
     },
   ];
 
-  // Language switch target paths preserving route segments
-  const currentSegments = pathname.split("/");
-  const arSegments = [...currentSegments];
-  arSegments[1] = "ar";
-  const arTarget = arSegments.join("/") || "/ar";
-
-  const frSegments = [...currentSegments];
-  frSegments[1] = "fr";
-  const frTarget = frSegments.join("/") || "/fr";
+  // Language switch handled by shared LanguageSwitch component
 
   // Global Ctrl+K / Cmd+K shortcut to focus visible search input (or open mobile search)
   useEffect(() => {
@@ -245,40 +238,8 @@ export function SiteHeader({
               )}
             </button>
 
-            {/* Segmented عربي | FR Language Pill (full navigation updates html[lang] and html[dir]) */}
-            <div
-              className="navbar-lang-switch inline-flex items-center gap-0.5 p-0.5 rounded-full bg-[#F6F8FB] border border-[#DFE5EE] min-h-[40px] sm:min-h-[42px] shrink-0"
-              role="group"
-              aria-label={ar ? "تغيير اللغة" : en ? "Switch language" : "Changer de langue"}
-              dir="ltr"
-            >
-              <a
-                href={arTarget}
-                className={`inline-flex items-center justify-center min-h-[34px] sm:min-h-[36px] min-w-[36px] sm:min-w-[40px] px-2 sm:px-2.5 rounded-full text-[12px] sm:text-[12.5px] font-semibold motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2559D6] ${
-                  locale === "ar"
-                    ? "bg-[#0B172A] text-white"
-                    : "text-[#4A5468] hover:text-[#0B172A]"
-                }`}
-                lang="ar"
-                hrefLang="ar"
-                aria-current={locale === "ar" ? "true" : undefined}
-              >
-                عربي
-              </a>
-              <a
-                href={frTarget}
-                className={`inline-flex items-center justify-center min-h-[34px] sm:min-h-[36px] min-w-[36px] sm:min-w-[38px] px-2 sm:px-2.5 rounded-full text-[12px] sm:text-[12.5px] font-semibold motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2559D6] ${
-                  locale === "fr"
-                    ? "bg-[#0B172A] text-white"
-                    : "text-[#4A5468] hover:text-[#0B172A]"
-                }`}
-                lang="fr"
-                hrefLang="fr"
-                aria-current={locale === "fr" ? "true" : undefined}
-              >
-                FR
-              </a>
-            </div>
+            {/* Language Switch: shows the other language ("عربي" on FR, "Français" on AR) */}
+            <LanguageSwitch locale={locale} variant="pill" className="navbar-lang-switch" />
           </div>
 
           {/* Mobile Menu Trigger (order-3 on xs right after lang; order-5 after account actions on sm..md) */}
