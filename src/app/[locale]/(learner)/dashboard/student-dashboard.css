@@ -2091,3 +2091,17 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
   .student-progress-track { border: 1px solid CanvasText; }
   .student-progress-track { forced-color-adjust: none; color: Highlight; }
 }
+
+/* Lesson focus mode (controlled by course room via html[data-lesson-focus="true"] or .course-room.is-focus-mode) */
+html[data-lesson-focus="true"] [data-shell-chrome],
+.app-shell-root:has(.course-room.is-focus-mode) [data-shell-chrome] {
+  display: none !important;
+}
+
+html[data-lesson-focus="true"] [data-shell-content],
+.app-shell-root:has(.course-room.is-focus-mode) [data-shell-content] {
+  padding-inline-start: 0 !important;
+  margin-inline-start: 0 !important;
+  transition: none !important;
+}
+

@@ -105,7 +105,9 @@ export function AppShell({
   const router = useRouter();
   const ar = locale === "ar";
   const en = locale === "en";
-  const initial = user.name.trim().charAt(0).toLocaleUpperCase(locale) || "A";
+  const trimmedName = user.name.trim();
+  const firstName = trimmedName.split(/\s+/)[0] || trimmedName;
+  const initial = trimmedName.charAt(0).toLocaleUpperCase(locale) || "A";
 
   const collapsed = useSyncExternalStore(
     subscribeSidebarCollapse,
@@ -168,40 +170,19 @@ export function AppShell({
     return subscribeCourseFullscreen(checkFullscreen);
   }, [pathname]);
 
-  // Hide bottom bar while mobile virtual keyboard is open
+  // Hide bottom bar visually when real mobile virtual keyboard shrinks visualViewport
   useEffect(() => {
     const vv = window.visualViewport;
+    if (!vv) return;
     function updateViewport() {
       if (!vv) return;
       const heightDelta = window.innerHeight - vv.height;
       setKeyboardOpen(window.innerWidth < 1024 && heightDelta > 140);
     }
-    function onFocusIn(event: FocusEvent) {
-      if (window.innerWidth >= 1024) return;
-      const target = event.target as HTMLElement | null;
-      if (!target) return;
-      const tag = target.tagName;
-      const isTextInput =
-        (tag === "INPUT" &&
-          !["checkbox", "radio", "range", "button", "submit", "reset", "file"].includes(
-            (target as HTMLInputElement).type,
-          )) ||
-        tag === "TEXTAREA";
-      if (isTextInput && (window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 640)) {
-        setKeyboardOpen(true);
-      }
-    }
-    function onFocusOut() {
-      if (vv && window.innerHeight - vv.height > 140) return;
-      setKeyboardOpen(false);
-    }
-    vv?.addEventListener("resize", updateViewport);
-    document.addEventListener("focusin", onFocusIn);
-    document.addEventListener("focusout", onFocusOut);
+    updateViewport();
+    vv.addEventListener("resize", updateViewport);
     return () => {
-      vv?.removeEventListener("resize", updateViewport);
-      document.removeEventListener("focusin", onFocusIn);
-      document.removeEventListener("focusout", onFocusOut);
+      vv.removeEventListener("resize", updateViewport);
     };
   }, []);
 
@@ -216,7 +197,7 @@ export function AppShell({
   }
 
   const isCourseRoom = pathname.includes("/apprendre/");
-  const hideBottomBar = lessonFullscreen || keyboardOpen || isCourseRoom;
+  const hideBottomNavVisual = lessonFullscreen || keyboardOpen;
 
   // Determine whether an item outside the 4 bottom tabs is currently active (so "More" highlights!)
   const anyBottomTabActive = bottomTabs.some((tab) =>
@@ -267,6 +248,7 @@ export function AppShell({
         <div className="lg:flex">
           {/* Laptop Sidebar (>= 1024px) */}
           <aside
+            data-shell-chrome="sidebar"
             aria-label={roleLabel}
             data-collapsed={collapsed ? "true" : "false"}
             className={`hidden lg:fixed lg:inset-y-0 lg:start-0 lg:z-30 lg:flex lg:flex-col border-e border-[#DFE5EE] bg-white transition-[width] duration-200 ease-out motion-reduce:transition-none ${
@@ -474,12 +456,16 @@ export function AppShell({
 
           {/* Main Workspace Column */}
           <div
+            data-shell-content=""
             className={`flex min-h-dvh min-w-0 flex-1 flex-col transition-[padding] duration-200 ease-out motion-reduce:transition-none ${
               collapsed ? "lg:ps-[76px]" : "lg:ps-64"
             }`}
           >
             {/* Unified Top Bar (Phone compact + Laptop full) */}
-            <header className="student-topbar-shell sticky top-0 z-20 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-2 sm:gap-4 border-b border-[#DFE5EE] bg-white/95 px-3 sm:px-6 lg:px-8 backdrop-blur-md">
+            <header
+              data-shell-chrome="topbar"
+              className="student-topbar-shell sticky top-0 z-20 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-2 sm:gap-4 border-b border-[#DFE5EE] bg-white/95 px-3 sm:px-6 lg:px-8 backdrop-blur-md"
+            >
               {/* Start: Mobile mark + Breadcrumbs */}
               <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
                 <Link
@@ -545,14 +531,25 @@ export function AppShell({
                     href={profileHref}
                     aria-label={
                       ar
-                        ? `الملف الشخصي، ${user.name}`
+                        ? `الملف الشخصي، ${firstName}`
                         : en
-                          ? `${user.name}, profile`
-                          : `${user.name}, mon profil`
+                          ? `${firstName}, profile`
+                          : `${firstName}, mon profil`
                     }
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#2559D6] text-sm font-bold text-white ring-2 ring-white transition-[transform,box-shadow] duration-150 ease-out hover:ring-[#1745B8] active:scale-[0.95] motion-reduce:transition-none"
+                    className="flex h-10 w-10 sm:w-auto sm:gap-2 sm:p-1 sm:pe-3 shrink-0 items-center justify-center rounded-full sm:border sm:border-[#DFE5EE] sm:bg-[#F6F8FB] transition-[transform,box-shadow,border-color] duration-150 ease-out hover:border-[#2559D6] active:scale-[0.95] motion-reduce:transition-none"
                   >
-                    <span aria-hidden="true">{initial}</span>
+                    <span
+                      aria-hidden="true"
+                      className="grid h-10 w-10 sm:h-8 sm:w-8 shrink-0 place-items-center rounded-full bg-[#2559D6] text-sm font-bold text-white ring-2 ring-white sm:ring-0"
+                    >
+                      {initial}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="hidden sm:inline max-w-[96px] truncate text-xs font-semibold text-[#0B172A]"
+                    >
+                      {firstName}
+                    </span>
                   </Link>
                 ) : (
                   <button
@@ -563,10 +560,10 @@ export function AppShell({
                     aria-controls="app-more-sheet"
                     aria-label={
                       ar
-                        ? `حساب ${user.name}`
+                        ? `حساب ${firstName}`
                         : en
-                          ? `${user.name} menu`
-                          : `Menu de ${user.name}`
+                          ? `${firstName} menu`
+                          : `Menu de ${firstName}`
                     }
                     className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#2559D6] text-sm font-bold text-white ring-2 ring-white transition-[transform,box-shadow] duration-150 ease-out hover:ring-[#1745B8] active:scale-[0.95] motion-reduce:transition-none lg:hidden"
                   >
@@ -581,7 +578,7 @@ export function AppShell({
               id="main-content"
               tabIndex={-1}
               className={`min-w-0 flex-1 px-4 pt-5 sm:px-6 lg:px-8 lg:py-8 ${
-                hideBottomBar ? "pb-8" : "pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-8"
+                isCourseRoom ? "pb-8" : "pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-8"
               }`}
             >
               <div className="mx-auto w-full max-w-[1260px]">{children}</div>
@@ -590,11 +587,18 @@ export function AppShell({
         </div>
 
         {/* Phone / Tablet Bottom Tab Bar (4 tabs + More) */}
-        {!hideBottomBar ? (
+        {!isCourseRoom ? (
           <nav
+            data-shell-chrome="bottom-nav"
             aria-label={ar ? "التنقل السريع" : en ? "Quick navigation" : "Navigation rapide"}
+            aria-hidden={hideBottomNavVisual ? "true" : undefined}
+            inert={hideBottomNavVisual ? true : undefined}
             data-testid="app-bottom-nav"
-            className="student-mobile-nav fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 items-stretch border-t border-[#DFE5EE] bg-white/98 px-1 pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(11,23,42,0.06)] backdrop-blur-md lg:hidden"
+            className={
+              hideBottomNavVisual
+                ? "hidden"
+                : "student-mobile-nav fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 items-stretch border-t border-[#DFE5EE] bg-white/98 px-1 pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(11,23,42,0.06)] backdrop-blur-md lg:hidden"
+            }
           >
             {bottomTabs.map((item) => {
               const active = isNavItemActive(pathname, item.href, base, item.matchExact);

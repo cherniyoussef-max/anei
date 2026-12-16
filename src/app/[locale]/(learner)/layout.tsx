@@ -2,7 +2,11 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
 import { requireUser } from "@/server/auth/session";
-import { buildSpaceShellContext, resolveUserCurrentSpaceShell } from "@/server/auth/space-shell";
+import {
+  buildSpaceShellContext,
+  resolveShellImpersonation,
+  resolveUserCurrentSpaceShell,
+} from "@/server/auth/space-shell";
 import { AppShell } from "@/components/shell/AppShell";
 import "./dashboard/student-dashboard.css";
 
@@ -32,16 +36,6 @@ export default async function LearnerLayout({
         profileHref: `/${locale}/dashboard/profil`,
       });
 
-  const impersonation = (session as unknown as {
-    impersonation?: {
-      active: boolean;
-      mode?: string;
-      impersonatorId: string;
-      impersonatorName: string;
-      impersonatorEmail: string;
-    };
-  }).impersonation;
-
   return (
     <AppShell
       locale={locale}
@@ -56,7 +50,7 @@ export default async function LearnerLayout({
       base={shellContext.base}
       availableSpaces={shellContext.availableSpaces}
       notificationCount={shellContext.notificationCount}
-      impersonation={impersonation?.mode === "preview" ? undefined : impersonation}
+      impersonation={resolveShellImpersonation(session)}
       showWebinarBanner={shellContext.persona === "STUDENT"}
     >
       {children}

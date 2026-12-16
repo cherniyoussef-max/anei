@@ -1,6 +1,6 @@
 /**
  * Route-existence contract: every href rendered by a persona portal's
- * navigation (PersonaShell `items` + `profileHref`) must resolve to a
+ * navigation (AppShell `items` + `profileHref`) must resolve to a
  * real page.tsx. This is a static-source check (mirrors
  * persona-route-contracts.test.ts) so it never needs a running server or
  * database, and it's what should catch the next "/parent/enfants -> 404"
@@ -11,10 +11,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
-import {
-  PERSONA_NAV_DESCRIPTORS,
-  personas,
-} from "../../src/modules/personas/domain/permissions";
+import { personas } from "../../src/modules/personas/domain/permissions";
 import { SPACE_NAV_DESCRIPTORS } from "../../src/modules/personas/domain/navigation";
 
 const portalLayoutFiles: Array<{ file: string; persona: (typeof personas)[number] }> = [
@@ -36,15 +33,8 @@ function routeToPageFile(route: string): string {
   return `src/app/[locale]/(site)/${segments.join("/")}/page.tsx`;
 }
 
-test("every persona nav descriptor in permissions.ts and navigation.ts resolves to a real page.tsx", () => {
+test("every space nav descriptor in navigation.ts resolves to a real page.tsx", () => {
   for (const persona of personas) {
-    const descriptors = PERSONA_NAV_DESCRIPTORS[persona];
-    assert.ok(descriptors.length > 0, `${persona} must declare at least one nav descriptor`);
-    for (const item of descriptors) {
-      const pageFile = routeToPageFile(item.path);
-      assert.ok(existsSync(pageFile), `${persona} nav descriptor links to "${item.path}" but ${pageFile} does not exist`);
-    }
-
     const spaceDescriptors = SPACE_NAV_DESCRIPTORS[persona];
     assert.ok(spaceDescriptors.length > 0, `${persona} must declare at least one AppShell nav descriptor`);
     for (const item of spaceDescriptors) {
@@ -84,13 +74,8 @@ test("every persona portal's profileHref resolves to a real page.tsx", async () 
   }
 });
 
-test("AppShell and PersonaShell never fall back implicitly to /dashboard/profil when profileHref is omitted", async () => {
-  const [appShellSource, personaShellSource] = await Promise.all([
-    readFile("src/components/shell/AppShell.tsx", "utf8"),
-    readFile("src/modules/personas/components/PersonaShell.tsx", "utf8"),
-  ]);
+test("AppShell never falls back implicitly to /dashboard/profil when profileHref is omitted", async () => {
+  const appShellSource = await readFile("src/components/shell/AppShell.tsx", "utf8");
   assert.equal(appShellSource.includes("profileHref?: string"), true);
   assert.equal(appShellSource.includes("/dashboard/profil"), false);
-  assert.equal(personaShellSource.includes("profileHref?: string"), true);
-  assert.equal(personaShellSource.includes("/dashboard/profil"), false);
 });

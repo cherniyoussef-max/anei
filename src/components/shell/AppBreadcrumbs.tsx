@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
@@ -24,17 +24,28 @@ const BreadcrumbTitleContext = createContext<BreadcrumbTitleContextValue>({
 
 export function ShellBreadcrumbProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const currentPath = pathname ?? "";
   const [state, setState] = useState<{ path: string; title: string | null }>({
-    path: pathname ?? "",
+    path: currentPath,
     title: null,
   });
 
+  const setTailTitle = useCallback(
+    (title: string | null) => {
+      setState((prev) => {
+        if (prev.path === currentPath && prev.title === title) return prev;
+        return { path: currentPath, title };
+      });
+    },
+    [currentPath],
+  );
+
   const value = useMemo<BreadcrumbTitleContextValue>(
     () => ({
-      tailTitle: state.path === (pathname ?? "") ? state.title : null,
-      setTailTitle: (title) => setState({ path: pathname ?? "", title }),
+      tailTitle: state.path === currentPath ? state.title : null,
+      setTailTitle,
     }),
-    [pathname, state],
+    [currentPath, state, setTailTitle],
   );
 
   return (

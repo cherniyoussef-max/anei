@@ -3,11 +3,20 @@ import {
   hasPersonaFeature,
   type Persona,
   type PersonaFeature,
-  type PersonaPortalIconName,
 } from "./permissions";
 
 export type SpaceIconName =
-  | PersonaPortalIconName
+  | "LayoutDashboard"
+  | "Users"
+  | "Contact"
+  | "UserCheck"
+  | "Inbox"
+  | "MessageSquare"
+  | "GraduationCap"
+  | "BookOpen"
+  | "CalendarDays"
+  | "FileCheck2"
+  | "IdCard"
   | "Award"
   | "Video"
   | "Route"

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
 import { requireOrganizationAccess } from "@/server/auth/session";
-import { buildSpaceShellContext } from "@/server/auth/space-shell";
+import { buildSpaceShellContext, resolveShellImpersonation } from "@/server/auth/space-shell";
 import { AppShell } from "@/components/shell/AppShell";
 import "../../(learner)/dashboard/student-dashboard.css";
 
@@ -42,6 +42,7 @@ export default async function OrganizationLayout({
       base={shell.base}
       availableSpaces={shell.availableSpaces}
       notificationCount={shell.notificationCount}
+      impersonation={resolveShellImpersonation(session)}
     >
       {children}
     </AppShell>

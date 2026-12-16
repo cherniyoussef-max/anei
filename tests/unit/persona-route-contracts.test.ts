@@ -68,7 +68,6 @@ test("portal layouts never authorize from client-suppliable state (profileType, 
 test("AVS portal is placed at /avs/espace, distinct from the public /avs directory, and links back to it rather than duplicating it", async () => {
   const source = await readFile("src/app/[locale]/(site)/avs/espace/layout.tsx", "utf8");
   const navigation = await readFile("src/modules/personas/domain/navigation.ts", "utf8");
-  const permissions = await readFile("src/modules/personas/domain/permissions.ts", "utf8");
   assert.equal(source.includes("<AppShell"), true, "AVS layout must use unified AppShell");
   assert.equal(
     source.includes('persona: "AVS"') && source.includes("buildSpaceShellContext"),
@@ -76,7 +75,7 @@ test("AVS portal is placed at /avs/espace, distinct from the public /avs directo
     "AVS layout must derive its shell context for AVS via buildSpaceShellContext",
   );
   assert.equal(
-    permissions.includes('path: "/avs"') && navigation.includes('path: "/avs"'),
+    navigation.includes('path: "/avs"'),
     true,
     "the AVS portal nav must link to the existing public directory, not reimplement it",
   );

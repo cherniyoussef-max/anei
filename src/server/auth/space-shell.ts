@@ -18,6 +18,28 @@ import { getUserPersonas } from "@/server/queries/personas";
 import { getUserOrganizationMemberships } from "@/server/queries/organizations";
 import { getUnreadNotificationCount } from "@/server/queries/account";
 
+export type ShellImpersonation = {
+  active: boolean;
+  impersonatorId: string;
+  impersonatorName: string;
+  impersonatorEmail: string;
+};
+
+export function resolveShellImpersonation(session: unknown): ShellImpersonation | undefined {
+  const imp = (
+    session as {
+      impersonation?: ShellImpersonation & { mode?: string };
+    } | null
+  )?.impersonation;
+  if (!imp || !imp.active || imp.mode === "preview") return undefined;
+  return {
+    active: imp.active,
+    impersonatorId: imp.impersonatorId,
+    impersonatorName: imp.impersonatorName,
+    impersonatorEmail: imp.impersonatorEmail,
+  };
+}
+
 export type ResolvedSpaceShellContext = {
   persona: Persona;
   roleLabel: string;

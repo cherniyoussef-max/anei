@@ -296,19 +296,53 @@ test.describe("Unified ANEI AppShell & Account Header Checks", () => {
 
         await page.setViewportSize({ width: 375, height: 812 });
         await expect(page.getByTestId("app-bottom-nav")).toHaveCount(0);
+
+        // Focus mode hooks hide all [data-shell-chrome] and zero [data-shell-content] start padding
+        await page.setViewportSize({ width: 1280, height: 850 });
+        await page.evaluate(() => {
+          document.documentElement.dataset.lessonFocus = "true";
+        });
+        await expect(page.locator('[data-shell-chrome="sidebar"]')).toBeHidden();
+        await expect(page.locator('[data-shell-chrome="topbar"]')).toBeHidden();
+        const contentPaddingLeft = await page
+          .locator("[data-shell-content]")
+          .evaluate((el) => getComputedStyle(el).paddingInlineStart);
+        expect(contentPaddingLeft).toBe("0px");
+        await page.evaluate(() => {
+          delete document.documentElement.dataset.lessonFocus;
+        });
       }
 
-      // Keyboard open hides bottom bar cleanly
+      // Phone < 640px: typing into a field and immediately clicking/tapping the form button completes without layout jump
       await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/fr/dashboard/cv-public", { waitUntil: "load" });
+      await expect(page.getByTestId("app-bottom-nav")).toBeVisible();
+      const skillInput = page.locator("#cv-skill-input");
+      await skillInput.fill("Pédagogie différenciée test");
+      // Bottom nav remains stable when simply focusing an input (no height jump)
+      await expect(page.getByTestId("app-bottom-nav")).toBeVisible();
+      const addSkillBtn = page.getByRole("button", { name: "Ajouter" });
+      await addSkillBtn.click();
+      await expect(page.getByText("Pédagogie différenciée test").first()).toBeVisible();
+
+      // Virtual keyboard shrinking visualViewport (> 140px) hides bottom bar via CSS without shifting main padding
       await page.goto("/fr/dashboard/profil", { waitUntil: "load" });
       await expect(page.getByTestId("app-bottom-nav")).toBeVisible();
-      await page.locator("#learner-city").focus();
+      const paddingBefore = await page
+        .locator("main#main-content")
+        .evaluate((el) => getComputedStyle(el).paddingBottom);
       await page.evaluate(() => {
-        // Trigger focusin in case synthetic .focus() already did, verifying keyboard hide logic
-        const input = document.getElementById("learner-city");
-        input?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+        const vv = window.visualViewport;
+        if (!vv) return;
+        const shrunk = window.innerHeight - 260;
+        Object.defineProperty(vv, "height", { configurable: true, get: () => shrunk });
+        vv.dispatchEvent(new Event("resize"));
       });
-      await expect(page.getByTestId("app-bottom-nav")).toHaveCount(0);
+      await expect(page.getByTestId("app-bottom-nav")).toBeHidden();
+      const paddingAfter = await page
+        .locator("main#main-content")
+        .evaluate((el) => getComputedStyle(el).paddingBottom);
+      expect(paddingAfter).toBe(paddingBefore);
     } finally {
       await Promise.all([parent.cleanup(), student.cleanup()]);
     }
