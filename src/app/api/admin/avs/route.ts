@@ -8,7 +8,7 @@ import {
 } from "@/server/practitioners/profile";
 
 export async function GET() {
-  const session = await getAdminSessionFor("users.manage");
+  const session = await getAdminSessionFor("verification.manage");
   if (!session) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
 
   const profiles = await listAllPractitionersAdmin();
@@ -17,7 +17,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
-  const session = await getAdminSessionFor("users.manage");
+  const session = await getAdminSessionFor("verification.manage");
   if (!session) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   const rate = await adminMutationRateLimit(session.user.id);
   if (!rate.allowed) {

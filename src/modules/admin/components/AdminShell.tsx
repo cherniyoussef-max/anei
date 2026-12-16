@@ -6,11 +6,13 @@ import { useEffect, useMemo, useRef, useState, type ComponentType } from "react"
 import { AneiLogo } from "@/components/brand/AneiLogo";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { AdminViewAsMenu } from "@/modules/admin/components/AdminViewAsMenu";
+import { ADMIN_STAFF_ROLE_LABELS, type AdminStaffRole } from "@/modules/admin/domain/permissions";
 import type { Locale } from "@/types";
 import {
   LayoutDashboard,
   TrendingUp,
   Users,
+  UserCog,
   MessageSquare,
   Instagram,
   MessageCircle,
@@ -39,16 +41,19 @@ import {
 } from "lucide-react";
 
 interface NavItem {
+  path: string;
   href: string;
   icon: ComponentType<{ className?: string }>;
   fr: string;
   ar: string;
+  en?: string;
   badge?: string;
 }
 
 interface NavGroup {
   fr: string;
   ar: string;
+  en?: string;
   items: NavItem[];
 }
 
@@ -56,74 +61,109 @@ export function AdminShell({
   children,
   locale,
   user,
+  allowedPaths,
+  canPreviewSpaces,
+  canAccessSystem,
 }: {
   children: React.ReactNode;
   locale: Locale;
-  user: { name: string; email: string; role: string };
+  user: { name: string; email: string; role: string; staffRoles?: AdminStaffRole[] };
+  allowedPaths: string[];
+  canPreviewSpaces: boolean;
+  canAccessSystem: boolean;
 }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const drawerRef = useRef<HTMLDialogElement>(null);
   const ar = locale === "ar";
+  const en = locale === "en";
   const base = `/${locale}/admin`;
+  const allowedSet = useMemo(() => new Set(allowedPaths), [allowedPaths]);
 
-  const groups: NavGroup[] = useMemo(() => [
-    {
-      fr: "Pilotage",
-      ar: "القيادة والتنفيذ",
-      items: [
-        { href: base, icon: LayoutDashboard, fr: "Vue d’ensemble", ar: "نظرة عامة" },
-        { href: `${base}/analytics`, icon: BarChart3, fr: "Analytics", ar: "التحليلات" },
-        { href: `${base}/marketing`, icon: TrendingUp, fr: "Marketing & Audience", ar: "التسويق والجمهور" },
-        { href: `${base}/users`, icon: Users, fr: "Utilisateurs", ar: "المستخدمون" },
-      ],
-    },
-    {
-      fr: "Apprentissage",
-      ar: "منظومة التعلّم",
-      items: [
-        { href: `${base}/courses`, icon: BookOpen, fr: "Formations", ar: "الدورات" },
-        { href: `${base}/courses/editor`, icon: FileEdit, fr: "Éditeur de cours", ar: "محرر الدورات" },
-        { href: `${base}/enrollments`, icon: GraduationCap, fr: "Inscriptions", ar: "التسجيلات" },
-        { href: `${base}/assessments`, icon: BarChart3, fr: "Évaluations & résultats", ar: "التقييمات والنتائج" },
-        { href: `${base}/certificates`, icon: Award, fr: "Certificats", ar: "الشهادات" },
-        { href: `${base}/live`, icon: Video, fr: "Directs & Webinaires", ar: "البث المباشر والندوات" },
-        { href: `${base}/disponibilites`, icon: CalendarDays, fr: "Disponibilités", ar: "الفتحات المتاحة" },
-        { href: `${base}/resources`, icon: FolderDown, fr: "Bibliothèque", ar: "المكتبة" },
-      ],
-    },
-    {
-      fr: "Messagerie & CRM",
-      ar: "إدارة علاقات العملاء",
-      items: [
-        { href: `${base}/crm/whatsapp`, icon: MessageSquare, fr: "WhatsApp CRM", ar: "واتساب CRM" },
-        { href: `${base}/crm/instagram`, icon: Instagram, fr: "Instagram CRM", ar: "إنستغرام CRM" },
-        { href: `${base}/crm/messenger`, icon: MessageCircle, fr: "Messenger CRM", ar: "ماسنجر CRM" },
-      ],
-    },
-    {
-      fr: "Annuaires & Opérations",
-      ar: "العمليات والأدلة",
-      items: [
-        { href: `${base}/orders`, icon: ShoppingBag, fr: "Commandes", ar: "الطلبات" },
-        { href: `${base}/payments`, icon: CreditCard, fr: "Paiements", ar: "المدفوعات" },
-        { href: `${base}/contacts`, icon: Mail, fr: "Messages & Contacts", ar: "الرسائل والتواصل" },
-        { href: `${base}/news`, icon: Newspaper, fr: "Actualités", ar: "الأخبار" },
-        { href: `${base}/institutions`, icon: Building2, fr: "Établissements & Demandes", ar: "المؤسسات وطلبات الدعم" },
-        { href: `${base}/avs`, icon: ShieldCheck, fr: "Annuaire & RDV AVS", ar: "دليل ومواعيد المرافقين" },
-        { href: `${base}/care`, icon: Stethoscope, fr: "Suivis spécialistes", ar: "متابعات المختصين" },
-      ],
-    },
-    {
-      fr: "Gouvernance",
-      ar: "الحوكمة والنظام",
-      items: [
-        { href: `${base}/approvals`, icon: ShieldCheck, fr: "Approbations sensibles", ar: "الموافقات الحساسة" },
-        { href: `${base}/system`, icon: Activity, fr: "État du système", ar: "حالة النظام" },
-        { href: `${base}/audit`, icon: FileText, fr: "Journal d’audit", ar: "سجل العمليات" },
-      ],
-    },
-  ], [base]);
+  const groups: NavGroup[] = useMemo(() => {
+    const rawGroups: NavGroup[] = [
+      {
+        fr: "Pilotage",
+        ar: "القيادة والتنفيذ",
+        en: "Overview",
+        items: [
+          { path: "", href: base, icon: LayoutDashboard, fr: "Vue d’ensemble", ar: "نظرة عامة", en: "Overview" },
+          { path: "/analytics", href: `${base}/analytics`, icon: BarChart3, fr: "Analytics", ar: "التحليلات", en: "Analytics" },
+          { path: "/marketing", href: `${base}/marketing`, icon: TrendingUp, fr: "Marketing & Audience", ar: "التسويق والجمهور", en: "Marketing & Audience" },
+          { path: "/users", href: `${base}/users`, icon: Users, fr: "Utilisateurs", ar: "المستخدمون", en: "Users" },
+        ],
+      },
+      {
+        fr: "Apprentissage",
+        ar: "منظومة التعلّم",
+        en: "Learning",
+        items: [
+          { path: "/courses", href: `${base}/courses`, icon: BookOpen, fr: "Formations", ar: "الدورات", en: "Courses" },
+          { path: "/courses/editor", href: `${base}/courses/editor`, icon: FileEdit, fr: "Éditeur de cours", ar: "محرر الدورات", en: "Course Editor" },
+          { path: "/enrollments", href: `${base}/enrollments`, icon: GraduationCap, fr: "Inscriptions", ar: "التسجيلات", en: "Enrollments" },
+          { path: "/assessments", href: `${base}/assessments`, icon: BarChart3, fr: "Évaluations & résultats", ar: "التقييمات والنتائج", en: "Assessments" },
+          { path: "/certificates", href: `${base}/certificates`, icon: Award, fr: "Certificats", ar: "الشهادات", en: "Certificates" },
+          { path: "/live", href: `${base}/live`, icon: Video, fr: "Directs & Webinaires", ar: "البث المباشر والندوات", en: "Live & Webinars" },
+          { path: "/disponibilites", href: `${base}/disponibilites`, icon: CalendarDays, fr: "Disponibilités", ar: "الفتحات المتاحة", en: "Availability" },
+          { path: "/resources", href: `${base}/resources`, icon: FolderDown, fr: "Bibliothèque", ar: "المكتبة", en: "Resources" },
+        ],
+      },
+      {
+        fr: "Messagerie & CRM",
+        ar: "إدارة علاقات العملاء",
+        en: "Messaging & CRM",
+        items: [
+          { path: "/crm/whatsapp", href: `${base}/crm/whatsapp`, icon: MessageSquare, fr: "WhatsApp CRM", ar: "واتساب CRM", en: "WhatsApp CRM" },
+          { path: "/crm/instagram", href: `${base}/crm/instagram`, icon: Instagram, fr: "Instagram CRM", ar: "إنستغرام CRM", en: "Instagram CRM" },
+          { path: "/crm/messenger", href: `${base}/crm/messenger`, icon: MessageCircle, fr: "Messenger CRM", ar: "ماسنجر CRM", en: "Messenger CRM" },
+        ],
+      },
+      {
+        fr: "Annuaires & Opérations",
+        ar: "العمليات والأدلة",
+        en: "Operations & Directories",
+        items: [
+          { path: "/orders", href: `${base}/orders`, icon: ShoppingBag, fr: "Commandes", ar: "الطلبات", en: "Orders" },
+          { path: "/payments", href: `${base}/payments`, icon: CreditCard, fr: "Paiements", ar: "المدفوعات", en: "Payments" },
+          { path: "/contacts", href: `${base}/contacts`, icon: Mail, fr: "Messages & Contacts", ar: "الرسائل والتواصل", en: "Contacts" },
+          { path: "/news", href: `${base}/news`, icon: Newspaper, fr: "Actualités", ar: "الأخبار", en: "News" },
+          { path: "/institutions", href: `${base}/institutions`, icon: Building2, fr: "Établissements & Demandes", ar: "المؤسسات وطلبات الدعم", en: "Establishments" },
+          { path: "/avs", href: `${base}/avs`, icon: ShieldCheck, fr: "Annuaire & RDV AVS", ar: "دليل ومواعيد المرافقين", en: "AVS Directory" },
+          { path: "/care", href: `${base}/care`, icon: Stethoscope, fr: "Suivis spécialistes", ar: "متابعات المختصين", en: "Care Follow-ups" },
+        ],
+      },
+      {
+        fr: "Gouvernance",
+        ar: "الحوكمة والنظام",
+        en: "Governance",
+        items: [
+          { path: "/approvals", href: `${base}/approvals`, icon: ShieldCheck, fr: "Approbations sensibles", ar: "الموافقات الحساسة", en: "Sensitive Approvals" },
+          { path: "/team", href: `${base}/team`, icon: UserCog, fr: "Équipe & Rôles", ar: "الفريق والأدوار", en: "Team & Roles" },
+          { path: "/system", href: `${base}/system`, icon: Activity, fr: "État du système", ar: "حالة النظام", en: "System Status" },
+          { path: "/audit", href: `${base}/audit`, icon: FileText, fr: "Journal d’audit", ar: "سجل العمليات", en: "Audit Log" },
+        ],
+      },
+    ];
+
+    return rawGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => allowedSet.has(item.path)),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [base, allowedSet]);
+
+  const roleSummary = useMemo(() => {
+    if (user.role === "SUPER_ADMIN") {
+      return ar ? "مدير عام (SUPER_ADMIN)" : en ? "Super Admin" : "Super Admin";
+    }
+    if (user.staffRoles && user.staffRoles.length > 0) {
+      return user.staffRoles
+        .map((r) => (ar ? ADMIN_STAFF_ROLE_LABELS[r].ar : en ? ADMIN_STAFF_ROLE_LABELS[r].en : ADMIN_STAFF_ROLE_LABELS[r].fr))
+        .join(" · ");
+    }
+    return user.role;
+  }, [user.role, user.staffRoles, ar, en]);
 
   // Determine active item based on current pathname
   const activeHref = useMemo(() => {
@@ -170,7 +210,7 @@ export function AdminShell({
             type="button"
             onClick={() => drawerRef.current?.close()}
             className="grid size-11 shrink-0 place-items-center rounded-md text-slate-600 hover:bg-slate-100"
-            aria-label={ar ? "إغلاق القائمة" : "Fermer le menu"}
+            aria-label={ar ? "إغلاق القائمة" : en ? "Close menu" : "Fermer le menu"}
           >
             <X className="size-5" aria-hidden="true" />
           </button>
@@ -178,17 +218,17 @@ export function AdminShell({
       </div>
 
       {/* 2. Navigation Groups */}
-      <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4 scrollbar-thin scrollbar-thumb-slate-200 min-h-0" aria-label={ar ? "التنقل الإداري" : "Navigation d’administration"}>
+      <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4 scrollbar-thin scrollbar-thumb-slate-200 min-h-0" aria-label={ar ? "التنقل الإداري" : en ? "Admin navigation" : "Navigation d’administration"}>
         {groups.map((group) => (
           <div key={group.fr}>
             <div className="px-2 pt-2 pb-1 text-[11px] font-medium text-slate-400 tracking-normal select-none">
-              {ar ? group.ar : group.fr}
+              {ar ? group.ar : en && group.en ? group.en : group.fr}
             </div>
             <div className="space-y-0.5">
               {group.items.map((item) => {
                 const active = item.href === activeHref;
                 const IconComponent = item.icon;
-                const label = ar ? item.ar : item.fr;
+                const label = ar ? item.ar : en && item.en ? item.en : item.fr;
 
                 return (
                   <Link
@@ -222,7 +262,7 @@ export function AdminShell({
                   </Link>
                 );
               })}
-              {group.fr === "Pilotage" ? (
+              {group.fr === "Pilotage" && canPreviewSpaces ? (
                 <AdminViewAsMenu
                   locale={locale}
                   variant="sidebar"
@@ -242,7 +282,9 @@ export function AdminShell({
           </div>
           <div className="flex flex-col min-w-0 leading-tight">
             <span className="text-[12.5px] font-semibold text-[#0A192F] truncate">{user.name}</span>
-            <span className="text-[10px] text-slate-400 uppercase font-medium truncate">{user.role}</span>
+            <span className="text-[10px] text-slate-500 font-medium truncate" title={roleSummary}>
+              {roleSummary}
+            </span>
           </div>
         </div>
       </div>
@@ -263,7 +305,7 @@ export function AdminShell({
         onClick={(event) => {
           if (event.target === event.currentTarget) event.currentTarget.close();
         }}
-        aria-label={ar ? "التنقل الإداري" : "Navigation d’administration"}
+        aria-label={ar ? "التنقل الإداري" : en ? "Admin navigation" : "Navigation d’administration"}
         className="fixed inset-y-0 start-0 end-auto m-0 h-dvh max-h-none w-72 max-w-[85vw] border-0 bg-slate-50 p-0 text-slate-900 shadow-xl backdrop:bg-slate-900/40 lg:hidden"
       >
         {sidebarInner(true)}
@@ -285,26 +327,28 @@ export function AdminShell({
               aria-controls="admin-navigation-drawer"
               aria-expanded={mobileOpen}
               aria-haspopup="dialog"
-              aria-label={ar ? "فتح القائمة" : "Ouvrir le menu"}
+              aria-label={ar ? "فتح القائمة" : en ? "Open menu" : "Ouvrir le menu"}
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
 
-            <nav className="flex items-center gap-1.5 text-[13px] min-w-0" aria-label={ar ? "مسار التنقل" : "Fil d’Ariane"}>
+            <nav className="flex items-center gap-1.5 text-[13px] min-w-0" aria-label={ar ? "مسار التنقل" : en ? "Breadcrumb" : "Fil d’Ariane"}>
               <Link href={base} className="text-slate-500 hover:text-[#0A192F] transition-colors shrink-0">
-                {ar ? "الإدارة" : "Administration"}
+                {ar ? "الإدارة" : en ? "Administration" : "Administration"}
               </Link>
               <DirectionalIcon icon={ChevronRight} className="h-3.5 w-3.5 text-slate-400 shrink-0" />
               {activeGroup && (
                 <>
                   <span className="text-slate-500 hidden sm:inline truncate">
-                    {ar ? activeGroup.ar : activeGroup.fr}
+                    {ar ? activeGroup.ar : en && activeGroup.en ? activeGroup.en : activeGroup.fr}
                   </span>
                   <DirectionalIcon icon={ChevronRight} className="h-3.5 w-3.5 text-slate-400 shrink-0 hidden sm:inline" />
                 </>
               )}
               <span className="font-semibold text-[#0A192F] truncate">
-                {activeItem ? (ar ? activeItem.ar : activeItem.fr) : (ar ? "لوحة القيادة" : "Tableau de bord")}
+                {activeItem
+                  ? (ar ? activeItem.ar : en && activeItem.en ? activeItem.en : activeItem.fr)
+                  : (ar ? "لوحة القيادة" : en ? "Dashboard" : "Tableau de bord")}
               </span>
             </nav>
           </div>
@@ -312,28 +356,30 @@ export function AdminShell({
           {/* Right: Actions */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {/* Assistant IA */}
-            <Link
-              href={`${base}/system`}
-              aria-label={ar ? "المساعد الذكي" : "Assistant IA"}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-700 hover:text-[#0056D2] px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-[#0056D2]" />
-              <span className="hidden sm:inline">{ar ? "المساعد الذكي" : "Assistant IA"}</span>
-            </Link>
+            {canAccessSystem ? (
+              <Link
+                href={`${base}/system`}
+                aria-label={ar ? "المساعد الذكي" : en ? "AI Assistant" : "Assistant IA"}
+                className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-700 hover:text-[#0056D2] px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#0056D2]" />
+                <span className="hidden sm:inline">{ar ? "المساعد الذكي" : en ? "AI Assistant" : "Assistant IA"}</span>
+              </Link>
+            ) : null}
 
             {/* Platform Exit */}
             <Link
               href={`/${locale}`}
               className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 hover:text-[#0A192F] px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors"
-              aria-label={ar ? "العودة إلى المنصة" : "Retour à la plateforme"}
+              aria-label={ar ? "العودة إلى المنصة" : en ? "Back to platform" : "Retour à la plateforme"}
             >
               <Globe className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">{ar ? "المنصة" : "Plateforme"}</span>
+              <span className="hidden md:inline">{ar ? "المنصة" : en ? "Platform" : "Plateforme"}</span>
             </Link>
 
             {/* Language Switcher */}
             <Link
-              href={`/${ar ? "fr" : "ar"}${pathname.replace(/^\/(fr|ar)/, "")}`}
+              href={`/${ar ? "fr" : "ar"}${pathname.replace(/^\/(fr|ar|en)/, "")}`}
               hrefLang={ar ? "fr" : "ar"}
               className="text-[12px] font-bold text-slate-700 hover:text-[#0056D2] px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 transition-colors"
             >

@@ -158,9 +158,11 @@ test("View-As read-only gate: allows GET/HEAD/OPTIONS, exit/switch routes, and n
   assert.equal(bogusVerdict.blocked, false);
 });
 
-test("View-As permissions: personas.preview is granted to ADMIN and SUPER_ADMIN only", () => {
+test("View-As permissions: personas.preview is granted to SUPPORT ADMIN and SUPER_ADMIN only", () => {
   assert.equal(hasAdminPermission("SUPER_ADMIN", "personas.preview"), true);
-  assert.equal(hasAdminPermission("ADMIN", "personas.preview"), true);
+  assert.equal(hasAdminPermission("ADMIN", "personas.preview", ["SUPPORT"]), true);
+  assert.equal(hasAdminPermission("ADMIN", "personas.preview", ["FINANCE"]), false);
+  assert.equal(hasAdminPermission("ADMIN", "personas.preview", []), false);
   assert.equal(hasAdminPermission("USER", "personas.preview"), false);
   assert.equal(hasAdminPermission(null, "personas.preview"), false);
 });

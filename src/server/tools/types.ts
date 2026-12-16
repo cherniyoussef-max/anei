@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AdminStaffRole } from "@/modules/admin/domain/permissions";
 
 export type ToolRiskLevel = "READ" | "LOW_RISK_WRITE" | "BUSINESS_WRITE" | "SENSITIVE";
 
@@ -8,6 +9,7 @@ export interface ToolContext {
   requestId: string;
   organizationId?: string | null;
   platformRole: "USER" | "ADMIN" | "SUPER_ADMIN";
+  adminStaffRoles?: readonly AdminStaffRole[];
   activePersona?: string;
   organizationRole?: "OWNER" | "MANAGER" | "STAFF" | "VIEWER";
 }

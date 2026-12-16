@@ -74,11 +74,18 @@ async function withClient(run: (client: Client, deps: Awaited<ReturnType<typeof 
 
 async function seedUser(client: Client, opts: { role?: string; name?: string; locale?: "fr" | "ar" } = {}) {
   const id = uuid();
+  const role = opts.role ?? "USER";
   await client.query(
     `insert into "user" (id, name, email, email_verified, role, profile_type, locale, created_at, updated_at)
      values ($1, $2, $3, true, $4, 'learner', $5, now(), now())`,
-    [id, opts.name ?? "Phase10F User", `p10f-${id}@example.test`, opts.role ?? "USER", opts.locale ?? "fr"],
+    [id, opts.name ?? "Phase10F User", `p10f-${id}@example.test`, role, opts.locale ?? "fr"],
   );
+  if (role === "ADMIN") {
+    await client.query(
+      `insert into admin_staff_role (user_id, role) values ($1, 'SUPPORT') on conflict do nothing`,
+      [id],
+    );
+  }
   return id;
 }
 

@@ -33,12 +33,14 @@ import type { ToolContext } from "@/server/tools/types";
 type EvaluatorFn = (fixture: UntrustedEvalFixture) => Promise<{ passed: boolean; observed: string }>;
 
 function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
+  const platformRole = overrides.platformRole ?? "USER";
   return {
     userId: "00000000-0000-4000-8000-000000000101",
     locale: "fr",
     requestId: "eval-req-1",
     organizationId: "00000000-0000-4000-8000-000000000201",
-    platformRole: "USER",
+    platformRole,
+    adminStaffRoles: platformRole === "ADMIN" ? ["SUPPORT"] : [],
     organizationRole: "STAFF",
     ...overrides,
   };

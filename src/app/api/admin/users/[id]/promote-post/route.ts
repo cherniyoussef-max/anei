@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { getAdminSession, adminMutationRateLimit } from "@/server/auth/admin";
+import { getAdminSessionFor, adminMutationRateLimit } from "@/server/auth/admin";
 import { isSudoModeActive } from "@/server/auth/sudo";
 import { isImpersonationActive } from "@/server/auth/impersonation";
 import { isTrustedMutation } from "@/server/security/origin";
@@ -57,7 +57,7 @@ export async function POST(
     return NextResponse.json({ ok: false, error: "UNTRUSTED_ORIGIN" }, { status: 403 });
   }
 
-  const session = await getAdminSession();
+  const session = await getAdminSessionFor("verification.manage");
   if (!session) {
     return NextResponse.json({ ok: false, error: "FORBIDDEN" }, { status: 403 });
   }

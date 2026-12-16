@@ -37,6 +37,7 @@ export default async function AdminCrmReportsPage({
   const auth = await authorizeAdminCrmOrgAccess({
     userId: current.user.id,
     platformRole: String(current.user.role),
+    adminStaffRoles: current.adminStaffRoles,
     organizationId: orgId,
     platformPermission: "crm.read",
     minOrgRole: "STAFF",

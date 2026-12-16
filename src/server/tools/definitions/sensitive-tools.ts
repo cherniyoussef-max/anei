@@ -9,7 +9,7 @@ import { hasActivePersona } from "@/server/queries/personas";
 import { assignTeacher, endTeacherAssignment } from "@/server/services/teacher-assignments";
 
 function authorizeSensitiveRelationshipAction(context: ToolContext): { allowed: boolean; reason?: string } {
-  if (!hasAdminPermission(context.platformRole, "relationships.manage")) {
+  if (!hasAdminPermission(context.platformRole, "relationships.manage", context.adminStaffRoles)) {
     return { allowed: false, reason: "Platform admin relationships.manage permission required" };
   }
   if (!context.organizationId) {

@@ -43,6 +43,7 @@ export async function GET(request: Request) {
   const auth = await authorizeAdminCrmOrgAccess({
     userId: session.user.id,
     platformRole: String(session.user.role),
+    adminStaffRoles: session.adminStaffRoles,
     organizationId: parsed.data.organizationId,
     platformPermission: "crm.read",
     minOrgRole: "STAFF",
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
   const auth = await authorizeAdminCrmOrgAccess({
     userId: session.user.id,
     platformRole: String(session.user.role),
+    adminStaffRoles: session.adminStaffRoles,
     organizationId,
     platformPermission: "crm.manage",
     minOrgRole: "STAFF",

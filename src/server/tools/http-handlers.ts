@@ -24,6 +24,7 @@ import {
 import { canManageTeacherAssignments } from "@/modules/lms/domain/permissions";
 import { hasAdminPermission } from "@/modules/admin/domain/permissions";
 import type { OrganizationRole } from "@/modules/relationships/domain/permissions";
+import { getAdminStaffRolesForUser } from "@/server/queries/admin-staff-roles";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request";
 import { consumeRateLimit } from "@/server/security/rate-limit";
@@ -393,7 +394,12 @@ async function requireAdminManagerSession(
     .from(user)
     .where(eq(user.id, session.user.id))
     .limit(1);
-  if (!liveUser || !hasAdminPermission(liveUser.role, "relationships.manage")) {
+  if (!liveUser) {
+    return { ok: false, response: jsonResponse({ error: "Forbidden" }, 403) };
+  }
+  const staffRoles =
+    liveUser.role === "ADMIN" ? await getAdminStaffRolesForUser(session.user.id) : [];
+  if (!hasAdminPermission(liveUser.role, "relationships.manage", staffRoles)) {
     return { ok: false, response: jsonResponse({ error: "Forbidden" }, 403) };
   }
   return {

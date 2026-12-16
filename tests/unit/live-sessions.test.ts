@@ -5,14 +5,15 @@ import { detectProviderAndEmbedMode, liveSessionCreateSchema } from "@/lib/live-
 import { issueSudoToken, verifySudoToken } from "@/server/auth/sudo";
 import { signImpersonationToken, verifyImpersonationToken, type ImpersonationPayload } from "@/server/auth/impersonation";
 
-test("Live RBAC: live.manage is granted to ADMIN and SUPER_ADMIN, but live.broadcast.global is exclusive to SUPER_ADMIN", () => {
+test("Live RBAC: live.manage is granted to CONTENT ADMIN and SUPER_ADMIN, but live.broadcast.global is exclusive to SUPER_ADMIN", () => {
   // USER has neither
   assert.equal(hasAdminPermission("USER", "live.manage"), false);
   assert.equal(hasAdminPermission("USER", "live.broadcast.global"), false);
 
-  // ADMIN can manage course meetings but CANNOT trigger global broadcast push or delete
-  assert.equal(hasAdminPermission("ADMIN", "live.manage"), true);
-  assert.equal(hasAdminPermission("ADMIN", "live.broadcast.global"), false);
+  // CONTENT ADMIN can manage course meetings but CANNOT trigger global broadcast push or delete
+  assert.equal(hasAdminPermission("ADMIN", "live.manage", ["CONTENT"]), true);
+  assert.equal(hasAdminPermission("ADMIN", "live.manage", ["FINANCE"]), false);
+  assert.equal(hasAdminPermission("ADMIN", "live.broadcast.global", ["CONTENT"]), false);
 
   // SUPER_ADMIN has full permissions
   assert.equal(hasAdminPermission("SUPER_ADMIN", "live.manage"), true);

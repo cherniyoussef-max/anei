@@ -27,8 +27,9 @@ export default async function AdminPaymentsPage({
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  const session = await requireAdminPermission(locale, "orders.read");
-  const canReconcile = hasAdminPermission(String(session.user.role), "payments.reconcile");
+  const session = await requireAdminPermission(locale, "payments.read");
+  const canReconcile = hasAdminPermission(String(session.user.role), "payments.reconcile", session.adminStaffRoles);
+  const canReadMarketing = hasAdminPermission(String(session.user.role), "crm.read", session.adminStaffRoles);
 
   const ar = locale === "ar";
   const query = await searchParams;
@@ -62,9 +63,11 @@ export default async function AdminPaymentsPage({
             <Link className="admin-secondary-button" href={`/${locale}/admin/orders`}>
               {ar ? "سجل الطلبات" : "Commandes"}
             </Link>
-            <Link className="admin-secondary-button" href={`/${locale}/admin/marketing`}>
-              {ar ? "تحليلات المبيعات" : "Marketing & Ventes"}
-            </Link>
+            {canReadMarketing ? (
+              <Link className="admin-secondary-button" href={`/${locale}/admin/marketing`}>
+                {ar ? "تحليلات المبيعات" : "Marketing & Ventes"}
+              </Link>
+            ) : null}
           </div>
         }
       />

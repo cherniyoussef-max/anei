@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getAdminSession, adminMutationRateLimit } from "@/server/auth/admin";
+import { getAdminSessionFor, adminMutationRateLimit } from "@/server/auth/admin";
 import { isTrustedMutation } from "@/server/security/origin";
 
 const noStore = { "Cache-Control": "private, no-store" } as const;
@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403, headers: noStore });
   }
 
-  const session = await getAdminSession();
+  const session = await getAdminSessionFor("courses.update");
   if (!session) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore });
   }

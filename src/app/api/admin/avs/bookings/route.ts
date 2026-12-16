@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/server/db";
 import { avsBookingRequests, avsProfiles } from "@/server/db/schema";
-import { getAdminSession } from "@/server/auth/admin";
+import { getAdminSessionFor } from "@/server/auth/admin";
 
 export async function GET() {
-  const session = await getAdminSession();
+  const session = await getAdminSessionFor("relationships.manage");
   if (!session) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
 
   const bookings = await db

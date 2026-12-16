@@ -57,8 +57,8 @@ export async function POST(
   const userRole = String(session.user.role ?? "USER");
   const isAdmin =
     (userRole === "ADMIN" || userRole === "SUPER_ADMIN") &&
-    (hasAdminPermission(userRole, "care.relationships.manage") ||
-      hasAdminPermission(userRole, "relationships.manage"));
+    (hasAdminPermission(userRole, "care.relationships.manage", session.adminStaffRoles) ||
+      hasAdminPermission(userRole, "relationships.manage", session.adminStaffRoles));
 
   const result = await endCareRelationship(
     session.user.id,

@@ -1,8 +1,9 @@
 import { and, asc, count, eq, ilike, inArray, or, type SQL } from "drizzle-orm";
 import { db } from "@/server/db";
 import { organization, organizationMembership } from "@/server/db/schema";
-import { hasAdminPermission } from "@/modules/admin/domain/permissions";
+import { hasAdminPermission, type AdminStaffRole } from "@/modules/admin/domain/permissions";
 import { organizationRoleAtLeast, type OrganizationRole } from "@/modules/relationships/domain/permissions";
+import { getAdminStaffRolesForUser } from "@/server/queries/admin-staff-roles";
 
 export const MAX_AUTHORIZED_ORG_OPTIONS = 200;
 
@@ -52,11 +53,24 @@ function escapeIlikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
-function hasAnalyticsPlatformCapabilities(role: string | null | undefined): boolean {
+async function resolveAnalyticsStaffRoles(
+  userId: string,
+  platformRole: string | null | undefined,
+  provided?: readonly AdminStaffRole[],
+): Promise<readonly AdminStaffRole[]> {
+  if (platformRole !== "ADMIN") return [];
+  if (provided !== undefined) return provided;
+  return getAdminStaffRolesForUser(userId);
+}
+
+function hasAnalyticsPlatformCapabilities(
+  role: string | null | undefined,
+  staffRoles?: readonly AdminStaffRole[],
+): boolean {
   return (
-    hasAdminPermission(role, "overview.read") &&
-    hasAdminPermission(role, "crm.read") &&
-    hasAdminPermission(role, "learning.read")
+    hasAdminPermission(role, "overview.read", staffRoles) &&
+    hasAdminPermission(role, "crm.read", staffRoles) &&
+    hasAdminPermission(role, "learning.read", staffRoles)
   );
 }
 
@@ -74,9 +88,15 @@ function hasAnalyticsPlatformCapabilities(role: string | null | undefined): bool
 export async function authorizeAdminAnalyticsAccess(input: {
   userId: string;
   platformRole: string | null | undefined;
+  adminStaffRoles?: readonly AdminStaffRole[];
   requestedOrganizationId?: string | null;
 }): Promise<AdminAnalyticsScopeAuthResult> {
-  if (!input.userId || !hasAnalyticsPlatformCapabilities(input.platformRole)) {
+  const staffRoles = await resolveAnalyticsStaffRoles(
+    input.userId,
+    input.platformRole,
+    input.adminStaffRoles,
+  );
+  if (!input.userId || !hasAnalyticsPlatformCapabilities(input.platformRole, staffRoles)) {
     return { allowed: false, status: 403, reason: "Platform analytics permission required" };
   }
 
@@ -174,6 +194,7 @@ export async function authorizeAdminAnalyticsAccess(input: {
 export async function listAuthorizedAnalyticsOrganizations(input: {
   userId: string;
   platformRole: string | null | undefined;
+  adminStaffRoles?: readonly AdminStaffRole[];
   search?: string;
   page?: number;
   pageSize?: number;
@@ -183,7 +204,12 @@ export async function listAuthorizedAnalyticsOrganizations(input: {
   const search = (input.search ?? "").trim();
   const offset = (page - 1) * pageSize;
 
-  if (!input.userId || !hasAnalyticsPlatformCapabilities(input.platformRole)) {
+  const staffRoles = await resolveAnalyticsStaffRoles(
+    input.userId,
+    input.platformRole,
+    input.adminStaffRoles,
+  );
+  if (!input.userId || !hasAnalyticsPlatformCapabilities(input.platformRole, staffRoles)) {
     return { items: [], total: 0, page, pageSize, search, truncated: false, hasMore: false };
   }
 
@@ -287,8 +313,14 @@ export async function listAuthorizedAnalyticsOrganizations(input: {
 export async function getDefaultAuthorizedAnalyticsOrganizationId(input: {
   userId: string;
   platformRole: string | null | undefined;
+  adminStaffRoles?: readonly AdminStaffRole[];
 }): Promise<string | null> {
-  if (!input.userId || !hasAnalyticsPlatformCapabilities(input.platformRole)) {
+  const staffRoles = await resolveAnalyticsStaffRoles(
+    input.userId,
+    input.platformRole,
+    input.adminStaffRoles,
+  );
+  if (!input.userId || !hasAnalyticsPlatformCapabilities(input.platformRole, staffRoles)) {
     return null;
   }
   const [row] = await db

@@ -7,6 +7,7 @@ import { db } from "@/server/db";
 import { auditLogs, personaMembership, user } from "@/server/db/schema";
 import { hasAdminPermission } from "@/modules/admin/domain/permissions";
 import type { Persona } from "@/modules/personas/domain/permissions";
+import { getAdminStaffRolesForUser } from "@/server/queries/admin-staff-roles";
 import {
   extractImpersonationCookie,
   IMPERSONATION_COOKIE_NAME,
@@ -60,7 +61,10 @@ export async function getImpersonationSession(headersList?: Headers): Promise<Im
     .limit(1);
 
   if (payload.mode === "preview") {
-    if (!impersonator || !hasAdminPermission(impersonator.role, "personas.preview")) {
+    if (!impersonator) return null;
+    const staffRoles =
+      impersonator.role === "ADMIN" ? await getAdminStaffRolesForUser(impersonator.id) : [];
+    if (!hasAdminPermission(impersonator.role, "personas.preview", staffRoles)) {
       return null;
     }
     const [previewTarget] = await db

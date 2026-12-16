@@ -1,12 +1,14 @@
 import { count, eq, sql } from "drizzle-orm";
+import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { adminMutationRateLimit, getSuperAdminSession } from "@/server/auth/admin";
+import { isImpersonationActive } from "@/server/auth/impersonation";
 import { isSudoModeActive } from "@/server/auth/sudo";
 import { revokeUserSessions } from "@/server/auth/session";
 import { invalidateAdminUserCaches } from "@/server/cache/admin-users";
 import { db } from "@/server/db";
-import { auditLogs, user } from "@/server/db/schema";
+import { adminStaffRole, auditLogs, user } from "@/server/db/schema";
 import { logger } from "@/server/security/logger";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
@@ -17,7 +19,9 @@ const schema = z.object({ role: z.enum(["USER", "ADMIN", "SUPER_ADMIN"]) }).stri
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
   const session = await getSuperAdminSession();
-  if (!session) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  if (!session || (await isImpersonationActive(await headers()))) {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  }
   const rate = await adminMutationRateLimit(session.user.id);
   if (!rate.allowed) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });
 
@@ -43,8 +47,30 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const [{ value }] = await tx.select({ value: count() }).from(user).where(eq(user.role, "SUPER_ADMIN"));
       if (value <= 1) return { kind: "last_super_admin" as const };
     }
+    const beforeRoleRows = await tx
+      .select({ role: adminStaffRole.role })
+      .from(adminStaffRole)
+      .where(eq(adminStaffRole.userId, id.data));
+    const beforeStaffRoles = beforeRoleRows.map((r) => r.role).sort();
+
+    if (parsed.data.role !== "ADMIN" && beforeStaffRoles.length > 0) {
+      await tx.delete(adminStaffRole).where(eq(adminStaffRole.userId, id.data));
+    }
+
     const [updated] = await tx.update(user).set({ role: parsed.data.role, updatedAt: new Date() }).where(eq(user.id, id.data)).returning({ id: user.id, role: user.role });
-    await tx.insert(auditLogs).values({ actorUserId: session.user.id, action: "user.role.update", entityType: "user", entityId: id.data, metadata: { from: target.role, to: parsed.data.role } });
+    const afterStaffRoles = parsed.data.role === "ADMIN" ? beforeStaffRoles : [];
+    await tx.insert(auditLogs).values({
+      actorUserId: session.user.id,
+      action: "user.role.update",
+      entityType: "user",
+      entityId: id.data,
+      metadata: {
+        from: target.role,
+        to: parsed.data.role,
+        before: { role: target.role, staffRoles: beforeStaffRoles },
+        after: { role: parsed.data.role, staffRoles: afterStaffRoles },
+      },
+    });
     return { kind: "ok" as const, updated, roleChanged: target.role !== parsed.data.role };
   });
 
@@ -61,9 +87,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     } catch (error) {
       logger.error("admin.role_session_revocation_failed", { userId: id.data, error: String(error) });
     }
-    // Independent of session revocation: the admin list/detail cache also
-    // shows role, so it must not keep serving the pre-update role for the
-    // rest of its 60s TTL. See src/server/cache/admin-users.ts.
     await invalidateAdminUserCaches(id.data);
   }
 

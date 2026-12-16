@@ -9,7 +9,7 @@ function escapeCsv(value: string | number | null | undefined): string {
 }
 
 export async function GET() {
-  const session = await getAdminSessionFor("overview.read");
+  const session = await getAdminSessionFor("crm.read");
   if (!session) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
