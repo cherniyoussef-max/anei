@@ -4,6 +4,7 @@ import {
   careConversation,
   parentStudentLink,
   personaMembership,
+  practitionerProfiles,
   specialistProfile,
   specialistStudentAssignment,
   user,
@@ -63,7 +64,8 @@ export function calculateChildAge(
 
 /**
  * Public and parent directory search: ONLY active specialists appear.
- * PENDING_REVIEW, SUSPENDED, or REJECTED specialists are strictly excluded.
+ * Reads from unified `avs_profiles` (`practitionerProfiles`) first with fallback to
+ * deprecated `specialist_profile` rows until those are dropped.
  */
 export async function searchActiveSpecialists(
   params: SpecialistSearchParams = {},
@@ -77,12 +79,19 @@ export async function searchActiveSpecialists(
   ];
 
   if (params.specialty && params.specialty !== "ALL") {
-    conditions.push(ilike(specialistProfile.specialty, `%${params.specialty}%`));
+    conditions.push(
+      or(
+        ilike(practitionerProfiles.specialtyFr, `%${params.specialty}%`),
+        ilike(practitionerProfiles.category, `%${params.specialty}%`),
+        ilike(specialistProfile.specialty, `%${params.specialty}%`),
+      )!,
+    );
   }
 
   if (params.governorate && params.governorate !== "ALL") {
     conditions.push(
       or(
+        ilike(practitionerProfiles.governorateFr, params.governorate),
         ilike(specialistProfile.governorate, params.governorate),
         ilike(userProfile.governorate, params.governorate),
       )!,
@@ -94,6 +103,11 @@ export async function searchActiveSpecialists(
     conditions.push(
       or(
         ilike(user.name, q),
+        ilike(practitionerProfiles.displayName, q),
+        ilike(practitionerProfiles.specialtyFr, q),
+        ilike(practitionerProfiles.cityFr, q),
+        ilike(practitionerProfiles.practiceStructure, q),
+        ilike(practitionerProfiles.workplaceName, q),
         ilike(specialistProfile.specialty, q),
         ilike(specialistProfile.city, q),
         ilike(specialistProfile.practiceStructure, q),
@@ -107,6 +121,13 @@ export async function searchActiveSpecialists(
     .select({ count: sql<number>`count(distinct ${user.id})::int` })
     .from(personaMembership)
     .innerJoin(user, eq(user.id, personaMembership.userId))
+    .leftJoin(
+      practitionerProfiles,
+      and(
+        eq(practitionerProfiles.userId, user.id),
+        eq(practitionerProfiles.directoryType, "SPECIALIST"),
+      ),
+    )
     .leftJoin(specialistProfile, eq(specialistProfile.personaMembershipId, personaMembership.id))
     .leftJoin(userProfile, eq(userProfile.userId, user.id))
     .where(whereClause);
@@ -114,25 +135,33 @@ export async function searchActiveSpecialists(
   const rows = await db
     .select({
       userId: user.id,
-      name: user.name,
+      name: sql<string | null>`coalesce(nullif(${practitionerProfiles.displayName}, ''), ${user.name})`,
       image: user.image,
-      specialty: specialistProfile.specialty,
-      subSpecialties: specialistProfile.subSpecialties,
-      qualification: specialistProfile.qualification,
-      experienceYears: specialistProfile.experienceYears,
-      practiceStructure: specialistProfile.practiceStructure,
-      interventionDomains: specialistProfile.interventionDomains,
-      governorate: sql<string | null>`coalesce(${specialistProfile.governorate}, ${userProfile.governorate})`,
-      city: sql<string | null>`coalesce(${specialistProfile.city}, ${userProfile.city})`,
-      languages: specialistProfile.languages,
-      consultationModes: specialistProfile.consultationModes,
-      bioFr: specialistProfile.bioFr,
-      bioAr: specialistProfile.bioAr,
-      avatarUrl: specialistProfile.avatarUrl,
-      address: specialistProfile.address,
+      specialty: sql<string | null>`coalesce(nullif(${practitionerProfiles.specialtyFr}, ''), ${specialistProfile.specialty})`,
+      subSpecialties: sql<string[] | null>`coalesce(${practitionerProfiles.subSpecialties}, ${specialistProfile.subSpecialties})`,
+      qualification: sql<string | null>`coalesce(${practitionerProfiles.qualification}, ${practitionerProfiles.universityDegree}, ${specialistProfile.qualification})`,
+      experienceYears: sql<number | null>`coalesce(${practitionerProfiles.experienceYears}, ${specialistProfile.experienceYears})`,
+      practiceStructure: sql<string | null>`coalesce(${practitionerProfiles.practiceStructure}, ${practitionerProfiles.workplaceName}, ${specialistProfile.practiceStructure})`,
+      interventionDomains: sql<string[] | null>`coalesce(${practitionerProfiles.interventionDomains}, ${specialistProfile.interventionDomains})`,
+      governorate: sql<string | null>`coalesce(nullif(${practitionerProfiles.governorateFr}, ''), ${specialistProfile.governorate}, ${userProfile.governorate})`,
+      city: sql<string | null>`coalesce(nullif(${practitionerProfiles.cityFr}, ''), ${specialistProfile.city}, ${userProfile.city})`,
+      languages: sql<string[] | null>`coalesce(${practitionerProfiles.languages}, ${specialistProfile.languages})`,
+      acceptedModalities: practitionerProfiles.acceptedModalities,
+      legacyConsultationModes: specialistProfile.consultationModes,
+      bioFr: sql<string | null>`coalesce(nullif(${practitionerProfiles.bioFr}, ''), ${specialistProfile.bioFr})`,
+      bioAr: sql<string | null>`coalesce(nullif(${practitionerProfiles.bioAr}, ''), ${specialistProfile.bioAr})`,
+      avatarUrl: sql<string | null>`coalesce(${practitionerProfiles.image}, ${specialistProfile.avatarUrl})`,
+      address: sql<string | null>`coalesce(nullif(${practitionerProfiles.workplaceAddress}, ''), nullif(${practitionerProfiles.addressFr}, ''), ${specialistProfile.address})`,
     })
     .from(personaMembership)
     .innerJoin(user, eq(user.id, personaMembership.userId))
+    .leftJoin(
+      practitionerProfiles,
+      and(
+        eq(practitionerProfiles.userId, user.id),
+        eq(practitionerProfiles.directoryType, "SPECIALIST"),
+      ),
+    )
     .leftJoin(specialistProfile, eq(specialistProfile.personaMembershipId, personaMembership.id))
     .leftJoin(userProfile, eq(userProfile.userId, user.id))
     .where(whereClause)
@@ -140,7 +169,18 @@ export async function searchActiveSpecialists(
     .limit(limit)
     .offset(offset);
 
-  let filtered = rows;
+  const normalized = rows.map((r) => {
+    const consultationModes = r.acceptedModalities
+      ? r.acceptedModalities === "ONLINE_ONLY"
+        ? ["ONLINE"]
+        : r.acceptedModalities === "IN_PERSON_ONLY"
+          ? ["IN_PERSON"]
+          : ["IN_PERSON", "ONLINE"]
+      : (r.legacyConsultationModes ?? ["IN_PERSON", "ONLINE"]);
+    return { ...r, consultationModes };
+  });
+
+  let filtered = normalized;
   if (params.language) {
     filtered = filtered.filter((r) =>
       r.languages ? r.languages.includes(params.language!) : true,
@@ -148,7 +188,7 @@ export async function searchActiveSpecialists(
   }
   if (params.consultationMode) {
     filtered = filtered.filter((r) =>
-      r.consultationModes ? r.consultationModes.includes(params.consultationMode!) : true,
+      r.consultationModes.includes(params.consultationMode!),
     );
   }
 
@@ -165,7 +205,7 @@ export async function searchActiveSpecialists(
     governorate: r.governorate,
     city: r.city,
     languages: r.languages ?? ["fr", "ar"],
-    consultationModes: r.consultationModes ?? ["IN_PERSON", "ONLINE"],
+    consultationModes: r.consultationModes,
     bioFr: r.bioFr,
     bioAr: r.bioAr,
     address: r.address,

@@ -1,10 +1,11 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { and, desc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
 import { db } from "@/server/db";
-import { avsBookingRequests, avsProfiles } from "@/server/db/schema";
+import { avsBookingRequests } from "@/server/db/schema";
+import { getPractitionerProfile } from "@/server/practitioners/profile";
 import { BookingNotifications } from "@/components/practitioner/BookingNotifications";
 import {
   PractitionerDashboardClient,
@@ -38,11 +39,10 @@ export default async function PractitionerDashboardPage({
   const ar = locale === "ar";
 
   const session = await requireActivePersona(locale, "SPECIALIST");
-  const [profile] = await db
-    .select()
-    .from(avsProfiles)
-    .where(and(eq(avsProfiles.userId, session.user.id), eq(avsProfiles.directoryType, "SPECIALIST")))
-    .limit(1);
+  const profile = await getPractitionerProfile({
+    userId: session.user.id,
+    directoryType: "SPECIALIST",
+  });
 
   if (!profile) {
     return (

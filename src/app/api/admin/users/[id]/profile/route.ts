@@ -4,7 +4,8 @@ import { z } from "zod";
 import { adminMutationRateLimit, getAdminSessionFor } from "@/server/auth/admin";
 import { invalidateAdminUserCaches } from "@/server/cache/admin-users";
 import { db } from "@/server/db";
-import { auditLogs, user, userProfile, avsProfiles } from "@/server/db/schema";
+import { auditLogs, user, userProfile } from "@/server/db/schema";
+import { syncPractitionerPhoneTx } from "@/server/practitioners/profile";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import { checkIdentityAvailability } from "@/server/auth/identity-normalizer";
@@ -161,13 +162,7 @@ export async function PATCH(
 
     // Sync phone with practitioner profile if exists
     if (canonicalPhone !== undefined) {
-      await tx
-        .update(avsProfiles)
-        .set({
-          contactPhone: canonicalPhone,
-          updatedAt: new Date(),
-        })
-        .where(eq(avsProfiles.userId, userId));
+      await syncPractitionerPhoneTx(tx, userId, canonicalPhone);
     }
 
     // Insert audit log

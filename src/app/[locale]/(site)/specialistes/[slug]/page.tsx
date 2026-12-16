@@ -10,6 +10,8 @@ import { getSpecialistByIdOrSlug } from "@/server/queries/catalog";
 import { Icon } from "@/components/ui/Icon";
 import { SpecialistProfileBookingSection } from "@/components/interactive/SpecialistProfileBookingSection";
 import { getSpecialistCategoryMeta } from "@/lib/specialist-categories";
+import { computeFreeSlots } from "@/server/practitioners/profile";
+import { addDaysIso, getTunisNowParts } from "@/server/practitioners/availability-math";
 
 export const dynamic = "force-dynamic";
 
@@ -95,6 +97,14 @@ export default async function SpecialistDetailPage({
     .slice(0, 2)
     .join("")
     .toUpperCase() || "SP";
+
+  const isSpecialistActive = Boolean(profile.userId && (await hasActivePersona(profile.userId, "SPECIALIST")));
+  const { dateIso: tunisToday } = getTunisNowParts();
+  const freeSlots =
+    isSpecialistActive && profile.availabilityStatusLabel !== "UNAVAILABLE"
+      ? await computeFreeSlots(profile.id, addDaysIso(tunisToday, 1), addDaysIso(tunisToday, 14))
+      : [];
+  const nextAvailableSlot = freeSlots[0] ?? null;
 
   return (
     <div className="min-h-screen bg-[#FDFDFC] pb-16" dir={ar ? "rtl" : "ltr"}>
@@ -302,6 +312,8 @@ export default async function SpecialistDetailPage({
           <div className="lg:col-span-5 min-w-0">
             <SpecialistProfileBookingSection
               locale={locale}
+              freeSlots={freeSlots}
+              nextAvailableSlot={nextAvailableSlot}
               specialist={{ inPersonMillimes, onlineMillimes, durationMinutes: profile.consultationDurationMinutes || 45 }}
               avs={{
                 id: profile.id,
@@ -311,7 +323,7 @@ export default async function SpecialistDetailPage({
                 governorate: ar ? profile.governorateAr : profile.governorateFr,
                 initials,
                 phone: profile.showPhonePublicly ? profile.contactPhone : null,
-                availabilityStatusLabel: profile.userId && await hasActivePersona(profile.userId, "SPECIALIST") ? profile.availabilityStatusLabel : "UNAVAILABLE",
+                availabilityStatusLabel: isSpecialistActive ? profile.availabilityStatusLabel : "UNAVAILABLE",
                 acceptedModalities: profile.acceptedModalities,
                 availableLocationsText: profile.availableLocationsText,
                 weeklySchedule: profile.weeklySchedule as Record<string, { enabled: boolean; slots: string[] }>,

@@ -8,9 +8,10 @@ import { isImpersonationActive } from "@/server/auth/impersonation";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import { db } from "@/server/db";
-import { auditLogs, avsProfiles, practitionerPromotions, user } from "@/server/db/schema";
+import { auditLogs, practitionerPromotions, user } from "@/server/db/schema";
 import { invalidateAdminUserCaches } from "@/server/cache/admin-users";
 import { generateAvsUniqueIdentifier } from "@/server/services/avs-certification-engine";
+import { getPractitionerProfile, upsertPractitionerProfileForUserTx } from "@/server/practitioners/profile";
 
 const promoteSchema = z.object({
   targetDirectoryType: z.enum(["AVS", "SPECIALIST"]),
@@ -154,98 +155,53 @@ export async function POST(
       })
       .returning();
 
-    // 4. If approved, create or update professional profile in avs_profiles
+    // 4. If approved, create or update professional profile in avs_profiles via unified service
     let updatedProfile = null;
     if (isApproved) {
-      const [existing] = await tx
-        .select({ id: avsProfiles.id, uniqueIdentifier: avsProfiles.uniqueIdentifier })
-        .from(avsProfiles)
-        .where(eq(avsProfiles.userId, targetUserId))
-        .limit(1);
+      const existing = await getPractitionerProfile({
+        userId: targetUserId,
+        directoryType: data.targetDirectoryType,
+      });
 
       const displayName = data.displayName || targetUser.name || "Praticien ANEI";
-      const slugBase = displayName
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
-      const finalSlug = existing ? undefined : `${slugBase}-${targetUserId.slice(0, 6)}`;
       const now = new Date();
 
-      if (existing) {
-        [updatedProfile] = await tx
-          .update(avsProfiles)
-          .set({
-            displayName,
-            directoryType: data.targetDirectoryType,
-            category: data.targetCategory,
-            cityFr: data.cityFr,
-            cityAr: data.cityAr,
-            governorateFr: data.governorateFr,
-            governorateAr: data.governorateAr,
-            specialtyFr: data.specialtyFr || data.targetCategory,
-            specialtyAr: data.specialtyAr || data.targetCategory,
-            workplaceName: data.workplaceName || null,
-            workplaceAddress: data.workplaceAddress || null,
-            licenseOrOrderNumber: data.licenseOrOrderNumber || null,
-            universityDegree: data.universityDegree || null,
-            contactPhone: data.contactPhone || null,
-            whatsappPhone: data.whatsappPhone || null,
-            showPhonePublicly: data.showPhonePublicly,
-            inPersonPriceMillimes: data.inPersonPriceMillimes,
-            onlineVisioPriceMillimes: data.onlineVisioPriceMillimes,
-            consultationDurationMinutes: data.consultationDurationMinutes,
-            bioFr: data.bioFr,
-            bioAr: data.bioAr,
-            certified: true,
-            visible: true,
-            uniqueIdentifier: existing.uniqueIdentifier || generateAvsUniqueIdentifier(now.getFullYear()),
-            verificationStatus: "CERTIFIED_ACTIVE",
-            verifiedAt: now,
-            verifiedByAdminId: session.user.id,
-            updatedAt: now,
-          })
-          .where(eq(avsProfiles.id, existing.id))
-          .returning();
-      } else {
-        [updatedProfile] = await tx
-          .insert(avsProfiles)
-          .values({
-            userId: targetUserId,
-            displayName,
-            slug: finalSlug,
-            directoryType: data.targetDirectoryType,
-            category: data.targetCategory,
-            cityFr: data.cityFr,
-            cityAr: data.cityAr,
-            governorateFr: data.governorateFr,
-            governorateAr: data.governorateAr,
-            specialtyFr: data.specialtyFr || data.targetCategory,
-            specialtyAr: data.specialtyAr || data.targetCategory,
-            workplaceName: data.workplaceName || null,
-            workplaceAddress: data.workplaceAddress || null,
-            licenseOrOrderNumber: data.licenseOrOrderNumber || null,
-            universityDegree: data.universityDegree || null,
-            contactPhone: data.contactPhone || null,
-            whatsappPhone: data.whatsappPhone || null,
-            showPhonePublicly: data.showPhonePublicly,
-            inPersonPriceMillimes: data.inPersonPriceMillimes,
-            onlineVisioPriceMillimes: data.onlineVisioPriceMillimes,
-            consultationDurationMinutes: data.consultationDurationMinutes,
-            availabilityFr: "Temps plein (Sur rendez-vous)",
-            availabilityAr: "كامل الوقت (بموعد مسبق)",
-            bioFr: data.bioFr,
-            bioAr: data.bioAr,
-            certified: true,
-            visible: true,
-            uniqueIdentifier: generateAvsUniqueIdentifier(now.getFullYear()),
-            verificationStatus: "CERTIFIED_ACTIVE",
-            verifiedAt: now,
-            verifiedByAdminId: session.user.id,
-          })
-          .returning();
-      }
+      updatedProfile = await upsertPractitionerProfileForUserTx(tx, {
+        userId: targetUserId,
+        directoryType: data.targetDirectoryType,
+        slugBase: displayName,
+        now,
+        values: {
+          displayName,
+          category: data.targetCategory,
+          cityFr: data.cityFr,
+          cityAr: data.cityAr,
+          governorateFr: data.governorateFr,
+          governorateAr: data.governorateAr,
+          specialtyFr: data.specialtyFr || data.targetCategory,
+          specialtyAr: data.specialtyAr || data.targetCategory,
+          workplaceName: data.workplaceName || null,
+          workplaceAddress: data.workplaceAddress || null,
+          licenseOrOrderNumber: data.licenseOrOrderNumber || null,
+          universityDegree: data.universityDegree || null,
+          contactPhone: data.contactPhone || null,
+          whatsappPhone: data.whatsappPhone || null,
+          showPhonePublicly: data.showPhonePublicly,
+          inPersonPriceMillimes: data.inPersonPriceMillimes,
+          onlineVisioPriceMillimes: data.onlineVisioPriceMillimes,
+          consultationDurationMinutes: data.consultationDurationMinutes,
+          availabilityFr: existing?.availabilityFr ?? "Temps plein (Sur rendez-vous)",
+          availabilityAr: existing?.availabilityAr ?? "كامل الوقت (بموعد مسبق)",
+          bioFr: data.bioFr,
+          bioAr: data.bioAr,
+          certified: true,
+          visible: true,
+          uniqueIdentifier: existing?.uniqueIdentifier || generateAvsUniqueIdentifier(now.getFullYear()),
+          verificationStatus: "CERTIFIED_ACTIVE",
+          verifiedAt: now,
+          verifiedByAdminId: session.user.id,
+        },
+      });
     }
 
     // 5. Audit Log

@@ -10,6 +10,8 @@ import { avsProfiles as avsTranslations } from "@/lib/data";
 import { Icon } from "@/components/ui/Icon";
 import { AvsProfileBookingSection } from "@/components/interactive/AvsProfileBookingSection";
 import { getAvsCertificationProof } from "@/server/services/avs-certification-engine";
+import { computeFreeSlots } from "@/server/practitioners/profile";
+import { addDaysIso, getTunisNowParts } from "@/server/practitioners/availability-math";
 import {
   localizeAvsName,
   localizeAvsInitials,
@@ -117,6 +119,14 @@ export default async function AvsProfileDetailPage({
   const initials = localizeAvsInitials(profile.displayName, locale);
   const localizedDomains = [...new Set(domains.map((dom) => localizeDomain(dom, locale)))];
   const localizedMethods = [...new Set(methods.map((method) => localizeMethod(method, locale)))];
+
+  const isAvsActive = Boolean(profile.userId && (await hasActivePersona(profile.userId, "AVS")));
+  const { dateIso: tunisToday } = getTunisNowParts();
+  const freeSlots =
+    isAvsActive && profile.availabilityStatusLabel !== "UNAVAILABLE"
+      ? await computeFreeSlots(profile.id, addDaysIso(tunisToday, 1), addDaysIso(tunisToday, 14))
+      : [];
+  const nextAvailableSlot = freeSlots[0] ?? null;
 
   return (
     <div className="anei-avs-profile">
@@ -355,6 +365,8 @@ export default async function AvsProfileDetailPage({
           <div className="lg:col-span-5 min-w-0">
             <AvsProfileBookingSection
               locale={locale}
+              freeSlots={freeSlots}
+              nextAvailableSlot={nextAvailableSlot}
               avs={{
                 id: profile.id,
                 name: displayName,
@@ -366,7 +378,7 @@ export default async function AvsProfileDetailPage({
                 domains: localizedDomains,
                 phone: profile.showPhonePublicly ? profile.contactPhone || profile.phone : null,
                 availability: ar ? profile.availabilityAr : profile.availabilityFr,
-                availabilityStatusLabel: profile.userId && await hasActivePersona(profile.userId, "AVS") ? profile.availabilityStatusLabel : "UNAVAILABLE",
+                availabilityStatusLabel: isAvsActive ? profile.availabilityStatusLabel : "UNAVAILABLE",
                 acceptedModalities: profile.acceptedModalities,
                 availableLocationsText: profile.availableLocationsText,
                 weeklySchedule: profile.weeklySchedule as Record<string, { enabled: boolean; slots: string[] }>,

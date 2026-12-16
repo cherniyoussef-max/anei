@@ -9,6 +9,7 @@ import { readLimitedJson } from "@/server/security/request-body";
 import { db } from "@/server/db";
 import { auditLogs, avsCertificationsLog, avsProfiles, personaMembership, user, userProfile } from "@/server/db/schema";
 import { invalidateAdminUserCaches } from "@/server/cache/admin-users";
+import { upsertPractitionerProfileForUserTx } from "@/server/practitioners/profile";
 
 const categorySchema = z.object({
   category: z.enum(["LEARNER", "AVS", "SPECIALIST"]),
@@ -158,11 +159,12 @@ export async function PATCH(
         .where(eq(user.id, targetUserId));
 
       if (existingAvs) {
-        await tx
-          .update(avsProfiles)
-          .set({
+        await upsertPractitionerProfileForUserTx(tx, {
+          userId: targetUserId,
+          directoryType: "AVS",
+          now,
+          values: {
             displayName,
-            directoryType: "AVS",
             category: "AVS",
             specialtyFr: "Accompagnant de Vie Scolaire (AVS)",
             specialtyAr: "مرافق حياة مدرسية",
@@ -170,9 +172,8 @@ export async function PATCH(
             phone: effectivePhone || existingAvs.contactPhone,
             certified: true,
             visible: true,
-            updatedAt: now,
-          })
-          .where(eq(avsProfiles.id, existingAvs.id));
+          },
+        });
       }
     } else if (category === "SPECIALIST") {
       // Promote / Switch to Specialist: profileType SPECIALIST, professionalPostStatus APPROVED_SPECIALIST
@@ -186,46 +187,30 @@ export async function PATCH(
         })
         .where(eq(user.id, targetUserId));
 
-      if (existingAvs) {
-        await tx
-          .update(avsProfiles)
-          .set({
-            displayName,
-            directoryType: "SPECIALIST",
-            category: resolvedSpec,
-            specialtyFr: specialty || existingAvs.specialtyFr || "Orthophonie",
-            specialtyAr: specialty || existingAvs.specialtyFr || "تقويم النطق والتخاطب",
-            contactPhone: effectivePhone || existingAvs.contactPhone,
-            phone: effectivePhone || existingAvs.contactPhone,
-            visible: true,
-            updatedAt: now,
-          })
-          .where(eq(avsProfiles.id, existingAvs.id));
-      } else {
-        await tx.insert(avsProfiles).values({
-          userId: targetUserId,
+      await upsertPractitionerProfileForUserTx(tx, {
+        userId: targetUserId,
+        directoryType: "SPECIALIST",
+        slugBase,
+        now,
+        values: {
           displayName,
-          slug: `${slugBase}-${targetUserId.slice(0, 6)}`,
-          directoryType: "SPECIALIST",
           category: resolvedSpec,
           cityFr: targetProfile?.city || "Tunis",
           cityAr: targetProfile?.city || "تونس",
           governorateFr: targetProfile?.governorate || "Tunis",
           governorateAr: targetProfile?.governorate || "تونس",
-          specialtyFr: specialty || "Orthophonie",
-          specialtyAr: specialty || "تقويم النطق والتخاطب",
-          contactPhone: effectivePhone,
-          phone: effectivePhone,
-          certified: false,
+          specialtyFr: specialty || existingAvs?.specialtyFr || "Orthophonie",
+          specialtyAr: specialty || existingAvs?.specialtyFr || "تقويم النطق والتخاطب",
+          contactPhone: effectivePhone || existingAvs?.contactPhone || null,
+          phone: effectivePhone || existingAvs?.contactPhone || null,
+          certified: existingAvs ? undefined : false,
           visible: true,
           inPersonPriceMillimes: 40000,
           onlineVisioPriceMillimes: 35000,
           availabilityFr: "Disponible (Sur rendez-vous)",
           availabilityAr: "متاح (بموعد مسبق)",
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
+        },
+      });
     }
 
     await tx.insert(auditLogs).values({

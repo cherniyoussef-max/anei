@@ -4,6 +4,7 @@ import { isLocale } from "@/lib/i18n";
 import { requireAdminPermission } from "@/server/auth/session";
 import { db } from "@/server/db";
 import { avsBookingRequests, avsProfiles } from "@/server/db/schema";
+import { listAllPractitionersAdmin } from "@/server/practitioners/profile";
 import { AdminAvsManager } from "@/components/admin/AdminAvsManager";
 import { AdminPageHeader } from "@/modules/admin/components/AdminPageHeader";
 import { AdminFooter } from "@/modules/admin/components/AdminFooter";
@@ -21,7 +22,7 @@ export default async function AdminAvsPage({
   await requireAdminPermission(locale, "overview.read");
 
   const [profiles, bookings] = await Promise.all([
-    db.select().from(avsProfiles).orderBy(desc(avsProfiles.createdAt)),
+    listAllPractitionersAdmin(),
     db
       .select({
         id: avsBookingRequests.id,

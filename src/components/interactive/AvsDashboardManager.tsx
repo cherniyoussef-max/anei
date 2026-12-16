@@ -509,16 +509,24 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                   : "Définissez vos jours de présence, vos créneaux de consultation et vos modalités d'intervention (sur place ou en ligne). Ces disponibilités sont directement synchronisées avec votre profil public de réservation."}
               </p>
             </div>
-            {profile?.slug && (
+            <div className="flex flex-wrap items-center gap-2">
               <Link
-                href={`/${locale}/avs/${profile.slug}`}
-                target="_blank"
-                className="btn btn-ghost text-xs text-[#0056D2] font-semibold flex items-center gap-1 border border-slate-200 px-3 py-1.5 rounded-lg hover:bg-slate-50"
+                href={`/${locale}/avs/espace/disponibilites`}
+                className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#2559D6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1745B8]"
               >
-                <span>{ar ? "معاينة صفحة الحجز" : "Voir mon formulaire public"}</span>
-                <Icon name="arrow" directional size={13} />
+                <span>{ar ? "إدارة الجدول والعطل" : "Agenda complet & jours fériés"}</span>
               </Link>
-            )}
+              {profile?.slug && (
+                <Link
+                  href={`/${locale}/avs/${profile.slug}`}
+                  target="_blank"
+                  className="btn btn-ghost text-xs text-[#0056D2] font-semibold flex items-center gap-1 border border-slate-200 px-3 py-1.5 rounded-lg hover:bg-slate-50"
+                >
+                  <span>{ar ? "معاينة صفحة الحجز" : "Voir mon formulaire public"}</span>
+                  <Icon name="arrow" directional size={13} />
+                </Link>
+              )}
+            </div>
           </div>
 
           {calendarSuccessMsg && (

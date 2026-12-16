@@ -2,8 +2,9 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/server/db";
-import { avsProfiles, personaMembership, user, userProfile } from "@/server/db/schema";
+import { personaMembership, user, userProfile } from "@/server/db/schema";
 import { establishOnboardingPersonaTx, type DbClient } from "@/server/services/personas";
+import { upsertPractitionerProfileForUserTx } from "@/server/practitioners/profile";
 import {
   upsertAvsProfileTx,
   upsertOrganizationProfileTx,
@@ -380,58 +381,40 @@ export async function completeUserProfileTx(
         interventionDomains: data.interventionDomains ?? null,
       });
 
-      // Auto-publish AVS profile into public directory
-      const [existingAvs] = await tx
-        .select({ id: avsProfiles.id })
-        .from(avsProfiles)
-        .where(eq(avsProfiles.userId, userId))
-        .limit(1);
-
-      const finalSlug = existingAvs ? undefined : `${slugBase}-${userId.slice(0, 6)}`;
       const availabilityText = data.availability || "Disponible (Sur rendez-vous)";
-      const avsValues = {
-        displayName,
-        directoryType: "AVS" as const,
-        category: "AVS",
-        cityFr: data.city,
-        cityAr: data.city,
-        governorateFr: data.governorate,
-        governorateAr: data.governorate,
-        specialtyFr: "Accompagnant de Vie Scolaire (AVS)",
-        specialtyAr: "مرافق حياة مدرسية",
-        contactPhone: data.phoneNumber,
-        phone: data.phoneNumber,
-        certified: true,
-        visible: true,
-        hourlyRateMillimes: data.hourlyRateMillimes ?? 25000,
-        onlineVisioPriceMillimes: data.onlineVisioPriceMillimes ?? 35000,
-        schoolsCoveredFr: data.schoolsCovered || "",
-        schoolsCoveredAr: data.schoolsCovered || "",
-        pedagogicalMethods: data.pedagogicalMethods || [],
-        availabilityFr: availabilityText,
-        availabilityAr: availabilityText,
-        bioFr: data.bio || "",
-        bioAr: data.bio || "",
-        interventionDomains: data.interventionDomains || [],
-        experienceYears: data.experienceYears ?? 3,
-        updatedAt: now,
-      };
-
-      if (existingAvs) {
-        await tx
-          .update(avsProfiles)
-          .set(avsValues)
-          .where(eq(avsProfiles.id, existingAvs.id));
-      } else {
-        await tx
-          .insert(avsProfiles)
-          .values({
-            ...avsValues,
-            userId,
-            slug: finalSlug,
-            createdAt: now,
-          });
-      }
+      await upsertPractitionerProfileForUserTx(tx, {
+        userId,
+        directoryType: "AVS",
+        personaMembershipId: membership.id,
+        slugBase,
+        now,
+        values: {
+          displayName,
+          category: "AVS",
+          cityFr: data.city,
+          cityAr: data.city,
+          governorateFr: data.governorate,
+          governorateAr: data.governorate,
+          specialtyFr: "Accompagnant de Vie Scolaire (AVS)",
+          specialtyAr: "مرافق حياة مدرسية",
+          qualification: data.qualification ?? null,
+          contactPhone: data.phoneNumber,
+          phone: data.phoneNumber,
+          certified: true,
+          visible: true,
+          hourlyRateMillimes: data.hourlyRateMillimes ?? 25000,
+          onlineVisioPriceMillimes: data.onlineVisioPriceMillimes ?? 35000,
+          schoolsCoveredFr: data.schoolsCovered || "",
+          schoolsCoveredAr: data.schoolsCovered || "",
+          pedagogicalMethods: data.pedagogicalMethods || [],
+          availabilityFr: availabilityText,
+          availabilityAr: availabilityText,
+          bioFr: data.bio || "",
+          bioAr: data.bio || "",
+          interventionDomains: data.interventionDomains || [],
+          experienceYears: data.experienceYears ?? 3,
+        },
+      });
     } else if (data.requestedPersona === "SPECIALIST") {
       await upsertSpecialistProfileTx(tx, membership.id, {
         specialty: data.specialty ?? null,
@@ -441,60 +424,43 @@ export async function completeUserProfileTx(
         interventionDomains: data.interventionDomains ?? null,
       });
 
-      // Auto-publish Specialist profile into public directory
-      const [existingSpec] = await tx
-        .select({ id: avsProfiles.id })
-        .from(avsProfiles)
-        .where(eq(avsProfiles.userId, userId))
-        .limit(1);
-
-      const finalSlug = existingSpec ? undefined : `${slugBase}-${userId.slice(0, 6)}`;
       const specName = data.specialty || "Orthophonie";
       const workplace = data.workplaceName || data.practiceStructure || null;
 
-      const specValues = {
-        displayName,
-        directoryType: "SPECIALIST" as const,
-        category: data.specialty || "ORTHOPHONIE",
-        cityFr: data.city,
-        cityAr: data.city,
-        governorateFr: data.governorate,
-        governorateAr: data.governorate,
-        specialtyFr: specName,
-        specialtyAr: specName,
-        contactPhone: data.phoneNumber,
-        phone: data.phoneNumber,
-        workplaceName: workplace,
-        workplaceAddress: data.workplaceAddress || null,
-        licenseOrOrderNumber: data.licenseOrOrderNumber || null,
-        certified: true,
-        visible: true,
-        inPersonPriceMillimes: data.inPersonPriceMillimes ?? 40000,
-        onlineVisioPriceMillimes: data.onlineVisioPriceMillimes ?? 35000,
-        availabilityFr: "Disponible (Sur rendez-vous)",
-        availabilityAr: "متاح (بموعد مسبق)",
-        bioFr: data.bio || "",
-        bioAr: data.bio || "",
-        interventionDomains: data.interventionDomains || [],
-        experienceYears: data.experienceYears ?? 3,
-        updatedAt: now,
-      };
-
-      if (existingSpec) {
-        await tx
-          .update(avsProfiles)
-          .set(specValues)
-          .where(eq(avsProfiles.id, existingSpec.id));
-      } else {
-        await tx
-          .insert(avsProfiles)
-          .values({
-            ...specValues,
-            userId,
-            slug: finalSlug,
-            createdAt: now,
-          });
-      }
+      await upsertPractitionerProfileForUserTx(tx, {
+        userId,
+        directoryType: "SPECIALIST",
+        personaMembershipId: membership.id,
+        slugBase,
+        now,
+        values: {
+          displayName,
+          category: data.specialty || "ORTHOPHONIE",
+          cityFr: data.city,
+          cityAr: data.city,
+          governorateFr: data.governorate,
+          governorateAr: data.governorate,
+          specialtyFr: specName,
+          specialtyAr: specName,
+          qualification: data.qualification ?? null,
+          practiceStructure: data.practiceStructure ?? workplace,
+          contactPhone: data.phoneNumber,
+          phone: data.phoneNumber,
+          workplaceName: workplace,
+          workplaceAddress: data.workplaceAddress || null,
+          licenseOrOrderNumber: data.licenseOrOrderNumber || null,
+          certified: true,
+          visible: true,
+          inPersonPriceMillimes: data.inPersonPriceMillimes ?? 40000,
+          onlineVisioPriceMillimes: data.onlineVisioPriceMillimes ?? 35000,
+          availabilityFr: "Disponible (Sur rendez-vous)",
+          availabilityAr: "متاح (بموعد مسبق)",
+          bioFr: data.bio || "",
+          bioAr: data.bio || "",
+          interventionDomains: data.interventionDomains || [],
+          experienceYears: data.experienceYears ?? 3,
+        },
+      });
     } else {
       await upsertOrganizationProfileTx(tx, membership.id, {
         organizationName: data.organizationName,

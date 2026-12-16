@@ -11,6 +11,11 @@ import { isImpersonationActive } from "@/server/auth/impersonation";
 import { consumeRateLimit } from "@/server/security/rate-limit";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
+import {
+  computeFreeSlots,
+  getPractitionerProfile,
+} from "@/server/practitioners/profile";
+import { getTunisNowParts } from "@/server/practitioners/availability-math";
 
 const bookingSchema = z.object({
   avsProfileId: z.string().min(1).max(64),
@@ -68,27 +73,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "INVALID_INPUT", issues: parsed.error.flatten() }, { status: 400 });
   }
 
-  // Check target AVS or Specialist profile exists and is visible
-  const [profile] = await db
-    .select({
-      id: avsProfiles.id,
-      userId: avsProfiles.userId,
-      displayName: avsProfiles.displayName,
-      directoryType: avsProfiles.directoryType,
-      category: avsProfiles.category,
-      hourlyRateMillimes: avsProfiles.hourlyRateMillimes,
-      inPersonPriceMillimes: avsProfiles.inPersonPriceMillimes,
-      onlineVisioPriceMillimes: avsProfiles.onlineVisioPriceMillimes,
-      consultationDurationMinutes: avsProfiles.consultationDurationMinutes,
-      acceptedModalities: avsProfiles.acceptedModalities,
-      availabilityStatusLabel: avsProfiles.availabilityStatusLabel,
-      weeklySchedule: avsProfiles.weeklySchedule,
-    })
-    .from(avsProfiles)
-    .where(and(eq(avsProfiles.id, parsed.data.avsProfileId), eq(avsProfiles.visible, true)))
-    .limit(1);
-
-  if (!profile) {
+  // Check target AVS or Specialist profile exists and is visible via unified service
+  const profile = await getPractitionerProfile({ id: parsed.data.avsProfileId });
+  if (!profile || !profile.visible) {
     return NextResponse.json({ ok: false, error: "AVS_NOT_FOUND" }, { status: 404 });
   }
 
@@ -100,17 +87,43 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "PRACTITIONER_UNAVAILABLE" }, { status: 409 });
   }
   const { requestedDate, requestedTimeSlot, meetingType } = parsed.data;
-  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Tunis" }).format(new Date());
+  const { dateIso: today } = getTunisNowParts();
   const date = new Date(`${requestedDate}T12:00:00Z`);
-  const schedule = profile.weeklySchedule?.[String(date.getUTCDay())];
   const slot = requestedTimeSlot.match(/^([01]\d|2[0-3]):[0-5]\d/)?.[0];
   const storedSlot = isSpecialist ? `${slot} (${profile.consultationDurationMinutes || 45}m)` : `${slot} - 1h`;
   const validDate = Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === requestedDate && requestedDate > today;
-  const validSlot = slot && requestedTimeSlot === storedSlot && schedule?.enabled
-    && Array.isArray(schedule.slots) && schedule.slots.includes(slot);
   const validMode = (!isSpecialist || meetingType !== "HOME")
     && (isOnline ? profile.acceptedModalities !== "IN_PERSON_ONLY" : profile.acceptedModalities !== "ONLINE_ONLY");
-  if (!validDate || !validSlot || !validMode || profile.availabilityStatusLabel === "UNAVAILABLE") {
+  if (!validDate || !slot || requestedTimeSlot !== storedSlot || !validMode || profile.availabilityStatusLabel === "UNAVAILABLE") {
+    return NextResponse.json({ ok: false, error: "SLOT_UNAVAILABLE" }, { status: 422 });
+  }
+  const targetModality = isOnline ? "ONLINE" : meetingType === "HOME" ? "HOME" : "IN_PERSON";
+  const [alreadyBooked] = await db
+    .select({ id: avsBookingRequests.id })
+    .from(avsBookingRequests)
+    .where(
+      and(
+        eq(avsBookingRequests.avsProfileId, profile.id),
+        eq(avsBookingRequests.requestedDate, requestedDate),
+        sql`left(${avsBookingRequests.requestedTimeSlot}, 5) = ${slot}`,
+        inArray(avsBookingRequests.status, ["AWAITING_PRACTITIONER_CONFIRMATION", "PENDING", "CONFIRMED"]),
+      ),
+    )
+    .limit(1);
+  if (alreadyBooked) {
+    return NextResponse.json(
+      { ok: false, error: "SLOT_ALREADY_BOOKED", message: "Ce créneau horaire est déjà réservé pour cette date." },
+      { status: 409 },
+    );
+  }
+
+  const daySlots = await computeFreeSlots(profile.id, requestedDate, requestedDate, targetModality);
+  const matchingSlot =
+    daySlots.find((s) => s.startTime === slot) ??
+    (meetingType === "HOME"
+      ? (await computeFreeSlots(profile.id, requestedDate, requestedDate, "IN_PERSON")).find((s) => s.startTime === slot)
+      : undefined);
+  if (!matchingSlot) {
     return NextResponse.json({ ok: false, error: "SLOT_UNAVAILABLE" }, { status: 422 });
   }
 
@@ -226,12 +239,8 @@ export async function GET() {
     return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
   }
 
-  // Check if user is an AVS
-  const [avsProfile] = await db
-    .select({ id: avsProfiles.id, directoryType: avsProfiles.directoryType })
-    .from(avsProfiles)
-    .where(eq(avsProfiles.userId, session.user.id))
-    .limit(1);
+  // Check if user is an AVS or Specialist practitioner
+  const avsProfile = await getPractitionerProfile({ userId: session.user.id });
 
   if (avsProfile && await hasActivePersona(session.user.id, avsProfile.directoryType === "SPECIALIST" ? "SPECIALIST" : "AVS")) {
     const requests = await db
