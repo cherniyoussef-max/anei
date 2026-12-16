@@ -1,11 +1,14 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   auditLogs,
+  avsBookingRequests,
+  avsProfiles,
   courses,
   enrollments,
   notifications,
   orders,
+  paymentRefunds,
   payments,
   purchases,
   resources,
@@ -16,24 +19,42 @@ import type { PaymentProvider, VerificationResult } from "@/server/payments/type
 import { isPreviewModeActive } from "@/server/auth/impersonation";
 import { logger } from "@/server/security/logger";
 
-export type OrderItemType = "course" | "resource";
+export type OrderItemType = "course" | "resource" | "booking";
 type OrderRow = typeof orders.$inferSelect;
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export async function hasEntitlement(userId: string, type: OrderItemType, itemId: string) {
   if (type === "course") {
     const row = await db.query.enrollments.findFirst({
-      where: and(eq(enrollments.userId, userId), eq(enrollments.courseId, itemId)),
+      where: and(
+        eq(enrollments.userId, userId),
+        eq(enrollments.courseId, itemId),
+        inArray(enrollments.status, ["active", "completed"]),
+      ),
     });
     return Boolean(row);
   }
-  const row = await db.query.purchases.findFirst({
-    where: and(eq(purchases.userId, userId), eq(purchases.resourceId, itemId)),
-  });
-  return Boolean(row);
+  if (type === "resource") {
+    const row = await db.query.purchases.findFirst({
+      where: and(eq(purchases.userId, userId), eq(purchases.resourceId, itemId)),
+    });
+    return Boolean(row);
+  }
+  const [booking] = await db
+    .select({ id: avsBookingRequests.id })
+    .from(avsBookingRequests)
+    .where(
+      and(
+        eq(avsBookingRequests.id, itemId),
+        eq(avsBookingRequests.parentUserId, userId),
+        inArray(avsBookingRequests.paymentStatus, ["HELD_IN_ESCROW", "RELEASED_TO_PRACTITIONER"]),
+      ),
+    )
+    .limit(1);
+  return Boolean(booking);
 }
 
-export async function resolveSellableItem(type: OrderItemType, itemId: string) {
+export async function resolveSellableItem(type: OrderItemType, itemId: string, userId?: string) {
   if (type === "course") {
     const [item] = await db
       .select()
@@ -43,24 +64,64 @@ export async function resolveSellableItem(type: OrderItemType, itemId: string) {
     return item ? { id: item.id, label: item.titleFr, amountMillimes: item.priceMillimes } : null;
   }
 
-  const [item] = await db
-    .select()
-    .from(resources)
-    .where(and(eq(resources.id, itemId), eq(resources.published, true)))
+  if (type === "resource") {
+    const [item] = await db
+      .select()
+      .from(resources)
+      .where(and(eq(resources.id, itemId), eq(resources.published, true)))
+      .limit(1);
+    return item ? { id: item.id, label: item.titleFr, amountMillimes: item.priceMillimes } : null;
+  }
+
+  if (!userId) return null;
+  const [booking] = await db
+    .select({
+      id: avsBookingRequests.id,
+      amountMillimes: avsBookingRequests.amountMillimes,
+      displayName: avsProfiles.displayName,
+    })
+    .from(avsBookingRequests)
+    .innerJoin(avsProfiles, eq(avsProfiles.id, avsBookingRequests.avsProfileId))
+    .where(
+      and(
+        eq(avsBookingRequests.id, itemId),
+        eq(avsBookingRequests.parentUserId, userId),
+        eq(avsBookingRequests.paymentMode, "PLATFORM_ESCROW"),
+        eq(avsBookingRequests.paymentStatus, "PENDING_PAYMENT"),
+        ne(avsBookingRequests.status, "DECLINED"),
+      ),
+    )
     .limit(1);
-  return item ? { id: item.id, label: item.titleFr, amountMillimes: item.priceMillimes } : null;
+  return booking
+    ? {
+        id: booking.id,
+        label: `Consultation - ${booking.displayName}`,
+        amountMillimes: booking.amountMillimes,
+      }
+    : null;
 }
 
-async function grantPaidOrderTx(tx: Transaction, order: OrderRow) {
+async function grantPaidOrderTx(tx: Transaction, order: OrderRow, externalPaymentId?: string | null) {
   let granted = false;
 
   if (order.itemType === "course") {
-    const inserted = await tx
-      .insert(enrollments)
-      .values({ userId: order.userId, courseId: order.itemId })
-      .onConflictDoNothing({ target: [enrollments.userId, enrollments.courseId] })
-      .returning({ id: enrollments.id });
-    granted = inserted.length > 0;
+    const existing = await tx.query.enrollments.findFirst({
+      where: and(eq(enrollments.userId, order.userId), eq(enrollments.courseId, order.itemId)),
+    });
+    if (!existing) {
+      const inserted = await tx
+        .insert(enrollments)
+        .values({ userId: order.userId, courseId: order.itemId, status: "active" })
+        .onConflictDoNothing({ target: [enrollments.userId, enrollments.courseId] })
+        .returning({ id: enrollments.id });
+      granted = inserted.length > 0;
+    } else if (existing.status === "cancelled") {
+      await tx
+        .update(enrollments)
+        .set({ status: "active" })
+        .where(eq(enrollments.id, existing.id));
+      granted = true;
+    }
   } else if (order.itemType === "resource") {
     const inserted = await tx
       .insert(purchases)
@@ -68,6 +129,26 @@ async function grantPaidOrderTx(tx: Transaction, order: OrderRow) {
       .onConflictDoNothing({ target: [purchases.userId, purchases.resourceId] })
       .returning({ id: purchases.id });
     granted = inserted.length > 0;
+  } else if (order.itemType === "booking") {
+    const updated = await tx
+      .update(avsBookingRequests)
+      .set({
+        paymentStatus: "HELD_IN_ESCROW",
+        escrowStatus: "HELD_IN_ESCROW",
+        paymentMethod: order.provider === "clictopay" ? "CLICTOPAY" : "MOCK",
+        paymentReference: externalPaymentId ?? order.id,
+        paidAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(avsBookingRequests.id, order.itemId),
+          eq(avsBookingRequests.parentUserId, order.userId),
+          eq(avsBookingRequests.paymentStatus, "PENDING_PAYMENT"),
+        ),
+      )
+      .returning({ id: avsBookingRequests.id });
+    granted = updated.length > 0;
   } else {
     throw new Error("UNSUPPORTED_ORDER_ITEM_TYPE");
   }
@@ -77,15 +158,25 @@ async function grantPaidOrderTx(tx: Transaction, order: OrderRow) {
   const [owner] = await tx.select({ locale: user.locale }).from(user).where(eq(user.id, order.userId)).limit(1);
   const locale = owner?.locale === "ar" ? "ar" : "fr";
 
+  const isBooking = order.itemType === "booking";
   await tx.insert(notifications).values({
     userId: order.userId,
     type: "purchase",
-    title: locale === "ar" ? "تم تفعيل الوصول" : "Accès activé",
-    body:
-      locale === "ar"
-        ? `أصبح وصولك إلى « ${order.itemLabel} » مفعّلاً الآن.`
-        : `Votre accès à « ${order.itemLabel} » est maintenant actif.`,
-    href: `/${locale}/dashboard`,
+    title: isBooking
+      ? locale === "ar"
+        ? "تم تأكيد دفع الموعد"
+        : "Paiement du rendez-vous confirmé"
+      : locale === "ar"
+      ? "تم تفعيل الوصول"
+      : "Accès activé",
+    body: isBooking
+      ? locale === "ar"
+        ? `تم تأكيد دفع حجز « ${order.itemLabel} » وبات بانتظار تأكيد الممارس.`
+        : `Le règlement de « ${order.itemLabel} » est confirmé et en attente de validation du praticien.`
+      : locale === "ar"
+      ? `أصبح وصولك إلى « ${order.itemLabel} » مفعّلاً الآن.`
+      : `Votre accès à « ${order.itemLabel} » est maintenant actif.`,
+    href: isBooking ? `/${locale}/mes-rendez-vous` : `/${locale}/dashboard`,
   });
 
   await tx.insert(auditLogs).values({
@@ -103,7 +194,7 @@ export async function createOrderCheckout(input: {
   userId: string;
   userName: string;
   userEmail: string;
-  locale: "fr" | "ar";
+  locale: "fr" | "ar" | "en";
   itemType: OrderItemType;
   itemId: string;
   provider: PaymentProvider;
@@ -120,7 +211,7 @@ export async function createOrderCheckout(input: {
     return { order: existing, payment, reused: true };
   }
 
-  const item = await resolveSellableItem(input.itemType, input.itemId);
+  const item = await resolveSellableItem(input.itemType, input.itemId, input.userId);
   if (!item) throw new Error("ITEM_NOT_FOUND");
 
   if (item.amountMillimes === 0) {
@@ -138,7 +229,7 @@ export async function createOrderCheckout(input: {
           idempotencyKey: input.idempotencyKey,
         })
         .returning();
-      await grantPaidOrderTx(tx, created);
+      await grantPaidOrderTx(tx, created, null);
       return created;
     });
     return { order, payment: null, reused: false };
@@ -146,6 +237,45 @@ export async function createOrderCheckout(input: {
 
   const gateway = getPaymentGateway(input.provider);
   if (!gateway.isConfigured()) throw new Error("PAYMENT_PROVIDER_NOT_CONFIGURED");
+
+  // Idempotent open-order reuse: if the same user already has an open pending
+  // order for this exact item and provider with an active gateway checkout, reuse it.
+  const openOrder = await db.query.orders.findFirst({
+    where: and(
+      eq(orders.userId, input.userId),
+      eq(orders.itemType, input.itemType),
+      eq(orders.itemId, item.id),
+      eq(orders.provider, input.provider),
+      eq(orders.status, "pending"),
+    ),
+    orderBy: [desc(orders.createdAt)],
+  });
+  if (openOrder && openOrder.amountMillimes === item.amountMillimes) {
+    const openPayment = await db.query.payments.findFirst({ where: eq(payments.orderId, openOrder.id) });
+    if (openPayment?.externalPaymentId && openPayment.checkoutUrl) {
+      if (input.provider === "mock") {
+        return { order: openOrder, payment: openPayment, reused: true };
+      }
+      try {
+        const checked = await gateway.verify(openPayment.externalPaymentId);
+        if (checked.status === "pending") {
+          return { order: openOrder, payment: openPayment, reused: true };
+        }
+        await applyVerification(openPayment.id, openOrder.id, checked);
+        if (checked.status === "paid") {
+          const [refreshedOrder] = await db.select().from(orders).where(eq(orders.id, openOrder.id)).limit(1);
+          const [refreshedPayment] = await db.select().from(payments).where(eq(payments.id, openPayment.id)).limit(1);
+          return {
+            order: refreshedOrder ?? openOrder,
+            payment: refreshedPayment ?? openPayment,
+            reused: true,
+          };
+        }
+      } catch {
+        // Fall through to creating a fresh order if the prior external reference cannot be checked.
+      }
+    }
+  }
 
   const [order] = await db
     .insert(orders)
@@ -168,6 +298,7 @@ export async function createOrderCheckout(input: {
       customerName: input.userName,
       customerEmail: input.userEmail,
       locale: input.locale,
+      description: item.label,
     });
     const [payment] = await db
       .insert(payments)
@@ -196,6 +327,7 @@ export async function verifyAndApplyPayment(paymentId: string): Promise<Verifica
   if (await isPreviewModeActive()) throw new Error("PREVIEW_READ_ONLY");
   const payment = await db.query.payments.findFirst({ where: eq(payments.id, paymentId) });
   if (!payment?.externalPaymentId) throw new Error("PAYMENT_NOT_FOUND");
+  if (payment.provider === "flouci") throw new Error("HISTORIC_PROVIDER_UNSUPPORTED");
   const result = await getPaymentGateway(payment.provider as PaymentProvider).verify(payment.externalPaymentId);
   await applyVerification(payment.id, payment.orderId, result);
   return result;
@@ -212,21 +344,41 @@ export async function verifyAndApplyByExternalId(provider: PaymentProvider, exte
   return { payment, result };
 }
 
+export async function verifyAndApplyByOrderId(orderId: string) {
+  if (await isPreviewModeActive()) throw new Error("PREVIEW_READ_ONLY");
+  const [row] = await db
+    .select({ order: orders, payment: payments })
+    .from(orders)
+    .innerJoin(payments, eq(payments.orderId, orders.id))
+    .where(eq(orders.id, orderId))
+    .limit(1);
+  if (!row || !row.payment.externalPaymentId) throw new Error("PAYMENT_NOT_FOUND");
+  if (row.payment.provider === "flouci") throw new Error("HISTORIC_PROVIDER_UNSUPPORTED");
+  const result = await getPaymentGateway(row.payment.provider as PaymentProvider).verify(
+    row.payment.externalPaymentId,
+  );
+  await applyVerification(row.payment.id, row.order.id, result);
+  return { order: row.order, payment: row.payment, result };
+}
+
 async function applyVerification(paymentId: string, orderId: string, result: VerificationResult) {
   await db.transaction(async (tx) => {
-    const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+    const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update").limit(1);
     if (!order) throw new Error("ORDER_NOT_FOUND");
 
-    // Paid is a terminal, authoritative state. A later re-verification (retry,
-    // stale provider read, replay) must never downgrade an order that has
-    // already been confirmed paid, even if the provider now reports pending/failed.
-    if (order.status === "paid") return;
+    // Paid and refunded states are terminal/authoritative for checkout verification.
+    // A later re-verification (retry, stale provider read, replay) must never downgrade
+    // an order that has already been confirmed paid or refunded.
+    if (order.status === "paid" || order.status === "refunded" || order.status === "partially_refunded") {
+      return;
+    }
 
-    // A payment provider can only confirm the server-side amount that was recorded
-    // when the order was created. Client totals never participate in this decision.
+    // A payment provider can only confirm the server-side amount and order reference
+    // recorded when the order was created. Client totals never participate in this decision.
     const amountMatches = result.amountMillimes === undefined || result.amountMillimes === order.amountMillimes;
     const referenceMatches = result.merchantReference === undefined || result.merchantReference === order.id;
-    const normalized: VerificationResult["status"] = result.status === "paid" && (!amountMatches || !referenceMatches) ? "failed" : result.status;
+    const normalized: VerificationResult["status"] =
+      result.status === "paid" && (!amountMatches || !referenceMatches) ? "failed" : result.status;
     const status = normalized;
 
     await tx
@@ -235,7 +387,144 @@ async function applyVerification(paymentId: string, orderId: string, result: Ver
       .where(eq(payments.id, paymentId));
     await tx.update(orders).set({ status, updatedAt: new Date() }).where(eq(orders.id, orderId));
 
-    if (status === "paid") await grantPaidOrderTx(tx, order);
+    if (status === "paid") {
+      await grantPaidOrderTx(tx, order, result.externalPaymentId);
+    }
+  });
+}
+
+export async function refundPayment(input: {
+  paymentId: string;
+  actorUserId: string;
+  amountMillimes?: number;
+  reason: string;
+}) {
+  if (await isPreviewModeActive()) throw new Error("PREVIEW_READ_ONLY");
+  const [row] = await db
+    .select({ payment: payments, order: orders })
+    .from(payments)
+    .innerJoin(orders, eq(orders.id, payments.orderId))
+    .where(eq(payments.id, input.paymentId))
+    .limit(1);
+
+  if (!row) throw new Error("PAYMENT_NOT_FOUND");
+  const { payment, order } = row;
+  if (payment.provider === "flouci") throw new Error("HISTORIC_PROVIDER_UNSUPPORTED");
+  if (!["paid", "partially_refunded"].includes(payment.status)) throw new Error("NOT_REFUNDABLE");
+  if (!payment.externalPaymentId) throw new Error("PAYMENT_NOT_FOUND");
+
+  const remaining = payment.amountMillimes - payment.refundedMillimes;
+  const refundAmount = input.amountMillimes ?? remaining;
+  if (!Number.isSafeInteger(refundAmount) || refundAmount <= 0 || refundAmount > remaining) {
+    throw new Error("INVALID_REFUND_AMOUNT");
+  }
+
+  const gateway = getPaymentGateway(payment.provider as PaymentProvider);
+  if (!gateway.isConfigured()) throw new Error("PAYMENT_PROVIDER_NOT_CONFIGURED");
+  const gatewayRefund = await gateway.refund(payment.externalPaymentId, refundAmount);
+
+  return db.transaction(async (tx) => {
+    const [lockedPayment] = await tx
+      .select()
+      .from(payments)
+      .where(eq(payments.id, payment.id))
+      .for("update")
+      .limit(1);
+    if (!lockedPayment) throw new Error("PAYMENT_NOT_FOUND");
+    if (!["paid", "partially_refunded"].includes(lockedPayment.status)) throw new Error("NOT_REFUNDABLE");
+
+    const lockedRemaining = lockedPayment.amountMillimes - lockedPayment.refundedMillimes;
+    if (refundAmount > lockedRemaining) throw new Error("INVALID_REFUND_AMOUNT");
+
+    const newTotalRefunded = lockedPayment.refundedMillimes + refundAmount;
+    const fullRefund = newTotalRefunded === lockedPayment.amountMillimes;
+    const nextStatus = fullRefund ? "refunded" : "partially_refunded";
+    const now = new Date();
+
+    await tx
+      .update(payments)
+      .set({
+        refundedMillimes: newTotalRefunded,
+        status: nextStatus,
+        refundedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(payments.id, lockedPayment.id));
+
+    await tx
+      .update(orders)
+      .set({ status: nextStatus, updatedAt: now })
+      .where(eq(orders.id, order.id));
+
+    await tx.insert(paymentRefunds).values({
+      paymentId: lockedPayment.id,
+      orderId: order.id,
+      actorUserId: input.actorUserId,
+      provider: lockedPayment.provider,
+      externalRefundId: gatewayRefund.externalRefundId ?? null,
+      amountMillimes: refundAmount,
+      reason: input.reason,
+      status: "succeeded",
+      raw: gatewayRefund.raw ?? null,
+    });
+
+    if (fullRefund) {
+      if (order.itemType === "course") {
+        await tx
+          .update(enrollments)
+          .set({ status: "cancelled" })
+          .where(and(eq(enrollments.userId, order.userId), eq(enrollments.courseId, order.itemId)));
+      } else if (order.itemType === "resource") {
+        await tx.delete(purchases).where(eq(purchases.orderId, order.id));
+      } else if (order.itemType === "booking") {
+        await tx
+          .update(avsBookingRequests)
+          .set({
+            escrowStatus: "REFUNDED",
+            paymentStatus: "REFUNDED_TO_PARENT",
+            refundedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(avsBookingRequests.id, order.itemId));
+      }
+    }
+
+    const [owner] = await tx.select({ locale: user.locale }).from(user).where(eq(user.id, order.userId)).limit(1);
+    const locale = owner?.locale === "ar" ? "ar" : "fr";
+
+    await tx.insert(notifications).values({
+      userId: order.userId,
+      type: "refund",
+      title: locale === "ar" ? "تم تنفيذ استرداد مالي" : "Remboursement effectué",
+      body:
+        locale === "ar"
+          ? `تم استرداد ${(refundAmount / 1000).toFixed(3)} د.ت للطلب « ${order.itemLabel} ».`
+          : `Un remboursement de ${(refundAmount / 1000).toFixed(3)} TND a été émis pour « ${order.itemLabel} ».`,
+      href: order.itemType === "booking" ? `/${locale}/mes-rendez-vous` : `/${locale}/dashboard`,
+    });
+
+    await tx.insert(auditLogs).values({
+      actorUserId: input.actorUserId,
+      action: "payment.refund",
+      entityType: "payment",
+      entityId: lockedPayment.id,
+      metadata: {
+        orderId: order.id,
+        provider: lockedPayment.provider,
+        amountMillimes: refundAmount,
+        totalRefundedMillimes: newTotalRefunded,
+        fullRefund,
+        reason: input.reason,
+      },
+    });
+
+    return {
+      paymentId: lockedPayment.id,
+      orderId: order.id,
+      status: nextStatus,
+      refundedMillimes: refundAmount,
+      totalRefundedMillimes: newTotalRefunded,
+    };
   });
 }
 
@@ -251,7 +540,7 @@ export async function markMockOrderPaid(orderId: string) {
 
     await tx.update(orders).set({ status: "paid", updatedAt: new Date() }).where(eq(orders.id, orderId));
     await tx.update(payments).set({ status: "paid", updatedAt: new Date() }).where(eq(payments.orderId, orderId));
-    await grantPaidOrderTx(tx, { ...order, status: "paid" });
+    await grantPaidOrderTx(tx, { ...order, status: "paid" }, `mock_${orderId}`);
   });
 }
 
@@ -263,6 +552,6 @@ export async function grantOrder(orderId: string) {
   await db.transaction(async (tx) => {
     const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).limit(1);
     if (!order || order.status !== "paid") return;
-    await grantPaidOrderTx(tx, order);
+    await grantPaidOrderTx(tx, order, null);
   });
 }

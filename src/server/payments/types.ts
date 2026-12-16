@@ -1,4 +1,4 @@
-export type PaymentProvider = "mock" | "flouci";
+export type PaymentProvider = "clictopay" | "mock";
 
 export type CheckoutRequest = {
   orderId: string;
@@ -6,7 +6,10 @@ export type CheckoutRequest = {
   currency: "TND";
   customerName: string;
   customerEmail: string;
-  locale: "fr" | "ar";
+  locale: "fr" | "ar" | "en";
+  description?: string;
+  existingExternalPaymentId?: string | null;
+  existingCheckoutUrl?: string | null;
 };
 
 export type CheckoutSession = {
@@ -24,11 +27,19 @@ export type VerificationResult = {
   raw?: Record<string, unknown>;
 };
 
+export type RefundResult = {
+  refunded: boolean;
+  amountMillimes: number;
+  externalRefundId?: string;
+  raw?: Record<string, unknown>;
+};
+
 export interface PaymentGateway {
   readonly name: PaymentProvider;
   isConfigured(): boolean;
   createCheckout(request: CheckoutRequest): Promise<CheckoutSession>;
   verify(externalPaymentId: string): Promise<VerificationResult>;
+  refund(externalPaymentId: string, amountMillimes: number): Promise<RefundResult>;
 }
 
 export class PaymentConfigurationError extends Error {}

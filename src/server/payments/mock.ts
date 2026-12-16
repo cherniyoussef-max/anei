@@ -1,6 +1,12 @@
 import crypto from "node:crypto";
 import { env } from "@/server/env";
-import type { CheckoutRequest, CheckoutSession, PaymentGateway, VerificationResult } from "./types";
+import type {
+  CheckoutRequest,
+  CheckoutSession,
+  PaymentGateway,
+  RefundResult,
+  VerificationResult,
+} from "./types";
 
 export function createMockToken(orderId: string) {
   return crypto.createHmac("sha256", env.BETTER_AUTH_SECRET).update(orderId).digest("hex");
@@ -31,5 +37,19 @@ export const mockGateway: PaymentGateway = {
   },
   async verify(): Promise<VerificationResult> {
     return { status: "pending" };
+  },
+  async refund(externalPaymentId: string, amountMillimes: number): Promise<RefundResult> {
+    if (!this.isConfigured()) {
+      throw new Error("MOCK_PROVIDER_DISABLED");
+    }
+    if (!Number.isSafeInteger(amountMillimes) || amountMillimes <= 0) {
+      throw new Error("INVALID_REFUND_AMOUNT");
+    }
+    return {
+      refunded: true,
+      amountMillimes,
+      externalRefundId: `mock_refund_${externalPaymentId}`,
+      raw: { mode: "local-demo", refundedMillimes: amountMillimes },
+    };
   },
 };
