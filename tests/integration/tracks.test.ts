@@ -328,6 +328,176 @@ test(
         assert.equal(archived.kind, "ok");
         const detailArchived = await trackService.getLearnerTrackDetail(learnerId, slug, { sync: false });
         assert.ok(detailArchived);
+
+        // -------------------------------------------------------------------
+        // Round 1 integration checks
+        // -------------------------------------------------------------------
+        const { rows: [learnerRow] } = await client.query<{ email: string }>(
+          `select email from "user" where id = $1`,
+          [learnerId],
+        );
+
+        // 1a. Refuses learner's own email (case-insensitive + whitespace)
+        const selfSubmit = await trackService.submitPracticalHours(learnerId, trackId, {
+          workDate: "2026-12-10",
+          hours: 2,
+          place: "Centre Test",
+          supervisorName: "Self Attempt",
+          supervisorEmail: `  ${learnerRow.email.toUpperCase()}  `,
+          description: "Self attempt",
+          locale: "fr",
+        });
+        assert.equal(selfSubmit.kind, "supervisor_is_self");
+
+        // 1b. FREE_EMAIL confirmed_via was persisted on submit2
+        const { rows: [freeLog] } = await client.query<{ confirmed_via: string | null }>(
+          `select confirmed_via from practical_hours_log where id = $1`,
+          [submit2.entry.id],
+        );
+        assert.equal(freeLog.confirmed_via, "FREE_EMAIL");
+
+        // 1c. Active establishment manager -> ESTABLISHMENT_MANAGER confirmed_via & self-confirm block on API preview/decide
+        const managerUserId = await seedUser(client, "Org Manager", "USER");
+        const orgId = crypto.randomUUID();
+        const memberId = crypto.randomUUID();
+        try {
+          await client.query(
+            `insert into organization (id, slug, name, status, created_at, updated_at)
+             values ($1, $2, 'Centre Partenaire Test', 'ACTIVE', now(), now())`,
+            [orgId, `org-${orgId.slice(0, 8)}`],
+          );
+          await client.query(
+            `insert into organization_membership (id, organization_id, user_id, role, status, created_at, updated_at)
+             values ($1, $2, $3, 'OWNER', 'ACTIVE', now(), now())`,
+            [memberId, orgId, managerUserId],
+          );
+
+          const orgSubmit = await trackService.submitPracticalHours(learnerId, trackId, {
+            workDate: "2026-12-09",
+            hours: 3,
+            place: "Centre Partenaire Test",
+            supervisorName: "Directrice Centre",
+            establishmentId: orgId,
+            description: "Stage encadré",
+            locale: "fr",
+          });
+          assert.equal(orgSubmit.kind, "ok");
+          if (orgSubmit.kind === "ok") {
+            const orgRawToken = "integration-org-manager-token-1234567890";
+            await client.query(
+              `update practical_hours_log set confirmation_token_hash = $1 where id = $2`,
+              [hashPracticalHoursToken(orgRawToken), orgSubmit.entry.id],
+            );
+
+            // Signed-in learner cannot self-confirm via preview or decide API helper
+            const selfPreview = await trackService.getPracticalHoursConfirmationPreview(orgRawToken, learnerId);
+            assert.equal(selfPreview.state, "SELF_FORBIDDEN");
+            const selfDecide = await trackService.decidePracticalHoursByToken(
+              orgRawToken,
+              "CONFIRMED",
+              undefined,
+              learnerId,
+            );
+            assert.equal(selfDecide.kind, "supervisor_is_self");
+
+            // Manager confirms -> token succeeds & stores ESTABLISHMENT_MANAGER
+            const mgrConfirm = await trackService.decidePracticalHoursByToken(
+              orgRawToken,
+              "CONFIRMED",
+              undefined,
+              managerUserId,
+            );
+            assert.equal(mgrConfirm.kind, "ok");
+            if (mgrConfirm.kind === "ok") {
+              assert.equal(mgrConfirm.confirmedVia, "ESTABLISHMENT_MANAGER");
+            }
+            const { rows: [orgLog] } = await client.query<{ confirmed_via: string | null }>(
+              `select confirmed_via from practical_hours_log where id = $1`,
+              [orgSubmit.entry.id],
+            );
+            assert.equal(orgLog.confirmed_via, "ESTABLISHMENT_MANAGER");
+
+            // 1d. Admin reject hours on ALREADY COMPLETED enrollment: retains COMPLETED + points, logs audit
+            const adminRejectCompleted = await trackService.adminRejectPracticalHoursLog(
+              adminId,
+              trackId,
+              orgSubmit.entry.id,
+              "Double saisie constatée lors de la vérification",
+            );
+            assert.equal(adminRejectCompleted.kind, "ok");
+            if (adminRejectCompleted.kind === "ok") {
+              assert.equal(adminRejectCompleted.enrollmentAlreadyCompleted, true);
+            }
+            const { rows: [stillCompleted] } = await client.query<{ status: string }>(
+              `select status from track_enrollment where track_id = $1 and user_id = $2`,
+              [trackId, learnerId],
+            );
+            assert.equal(stillCompleted.status, "COMPLETED");
+            const { rows: ptsAfterReject } = await client.query<{ cnt: number }>(
+              `select count(*)::int as cnt from points_ledger where user_id = $1 and reason = 'TRACK_MILESTONE'`,
+              [learnerId],
+            );
+            assert.equal(ptsAfterReject[0].cnt, 4, "Completed enrollment milestone points must NOT be revoked");
+          }
+
+          // 1e. Admin reject on ACTIVE (non-completed) enrollment recalculates progress down
+          assert.equal((await trackService.enrollInTrack(otherLearnerId, trackId)).kind, "not_published"); // track was archived
+          await client.query(`update track set status = 'PUBLISHED' where id = $1`, [trackId]);
+          const otherEnroll = await trackService.enrollInTrack(otherLearnerId, trackId);
+          assert.equal(otherEnroll.kind, "ok");
+          const otherHours = await trackService.submitPracticalHours(otherLearnerId, trackId, {
+            workDate: "2026-12-12",
+            hours: 10,
+            place: "Centre Pilote",
+            supervisorName: "Directrice Centre",
+            establishmentId: orgId,
+            description: "Pratique complète",
+            locale: "fr",
+          });
+          assert.equal(otherHours.kind, "ok");
+          if (otherHours.kind === "ok") {
+            const tok = "integration-other-learner-token-1234567890";
+            await client.query(
+              `update practical_hours_log set confirmation_token_hash = $1 where id = $2`,
+              [hashPracticalHoursToken(tok), otherHours.entry.id],
+            );
+            assert.equal((await trackService.decidePracticalHoursByToken(tok, "CONFIRMED")).kind, "ok");
+            const beforeReject = await trackService.getLearnerTrackDetail(otherLearnerId, slug, { sync: false });
+            assert.equal(beforeReject?.progress.confirmedHours, 10);
+            assert.equal(beforeReject?.progress.progressPercent, 25);
+
+            const rejectedActive = await trackService.adminRejectPracticalHoursLog(
+              adminId,
+              trackId,
+              otherHours.entry.id,
+              "Heures non effectuées sur cette date",
+            );
+            assert.equal(rejectedActive.kind, "ok");
+            if (rejectedActive.kind === "ok") {
+              assert.equal(rejectedActive.enrollmentAlreadyCompleted, false);
+              assert.equal(rejectedActive.recalculatedProgressPercent, 0);
+            }
+          }
+        } finally {
+          await client.query(`delete from organization where id = $1`, [orgId]);
+          await client.query(`delete from points_ledger where user_id = $1`, [managerUserId]);
+          await client.query(`delete from audit_logs where actor_user_id = $1`, [managerUserId]);
+          await client.query(`delete from "user" where id = $1`, [managerUserId]);
+        }
+
+        // 2. ON DELETE RESTRICT prevents deleting a course referenced by track_item
+        await assert.rejects(
+          async () => {
+            await client.query(`delete from courses where id = $1`, [reqCourseId]);
+          },
+          (err: { code?: string }) => err?.code === "23503",
+          "track_item.course_id FK must enforce ON DELETE RESTRICT (SQLSTATE 23503)",
+        );
+        const { rows: [courseStillThere] } = await client.query<{ id: string }>(
+          `select id from courses where id = $1`,
+          [reqCourseId],
+        );
+        assert.ok(courseStillThere, "Course referenced by track_item must remain intact");
       } finally {
         if (trackId) {
           await client.query(`delete from track where id = $1`, [trackId]);
