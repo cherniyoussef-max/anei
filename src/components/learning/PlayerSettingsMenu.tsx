@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Keyboard, Settings, Subtitles, X } from "lucide-react";
 import type { Locale } from "@/types";
 import { useAutoplayNextPreference } from "./useLessonVideoControls";
+import { useLessonStageOptional } from "./LessonStageContext";
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
 
@@ -39,7 +40,16 @@ export function PlayerSettingsMenu({
 
   const [open, setOpen] = useState(false);
   const [autoplayNext, setAutoplayNext] = useAutoplayNextPreference();
+  const stageCtx = useLessonStageOptional();
+  const setVideoOverlayLock = stageCtx?.setVideoOverlayLock;
   const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setVideoOverlayLock?.("settings", open);
+    return () => {
+      setVideoOverlayLock?.("settings", false);
+    };
+  }, [open, setVideoOverlayLock]);
 
   useEffect(() => {
     if (!open) return;

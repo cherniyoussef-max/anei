@@ -12,6 +12,8 @@ export type LessonStageContextValue = {
   nextStageAfterVideo: LessonStageId | null;
   nextLessonHref?: string;
   nextLessonTitle?: string;
+  nextLessonDurationMinutes?: number;
+  nextLessonThumbnail?: string;
   assessmentHref?: string;
   goToStage: (stage: LessonStageId, options?: { focusPanel?: boolean; scrollIntoView?: boolean }) => void;
   goToNextStep: () => void;
@@ -24,6 +26,10 @@ export type LessonStageContextValue = {
   enterFullscreen: () => Promise<void>;
   exitFullscreen: (options?: { restoreFocus?: boolean }) => Promise<void>;
   toggleFullscreen: () => Promise<void>;
+  videoOverlayHidden: boolean;
+  reportVideoPlaying: (playing: boolean) => void;
+  wakeVideoOverlay: () => void;
+  setVideoOverlayLock: (lockId: string, locked: boolean) => void;
 };
 
 export const LessonStageContext = createContext<LessonStageContextValue | null>(null);

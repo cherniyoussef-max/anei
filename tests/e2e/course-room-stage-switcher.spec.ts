@@ -160,9 +160,17 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
     await page.getByRole("button", { name: "Passer la vidéo", exact: true }).click();
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
 
-    // Verify zero layout shift height on Recall stage
+    // Verify Recall stage grows naturally with content and has no inner vertical scrollbar
+    const recallScrollMetrics = await page.locator(".lesson-stage-shell").evaluate((shell) => {
+      const candidates = [shell, ...Array.from(shell.querySelectorAll<HTMLElement>("*"))];
+      return candidates.filter((el) => {
+        const st = getComputedStyle(el);
+        return (st.overflowY === "auto" || st.overflowY === "scroll") && el.scrollHeight > el.clientHeight + 2;
+      }).length;
+    });
+    expect(recallScrollMetrics).toBe(0);
     const recallBox = await viewport.boundingBox();
-    expect(Math.abs(recallBox!.height - initialBox!.height)).toBeLessThanOrEqual(2);
+    expect(recallBox!.height).toBeGreaterThan(200);
 
     // Flashcards: progress "1 / 5", Space to flip, Next card -> "2 / 5"
     await expect(page.locator("#lesson-recall .lesson-recall-step")).toHaveText("1 / 5");
@@ -191,12 +199,18 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
     await page.keyboard.press("Escape");
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-fullscreen", "false");
 
-    // Primary CTA ("Continuer vers le quiz") reaches Quiz panel without needing to scroll down the page
+    // Primary CTA ("Continuer vers le quiz") reaches Quiz panel without inner vertical scrollbars
     await page.locator("[data-stage-primary-cta]").click();
     await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("#validation-quiz")).toBeVisible();
-    const quizBox = await viewport.boundingBox();
-    expect(Math.abs(quizBox!.height - initialBox!.height)).toBeLessThanOrEqual(2);
+    const quizScrollMetrics = await page.locator(".lesson-stage-shell").evaluate((shell) => {
+      const candidates = [shell, ...Array.from(shell.querySelectorAll<HTMLElement>("*"))];
+      return candidates.filter((el) => {
+        const st = getComputedStyle(el);
+        return (st.overflowY === "auto" || st.overflowY === "scroll") && el.scrollHeight > el.clientHeight + 2;
+      }).length;
+    });
+    expect(quizScrollMetrics).toBe(0);
     const quizHeadingBox = await page.locator("#course-validation-quiz-title").boundingBox();
     expect(quizHeadingBox && quizHeadingBox.y < 900).toBeTruthy();
 

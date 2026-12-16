@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FastForward, Maximize, Minimize, Volume2 } from "lucide-react";
+import { FastForward, Maximize, Minimize, RotateCcw, RotateCw, Volume2 } from "lucide-react";
 import type { Locale } from "@/types";
 import { YoutubePlayer } from "@/components/learning/YoutubePlayer";
 import { useLessonStageOptional } from "./LessonStageContext";
@@ -56,9 +56,17 @@ export function YoutubeLessonPlayer({
 
   const isFullscreen = stageCtx ? stageCtx.isFullscreen : false;
   const videoEndedOpen = stageCtx ? stageCtx.videoEndedOpen : localVideoEnded;
+  const hudHidden = stageCtx ? stageCtx.videoOverlayHidden : false;
+  const reportVideoPlaying = stageCtx?.reportVideoPlaying;
   const effectiveNextHref = nextLessonHref || assessmentHref;
   const canSkip = Boolean(stageCtx?.hasRecall || stageCtx?.hasPractice || effectiveNextHref || onSkipVideo);
   const shouldListen = Boolean(stageCtx || onVideoEnded || effectiveNextHref);
+
+  useEffect(() => {
+    return () => {
+      reportVideoPlaying?.(false);
+    };
+  }, [reportVideoPlaying]);
 
   const sendYoutubeCommand = useCallback((func: string, args: unknown[] = []) => {
     try {
@@ -83,8 +91,9 @@ export function YoutubeLessonPlayer({
       const target = Math.max(0, Math.min(maxDuration, currentTimeRef.current + delta));
       currentTimeRef.current = target;
       sendYoutubeCommand("seekTo", [target, true]);
+      stageCtx?.wakeVideoOverlay();
     },
-    [dismissEndOverlay, sendYoutubeCommand],
+    [dismissEndOverlay, sendYoutubeCommand, stageCtx],
   );
 
   const setSpeed = useCallback(
@@ -140,15 +149,19 @@ export function YoutubeLessonPlayer({
           setRate(payload.info.playbackRate);
         }
         if (typeof payload.info.playerState === "number") {
-          setIsPlaying(payload.info.playerState === 1);
-          if (payload.info.playerState === 1) {
+          const playing = payload.info.playerState === 1;
+          setIsPlaying(playing);
+          reportVideoPlaying?.(playing);
+          if (playing) {
             dismissEndOverlay();
           }
         }
       }
 
       if (payload.event === "onStateChange" && typeof payload.info === "number") {
-        setIsPlaying(payload.info === 1);
+        const playing = payload.info === 1;
+        setIsPlaying(playing);
+        reportVideoPlaying?.(playing);
       }
 
       const ended =
@@ -159,6 +172,7 @@ export function YoutubeLessonPlayer({
           payload.info.playerState === 0);
       if (ended) {
         setIsPlaying(false);
+        reportVideoPlaying?.(false);
         onVideoEnded?.();
         if (stageCtx) stageCtx.notifyVideoEnded();
         else if (effectiveNextHref) setLocalVideoEnded(true);
@@ -166,7 +180,7 @@ export function YoutubeLessonPlayer({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [dismissEndOverlay, effectiveNextHref, onVideoEnded, shouldListen, stageCtx]);
+  }, [dismissEndOverlay, effectiveNextHref, onVideoEnded, reportVideoPlaying, shouldListen, stageCtx]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -238,6 +252,8 @@ export function YoutubeLessonPlayer({
         ? `${ar ? "الدرس التالي:" : en ? "Next lesson:" : "Leçon suivante :"} ${nextLessonTitle}`
         : ar ? "التقييم النهائي" : en ? "Final assessment" : "Évaluation finale";
 
+  const showNextLessonPreviewOnEnd = !stageCtx?.nextStageAfterVideo && Boolean(nextLessonHref);
+
   return (
     <div className="lesson-player">
       <div
@@ -251,6 +267,7 @@ export function YoutubeLessonPlayer({
         <YoutubePlayer
           videoId={videoId}
           title={title}
+          className="course-video lesson-video-media"
           enableJsApi={shouldListen}
           iframeRef={iframeRef}
           onLoad={handleLoad}
@@ -280,9 +297,14 @@ export function YoutubeLessonPlayer({
 
         <PlayerDoubleTapRipple ripple={doubleTap.ripple} />
 
-        {/* Player controls corner: Tap for sound + Settings + Stage Fullscreen + Skip */}
+        {/* Player controls corner: Tap for sound + Seek ±10s + Settings + Stage Fullscreen + Skip */}
         {!videoEndedOpen && (
-          <div dir={ar ? "rtl" : "ltr"} className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none z-20">
+          <div
+            dir={ar ? "rtl" : "ltr"}
+            className={`lesson-video-top-overlay absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none z-20 transition-opacity duration-200 ${
+              hudHidden ? "opacity-0" : "opacity-100"
+            }`}
+          >
             <div className="pointer-events-auto flex flex-wrap items-center gap-2">
               {tapForSoundHint && (
                 <button
@@ -301,7 +323,27 @@ export function YoutubeLessonPlayer({
                 </button>
               )}
             </div>
-            <div className="pointer-events-auto flex items-center gap-1.5">
+            <div className="pointer-events-auto flex items-center gap-1" dir="ltr">
+              <button
+                type="button"
+                onClick={() => seekBy(-10)}
+                data-player-seek-back
+                className="lesson-player-hud-btn lesson-player-seek-btn bg-black/55"
+                aria-label={ar ? "الرجوع 10 ثوانٍ" : en ? "Rewind 10 seconds" : "Reculer de 10 secondes"}
+              >
+                <RotateCcw size={15} strokeWidth={2} aria-hidden="true" />
+                <span className="lesson-player-seek-num" dir="ltr">10</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => seekBy(10)}
+                data-player-seek-forward
+                className="lesson-player-hud-btn lesson-player-seek-btn bg-black/55"
+                aria-label={ar ? "التقديم 10 ثوانٍ" : en ? "Forward 10 seconds" : "Avancer de 10 secondes"}
+              >
+                <RotateCw size={15} strokeWidth={2} aria-hidden="true" />
+                <span className="lesson-player-seek-num" dir="ltr">10</span>
+              </button>
               <PlayerSettingsMenu
                 locale={locale}
                 rate={rate}
@@ -313,7 +355,7 @@ export function YoutubeLessonPlayer({
                   type="button"
                   onClick={() => void stageCtx.toggleFullscreen()}
                   data-player-fullscreen-toggle
-                  className="lesson-player-hud-btn"
+                  className="lesson-player-hud-btn bg-black/55"
                   aria-label={isFullscreen ? (ar ? "الخروج من ملء الشاشة" : en ? "Exit full screen" : "Quitter le plein écran") : ar ? "ملء الشاشة" : en ? "Full screen" : "Plein écran"}
                 >
                   {isFullscreen ? <Minimize size={17} /> : <Maximize size={17} />}
@@ -323,6 +365,7 @@ export function YoutubeLessonPlayer({
                 <button
                   type="button"
                   className="lesson-video-skip"
+                  dir={ar ? "rtl" : "ltr"}
                   onClick={() => {
                     sendYoutubeCommand("pauseVideo");
                     dismissEndOverlay();
@@ -330,7 +373,7 @@ export function YoutubeLessonPlayer({
                     stageCtx?.skipVideoToNextStage();
                   }}
                 >
-                  <FastForward size={15} className="rtl:rotate-180" aria-hidden="true" />
+                  <FastForward size={15} className="rtl:-scale-x-100" aria-hidden="true" />
                   <span>{ar ? "تجاوز الفيديو" : en ? "Skip video" : "Passer la vidéo"}</span>
                 </button>
               )}
@@ -342,6 +385,8 @@ export function YoutubeLessonPlayer({
           locale={locale}
           open={videoEndedOpen}
           upNextTitle={upNextTitle}
+          durationMinutes={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonDurationMinutes : undefined}
+          thumbnailUrl={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonThumbnail : undefined}
           onContinue={() => {
             if (stageCtx) stageCtx.skipVideoToNextStage();
             else if (effectiveNextHref) router.push(effectiveNextHref);

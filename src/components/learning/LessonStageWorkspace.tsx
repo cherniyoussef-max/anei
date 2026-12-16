@@ -36,6 +36,7 @@ import {
   clearNextLessonVideoAutoplay,
   isEditableKeyboardTarget,
   requestNextLessonVideoAutoplay,
+  triggerHapticTick,
 } from "./useLessonVideoControls";
 
 type StageDefinition = {
@@ -45,7 +46,6 @@ type StageDefinition = {
   hash: string;
   label: string;
   shortLabel: string;
-  count?: number;
 };
 
 type SwipeSession = {
@@ -53,12 +53,17 @@ type SwipeSession = {
   startX: number;
   startY: number;
   startTime: number;
-  lock: "pending" | "horizontal" | "vertical";
+  startedOnVideo: boolean;
+  lock: "pending" | "horizontal" | "vertical" | "vertical-dismiss";
   lastDx: number;
+  lastDy: number;
 };
 
 const SWIPE_DEADZONE_PX = 10;
+const SWIPE_HORIZONTAL_MIN_PX = 60;
+const SWIPE_DISMISS_MIN_PX = 80;
 const SWIPE_VELOCITY_THRESHOLD = 0.28; // px / ms
+const OVERLAY_IDLE_MS = 3000;
 
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
@@ -71,7 +76,20 @@ function isInteractiveInputTarget(target: EventTarget | null): boolean {
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "OPTION") {
     return true;
   }
-  return Boolean(target.closest('[role="slider"], [contenteditable="true"], [data-player-settings-sheet]'));
+  return Boolean(
+    target.closest(
+      '[role="slider"], [data-testid="video-seek-slider"], [contenteditable="true"], [data-player-settings-sheet], [data-player-chapters-menu], [data-recall-swipe-area], [data-testid="video-ended-next-prompt"]',
+    ),
+  );
+}
+
+function isOverlayInteractiveElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return Boolean(
+    target.closest(
+      ".lesson-stage-topbar, .lesson-stage-primary-bar, .lesson-video-hud, .lesson-video-top-overlay",
+    ),
+  );
 }
 
 function getStickyHeaderOffset(): number {
@@ -105,10 +123,10 @@ export function LessonStageWorkspace({
   hasRecall,
   hasPractice,
   hasTranscript,
-  recallCount = 0,
-  quizCount = 0,
   nextLessonHref,
   nextLessonTitle,
+  nextLessonDurationMinutes,
+  nextLessonThumbnail,
   previousLessonHref,
   previousLessonTitle,
   assessmentHref,
@@ -134,6 +152,8 @@ export function LessonStageWorkspace({
   quizCount?: number;
   nextLessonHref?: string;
   nextLessonTitle?: string;
+  nextLessonDurationMinutes?: number;
+  nextLessonThumbnail?: string;
   previousLessonHref?: string;
   previousLessonTitle?: string;
   assessmentHref?: string;
@@ -178,7 +198,6 @@ export function LessonStageWorkspace({
         hash: "#lesson-recall",
         label: ar ? "بطاقات" : en ? "Flashcards" : "Cartes",
         shortLabel: ar ? "بطاقات" : en ? "Flashcards" : "Cartes",
-        count: recallCount > 0 ? recallCount : undefined,
       });
     }
     if (hasPractice) {
@@ -189,15 +208,19 @@ export function LessonStageWorkspace({
         hash: "#validation-quiz",
         label: ar ? "اختبار" : en ? "Quiz" : "Quiz",
         shortLabel: ar ? "اختبار" : en ? "Quiz" : "Quiz",
-        count: quizCount > 0 ? quizCount : undefined,
       });
     }
     return list;
-  }, [ar, en, hasDocumentStage, hasPractice, hasRecall, hasVideo, quizCount, recallCount]);
+  }, [ar, en, hasDocumentStage, hasPractice, hasRecall, hasVideo]);
 
   const [activeStage, setActiveStage] = useState<LessonStageId>(() => stages[0]?.id ?? "document");
   const [videoEndedOpen, setVideoEndedOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [isDismissDragging, setIsDismissDragging] = useState(false);
+  const [videoIsPlaying, setVideoIsPlaying] = useState(false);
+  const [overlayIdleHidden, setOverlayIdleHidden] = useState(false);
+  const [overlayLockedCount, setOverlayLockedCount] = useState(0);
+  const [keyboardFocusInOverlay, setKeyboardFocusInOverlay] = useState(false);
 
   const shellRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -205,6 +228,9 @@ export function LessonStageWorkspace({
   const videoPanelRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Partial<Record<LessonStageId, HTMLButtonElement | null>>>({});
   const swipeRef = useRef<SwipeSession | null>(null);
+  const overlayLocksRef = useRef<Set<string>>(new Set());
+  const overlayIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastInputWasKeyboardRef = useRef(false);
 
   const hostCtx = useCourseFullscreenHostOptional();
 
@@ -221,6 +247,93 @@ export function LessonStageWorkspace({
     stages.findIndex((s) => s.id === activeStage),
   );
   const resolvedStage = stages[activeIndex]?.id ?? stages[0]?.id ?? "document";
+
+  const overlayCanAutoHide =
+    isFullscreen &&
+    resolvedStage === "video" &&
+    videoIsPlaying &&
+    !videoEndedOpen &&
+    overlayLockedCount === 0 &&
+    !keyboardFocusInOverlay;
+
+  const videoOverlayHidden = overlayCanAutoHide && overlayIdleHidden;
+
+  const clearOverlayIdleTimer = useCallback(() => {
+    if (overlayIdleTimerRef.current) {
+      clearTimeout(overlayIdleTimerRef.current);
+      overlayIdleTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleOverlayIdleHide = useCallback(() => {
+    clearOverlayIdleTimer();
+    if (!overlayCanAutoHide) return;
+    overlayIdleTimerRef.current = setTimeout(() => {
+      setOverlayIdleHidden(true);
+    }, OVERLAY_IDLE_MS);
+  }, [clearOverlayIdleTimer, overlayCanAutoHide]);
+
+  const wakeVideoOverlay = useCallback(() => {
+    setOverlayIdleHidden(false);
+    scheduleOverlayIdleHide();
+  }, [scheduleOverlayIdleHide]);
+
+  const reportVideoPlaying = useCallback((playing: boolean) => {
+    setVideoIsPlaying(playing);
+    setOverlayIdleHidden(false);
+  }, []);
+
+  const setVideoOverlayLock = useCallback((lockId: string, locked: boolean) => {
+    const locks = overlayLocksRef.current;
+    const had = locks.has(lockId);
+    if (locked && !had) {
+      locks.add(lockId);
+      setOverlayLockedCount(locks.size);
+      setOverlayIdleHidden(false);
+    } else if (!locked && had) {
+      locks.delete(lockId);
+      setOverlayLockedCount(locks.size);
+      setOverlayIdleHidden(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    clearOverlayIdleTimer();
+    if (!overlayCanAutoHide) {
+      return clearOverlayIdleTimer;
+    }
+    overlayIdleTimerRef.current = setTimeout(() => {
+      setOverlayIdleHidden(true);
+    }, OVERLAY_IDLE_MS);
+    return clearOverlayIdleTimer;
+  }, [clearOverlayIdleTimer, overlayCanAutoHide]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onGlobalKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (
+        event.key === "Tab" ||
+        event.key === "ArrowLeft" ||
+        event.key === "ArrowRight" ||
+        event.key === "ArrowUp" ||
+        event.key === "ArrowDown" ||
+        event.key === "Home" ||
+        event.key === "End"
+      ) {
+        lastInputWasKeyboardRef.current = true;
+      }
+    };
+    const onGlobalPointerDown = () => {
+      lastInputWasKeyboardRef.current = false;
+      setKeyboardFocusInOverlay(false);
+    };
+    window.addEventListener("keydown", onGlobalKeyDown, true);
+    window.addEventListener("pointerdown", onGlobalPointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", onGlobalKeyDown, true);
+      window.removeEventListener("pointerdown", onGlobalPointerDown, true);
+    };
+  }, [isFullscreen]);
 
   const baseTranslatePercent = useCallback(
     (idx: number) => (ar ? idx * 100 : -idx * 100),
@@ -265,10 +378,16 @@ export function LessonStageWorkspace({
   const goToStage = useCallback(
     (stage: LessonStageId, options?: { focusPanel?: boolean; scrollIntoView?: boolean }) => {
       if (!stages.some((s) => s.id === stage)) return;
+      if (stage !== activeStage) {
+        triggerHapticTick();
+      }
       if (stage !== "video") {
         pauseActiveVideo();
         setVideoEndedOpen(false);
+        setVideoIsPlaying(false);
       }
+      setOverlayIdleHidden(false);
+      setKeyboardFocusInOverlay(false);
       setActiveStage(stage);
       window.dispatchEvent(new CustomEvent("anei:stage-change", { detail: { stage } }));
       if (options?.scrollIntoView !== false) {
@@ -278,7 +397,7 @@ export function LessonStageWorkspace({
         focusStageTarget(stage);
       }
     },
-    [focusStageTarget, pauseActiveVideo, scrollStageToTop, stages],
+    [activeStage, focusStageTarget, pauseActiveVideo, scrollStageToTop, stages],
   );
 
   const nextStageAfterVideo = useMemo<LessonStageId | null>(() => {
@@ -320,9 +439,11 @@ export function LessonStageWorkspace({
     if (nextStageAfterVideo) {
       goToStage(nextStageAfterVideo, { focusPanel: true, scrollIntoView: true });
     } else if (nextLessonHref) {
+      triggerHapticTick();
       prepareExternalNavigation(nextLessonHref);
       router.push(nextLessonHref);
     } else if (assessmentHref) {
+      triggerHapticTick();
       prepareExternalNavigation(assessmentHref);
       router.push(assessmentHref);
     }
@@ -336,6 +457,7 @@ export function LessonStageWorkspace({
     }
     const targetHref = nextLessonHref || assessmentHref;
     if (targetHref) {
+      triggerHapticTick();
       prepareExternalNavigation(targetHref);
       router.push(targetHref);
     }
@@ -490,35 +612,45 @@ export function LessonStageWorkspace({
       if (!track) return;
       const atStartBoundary = ar ? activeIndex === 0 && dx < 0 : activeIndex === 0 && dx > 0;
       const atEndBoundary = ar
-        ? activeIndex === stages.length - 1 && dx > 0
-        : activeIndex === stages.length - 1 && dx < 0;
+        ? activeIndex === stages.length - 1 && dx > 0 && !nextLessonHref && !assessmentHref
+        : activeIndex === stages.length - 1 && dx < 0 && !nextLessonHref && !assessmentHref;
       const dampedDx = atStartBoundary || atEndBoundary ? dx * 0.28 : dx;
       const basePct = baseTranslatePercent(activeIndex);
       track.style.transform = `translate3d(calc(${basePct}% + ${dampedDx}px), 0, 0)`;
     },
-    [activeIndex, ar, baseTranslatePercent, stages.length],
+    [activeIndex, ar, assessmentHref, baseTranslatePercent, nextLessonHref, stages.length],
   );
 
   const resetSwipe = useCallback(() => {
     swipeRef.current = null;
     setIsDragging(false);
+    setIsDismissDragging(false);
     const track = trackRef.current;
     if (track) {
       track.style.transform = `translate3d(${baseTranslatePercent(activeIndex)}%, 0, 0)`;
     }
+    if (videoPanelRef.current) {
+      videoPanelRef.current.style.transform = "";
+    }
   }, [activeIndex, baseTranslatePercent]);
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (stages.length <= 1 || !event.isPrimary) return;
+    const canDismissFullscreen = isFullscreen && resolvedStage === "video";
+    if ((stages.length <= 1 && !canDismissFullscreen) || !event.isPrimary) return;
     if (event.pointerType === "mouse") return;
     if (isInteractiveInputTarget(event.target)) return;
+    const startedOnVideo = Boolean(
+      event.target instanceof HTMLElement && event.target.closest("#lesson-video"),
+    );
     swipeRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       startTime: performance.now(),
+      startedOnVideo,
       lock: "pending",
       lastDx: 0,
+      lastDy: 0,
     };
   };
 
@@ -528,22 +660,43 @@ export function LessonStageWorkspace({
     const dx = event.clientX - swipe.startX;
     const dy = event.clientY - swipe.startY;
     swipe.lastDx = dx;
+    swipe.lastDy = dy;
 
     if (swipe.lock === "vertical") return;
 
     if (swipe.lock === "pending") {
       if (Math.hypot(dx, dy) < SWIPE_DEADZONE_PX) return;
-      if (Math.abs(dy) > Math.abs(dx) * 1.15) {
+      const canDismiss = isFullscreen && resolvedStage === "video" && swipe.startedOnVideo;
+      if (canDismiss && dy > 0 && dy > Math.abs(dx) * 1.2) {
+        swipe.lock = "vertical-dismiss";
+        setIsDismissDragging(true);
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // Ignore if pointer capture is unsupported on synthetic test events
+        }
+      } else if (stages.length > 1 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        swipe.lock = "horizontal";
+        setIsDragging(true);
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // Ignore if pointer capture is unsupported on synthetic test events
+        }
+      } else if (Math.abs(dy) > Math.abs(dx) * 1.15) {
         swipe.lock = "vertical";
         return;
+      } else {
+        return;
       }
-      swipe.lock = "horizontal";
-      setIsDragging(true);
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        // Ignore if pointer capture is unsupported on synthetic test events
+    }
+
+    if (swipe.lock === "vertical-dismiss" && !prefersReducedMotion()) {
+      const dragY = Math.max(0, dy);
+      if (videoPanelRef.current) {
+        videoPanelRef.current.style.transform = `translate3d(0, ${dragY}px, 0)`;
       }
+      return;
     }
 
     if (swipe.lock === "horizontal" && !prefersReducedMotion()) {
@@ -555,7 +708,9 @@ export function LessonStageWorkspace({
     const swipe = swipeRef.current;
     if (!swipe || swipe.pointerId !== event.pointerId) return;
     const wasHorizontal = swipe.lock === "horizontal";
-    const dx = event.clientX ? event.clientX - swipe.startX : swipe.lastDx;
+    const wasVerticalDismiss = swipe.lock === "vertical-dismiss";
+    const dx = event.type !== "pointercancel" ? event.clientX - swipe.startX : swipe.lastDx;
+    const dy = event.type !== "pointercancel" ? event.clientY - swipe.startY : swipe.lastDy;
     const elapsed = Math.max(1, performance.now() - swipe.startTime);
 
     try {
@@ -566,17 +721,29 @@ export function LessonStageWorkspace({
       // Ignore release failures
     }
 
-    if (!wasHorizontal) {
-      swipeRef.current = null;
+    swipeRef.current = null;
+
+    if (wasVerticalDismiss) {
+      setIsDismissDragging(false);
+      if (videoPanelRef.current) {
+        videoPanelRef.current.style.transform = "";
+      }
+      if (event.type !== "pointercancel" && dy >= SWIPE_DISMISS_MIN_PX && dy > Math.abs(dx) * 1.2) {
+        void exitFullscreen({ restoreFocus: true });
+      }
       return;
     }
 
-    const width = viewportRef.current?.clientWidth || 320;
-    const distanceThreshold = Math.min(72, width * 0.22);
-    const velocity = Math.abs(dx) / elapsed;
-    const passed = Math.abs(dx) >= distanceThreshold || velocity > SWIPE_VELOCITY_THRESHOLD;
+    if (!wasHorizontal) {
+      return;
+    }
 
-    swipeRef.current = null;
+    const clearlyHorizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
+    const velocity = Math.abs(dx) / elapsed;
+    const passed =
+      clearlyHorizontal &&
+      (Math.abs(dx) >= SWIPE_HORIZONTAL_MIN_PX || (Math.abs(dx) >= 40 && velocity > SWIPE_VELOCITY_THRESHOLD));
+
     setIsDragging(false);
 
     if (passed && event.type !== "pointercancel") {
@@ -584,6 +751,10 @@ export function LessonStageWorkspace({
       const nextIndex = activeIndex + (wantsNext ? 1 : -1);
       if (nextIndex >= 0 && nextIndex < stages.length) {
         goToStage(stages[nextIndex].id);
+        return;
+      }
+      if (wantsNext && nextIndex >= stages.length && (nextLessonHref || assessmentHref)) {
+        goToNextStep();
         return;
       }
     }
@@ -602,6 +773,8 @@ export function LessonStageWorkspace({
       nextStageAfterVideo,
       nextLessonHref,
       nextLessonTitle,
+      nextLessonDurationMinutes,
+      nextLessonThumbnail,
       assessmentHref,
       goToStage,
       goToNextStep,
@@ -611,9 +784,25 @@ export function LessonStageWorkspace({
       dismissVideoEnded,
       isFullscreen,
       isImmersive,
-      enterFullscreen,
-      exitFullscreen: (opts?: { restoreFocus?: boolean }) => exitFullscreen(opts),
-      toggleFullscreen,
+      enterFullscreen: () => {
+        setOverlayIdleHidden(false);
+        setKeyboardFocusInOverlay(false);
+        return enterFullscreen();
+      },
+      exitFullscreen: (opts?: { restoreFocus?: boolean }) => {
+        setOverlayIdleHidden(false);
+        setKeyboardFocusInOverlay(false);
+        return exitFullscreen(opts);
+      },
+      toggleFullscreen: () => {
+        setOverlayIdleHidden(false);
+        setKeyboardFocusInOverlay(false);
+        return toggleFullscreen();
+      },
+      videoOverlayHidden,
+      reportVideoPlaying,
+      wakeVideoOverlay,
+      setVideoOverlayLock,
     }),
     [
       assessmentHref,
@@ -626,15 +815,21 @@ export function LessonStageWorkspace({
       hasRecall,
       isFullscreen,
       isImmersive,
+      nextLessonDurationMinutes,
       nextLessonHref,
+      nextLessonThumbnail,
       nextLessonTitle,
       nextStageAfterVideo,
       notifyVideoEnded,
+      reportVideoPlaying,
       resolvedStage,
+      setVideoOverlayLock,
       skipVideoToNextStage,
       stages,
       toggleFullscreen,
       videoEndedOpen,
+      videoOverlayHidden,
+      wakeVideoOverlay,
     ],
   );
 
@@ -685,88 +880,138 @@ export function LessonStageWorkspace({
     return null;
   }, [ar, assessmentHref, en, nextLessonHref, nextLessonTitle, nextStage]);
 
+  const miniProgressPercent =
+    stages.length > 0 ? Math.min(100, Math.round(((activeIndex + 1) / stages.length) * 100)) : 0;
+
   return (
     <LessonStageContext.Provider value={contextValue}>
       <div
         ref={shellRef}
-        className={`lesson-stage-shell${isFullscreen ? " is-fullscreen" : ""}${isImmersive ? " is-immersive" : ""}`}
+        className={`lesson-stage-shell${isFullscreen ? " is-fullscreen" : ""}${isImmersive ? " is-immersive" : ""}${
+          videoOverlayHidden ? " is-overlay-hidden" : ""
+        }`}
         data-lesson-id={lessonId}
         data-active-stage={resolvedStage}
         data-fullscreen={isFullscreen ? "true" : "false"}
+        data-overlay-hidden={videoOverlayHidden ? "true" : "false"}
         onKeyDown={handleStageKeyDown}
+        onMouseMove={() => {
+          if (isFullscreen && resolvedStage === "video") {
+            wakeVideoOverlay();
+          }
+        }}
+        onPointerDownCapture={() => {
+          if (isFullscreen && resolvedStage === "video") {
+            wakeVideoOverlay();
+          }
+        }}
+        onFocusCapture={(event) => {
+          if (!isFullscreen || resolvedStage !== "video") return;
+          if (
+            isOverlayInteractiveElement(event.target) &&
+            (lastInputWasKeyboardRef.current ||
+              (event.target instanceof HTMLElement && event.target.matches(":focus-visible")))
+          ) {
+            setKeyboardFocusInOverlay(true);
+            wakeVideoOverlay();
+          }
+        }}
+        onBlurCapture={(event) => {
+          if (!isFullscreen || resolvedStage !== "video") return;
+          if (!isOverlayInteractiveElement(event.relatedTarget)) {
+            setKeyboardFocusInOverlay(false);
+          }
+        }}
       >
-        {/* Top of Stage: single-line stage tabs + Fullscreen toggle / Exit Fullscreen */}
+        {/* Top of Stage: single-line stage tabs + Fullscreen toggle / Exit Fullscreen + Mini progress */}
         {(stages.length > 0 || isFullscreen) && (
           <div className="lesson-stage-topbar">
-            {stages.length > 1 || (stages.length === 1 && stages[0].id !== "document") ? (
-              <div
-                className="course-lesson-flow"
-                role="tablist"
-                aria-label={ar ? "خطوات الدرس" : en ? "Lesson stages" : "Étapes de la leçon"}
-              >
-                {stages.map((stage, idx) => {
-                  const selected = stage.id === resolvedStage;
-                  return (
-                    <button
-                      key={stage.id}
-                      ref={(el) => {
-                        tabRefs.current[stage.id] = el;
-                      }}
-                      type="button"
-                      role="tab"
-                      id={stage.tabId}
-                      aria-selected={selected}
-                      aria-controls={stage.panelId}
-                      tabIndex={selected ? 0 : -1}
-                      data-stage-tab={stage.id}
-                      onClick={() => goToStage(stage.id)}
-                      onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                      className={`course-lesson-tab ${selected ? "is-active" : ""}`}
-                    >
-                      <span className="course-lesson-tab-step" aria-hidden="true">
-                        {idx + 1}
-                      </span>
-                      {getStageIcon(stage.id)}
-                      <span className="course-lesson-tab-label">{stage.label}</span>
-                      {typeof stage.count === "number" && (
-                        <span className="course-lesson-tab-count" dir="ltr">
-                          {stage.count}
+            <div className="lesson-stage-topbar-row">
+              {stages.length > 1 || (stages.length === 1 && stages[0].id !== "document") ? (
+                <div
+                  className="course-lesson-flow"
+                  role="tablist"
+                  aria-label={ar ? "خطوات الدرس" : en ? "Lesson stages" : "Étapes de la leçon"}
+                >
+                  {stages.map((stage, idx) => {
+                    const selected = stage.id === resolvedStage;
+                    return (
+                      <button
+                        key={stage.id}
+                        ref={(el) => {
+                          tabRefs.current[stage.id] = el;
+                        }}
+                        type="button"
+                        role="tab"
+                        id={stage.tabId}
+                        aria-selected={selected}
+                        aria-controls={stage.panelId}
+                        tabIndex={selected ? 0 : -1}
+                        data-stage-tab={stage.id}
+                        onClick={() => goToStage(stage.id)}
+                        onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                        className={`course-lesson-tab ${selected ? "is-active" : ""}`}
+                      >
+                        <span className="course-lesson-tab-step" aria-hidden="true">
+                          {idx + 1}
                         </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : stages.length === 1 ? (
-              <span className="lesson-doc-topbar-badge">
-                <FileText size={15} aria-hidden="true" />
-                <span>{stages[0].label}</span>
-              </span>
-            ) : null}
+                        {getStageIcon(stage.id)}
+                        <span className="course-lesson-tab-label">{stage.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : stages.length === 1 ? (
+                <span className="lesson-doc-topbar-badge">
+                  <FileText size={15} aria-hidden="true" />
+                  <span>{stages[0].label}</span>
+                </span>
+              ) : null}
 
-            {isFullscreen ? (
-              <button
-                type="button"
-                className="lesson-stage-exit-fs"
-                data-stage-exit-fullscreen
-                onClick={() => void exitFullscreen()}
-                aria-label={ar ? "الخروج من ملء الشاشة" : en ? "Exit full screen" : "Quitter le plein écran"}
+              {isFullscreen ? (
+                <button
+                  type="button"
+                  className="lesson-stage-exit-fs"
+                  data-stage-exit-fullscreen
+                  onClick={() => {
+                    setOverlayIdleHidden(false);
+                    setKeyboardFocusInOverlay(false);
+                    void exitFullscreen();
+                  }}
+                  aria-label={ar ? "الخروج من ملء الشاشة" : en ? "Exit full screen" : "Quitter le plein écran"}
+                >
+                  <Minimize2 size={16} aria-hidden="true" />
+                  <span className="lesson-stage-exit-fs-label">{ar ? "خروج" : en ? "Exit" : "Quitter"}</span>
+                </button>
+              ) : resolvedStage === "document" ? (
+                <button
+                  type="button"
+                  className="lesson-stage-enter-fs"
+                  data-player-fullscreen-toggle
+                  onClick={() => {
+                    setOverlayIdleHidden(false);
+                    void enterFullscreen();
+                  }}
+                  aria-label={ar ? "ملء الشاشة" : en ? "Full screen" : "Plein écran"}
+                >
+                  <Maximize2 size={15} aria-hidden="true" />
+                  <span className="lesson-stage-exit-fs-label">{ar ? "ملء الشاشة" : en ? "Full screen" : "Plein écran"}</span>
+                </button>
+              ) : null}
+            </div>
+
+            {stages.length > 1 && (
+              <div
+                className="lesson-stage-mini-progress"
+                data-testid="lesson-stage-mini-progress"
+                aria-hidden="true"
               >
-                <Minimize2 size={16} aria-hidden="true" />
-                <span>{ar ? "خروج" : en ? "Exit" : "Quitter"}</span>
-              </button>
-            ) : resolvedStage === "document" ? (
-              <button
-                type="button"
-                className="lesson-stage-enter-fs"
-                data-player-fullscreen-toggle
-                onClick={() => void enterFullscreen()}
-                aria-label={ar ? "ملء الشاشة" : en ? "Full screen" : "Plein écran"}
-              >
-                <Maximize2 size={15} aria-hidden="true" />
-                <span>{ar ? "ملء الشاشة" : en ? "Full screen" : "Plein écran"}</span>
-              </button>
-            ) : null}
+                <div
+                  className="lesson-stage-mini-progress-fill"
+                  style={{ width: `${miniProgressPercent}%` }}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -784,7 +1029,7 @@ export function LessonStageWorkspace({
             onPointerUp={handlePointerUpOrCancel}
             onPointerCancel={handlePointerUpOrCancel}
             onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget) && isDragging) {
+              if (!e.currentTarget.contains(e.relatedTarget) && (isDragging || isDismissDragging)) {
                 resetSwipe();
               }
             }}
@@ -808,7 +1053,7 @@ export function LessonStageWorkspace({
                   data-stage-panel="video"
                   className={`lesson-stage-panel lesson-stage-panel-video${
                     resolvedStage === "video" ? " is-active" : ""
-                  }`}
+                  }${isDismissDragging ? " is-dismiss-dragging" : ""}`}
                 >
                   <div className="lesson-stage-video-inner">
                     <div className="course-player-container">{videoPanel}</div>
@@ -917,8 +1162,8 @@ export function LessonStageWorkspace({
           {durationMinutes > 0 && (
             <span className="course-lesson-duration-badge">
               <Clock size={13} aria-hidden="true" />
-              <span dir="ltr">
-                {durationMinutes} {ar ? "د" : "min"}
+              <span>
+                <span dir="ltr">{durationMinutes}</span> {ar ? "د" : "min"}
               </span>
             </span>
           )}

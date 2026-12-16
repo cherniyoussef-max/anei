@@ -191,3 +191,61 @@ test("requestNativeFullscreenWithTimeout handles resolved, rejected, hung timeou
   }
 });
 
+test("Round 3 player ergonomics: removes fixed heights/tab-counts, uses --font-arabic and rtl:-scale-x-100, and adds mini-progress & cues", async () => {
+  const [
+    workspaceSrc,
+    videoSrc,
+    streamSrc,
+    ytSrc,
+    quizSrc,
+    endOverlaySrc,
+    pageSrc,
+    cssSrc,
+  ] = await Promise.all([
+    readFile("src/components/learning/LessonStageWorkspace.tsx", "utf8"),
+    readFile("src/components/learning/VideoLessonPlayer.tsx", "utf8"),
+    readFile("src/components/learning/StreamLessonPlayer.tsx", "utf8"),
+    readFile("src/components/learning/YoutubeLessonPlayer.tsx", "utf8"),
+    readFile("src/components/learning/LessonValidationQuiz.tsx", "utf8"),
+    readFile("src/components/learning/VideoEndOverlay.tsx", "utf8"),
+    readFile("src/app/[locale]/(learner)/apprendre/[slug]/page.tsx", "utf8"),
+    readFile("src/app/[locale]/(learner)/apprendre/[slug]/course-room.css", "utf8"),
+  ]);
+
+  // No second count badge inside stage tabs and no fixed 500px/550px stage height
+  assert.equal(workspaceSrc.includes("course-lesson-tab-count"), false);
+  assert.equal(cssSrc.includes("course-lesson-tab-count"), false);
+  assert.equal(cssSrc.includes("--lesson-stage-h"), false);
+
+  // Fonts and RTL chevron mirroring
+  assert.equal(cssSrc.includes("--font-cairo"), false);
+  assert.ok(cssSrc.includes("--font-arabic"));
+  assert.equal(videoSrc.includes("--font-fraunces"), false);
+  for (const src of [videoSrc, streamSrc, ytSrc]) {
+    assert.equal(src.includes("rtl:rotate-180"), false);
+    assert.ok(src.includes("data-player-seek-back"));
+    assert.ok(src.includes("data-player-seek-forward"));
+  }
+
+  // True fullscreen video fill + overlay auto-hide
+  assert.ok(cssSrc.includes(".is-fullscreen[data-active-stage=\"video\"] .lesson-video-media"));
+  assert.ok(cssSrc.includes("object-fit: contain"));
+  assert.ok(cssSrc.includes(".is-overlay-hidden .lesson-stage-topbar"));
+
+  // Smoother learning + bilingual units
+  assert.ok(workspaceSrc.includes("lesson-stage-mini-progress"));
+  assert.ok(videoSrc.includes("video-timeline-tooltip"));
+  assert.ok(quizSrc.includes("nextLessonDurationMinutes"));
+  assert.ok(endOverlaySrc.includes("thumbnailUrl"));
+  assert.ok(pageSrc.includes('ar ? "د" : "min"'));
+  assert.ok(pageSrc.includes('ar ? "س" : "h"'));
+
+  // Helper safety in non-DOM / SSR contexts
+  const controlsMod = await import("../../src/components/learning/useLessonVideoControls");
+  assert.equal(controlsMod.hasSeenDoubleTapHint(), true);
+  assert.equal(controlsMod.isTouchCapableDevice(), false);
+  assert.doesNotThrow(() => controlsMod.markDoubleTapHintSeen());
+  assert.doesNotThrow(() => controlsMod.triggerHapticTick());
+});
+
+
