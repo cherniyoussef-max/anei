@@ -31,6 +31,7 @@ import { LessonStageWorkspace } from "@/components/learning/LessonStageWorkspace
 import { LessonValidationQuiz } from "@/components/learning/LessonValidationQuiz";
 import { LessonDocumentStage } from "@/components/learning/LessonDocumentStage";
 import { CourseRoomShell, CourseSyllabusToggleButton } from "@/components/learning/CourseRoomShell";
+import { ShellBreadcrumbTitle } from "@/components/shell/AppBreadcrumbs";
 import type { Locale } from "@/types";
 import "./course-room.css";
 
@@ -223,6 +224,7 @@ export default async function CourseRoomPage({
   const pendingMandatoryQuiz = allLessonsDone && hasPublishedAssessments && !hasPassedAllAssessments;
   return (
     <CourseRoomShell locale={locale} courseTitle={title} initialFocusMode={focused}>
+      <ShellBreadcrumbTitle title={title} />
       {/* 1. COURSERA MINIMAL TOP BAR */}
       <header className="course-top-strip" id="overview-bar">
         <div className="course-top-strip-left">

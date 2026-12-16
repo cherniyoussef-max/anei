@@ -224,7 +224,7 @@ test.describe("Arabic RTL Design System & Icon Direction Verification", () => {
     // Verify header account chevron on desktop /ar points left in RTL
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/ar", { waitUntil: "load" });
-    const chevronSvg = page.locator("summary.account-chip svg").first();
+    const chevronSvg = page.locator(".account-chip svg").first();
     await expect(chevronSvg).toBeVisible();
 
     const chevronMirrored = await chevronSvg.evaluate((svg) => {

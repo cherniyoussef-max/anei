@@ -9,6 +9,7 @@ import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointment
 import { getSpecialistProfileForUser } from "@/server/services/persona-profiles";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
 import { DirectionalIcon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
 export default async function SpecialistPortalPage({ params }: { params: Promise<{ locale: string }> }) {
@@ -38,11 +39,16 @@ export default async function SpecialistPortalPage({ params }: { params: Promise
 
   return (
     <div className="space-y-6">
-      <div>
-        <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">{ar ? "مساحة الأخصائي" : "Espace spécialiste"}</span>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">{ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}</h1>
-        <p className="mt-1 text-sm text-[#64748B]">{ar ? "نظرة عامة على المتابَعين والمواعيد القادمة." : "Vue d'ensemble des apprenants suivis et de vos prochains rendez-vous."}</p>
-      </div>
+      <PageHeader
+        locale={locale}
+        eyebrow={ar ? "مساحة الأخصائي" : "Espace spécialiste"}
+        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        description={
+          ar
+            ? "نظرة عامة على المتابَعين والمواعيد القادمة."
+            : "Vue d'ensemble des apprenants suivis et de vos prochains rendez-vous."
+        }
+      />
 
       <PersonaPrimaryActionCard
         icon={pendingCount > 0 ? Inbox : Stethoscope}

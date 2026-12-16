@@ -29,17 +29,20 @@ export function CareNotificationCenter({
   locale,
   preferencesHref,
   variant = "dark",
+  initialUnreadCount = 0,
 }: {
   locale: Locale;
   preferencesHref?: string;
   variant?: "dark" | "light";
+  initialUnreadCount?: number;
 }) {
   const ar = locale === "ar";
   const [isOpen, setIsOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(initialUnreadCount);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [markingAll, setMarkingAll] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   async function fetchNotifications() {
     try {
@@ -76,17 +79,27 @@ export function CareNotificationCenter({
     };
   }, []);
 
-  // Close dropdown on outside click
+  // Close dropdown on outside click/tap or Escape (returning focus to trigger)
   useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
+    if (!isOpen) return;
+    function handleClickOutside(e: PointerEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setIsOpen(false);
       }
     }
-    if (isOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setIsOpen(false);
+        triggerRef.current?.focus();
+      }
     }
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("pointerdown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [isOpen]);
 
   async function handleMarkAllAsRead() {
@@ -138,22 +151,24 @@ export function CareNotificationCenter({
   return (
     <div className="relative inline-block text-start" ref={dropdownRef}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => {
           setIsOpen(!isOpen);
           if (!isOpen) fetchNotifications();
         }}
-        className={`relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors duration-150 focus:outline-hidden focus:ring-2 focus:ring-[#0056D2] ${
+        className={`relative flex h-11 w-11 items-center justify-center rounded-full transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.95] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6] ${
           variant === "light"
-            ? "border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC] shadow-xs"
+            ? "border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC]"
             : "border border-white/20 bg-white/10 text-white hover:bg-white/20"
         }`}
         aria-label={ar ? "مركز الإشعارات" : "Centre de notifications"}
         aria-expanded={isOpen}
+        aria-haspopup="dialog"
       >
-        <Bell className="h-4.5 w-4.5" />
+        <Bell className="h-4.5 w-4.5" aria-hidden="true" />
         {unreadCount > 0 && (
-          <span className="absolute -end-1 -top-1 flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-[#E11D48] px-1 text-[10px] font-bold text-white shadow-xs">
+          <span className="absolute end-1 top-1 flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-[#E11D48] px-1 text-[10px] font-bold text-white shadow-xs">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
@@ -162,7 +177,9 @@ export function CareNotificationCenter({
       {isOpen && (
         <div
           dir={ar ? "rtl" : "ltr"}
-          className="absolute end-0 mt-2 w-80 sm:w-96 rounded-2xl border border-[#E2E8F0] bg-white p-0 shadow-xl z-50 overflow-hidden"
+          role="dialog"
+          aria-label={ar ? "الإشعارات" : "Notifications"}
+          className="fixed inset-x-3 top-16 z-50 rounded-2xl border border-[#E2E8F0] bg-white p-0 shadow-xl overflow-hidden sm:absolute sm:inset-x-auto sm:top-full sm:end-0 sm:mt-2 sm:w-96"
         >
           {/* Header */}
           <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">

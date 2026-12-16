@@ -100,17 +100,6 @@ export function CourseRoomShell({
     }
   }, [initialFocusMode]);
 
-  // Broadcast course title for StudentTopbar breadcrumb
-  useEffect(() => {
-    try {
-      window.dispatchEvent(
-        new CustomEvent("anei:course-breadcrumb", { detail: { title: courseTitle } }),
-      );
-    } catch {
-      // ignore
-    }
-  }, [courseTitle]);
-
   const applyFocusUrlAndStorage = useCallback((next: boolean) => {
     writeCoursePref(FOCUS_STORAGE_KEY, next);
 

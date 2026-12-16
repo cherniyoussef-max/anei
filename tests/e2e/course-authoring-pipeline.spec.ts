@@ -236,10 +236,10 @@ test("a bilingual course goes from draft and real video upload to practice and a
       [randomUUID(), learnerId, courseId]);
     await learner.goto(`/fr/apprendre/${slug}`);
     await expect(learner.getByRole("heading", { name: "Observer avant d’interpréter" })).toBeVisible();
-    await learner.getByRole("link", { name: "Mode concentration" }).click();
+    await learner.locator("[data-focus-toggle]").click();
     await expect(learner).toHaveURL(/mode=focus/);
-    await expect(learner.locator("#programme")).toHaveCount(0);
-    await expect(learner.locator("#questions")).toHaveCount(0);
+    await expect(learner.locator("#programme")).toBeHidden();
+    await expect(learner.locator("#questions")).toBeHidden();
     const notes = learner.locator("details#notes");
     await expect(notes).toBeAttached();
     await expect(notes).toHaveJSProperty("open", false);
@@ -254,8 +254,8 @@ test("a bilingual course goes from draft and real video upload to practice and a
     await learner.locator('[data-stage-tab="quiz"]').click();
     await expect(learner.getByRole("heading", { name: "S’exercer après la vidéo" })).toBeVisible();
     await learner.screenshot({ path: testInfo.outputPath("learner-focus-fr-375.png"), fullPage: true });
-    await learner.getByRole("link", { name: "Afficher le programme" }).click();
-    await expect(learner.locator("#programme")).toBeAttached();
+    await learner.locator("[data-focus-exit]").click();
+    await expect(learner.locator("#programme")).toBeVisible();
     await learner.locator('[data-stage-tab="video"]').click();
     const player = learner.locator("video");
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);

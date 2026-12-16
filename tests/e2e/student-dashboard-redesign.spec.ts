@@ -19,7 +19,7 @@ test("learner dashboard reflects light sidebar, clean logo, no wave emoji, no ba
     await page.waitForLoadState("load");
 
     // Verify waving hand emoji is gone
-    const welcomeTitle = page.locator(".student-welcome-title");
+    const welcomeTitle = page.locator("main h1").first();
     await expect(welcomeTitle).toBeVisible();
     const titleText = await welcomeTitle.textContent();
     expect(titleText).not.toContain("👋");
@@ -29,10 +29,10 @@ test("learner dashboard reflects light sidebar, clean logo, no wave emoji, no ba
     await expect(page.getByText("Compte certifié")).toHaveCount(0);
 
     // Verify desktop sidebar styling and logo adjustment
-    const sidebar = page.locator("aside[aria-label='Espace apprenant']");
+    const sidebar = page.locator("aside[aria-label='Espace Apprenant']");
     await expect(sidebar).toBeVisible();
     await expect(sidebar).toHaveClass(/bg-white/);
-    await expect(sidebar).toHaveClass(/md:w-64/);
+    await expect(sidebar).toHaveClass(/lg:w-64/);
 
     // Verify ANEI logo and text inside sidebar
     const brandLink = sidebar.locator("a[href='/fr/dashboard']").first();

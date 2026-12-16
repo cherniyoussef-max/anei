@@ -21,6 +21,7 @@ import { formatDate } from "@/lib/i18n";
 import { buildQrVectorData } from "@/lib/qr-core";
 import { QrCodeSvg } from "@/components/ui/QrCodeSvg";
 import { PublicCvDocument } from "@/components/public-cv/PublicCvDocument";
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   buildPublicCvProjection,
   type PublicCvProjection,
@@ -378,23 +379,15 @@ export function PublicCvSettingsClient({
 
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
-      {/* Page Header */}
-      <div className="flex flex-col gap-4 border-b border-[#DFE5EE] pb-5 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-[#2559D6]">
-            {ar ? "الهوية المهنية والشهادات" : "Visibilité & Crédibilité"}
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0B172A] sm:text-3xl">
-            {ar ? "سيرتي العامة" : "Mon CV public"}
-          </h1>
-          <p className="mt-1 text-sm text-[#68758A]">
-            {ar
-              ? "شارك شهاداتك المعتمدة ومساراتك ومهاراتك عبر رابط مهني خاص تتحكم فيه بالكامل."
-              : "Partagez vos certificats vérifiables, parcours et compétences sur une page publique que vous contrôlez."}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
+      <PageHeader
+        eyebrow={ar ? "الهوية المهنية والشهادات" : "Visibilité & Crédibilité"}
+        title={ar ? "سيرتي العامة" : "Mon CV public"}
+        description={
+          ar
+            ? "شارك شهاداتك المعتمدة ومساراتك ومهاراتك عبر رابط مهني خاص تتحكم فيه بالكامل."
+            : "Partagez vos certificats vérifiables, parcours et compétences sur une page publique que vous contrôlez."
+        }
+        badge={
           <span
             className={
               savedEnabled
@@ -409,8 +402,8 @@ export function PublicCvSettingsClient({
                 : ar ? "معطّلة (404)" : "Désactivé (404)"}
             </span>
           </span>
-        </div>
-      </div>
+        }
+      />
 
       {readOnly ? (
         <div

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { DirectionalIcon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   DIFFICULTIES,
   ADAPTATIONS,
@@ -560,48 +561,46 @@ export function TeacherClassroomWorkspace({
 
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
-      {/* Top Header Banner */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0056D2]/10 text-[#0056D2]">
-              <Users className="w-4 h-4 stroke-[1.8]" />
-            </span>
-            <h1 className="text-xl font-bold text-[#0A192F]">
-              {ar ? "فضاء الأستاذ : قسمي الدامج" : "Ma classe inclusive - Espace enseignant"}
-            </h1>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            {ar
-              ? "إدارة تكييفات الاختبارات، بطاقات المتابعة الفردية، وتوليد نصوص بصيغة OpenXML و Word مهيأة للطباعة."
-              : "Gestion personnalisée des adaptations pédagogiques, générateur d'évaluations adaptées et guides réflexes."}
-          </p>
-        </div>
-
-        {/* Global Student Selector in Header */}
-        {students.length > 0 && (
-          <div className="w-full sm:w-auto flex items-center justify-between sm:justify-start gap-2 sm:gap-3 bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-200">
-            <span className="text-xs font-semibold text-slate-600 shrink-0">
-              {ar ? "التلميذ المحدد :" : "Élève actif :"}
-            </span>
-            <select
-              value={currentStudentIndex}
-              onChange={(e) => setCurrentStudentIndex(Number(e.target.value))}
-              aria-label={ar ? "اختر التلميذ" : "Sélectionner un élève"}
-              className="text-xs font-bold text-[#0A192F] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-[#0056D2] max-w-[200px] sm:max-w-xs truncate"
-            >
-              {students.map((st, idx) => (
-                <option key={st.id} value={idx}>
-                  {st.displayName} {st.difficulties.length > 0 ? `(${st.difficulties.map(d => DIFFICULTIES[d]?.labelFr || d).join(", ")})` : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-      </div>
+      <PageHeader
+        eyebrow={ar ? "فضاء المكوّن · القسم الدامج" : "Espace formateur · Classe inclusive"}
+        title={ar ? "قسمي الدامج" : "Ma classe inclusive"}
+        description={
+          ar
+            ? "إدارة تكييفات الاختبارات، بطاقات المتابعة الفردية، وتوليد نصوص بصيغة OpenXML و Word مهيأة للطباعة."
+            : "Gestion personnalisée des adaptations pédagogiques, générateur d'évaluations adaptées et guides réflexes."
+        }
+        primaryAction={
+          students.length > 0 ? (
+            <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 sm:w-auto sm:justify-start">
+              <span className="shrink-0 text-xs font-semibold text-slate-600">
+                {ar ? "التلميذ المحدد :" : "Élève actif :"}
+              </span>
+              <select
+                value={currentStudentIndex}
+                onChange={(e) => setCurrentStudentIndex(Number(e.target.value))}
+                aria-label={ar ? "اختر التلميذ" : "Sélectionner un élève"}
+                className="max-w-[200px] truncate rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-[#0A192F] focus:outline-none focus:ring-1 focus:ring-[#0056D2] sm:max-w-xs"
+              >
+                {students.map((st, idx) => (
+                  <option key={st.id} value={idx}>
+                    {st.displayName}{" "}
+                    {st.difficulties.length > 0
+                      ? `(${st.difficulties.map((d) => DIFFICULTIES[d]?.labelFr || d).join(", ")})`
+                      : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : undefined
+        }
+      />
 
       {/* Navigation Sub-Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
+      <div
+        role="tablist"
+        aria-label={ar ? "أدوات القسم الدامج" : "Outils de la classe inclusive"}
+        className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2"
+      >
         {[
           { key: "class", icon: Users, fr: "Ma classe inclusive", ar: "قسمي الدامج" },
           { key: "test", icon: FileCheck2, fr: "Adapter un test", ar: "تكييف اختبار" },
@@ -616,14 +615,16 @@ export function TeacherClassroomWorkspace({
             <button
               key={tab.key}
               type="button"
+              role="tab"
+              aria-selected={active}
               onClick={() => setActiveTab(tab.key as typeof activeTab)}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+              className={`flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
                 active
                   ? "bg-[#0A192F] text-white shadow-xs"
-                  : "bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50 hover:text-slate-900"
+                  : "border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
               }`}
             >
-              <Icon className="w-3.5 h-3.5 stroke-[1.8]" />
+              <Icon className="h-3.5 w-3.5 stroke-[1.8]" aria-hidden="true" />
               <span>{ar ? tab.ar : tab.fr}</span>
             </button>
           );

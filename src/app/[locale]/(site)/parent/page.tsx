@@ -33,6 +33,7 @@ import {
   searchPublishedCourses,
   searchPublishedResources,
 } from "@/server/queries/catalog";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard } from "@/modules/personas/components/PersonaPages";
 import { BookingNotifications } from "@/components/practitioner/BookingNotifications";
 import { AddChildButton } from "@/components/parent/AddChildButton";
@@ -108,29 +109,21 @@ export default async function ParentPortalPage({
   return (
     <div className="space-y-6">
       <BookingNotifications userId={session.user.id} locale={locale} workspace="requester" />
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">
-            {ar ? "مساحة الوالدين · لوحة القيادة" : "Espace Famille · Vue d'ensemble"}
-          </span>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-            {ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
-          </h1>
-          <p className="mt-1 text-sm text-[#64748B]">
-            {ar
-              ? "تابع مسار أبنائك المرتبطين بحسابك، ملفاتهم التربوية (PPS)، وتكويناتك ومواردك التربوية."
-              : "Suivez le parcours de vos enfants, leurs dossiers PPS, vos formations et vos ressources pratiques."}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5">
+      <PageHeader
+        eyebrow={ar ? "مساحة الوالدين · لوحة القيادة" : "Espace Famille · Vue d'ensemble"}
+        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        description={
+          ar
+            ? "تابع مسار أبنائك المرتبطين بحسابك، ملفاتهم التربوية (PPS)، وتكويناتك ومواردك التربوية."
+            : "Suivez le parcours de vos enfants, leurs dossiers PPS, vos formations et vos ressources pratiques."
+        }
+        primaryAction={
           <AddChildButton
             locale={locale}
             label={ar ? "+ إضافة طفل" : "+ Ajouter un enfant"}
           />
-        </div>
-      </div>
+        }
+      />
 
       {/* Primary Action Card */}
       {linkedStudents.length === 0 ? (

@@ -4,6 +4,7 @@ import { Globe, BookOpen, Calendar } from "lucide-react";
 import { isLocale } from "@/lib/i18n";
 import { requireUser } from "@/server/auth/session";
 import { getLiveSessionsForLearner } from "@/server/queries/live";
+import { PageHeader } from "@/components/shell/PageHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -25,17 +26,16 @@ export default async function LearnerLiveSessionsPage({
 
   return (
     <div className="space-y-8 max-w-5xl mx-auto">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-[#082D55]">
-          {ar ? "الندوات واللقاءات المباشرة" : "Directs & Webinaires en Direct"}
-        </h1>
-        <p className="text-sm text-[#64748B] mt-1">
-          {ar
+      <PageHeader
+        locale={locale}
+        eyebrow={ar ? "الجلسات التفاعلية" : "Directs & mentorat"}
+        title={ar ? "الندوات واللقاءات المباشرة" : "Directs & Webinaires en Direct"}
+        description={
+          ar
             ? "شارك في الجلسات التفاعلية المباشرة، وحصص الأسئلة والأجوبة مع مؤطري ومختصي منصة ANEI."
-            : "Participez aux ateliers en direct, sessions de mentorat et webinaires thématiques animés par nos experts."}
-        </p>
-      </div>
+            : "Participez aux ateliers en direct, sessions de mentorat et webinaires thématiques animés par nos experts."
+        }
+      />
 
       {/* Live Now Section */}
       {liveNow.length > 0 && (

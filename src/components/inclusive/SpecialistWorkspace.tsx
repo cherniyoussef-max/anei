@@ -7,7 +7,6 @@ import {
   Calendar,
   Building2,
   Lightbulb,
-  User,
   Send,
   AlertTriangle,
   ChevronDown,
@@ -18,6 +17,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { DirectionalIcon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/shell/PageHeader";
 import {
   DIFFICULTIES,
   SERVICE_TYPES,
@@ -91,7 +91,7 @@ export function SpecialistWorkspace({
   specialistName,
 }: SpecialistWorkspaceProps) {
   const ar = locale === "ar";
-  const [activeTab, setActiveTab] = useState<"home" | "req" | "ag" | "et" | "tip" | "pro">("home");
+  const [activeTab, setActiveTab] = useState<"home" | "req" | "ag" | "et" | "tip">("home");
   const [requests, setRequests] = useState<SpecialistRequestItem[]>(initialRequests);
   const [establishments] = useState<PartnerSchoolItem[]>(initialEstablishments);
   const [tips, setTips] = useState<SpecialistTipItem[]>(initialTips);
@@ -333,47 +333,43 @@ export function SpecialistWorkspace({
 
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
-      {/* Top Banner Header */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0056D2]/10 text-[#0056D2]">
-              <Stethoscope className="w-4 h-4 stroke-[1.8]" />
-            </span>
-            <h1 className="text-xl font-bold text-[#0A192F]">
-              {ar ? "فضاء الأخصائي والمستشار التربوي" : "Espace Spécialiste & Conseil Pédagogique"}
-            </h1>
+      <PageHeader
+        locale={locale}
+        eyebrow={ar ? "فضاء الأخصائي · التدخلات المؤسساتية" : "Espace Spécialiste · Interventions"}
+        title={ar ? "التدخلات والتوجيه المؤسساتي" : "Interventions & Conseil pédagogique"}
+        description={
+          ar
+            ? `الممارس : ${specialistName} · الحالة : ${availability} · شبكة المؤسسات الشريكة ANEI`
+            : `${specialistName} · Statut : ${availability} · Réseau institutionnel et interventions scolaires.`
+        }
+        primaryAction={
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+            {(["Disponible", "Peu disponible", "En congé"] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setAvailability(st)}
+                className={`min-h-9 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all ${
+                  availability === st
+                    ? "bg-[#0A192F] text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {st}
+              </button>
+            ))}
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            {ar
-              ? `الممارس : ${specialistName} · الحالة : ${availability} · شبكة المؤسسات الشريكة ANEI`
-              : `${specialistName} · Statut : ${availability} · Réseau institutionnel et interventions scolaires.`}
-          </p>
-        </div>
-
-        {/* Quick Availability Selector */}
-        <div className="flex items-center gap-1.5 bg-slate-50 p-1.5 rounded-xl border border-slate-200">
-          {(["Disponible", "Peu disponible", "En congé"] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setAvailability(st)}
-              className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition-all ${
-                availability === st
-                  ? "bg-[#0A192F] text-white shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              {st}
-            </button>
-          ))}
-        </div>
-      </div>
+        }
+      />
 
       {/* Navigation Sub-Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
+      <div
+        role="tablist"
+        aria-label={ar ? "أقسام التدخلات" : "Sections d'interventions"}
+        className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2"
+      >
         {[
-          { key: "home", icon: Stethoscope, fr: "Accueil", ar: "الرئيسية" },
+          { key: "home", icon: Stethoscope, fr: "Synthèse", ar: "ملخص التدخلات" },
           {
             key: "req",
             icon: Inbox,
@@ -390,7 +386,6 @@ export function SpecialistWorkspace({
           },
           { key: "et", icon: Building2, fr: "Établissements suivis", ar: "المؤسسات المتابعة" },
           { key: "tip", icon: Lightbulb, fr: "Conseils à publier", ar: "نشر التوصيات والنصائح" },
-          { key: "pro", icon: User, fr: "Mon profil", ar: "ملفي المهني" },
         ].map((tab) => {
           const active = activeTab === tab.key;
           const Icon = tab.icon;
@@ -398,17 +393,19 @@ export function SpecialistWorkspace({
             <button
               key={tab.key}
               type="button"
+              role="tab"
+              aria-selected={active}
               onClick={() => setActiveTab(tab.key as typeof activeTab)}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+              className={`flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
                 active
                   ? "bg-[#0A192F] text-white shadow-xs"
-                  : "bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50 hover:text-slate-900"
+                  : "border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
               }`}
             >
-              <Icon className="w-3.5 h-3.5 stroke-[1.8]" />
+              <Icon className="h-3.5 w-3.5 stroke-[1.8]" aria-hidden="true" />
               <span>{ar ? tab.ar : tab.fr}</span>
               {tab.badge && (
-                <span className="text-[10px] bg-red-500 text-white px-1.5 py-0.2 rounded-full font-mono">
+                <span className="rounded-full bg-red-600 px-1.5 py-0.5 font-mono text-[10px] text-white">
                   {tab.badge}
                 </span>
               )}
@@ -1097,46 +1094,6 @@ export function SpecialistWorkspace({
         </div>
       )}
 
-      {/* =========================================================================
-          TAB 6: MON PROFIL SPÉCIALISTE
-      ========================================================================= */}
-      {activeTab === "pro" && (
-        <div className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
-          <div className="border-b border-slate-100 pb-3">
-            <h3 className="text-base font-bold text-[#0A192F]">
-              {ar ? "الملف المهني للأخصائي المستشار" : "Profil professionnel du spécialiste"}
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {ar
-                ? "بيانات الاعتماد والرتبة المهنية ومجالات التدخل المعتمدة."
-                : "Informations d'agrément auprès de l'Académie nationale de l'éducation inclusive."}
-            </p>
-          </div>
-
-          <div className="space-y-3 text-xs">
-            <div className="flex justify-between py-2 border-b border-slate-100">
-              <span className="font-bold text-slate-500">{ar ? "الاسم واللقب :" : "Nom complet :"}</span>
-              <span className="font-bold text-slate-900">{specialistName}</span>
-            </div>
-            <div className="flex justify-between py-2 border-b border-slate-100">
-              <span className="font-bold text-slate-500">{ar ? "الصفة المهنية :" : "Spécialité :"}</span>
-              <span className="font-bold text-[#0056D2]">Psychologue scolaire & Conseiller d’inclusion</span>
-            </div>
-            <div className="flex justify-between py-2 border-b border-slate-100">
-              <span className="font-bold text-slate-500">{ar ? "حالة التوفر الحالية :" : "Disponibilité :"}</span>
-              <span className="font-bold text-emerald-700">{availability}</span>
-            </div>
-            <div className="flex justify-between py-2 border-b border-slate-100">
-              <span className="font-bold text-slate-500">{ar ? "نطاق التدخل :" : "Modalités :"}</span>
-              <span className="text-slate-800">Téléconsultation en ligne & Visites sur site</span>
-            </div>
-            <div className="flex justify-between py-2">
-              <span className="font-bold text-slate-500">{ar ? "المؤسسات التابعة للمتابعة :" : "Établissements suivis :"}</span>
-              <span className="font-mono font-bold text-slate-800">{establishments.length}</span>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

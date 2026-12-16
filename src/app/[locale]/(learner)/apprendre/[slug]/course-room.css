@@ -2510,21 +2510,21 @@ html[data-lesson-fullscreen="true"] .lesson-stage-shell[data-active-stage="video
 .course-focus-toggle:hover { background:var(--coursera-blue-tint) }
 .course-focus-toggle:focus-visible { outline:2px solid #2559D6; outline-offset:2px }
 
-/* True Focus Mode: hide StudentShell chrome (sidebar, mobile topbar/bottom nav, breadcrumbs, webinar banner) and course chrome */
-html[data-lesson-focus="true"] .student-app > div > aside,
-html[data-lesson-focus="true"] .student-topbar-shell,
-html[data-lesson-focus="true"] .student-app > div > div > .md\:hidden,
-html[data-lesson-focus="true"] .global-webinar-banner {
+/* True Focus Mode: hide AppShell chrome ([data-shell-chrome], webinar banner), zero sidebar offset, and hide course chrome */
+html[data-lesson-focus="true"] [data-shell-chrome],
+.app-shell-root:has(.course-room.is-focus-mode) [data-shell-chrome],
+html[data-lesson-focus="true"] .global-webinar-banner,
+.app-shell-root:has(.course-room.is-focus-mode) .global-webinar-banner {
   display: none !important;
 }
-html[data-lesson-focus="true"] .student-app > div > div {
+html[data-lesson-focus="true"] [data-shell-content],
+.app-shell-root:has(.course-room.is-focus-mode) [data-shell-content] {
+  padding-inline-start: 0 !important;
   margin-inline-start: 0 !important;
   padding-bottom: 0 !important;
 }
-html[data-lesson-focus="true"] .student-app > div > div > .flex-1 {
-  padding: 0 !important;
-}
-html[data-lesson-focus="true"] main#main-content {
+html[data-lesson-focus="true"] main#main-content,
+.app-shell-root:has(.course-room.is-focus-mode) main#main-content {
   padding-block: 12px 24px !important;
   padding-inline: max(12px, env(safe-area-inset-left, 12px)) max(12px, env(safe-area-inset-right, 12px)) !important;
   max-width: 100% !important;

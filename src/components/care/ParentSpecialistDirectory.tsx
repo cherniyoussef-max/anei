@@ -8,6 +8,7 @@ import { Search, MapPin, UserCheck, ShieldCheck, AlertCircle, Clock, CheckCircle
 import type { Locale } from "@/types";
 import type { SpecialistDirectoryItem } from "@/server/queries/care-relationships";
 import { TUNISIA_LOCATIONS } from "@/lib/tunisia/locations";
+import { PageHeader } from "@/components/shell/PageHeader";
 
 type LinkedChild = {
   id: string;
@@ -184,46 +185,47 @@ export function ParentSpecialistDirectory({
 
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
-      {/* Header and Tab Bar */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[#E2E8F0] pb-4">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">
-            {ar ? "فريق الرعاية والمتابعة" : "Équipe d'accompagnement"}
-          </span>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-            {ar ? "المختصون والمهنيون" : "Spécialistes & Professionnels"}
-          </h1>
-          <p className="mt-1 text-sm text-[#64748B]">
-            {ar
-              ? "ابحث عن أخصائي معتمد وقدم طلب متابعة لطفلك في إطار آمن وموثوق."
-              : "Trouvez un spécialiste vérifié et initiez une prise en charge pour votre enfant en toute sécurité."}
-          </p>
-        </div>
+      <PageHeader
+        eyebrow={ar ? "فريق الرعاية والمتابعة" : "Équipe d'accompagnement"}
+        title={ar ? "المختصون والمهنيون" : "Spécialistes & Professionnels"}
+        description={
+          ar
+            ? "ابحث عن أخصائي معتمد وقدم طلب متابعة لطفلك في إطار آمن وموثوق."
+            : "Trouvez un spécialiste vérifié et initiez une prise en charge pour votre enfant en toute sécurité."
+        }
+      />
 
-        <div className="flex rounded-lg border border-[#E2E8F0] bg-white p-1 shadow-xs">
-          <button
-            type="button"
-            onClick={() => setActiveTab("directory")}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-              activeTab === "directory"
-                ? "bg-[#0056D2] text-white shadow-xs"
-                : "text-[#64748B] hover:text-[#0F172A]"
-            }`}
-          >
-            {ar ? "دليل المختصين" : "Annuaire"} ({filteredSpecialists.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("requests")}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-              activeTab === "requests"
-                ? "bg-[#0056D2] text-white shadow-xs"
-                : "text-[#64748B] hover:text-[#0F172A]"
-            }`}
-          >
-            {ar ? "طلبات المتابعة" : "Mes demandes"} ({existingRequests.length})
-          </button>
-        </div>
+      <div
+        role="tablist"
+        aria-label={ar ? "دليل المختصين أو الطلبات" : "Annuaire ou demandes"}
+        className="inline-flex flex-wrap rounded-lg border border-[#E2E8F0] bg-white p-1 shadow-xs"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "directory"}
+          onClick={() => setActiveTab("directory")}
+          className={`min-h-10 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            activeTab === "directory"
+              ? "bg-[#0056D2] text-white shadow-xs"
+              : "text-[#64748B] hover:text-[#0F172A]"
+          }`}
+        >
+          {ar ? "دليل المختصين" : "Annuaire"} ({filteredSpecialists.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "requests"}
+          onClick={() => setActiveTab("requests")}
+          className={`min-h-10 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            activeTab === "requests"
+              ? "bg-[#0056D2] text-white shadow-xs"
+              : "text-[#64748B] hover:text-[#0F172A]"
+          }`}
+        >
+          {ar ? "طلبات المتابعة" : "Mes demandes"} ({existingRequests.length})
+        </button>
       </div>
 
       {activeTab === "directory" ? (

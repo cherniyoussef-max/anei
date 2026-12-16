@@ -5,13 +5,20 @@ import { readFile } from "node:fs/promises";
 const routes = ["formations", "ressources", "certificats", "profil"];
 
 test("learner navigation uses real route URLs and route-aware aria-current, never dashboard hashes", async () => {
-  const source = await readFile("src/components/student/StudentNavigation.tsx", "utf8");
-  for (const route of routes) assert.equal(source.includes(`${'${base}'}/${route}`), true);
-  assert.equal(source.includes("/learning/live"), true);
-  assert.equal(source.includes("rendez-vous"), false);
-  assert.equal(source.includes("#courses"), false);
-  assert.equal(source.includes("#sessions"), false);
-  assert.equal(source.includes('aria-current={active ? "page" : undefined}'), true);
+  const [navSource, shellSource] = await Promise.all([
+    readFile("src/modules/personas/domain/navigation.ts", "utf8"),
+    readFile("src/components/shell/AppShell.tsx", "utf8"),
+  ]);
+  const tableStart = navSource.indexOf("export const SPACE_NAV_DESCRIPTORS");
+  const studentStart = navSource.indexOf("STUDENT:", tableStart);
+  const teacherStart = navSource.indexOf("TEACHER:", studentStart);
+  const studentBlock = navSource.slice(studentStart, teacherStart);
+  for (const route of routes) assert.equal(studentBlock.includes(`/dashboard/${route}`), true);
+  assert.equal(studentBlock.includes("/learning/live"), true);
+  assert.equal(studentBlock.includes("rendez-vous"), false);
+  assert.equal(studentBlock.includes("#courses"), false);
+  assert.equal(studentBlock.includes("#sessions"), false);
+  assert.equal(shellSource.includes('aria-current={active ? "page" : undefined}'), true);
 });
 
 test("learner appointment mutations require origin, fresh session assurance, strict schemas, and caller ownership", async () => {

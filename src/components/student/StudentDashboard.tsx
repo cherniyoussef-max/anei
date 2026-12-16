@@ -30,6 +30,7 @@ import { getCourseVisual } from "@/lib/visuals";
 import { selectArabicNounForm } from "@/lib/arabic-locale";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { DailyReviewModal, type DailyReviewCard } from "@/components/learning/DailyReviewModal";
+import { PageHeader } from "@/components/shell/PageHeader";
 
 export type StudentTrackRoadmapProp = {
   slug: string;
@@ -231,24 +232,18 @@ export function StudentDashboard({
 
   return (
     <div className="student-dashboard-home">
-      {/* 1. COURSERA EDITORIAL GREETING & WEEKLY LEARNING GOAL */}
-      <header className="student-welcome-header">
-        <div className="student-welcome-info">
-          <p className="student-welcome-kicker">
-            {ar ? "أكاديمية ANEI · مساحة المتعلم" : en ? "ANEI Academy · Learner Space" : "Académie ANEI · Espace Apprenant"}
-          </p>
-          <h1 className="student-welcome-title">
-            {ar ? `مرحبًا، ${firstName}` : `Bonjour, ${firstName}`}
-          </h1>
-          <p className="student-welcome-subtitle">
-            {ar
-              ? "تابع تقدمك الدراسي واستكمل وحداتك التدريبية للحصول على شهادتك الرسمية."
-              : en
+      <PageHeader
+        locale={locale}
+        eyebrow={ar ? "أكاديمية ANEI · مساحة المتعلم" : en ? "ANEI Academy · Learner Space" : "Académie ANEI · Espace Apprenant"}
+        title={ar ? `مرحبًا، ${firstName}` : `Bonjour, ${firstName}`}
+        description={
+          ar
+            ? "تابع تقدمك الدراسي واستكمل وحداتك التدريبية للحصول على شهادتك الرسمية."
+            : en
               ? "Track your momentum and pick up right where you left off."
-              : "Suivez votre rythme d’apprentissage et reprenez exactement là où vous vous êtes arrêté."}
-          </p>
-        </div>
-      </header>
+              : "Suivez votre rythme d’apprentissage et reprenez exactement là où vous vous êtes arrêté."
+        }
+      />
 
       {/* 1.5 DAILY SPACED REPETITION ANCHOR BANNER */}
       <div id="daily-review" className="daily-review-banner bg-gradient-to-r from-blue-50/90 via-indigo-50/60 to-blue-50/90 border border-blue-200/80 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-2xs">

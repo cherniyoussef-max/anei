@@ -4,9 +4,30 @@ import { ArrowRight, Check, PlayCircle, type LucideIcon } from "lucide-react";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 import { getCourseVisual } from "@/lib/visuals";
+import { PageHeader } from "@/components/shell/PageHeader";
 
-export function LearnerPageHeader({ title, description, action }: { title: string; description: string; action?: React.ReactNode }) {
-  return <header className="learner-page-header"><div><h1>{title}</h1><p>{description}</p></div>{action}</header>;
+export function LearnerPageHeader({
+  locale,
+  eyebrow,
+  title,
+  description,
+  action,
+}: {
+  locale?: Locale;
+  eyebrow?: string;
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <PageHeader
+      locale={locale}
+      eyebrow={eyebrow}
+      title={title}
+      description={description}
+      secondaryAction={action}
+    />
+  );
 }
 
 export function LearnerEmptyState({ icon: EmptyIcon, title, body, action }: { icon: LucideIcon; title: string; body: string; action?: { href: string; label: string } }) {

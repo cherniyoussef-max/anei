@@ -224,7 +224,7 @@ test("email learner session survives navigation and cannot enter admin", async (
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await expect(page.locator(".student-mobile-nav")).toBeVisible();
   await page.locator(".student-mobile-nav button").click();
-  await expect(page.locator("#student-mobile-drawer")).toBeVisible();
+  await expect(page.locator("#app-more-sheet")).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.goto("/fr/admin");
   await expect.poll(() => new URL(page.url()).pathname).toBe("/fr/dashboard");

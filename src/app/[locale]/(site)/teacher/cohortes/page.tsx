@@ -6,6 +6,7 @@ import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
 import { getAssignedCohortsWithRosterForTeacher } from "@/server/queries/teacher-assignments";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { PersonaMetricCard, PersonaPanel, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
 export const dynamic = "force-dynamic";
@@ -35,28 +36,24 @@ export default async function TeacherCohortsPage({ params }: { params: Promise<{
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">
-            {ar ? "مساحة المكوّن" : "Espace formateur"}
-          </span>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-            {ar ? "المجموعات والمتعلمون" : "Mes cohortes & apprenants"}
-          </h1>
-          <p className="mt-1 text-sm text-[#64748B]">
-            {ar
-              ? "عرض المجموعات وقوائم المتعلمين المرتبطة حصريًا بالدورات المسندة إليك."
-              : "Groupes et apprenants rattachés exclusivement aux cours qui vous sont attribués."}
-          </p>
-        </div>
-        <Link
-          href={`/${locale}/teacher`}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0056D2] hover:text-[#0056D2]"
-        >
-          <DirectionalIcon icon={ArrowLeft} size={16} />
-          <span>{ar ? "العودة إلى النظرة العامة" : "Retour à l'aperçu"}</span>
-        </Link>
-      </div>
+      <PageHeader
+        eyebrow={ar ? "مساحة المكوّن" : "Espace formateur"}
+        title={ar ? "المجموعات والمتعلمون" : "Mes cohortes & apprenants"}
+        description={
+          ar
+            ? "عرض المجموعات وقوائم المتعلمين المرتبطة حصريًا بالدورات المسندة إليك."
+            : "Groupes et apprenants rattachés exclusivement aux cours qui vous sont attribués."
+        }
+        secondaryAction={
+          <Link
+            href={`/${locale}/teacher`}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0056D2] hover:text-[#0056D2]"
+          >
+            <DirectionalIcon icon={ArrowLeft} size={16} />
+            <span>{ar ? "العودة إلى النظرة العامة" : "Retour à l'aperçu"}</span>
+          </Link>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <PersonaMetricCard

@@ -1,10 +1,13 @@
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
-import { getUserAvailableSpaces, requireUser } from "@/server/auth/session";
-import { StudentShell } from "@/components/student/StudentShell";
-import { getUnreadNotificationCount } from "@/server/queries/account";
-import { getPointsBalance } from "@/server/services/points";
-import { env } from "@/server/env";
+import { requireUser } from "@/server/auth/session";
+import {
+  buildSpaceShellContext,
+  resolveShellImpersonation,
+  resolveUserCurrentSpaceShell,
+} from "@/server/auth/space-shell";
+import { AppShell } from "@/components/shell/AppShell";
 import "./dashboard/student-dashboard.css";
 
 export default async function LearnerLayout({
@@ -17,30 +20,40 @@ export default async function LearnerLayout({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const session = await requireUser(locale);
-  const [notificationCount, pointsBalance, availableSpaces] = await Promise.all([
-    getUnreadNotificationCount(session.user.id),
-    getPointsBalance(session.user.id),
-    getUserAvailableSpaces(locale, session.user.id, "STUDENT"),
-  ]);
 
-  const impersonation = (session as unknown as {
-    impersonation?: { active: boolean; mode?: string; impersonatorId: string; impersonatorName: string; impersonatorEmail: string };
-  }).impersonation;
+  const reqHeaders = await headers();
+  const pathname = reqHeaders.get("x-anei-pathname") ?? "";
+  const isSharedNotifications =
+    pathname === `/${locale}/dashboard/notifications` ||
+    pathname.startsWith(`/${locale}/dashboard/notifications/`);
 
-  const assistantEnabled = Boolean(env.OPENAI_API_KEY || env.AZURE_OPENAI_API_KEY);
+  const shellContext = isSharedNotifications
+    ? await resolveUserCurrentSpaceShell({ locale, userId: session.user.id })
+    : await buildSpaceShellContext({
+        locale,
+        userId: session.user.id,
+        persona: "STUDENT",
+        profileHref: `/${locale}/dashboard/profil`,
+      });
 
   return (
-    <StudentShell
+    <AppShell
       locale={locale}
+      persona={shellContext.persona}
+      roleLabel={shellContext.roleLabel}
+      navAriaLabel={shellContext.navAriaLabel}
       user={{ name: session.user.name, email: session.user.email }}
-      pointsBalance={pointsBalance}
-      notificationCount={notificationCount}
-      assistantEnabled={assistantEnabled}
-      impersonation={impersonation?.mode === "preview" ? undefined : impersonation}
-      activePersona="STUDENT"
-      availableSpaces={availableSpaces}
+      items={shellContext.items}
+      bottomTabs={shellContext.bottomTabs}
+      moreItems={shellContext.moreItems}
+      profileHref={shellContext.profileHref}
+      base={shellContext.base}
+      availableSpaces={shellContext.availableSpaces}
+      notificationCount={shellContext.notificationCount}
+      impersonation={resolveShellImpersonation(session)}
+      showWebinarBanner={shellContext.persona === "STUDENT"}
     >
-      <main id="main-content" tabIndex={-1}>{children}</main>
-    </StudentShell>
+      {children}
+    </AppShell>
   );
 }

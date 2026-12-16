@@ -177,15 +177,22 @@ test.describe.serial("Round 4 App-Quality Player, Focus Mode, Flashcards & Asses
     expect(clipped1440).toEqual([]);
     await page.locator('[data-stage-tab="video"]').click();
 
-    // 7. Focus mode on laptop: hides StudentShell sidebar/topbar, course header/tabs/syllabus; remembers choice; Escape exits cleanly
+    // 7. Focus mode on laptop: hides ALL AppShell chrome, removes 256px sidebar offset, hides course header/tabs/syllabus; remembers choice; Escape exits cleanly
     await page.locator("[data-focus-toggle]").click();
     await expect(page.locator("html")).toHaveAttribute("data-lesson-focus", "true");
-    await expect(page.locator(".student-topbar-shell")).toBeHidden();
-    await expect(page.locator("aside[aria-label='Espace apprenant']")).toBeHidden();
+    const laptopChromeCount = await page.locator("[data-shell-chrome]").count();
+    expect(laptopChromeCount).toBeGreaterThan(0);
+    for (let i = 0; i < laptopChromeCount; i++) {
+      await expect(page.locator("[data-shell-chrome]").nth(i)).toBeHidden();
+    }
+    await expect
+      .poll(() => page.locator("main#main-content").evaluate((el) => el.getBoundingClientRect().left))
+      .toBeLessThanOrEqual(24);
     await expect(page.locator(".course-top-strip")).toBeHidden();
     await expect(page.locator(".course-syllabus-drawer")).toBeHidden();
     await expect(page.locator("[data-focus-exit]")).toBeVisible();
     await expect(page.locator("#lesson-video video")).toBeVisible();
+    await saveOptionalReportShot(page, "after-fr-1440-focus.png");
 
     // Persists across reload
     await page.reload();
@@ -196,7 +203,8 @@ test.describe.serial("Round 4 App-Quality Player, Focus Mode, Flashcards & Asses
     // Escape exits focus mode without exiting course room
     await page.keyboard.press("Escape");
     await expect(page.locator("html")).not.toHaveAttribute("data-lesson-focus", "true");
-    await expect(page.locator(".student-topbar-shell")).toBeVisible();
+    await expect(page.locator("[data-shell-chrome='topbar']")).toBeVisible();
+    await expect(page.locator("[data-shell-chrome='sidebar']")).toBeVisible();
     await expect(page.locator(".course-syllabus-drawer")).toBeVisible();
   });
 
@@ -250,9 +258,19 @@ test.describe.serial("Round 4 App-Quality Player, Focus Mode, Flashcards & Asses
       await expect(resumePill).toHaveCount(0, { timeout: 5000 });
     }
 
-    // 1. Focus mode on phone: hides chrome, keeps video + floating exit; Browser Back exits
+    // 1. Focus mode on phone: hides ALL AppShell chrome, aligns main#main-content to RTL edge, keeps video + floating exit; Browser Back exits
     await page.locator("[data-focus-toggle]").click();
     await expect(page.locator("html")).toHaveAttribute("data-lesson-focus", "true");
+    const mobileChromeCount = await page.locator("[data-shell-chrome]").count();
+    expect(mobileChromeCount).toBeGreaterThan(0);
+    for (let i = 0; i < mobileChromeCount; i++) {
+      await expect(page.locator("[data-shell-chrome]").nth(i)).toBeHidden();
+    }
+    await expect
+      .poll(() =>
+        page.locator("main#main-content").evaluate((el) => window.innerWidth - el.getBoundingClientRect().right),
+      )
+      .toBeLessThanOrEqual(24);
     await expect(page.locator(".course-top-strip")).toBeHidden();
     await expect(page.locator("[data-focus-exit]")).toBeVisible();
     await saveOptionalReportShot(page, "after-ar-375-focus.png");

@@ -7,6 +7,7 @@ import { getAssignedStudentsForAvs } from "@/server/queries/relationships";
 import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointments";
 import { getPractitionerProfile } from "@/server/practitioners/profile";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 import { db } from "@/server/db";
 import { avsBookingRequests } from "@/server/db/schema";
@@ -39,19 +40,15 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
 
   return (
     <div className="space-y-6">
-      <div>
-        <span className="text-xs font-bold uppercase tracking-wider text-[#0056D2]">
-          {ar ? "مساحة مرافق الحياة المدرسية" : "Espace AVS"}
-        </span>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-          {ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
-        </h1>
-        <p className="mt-1 text-sm text-[#64748B]">
-          {ar
+      <PageHeader
+        eyebrow={ar ? "مساحة مرافق الحياة المدرسية" : "Espace AVS"}
+        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        description={
+          ar
             ? "لوحة التحكم الخاصة بك: إدارة طلبات المواعيد من الأولياء، وتحيين ملفك في الدليل العام، ومتابعة التلاميذ."
-            : "Votre tableau de bord : gestion des demandes de rendez-vous des parents, mise à jour de votre profil dans l'annuaire, et suivi des élèves."}
-        </p>
-      </div>
+            : "Votre tableau de bord : gestion des demandes de rendez-vous des parents, mise à jour de votre profil dans l'annuaire, et suivi des élèves."
+        }
+      />
 
       <PersonaPrimaryActionCard
         icon={pendingBookingsCount > 0 ? Mail : ClipboardCheck}
