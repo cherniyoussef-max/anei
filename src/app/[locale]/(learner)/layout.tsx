@@ -24,7 +24,7 @@ export default async function LearnerLayout({
   ]);
 
   const impersonation = (session as unknown as {
-    impersonation?: { active: boolean; impersonatorId: string; impersonatorName: string; impersonatorEmail: string };
+    impersonation?: { active: boolean; mode?: string; impersonatorId: string; impersonatorName: string; impersonatorEmail: string };
   }).impersonation;
 
   const assistantEnabled = Boolean(env.OPENAI_API_KEY || env.AZURE_OPENAI_API_KEY);
@@ -36,7 +36,7 @@ export default async function LearnerLayout({
       pointsBalance={pointsBalance}
       notificationCount={notificationCount}
       assistantEnabled={assistantEnabled}
-      impersonation={impersonation}
+      impersonation={impersonation?.mode === "preview" ? undefined : impersonation}
       activePersona="STUDENT"
       availableSpaces={availableSpaces}
     >

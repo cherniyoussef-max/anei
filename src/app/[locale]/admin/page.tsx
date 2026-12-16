@@ -29,6 +29,7 @@ import { AdminSectionCard } from "@/modules/admin/components/AdminSectionCard";
 import { AdminActionCard, AdminActionGrid } from "@/modules/admin/components/AdminActionCard";
 import { AdminInfoBanner } from "@/modules/admin/components/AdminInfoBanner";
 import { AdminFooter } from "@/modules/admin/components/AdminFooter";
+import { AdminViewAsMenu } from "@/modules/admin/components/AdminViewAsMenu";
 import { Distribution, TrendChart } from "@/modules/admin/components/AdminCharts";
 
 export const dynamic = "force-dynamic";
@@ -168,6 +169,8 @@ export default async function AdminOverview({
         }
         actions={
           <div className="flex items-center gap-2.5 flex-wrap">
+            <AdminViewAsMenu locale={locale} variant="button" />
+
             <Link
               href={`/${locale}/admin/marketing`}
               className="h-9 px-3.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors shadow-2xs"

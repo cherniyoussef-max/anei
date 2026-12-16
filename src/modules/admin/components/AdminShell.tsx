@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { AneiLogo } from "@/components/brand/AneiLogo";
 import { DirectionalIcon } from "@/components/ui/Icon";
+import { AdminViewAsMenu } from "@/modules/admin/components/AdminViewAsMenu";
 import type { Locale } from "@/types";
 import {
   LayoutDashboard,
@@ -221,6 +222,13 @@ export function AdminShell({
                   </Link>
                 );
               })}
+              {group.fr === "Pilotage" ? (
+                <AdminViewAsMenu
+                  locale={locale}
+                  variant="sidebar"
+                  onAfterTrigger={mobile ? () => drawerRef.current?.close() : undefined}
+                />
+              ) : null}
             </div>
           </div>
         ))}
