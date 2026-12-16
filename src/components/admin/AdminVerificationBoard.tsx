@@ -178,12 +178,20 @@ function formatBytes(size: number, locale: Locale): string {
 export function AdminVerificationBoard({
   locale,
   initialData,
+  currentAdminUserId = "",
 }: {
   locale: Locale;
   initialData: AdminBoardData;
+  currentAdminUserId?: string;
 }) {
   const ar = locale === "ar";
   const en = locale === "en";
+  const ownAppBadgeLabel = ar ? "طلبك" : en ? "Your application" : "Votre candidature";
+  const ownAppReason = ar
+    ? "لا يمكن معالجة أو اعتماد طلبكم الخاص. يتولى مسؤول تحقق آخر ذلك."
+    : en
+      ? "Conflict of interest: another verification admin must review or approve your application."
+      : "Vous ne pouvez pas instruire ni approuver votre propre candidature. Un autre administrateur de vérification doit s’en charger.";
   const [data, setData] = useState<AdminBoardData>(initialData);
   const [activeTab, setActiveTab] = useState<"pipeline" | "renewals" | "approvals" | "history">("pipeline");
 
@@ -293,6 +301,8 @@ export function AdminVerificationBoard({
       setDetailLoading(false);
     }
   }
+
+  const isOwnDetail = Boolean(currentAdminUserId && detail?.application.userId === currentAdminUserId);
 
   const filteredApplications = useMemo(() => {
     const qLower = searchQuery.trim().toLowerCase();
@@ -785,42 +795,50 @@ export function AdminVerificationBoard({
                   </p>
                 ) : (
                   <div className="space-y-2.5">
-                    {colItems.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => openDetail(item.id)}
-                        className="w-full rounded-[9px] border border-[#DFE5EE] bg-white p-3 text-start transition-colors hover:border-[#2559D6] focus-visible:outline-2 focus-visible:outline-[#2559D6]"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <strong className="text-sm font-semibold text-[#0B172A]">
-                            {item.applicantName}
-                          </strong>
-                          <span className="shrink-0 rounded bg-[#F1F4F8] px-1.5 py-0.5 text-[10px] font-bold text-[#2D3A4F]">
-                            {item.target}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 truncate text-xs text-[#68758A]">{item.applicantEmail}</p>
-                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-[#475569]">
-                          <span className="rounded bg-[#F6F3EE] px-1.5 py-0.5 font-medium">
-                            {item.path === "EQUIVALENCE"
-                              ? ar
-                                ? "معادلة"
-                                : "Équivalence"
-                              : ar
-                                ? "مسار"
-                                : "Parcours"}
-                          </span>
-                          <span className="tabular-nums">
-                            {item.documentCounts.accepted}/{item.documentCounts.total} docs
-                          </span>
-                          <span className="inline-flex items-center gap-1 tabular-nums text-[#68758A]">
-                            <Clock className="h-3 w-3" aria-hidden="true" />
-                            {item.waitingDays}j
-                          </span>
-                        </div>
-                      </button>
-                    ))}
+                    {colItems.map((item) => {
+                      const isOwnCard = Boolean(currentAdminUserId && item.userId === currentAdminUserId);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => openDetail(item.id)}
+                          className="w-full rounded-[9px] border border-[#DFE5EE] bg-white p-3 text-start transition-colors hover:border-[#2559D6] focus-visible:outline-2 focus-visible:outline-[#2559D6]"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <strong className="text-sm font-semibold text-[#0B172A]">
+                              {item.applicantName}
+                            </strong>
+                            <span className="shrink-0 rounded bg-[#F1F4F8] px-1.5 py-0.5 text-[10px] font-bold text-[#2D3A4F]">
+                              {item.target}
+                            </span>
+                          </div>
+                          {isOwnCard ? (
+                            <span className="mt-1 inline-flex rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-bold text-[#92400E]">
+                              {ownAppBadgeLabel}
+                            </span>
+                          ) : null}
+                          <p className="mt-0.5 truncate text-xs text-[#68758A]">{item.applicantEmail}</p>
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-[#475569]">
+                            <span className="rounded bg-[#F6F3EE] px-1.5 py-0.5 font-medium">
+                              {item.path === "EQUIVALENCE"
+                                ? ar
+                                  ? "معادلة"
+                                  : "Équivalence"
+                                : ar
+                                  ? "مسار"
+                                  : "Parcours"}
+                            </span>
+                            <span className="tabular-nums">
+                              {item.documentCounts.accepted}/{item.documentCounts.total} docs
+                            </span>
+                            <span className="inline-flex items-center gap-1 tabular-nums text-[#68758A]">
+                              <Clock className="h-3 w-3" aria-hidden="true" />
+                              {item.waitingDays}j
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </section>
@@ -851,48 +869,59 @@ export function AdminVerificationBoard({
                   </td>
                 </tr>
               ) : (
-                renewalsList.map((ap) => (
-                  <tr key={ap.id}>
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-[#0B172A]">{ap.userName}</div>
-                      <div className="text-xs text-[#68758A]">{ap.userEmail}</div>
-                    </td>
-                    <td className="px-4 py-3 text-xs font-medium">{ap.target}</td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          ap.status === "RENEWAL_DUE"
-                            ? "bg-[#FEF3C7] text-[#B45309]"
-                            : "bg-[#EAF6F1] text-[#14765A]"
-                        }`}
-                      >
-                        {ap.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs tabular-nums">
-                      {formatDate(ap.renewalDueAt, locale)} ({ap.daysUntilRenewal}j)
-                    </td>
-                    <td className="px-4 py-3 text-xs tabular-nums">
-                      {formatDate(ap.b3ExpiresAt, locale)}
-                      {ap.isB3Expired ? (
-                        <span className="ms-1.5 rounded bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] font-bold text-[#B91C1C]">
-                          {ar ? "منتهية" : "Expiré"}
+                renewalsList.map((ap) => {
+                  const isOwnApproval = Boolean(currentAdminUserId && ap.userId === currentAdminUserId);
+                  return (
+                    <tr key={ap.id}>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#0B172A]">
+                          <span>{ap.userName}</span>
+                          {isOwnApproval ? (
+                            <span className="rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-bold text-[#92400E]">
+                              {ownAppBadgeLabel}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="text-xs text-[#68758A]">{ap.userEmail}</div>
+                      </td>
+                      <td className="px-4 py-3 text-xs font-medium">{ap.target}</td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            ap.status === "RENEWAL_DUE"
+                              ? "bg-[#FEF3C7] text-[#B45309]"
+                              : "bg-[#EAF6F1] text-[#14765A]"
+                          }`}
+                        >
+                          {ap.status}
                         </span>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3 text-end">
-                      <button
-                        type="button"
-                        disabled={busyAction === `renew-${ap.id}`}
-                        onClick={() => handleRenewApproval(ap.id)}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-[8px] bg-[#14765A] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{ar ? "تأكيد التجديد (+1 سنة)" : "Marquer renouvelé (+1 an)"}</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td className="px-4 py-3 text-xs tabular-nums">
+                        {formatDate(ap.renewalDueAt, locale)} ({ap.daysUntilRenewal}j)
+                      </td>
+                      <td className="px-4 py-3 text-xs tabular-nums">
+                        {formatDate(ap.b3ExpiresAt, locale)}
+                        {ap.isB3Expired ? (
+                          <span className="ms-1.5 rounded bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] font-bold text-[#B91C1C]">
+                            {ar ? "منتهية" : "Expiré"}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3 text-end">
+                        <button
+                          type="button"
+                          disabled={isOwnApproval || busyAction === `renew-${ap.id}`}
+                          title={isOwnApproval ? ownAppReason : undefined}
+                          onClick={() => handleRenewApproval(ap.id)}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-[8px] bg-[#14765A] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{ar ? "تأكيد التجديد (+1 سنة)" : "Marquer renouvelé (+1 an)"}</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -915,69 +944,85 @@ export function AdminVerificationBoard({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#DFE5EE]">
-                {data.approvals.map((ap) => (
-                  <tr key={ap.id}>
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-[#0B172A]">{ap.userName}</div>
-                      <div className="text-xs text-[#68758A]">{ap.userEmail}</div>
-                    </td>
-                    <td className="px-4 py-3 text-xs font-medium">{ap.target}</td>
-                    <td className="px-4 py-3 text-xs font-semibold">
-                      {ar ? ap.levelLabelAr ?? "—" : ap.levelLabelFr ?? "—"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          ap.status === "ACTIVE"
-                            ? "bg-[#EAF6F1] text-[#14765A]"
-                            : ap.status === "RENEWAL_DUE"
-                              ? "bg-[#FEF3C7] text-[#B45309]"
-                              : "bg-[#FEF2F2] text-[#B91C1C]"
-                        }`}
-                      >
-                        {ap.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      {ap.profileVisible ? (ar ? "مرئي" : "Visible") : ar ? "مخفي" : "Masqué"}
-                    </td>
-                    <td className="px-4 py-3 text-end">
-                      <div className="inline-flex flex-wrap justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setLevelEditTarget(ap);
-                            setLevelEditValue(ap.level ?? 1);
-                            setLevelEditReason("");
-                          }}
-                          className="min-h-9 rounded-[8px] border border-[#C9D2DF] px-2.5 py-1 text-xs font-semibold text-[#0B172A] hover:bg-[#F1F4F8]"
+                {data.approvals.map((ap) => {
+                  const isOwnApproval = Boolean(currentAdminUserId && ap.userId === currentAdminUserId);
+                  return (
+                    <tr key={ap.id}>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#0B172A]">
+                          <span>{ap.userName}</span>
+                          {isOwnApproval ? (
+                            <span className="rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-bold text-[#92400E]">
+                              {ownAppBadgeLabel}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="text-xs text-[#68758A]">{ap.userEmail}</div>
+                      </td>
+                      <td className="px-4 py-3 text-xs font-medium">{ap.target}</td>
+                      <td className="px-4 py-3 text-xs font-semibold">
+                        {ar ? ap.levelLabelAr ?? "—" : ap.levelLabelFr ?? "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            ap.status === "ACTIVE"
+                              ? "bg-[#EAF6F1] text-[#14765A]"
+                              : ap.status === "RENEWAL_DUE"
+                                ? "bg-[#FEF3C7] text-[#B45309]"
+                                : "bg-[#FEF2F2] text-[#B91C1C]"
+                          }`}
                         >
-                          {ar ? "تغيير المستوى" : "Niveau"}
-                        </button>
-                        {ap.status !== "SUSPENDED" ? (
+                          {ap.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        {ap.profileVisible ? (ar ? "مرئي" : "Visible") : ar ? "مخفي" : "Masqué"}
+                      </td>
+                      <td className="px-4 py-3 text-end">
+                        <div className="inline-flex flex-wrap justify-end gap-2">
                           <button
                             type="button"
+                            disabled={isOwnApproval}
+                            title={isOwnApproval ? ownAppReason : undefined}
                             onClick={() => {
-                              setSuspendTarget(ap);
-                              setSuspendReason("");
+                              setLevelEditTarget(ap);
+                              setLevelEditValue(ap.level ?? 1);
+                              setLevelEditReason("");
                             }}
-                            className="min-h-9 rounded-[8px] border border-[#FECACA] px-2.5 py-1 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2]"
+                            className="min-h-9 rounded-[8px] border border-[#C9D2DF] px-2.5 py-1 text-xs font-semibold text-[#0B172A] hover:bg-[#F1F4F8] disabled:cursor-not-allowed disabled:opacity-50"
                           >
-                            {ar ? "تعليق" : "Suspendre"}
+                            {ar ? "تغيير المستوى" : "Niveau"}
                           </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleRenewApproval(ap.id)}
-                            className="min-h-9 rounded-[8px] bg-[#14765A] px-2.5 py-1 text-xs font-semibold text-white"
-                          >
-                            {ar ? "إعادة التفعيل" : "Réactiver"}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          {ap.status !== "SUSPENDED" ? (
+                            <button
+                              type="button"
+                              disabled={isOwnApproval}
+                              title={isOwnApproval ? ownAppReason : undefined}
+                              onClick={() => {
+                                setSuspendTarget(ap);
+                                setSuspendReason("");
+                              }}
+                              className="min-h-9 rounded-[8px] border border-[#FECACA] px-2.5 py-1 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {ar ? "تعليق" : "Suspendre"}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isOwnApproval}
+                              title={isOwnApproval ? ownAppReason : undefined}
+                              onClick={() => handleRenewApproval(ap.id)}
+                              className="min-h-9 rounded-[8px] bg-[#14765A] px-2.5 py-1 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {ar ? "إعادة التفعيل" : "Réactiver"}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -1076,32 +1121,42 @@ export function AdminVerificationBoard({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#DFE5EE]">
-              {historyApps.map((app) => (
-                <tr key={app.id}>
-                  <td className="px-4 py-3">
-                    <div className="font-semibold text-[#0B172A]">{app.applicantName}</div>
-                    <div className="text-xs text-[#68758A]">{app.applicantEmail}</div>
-                  </td>
-                  <td className="px-4 py-3 text-xs">
-                    {app.target} · {app.path}
-                  </td>
-                  <td className="px-4 py-3 text-xs font-semibold">{app.status}</td>
-                  <td className="px-4 py-3 text-xs text-[#475569]">
-                    {app.decidedLevel
-                      ? PRACTITIONER_LEVEL_LABELS[app.decidedLevel as 1 | 2 | 3][ar ? "ar" : "fr"]
-                      : app.decisionReason || "—"}
-                  </td>
-                  <td className="px-4 py-3 text-end">
-                    <button
-                      type="button"
-                      onClick={() => openDetail(app.id)}
-                      className="min-h-9 rounded-[8px] border border-[#C9D2DF] px-3 py-1 text-xs font-semibold"
-                    >
-                      {ar ? "فتح" : "Ouvrir"}
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {historyApps.map((app) => {
+                const isOwnHistory = Boolean(currentAdminUserId && app.userId === currentAdminUserId);
+                return (
+                  <tr key={app.id}>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#0B172A]">
+                        <span>{app.applicantName}</span>
+                        {isOwnHistory ? (
+                          <span className="rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-bold text-[#92400E]">
+                            {ownAppBadgeLabel}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="text-xs text-[#68758A]">{app.applicantEmail}</div>
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      {app.target} · {app.path}
+                    </td>
+                    <td className="px-4 py-3 text-xs font-semibold">{app.status}</td>
+                    <td className="px-4 py-3 text-xs text-[#475569]">
+                      {app.decidedLevel
+                        ? PRACTITIONER_LEVEL_LABELS[app.decidedLevel as 1 | 2 | 3][ar ? "ar" : "fr"]
+                        : app.decisionReason || "—"}
+                    </td>
+                    <td className="px-4 py-3 text-end">
+                      <button
+                        type="button"
+                        onClick={() => openDetail(app.id)}
+                        className="min-h-9 rounded-[8px] border border-[#C9D2DF] px-3 py-1 text-xs font-semibold"
+                      >
+                        {ar ? "فتح" : "Ouvrir"}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -1115,9 +1170,16 @@ export function AdminVerificationBoard({
       >
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#DFE5EE] bg-white px-5 py-4">
           <div>
-            <h2 id="app-detail-title" className="text-lg font-bold text-[#0B172A]">
-              {detail?.applicant.name ?? (ar ? "تفاصيل ملف الترشح" : "Dossier de candidature")}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="app-detail-title" className="text-lg font-bold text-[#0B172A]">
+                {detail?.applicant.name ?? (ar ? "تفاصيل ملف الترشح" : "Dossier de candidature")}
+              </h2>
+              {isOwnDetail ? (
+                <span className="rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-bold text-[#92400E]">
+                  {ownAppBadgeLabel}
+                </span>
+              ) : null}
+            </div>
             {detail ? (
               <p className="text-xs text-[#68758A]">
                 {detail.applicant.email} · {detail.application.target} · {detail.application.path} ·{" "}
@@ -1142,6 +1204,15 @@ export function AdminVerificationBoard({
             </p>
           ) : (
             <>
+              {isOwnDetail ? (
+                <div
+                  role="status"
+                  className="rounded-[8px] border border-[#FCD34D] bg-[#FEF3C7] px-3.5 py-2.5 text-xs font-medium text-[#92400E]"
+                >
+                  {ownAppReason}
+                </div>
+              ) : null}
+
               {boardMessage ? (
                 <div
                   role="status"
@@ -1186,9 +1257,10 @@ export function AdminVerificationBoard({
                   {["SUBMITTED", "DOCUMENTS_REVIEW"].includes(detail.application.status) ? (
                     <button
                       type="button"
-                      disabled={busyAction === "advance-EXAM"}
+                      disabled={isOwnDetail || busyAction === "advance-EXAM"}
+                      title={isOwnDetail ? ownAppReason : undefined}
                       onClick={() => handleAdvance(detail.application.id, "EXAM")}
-                      className="min-h-9 rounded-[8px] bg-[#2559D6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1745B8]"
+                      className="min-h-9 rounded-[8px] bg-[#2559D6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1745B8] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {ar ? "اعتماد الوثائق ← الامتحان" : "Valider documents → Examen"}
                     </button>
@@ -1204,7 +1276,8 @@ export function AdminVerificationBoard({
                     type="text"
                     value={openReason}
                     onChange={(e) => setOpenReason(e.target.value)}
-                    className="mt-1 min-h-9 w-full rounded-[8px] border border-[#C9D2DF] px-3 text-xs"
+                    disabled={isOwnDetail}
+                    className="mt-1 min-h-9 w-full rounded-[8px] border border-[#C9D2DF] px-3 text-xs disabled:bg-[#F8FAFC] disabled:opacity-60"
                   />
                 </div>
 
@@ -1238,9 +1311,10 @@ export function AdminVerificationBoard({
                         {!doc.deletedFromStorageAt ? (
                           <button
                             type="button"
-                            disabled={busyAction === `open-${doc.id}`}
+                            disabled={isOwnDetail || busyAction === `open-${doc.id}`}
+                            title={isOwnDetail ? ownAppReason : undefined}
                             onClick={() => handleOpenSignedDocument(detail.application.id, doc.id)}
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-[8px] border border-[#2559D6] px-3 py-1 text-xs font-semibold text-[#2559D6] hover:bg-[#F0F6FF]"
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-[8px] border border-[#2559D6] px-3 py-1 text-xs font-semibold text-[#2559D6] hover:bg-[#F0F6FF] disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>{ar ? "فتح (رابط موقّع)" : "Ouvrir (URL signée)"}</span>
@@ -1273,9 +1347,10 @@ export function AdminVerificationBoard({
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                           <button
                             type="button"
-                            disabled={busyAction === `review-${doc.id}`}
+                            disabled={isOwnDetail || busyAction === `review-${doc.id}`}
+                            title={isOwnDetail ? ownAppReason : undefined}
                             onClick={() => handleReviewDocument(detail.application.id, doc.id, "ACCEPTED")}
-                            className="inline-flex min-h-9 items-center gap-1 rounded-[8px] bg-[#14765A] px-3 py-1 text-xs font-semibold text-white"
+                            className="inline-flex min-h-9 items-center gap-1 rounded-[8px] bg-[#14765A] px-3 py-1 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>{ar ? "قبول" : "Accepter"}</span>
@@ -1286,14 +1361,16 @@ export function AdminVerificationBoard({
                             onChange={(e) =>
                               setDocRejectReasons((prev) => ({ ...prev, [doc.id]: e.target.value }))
                             }
+                            disabled={isOwnDetail}
                             placeholder={ar ? "سبب الرفض..." : "Motif de refus..."}
-                            className="min-h-9 flex-1 rounded-[8px] border border-[#C9D2DF] px-2.5 text-xs"
+                            className="min-h-9 flex-1 rounded-[8px] border border-[#C9D2DF] px-2.5 text-xs disabled:bg-[#F8FAFC] disabled:opacity-60"
                           />
                           <button
                             type="button"
-                            disabled={busyAction === `review-${doc.id}`}
+                            disabled={isOwnDetail || busyAction === `review-${doc.id}`}
+                            title={isOwnDetail ? ownAppReason : undefined}
                             onClick={() => handleReviewDocument(detail.application.id, doc.id, "REJECTED")}
-                            className="inline-flex min-h-9 items-center gap-1 rounded-[8px] bg-[#B91C1C] px-3 py-1 text-xs font-semibold text-white"
+                            className="inline-flex min-h-9 items-center gap-1 rounded-[8px] bg-[#B91C1C] px-3 py-1 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>{ar ? "رفض" : "Refuser"}</span>
@@ -1326,7 +1403,8 @@ export function AdminVerificationBoard({
                       aria-label={ar ? "اختيار الامتحان" : "Sélectionner un examen"}
                       value={selectedAssessmentId}
                       onChange={(e) => setSelectedAssessmentId(e.target.value)}
-                      className="min-h-10 flex-1 rounded-[8px] border border-[#C9D2DF] bg-white px-2.5 text-xs"
+                      disabled={isOwnDetail}
+                      className="min-h-10 flex-1 rounded-[8px] border border-[#C9D2DF] bg-white px-2.5 text-xs disabled:bg-[#F8FAFC] disabled:opacity-60"
                     >
                       {data.assessments.map((a) => (
                         <option key={a.id} value={a.id}>
@@ -1336,17 +1414,19 @@ export function AdminVerificationBoard({
                     </select>
                     <button
                       type="button"
-                      disabled={!selectedAssessmentId || busyAction === "exam-assign"}
+                      disabled={isOwnDetail || !selectedAssessmentId || busyAction === "exam-assign"}
+                      title={isOwnDetail ? ownAppReason : undefined}
                       onClick={() => handleAssignOrSyncExam(detail.application.id, "assign")}
-                      className="min-h-10 rounded-[8px] bg-[#0B172A] px-3 py-1.5 text-xs font-semibold text-white"
+                      className="min-h-10 rounded-[8px] bg-[#0B172A] px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {ar ? "تعيين الامتحان" : "Assigner l’examen"}
                     </button>
                     <button
                       type="button"
-                      disabled={busyAction === "exam-sync"}
+                      disabled={isOwnDetail || busyAction === "exam-sync"}
+                      title={isOwnDetail ? ownAppReason : undefined}
                       onClick={() => handleAssignOrSyncExam(detail.application.id, "sync")}
-                      className="min-h-10 rounded-[8px] border border-[#C9D2DF] px-3 py-1.5 text-xs font-semibold"
+                      className="min-h-10 rounded-[8px] border border-[#C9D2DF] px-3 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {ar ? "التحقق من النتيجة" : "Vérifier résultat"}
                     </button>
@@ -1356,9 +1436,10 @@ export function AdminVerificationBoard({
                 {detail.application.status === "EXAM" ? (
                   <button
                     type="button"
-                    disabled={busyAction === "advance-INTERVIEW"}
+                    disabled={isOwnDetail || busyAction === "advance-INTERVIEW"}
+                    title={isOwnDetail ? ownAppReason : undefined}
                     onClick={() => handleAdvance(detail.application.id, "INTERVIEW")}
-                    className="min-h-9 rounded-[8px] bg-[#2559D6] px-3.5 py-1.5 text-xs font-semibold text-white"
+                    className="min-h-9 rounded-[8px] bg-[#2559D6] px-3.5 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {ar ? "الانتقال إلى المقابلة" : "Passer à l’entretien"}
                   </button>
@@ -1446,18 +1527,20 @@ export function AdminVerificationBoard({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      disabled={busyAction === "interview"}
+                      disabled={isOwnDetail || busyAction === "interview"}
+                      title={isOwnDetail ? ownAppReason : undefined}
                       onClick={() => handleSaveInterview(detail.application.id)}
-                      className="min-h-10 rounded-[8px] bg-[#0B172A] px-4 py-1.5 text-xs font-semibold text-white"
+                      className="min-h-10 rounded-[8px] bg-[#0B172A] px-4 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {ar ? "حفظ معطيات المقابلة" : "Enregistrer l’entretien"}
                     </button>
                     {detail.application.status === "INTERVIEW" ? (
                       <button
                         type="button"
-                        disabled={busyAction === "advance-DECISION"}
+                        disabled={isOwnDetail || busyAction === "advance-DECISION"}
+                        title={isOwnDetail ? ownAppReason : undefined}
                         onClick={() => handleAdvance(detail.application.id, "DECISION")}
-                        className="min-h-10 rounded-[8px] bg-[#2559D6] px-4 py-1.5 text-xs font-semibold text-white"
+                        className="min-h-10 rounded-[8px] bg-[#2559D6] px-4 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {ar ? "الانتقال إلى القرار النهائي" : "Passer à la décision"}
                       </button>
@@ -1485,7 +1568,8 @@ export function AdminVerificationBoard({
                           onChange={(e) =>
                             setApproveLevel(Number(e.target.value) as PractitionerLevelNumber)
                           }
-                          className="min-h-10 rounded-[8px] border border-[#A7F3D0] bg-white px-2.5 text-xs font-semibold"
+                          disabled={isOwnDetail}
+                          className="min-h-10 rounded-[8px] border border-[#A7F3D0] bg-white px-2.5 text-xs font-semibold disabled:bg-[#F8FAFC] disabled:opacity-60"
                         >
                           {([1, 2, 3] as const).map((lvl) => (
                             <option key={lvl} value={lvl}>
@@ -1497,15 +1581,17 @@ export function AdminVerificationBoard({
                           type="text"
                           value={approveReason}
                           onChange={(e) => setApproveReason(e.target.value)}
+                          disabled={isOwnDetail}
                           placeholder={ar ? "ملاحظة الاعتماد (اختياري)..." : "Commentaire d’agrément (optionnel)..."}
-                          className="min-h-10 rounded-[8px] border border-[#A7F3D0] bg-white px-2.5 text-xs"
+                          className="min-h-10 rounded-[8px] border border-[#A7F3D0] bg-white px-2.5 text-xs disabled:bg-[#F8FAFC] disabled:opacity-60"
                         />
                       </div>
                       <button
                         type="button"
-                        disabled={busyAction === "approve"}
+                        disabled={isOwnDetail || busyAction === "approve"}
+                        title={isOwnDetail ? ownAppReason : undefined}
                         onClick={() => handleApprove(detail.application.id)}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-[8px] bg-[#14765A] px-4 py-2 text-xs font-semibold text-white"
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-[8px] bg-[#14765A] px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                         <span>{ar ? "اعتماد وتفعيل الحساب" : "Approuver l’agrément"}</span>
@@ -1518,14 +1604,16 @@ export function AdminVerificationBoard({
                       type="text"
                       value={rejectReason}
                       onChange={(e) => setRejectReason(e.target.value)}
+                      disabled={isOwnDetail}
                       placeholder={ar ? "سبب رفض الترشح (إلزامي)..." : "Motif de refus du dossier (requis)..."}
-                      className="min-h-10 flex-1 rounded-[8px] border border-[#FECACA] bg-white px-2.5 text-xs"
+                      className="min-h-10 flex-1 rounded-[8px] border border-[#FECACA] bg-white px-2.5 text-xs disabled:bg-[#F8FAFC] disabled:opacity-60"
                     />
                     <button
                       type="button"
-                      disabled={busyAction === "reject"}
+                      disabled={isOwnDetail || busyAction === "reject"}
+                      title={isOwnDetail ? ownAppReason : undefined}
                       onClick={() => handleReject(detail.application.id)}
-                      className="min-h-10 rounded-[8px] bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white"
+                      className="min-h-10 rounded-[8px] bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {ar ? "رفض الطلب" : "Refuser la candidature"}
                     </button>

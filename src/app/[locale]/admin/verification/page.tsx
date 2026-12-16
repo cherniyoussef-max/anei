@@ -25,7 +25,7 @@ export default async function AdminVerificationPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
 
-  await requireAdminPermission(locale, "verification.manage");
+  const session = await requireAdminPermission(locale, "verification.manage");
   const board = await getAdminVerificationBoardData();
   const ar = locale === "ar";
   const en = locale === "en";
@@ -109,7 +109,11 @@ export default async function AdminVerificationPage({
         }
       />
 
-      <AdminVerificationBoard locale={locale} initialData={serialized} />
+      <AdminVerificationBoard
+        locale={locale}
+        initialData={serialized}
+        currentAdminUserId={session.user.id}
+      />
 
       <AdminFooter locale={locale} />
     </div>

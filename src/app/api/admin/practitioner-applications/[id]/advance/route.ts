@@ -64,7 +64,8 @@ export async function POST(
   });
 
   if (!result.ok) {
-    const status = result.error === "NOT_FOUND" ? 404 : 422;
+    const status =
+      result.error === "OWN_APPLICATION" ? 403 : result.error === "NOT_FOUND" ? 404 : 422;
     return NextResponse.json({ ok: false, error: result.error }, { status, headers: noStore });
   }
 

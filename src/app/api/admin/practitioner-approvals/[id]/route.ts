@@ -86,7 +86,9 @@ export async function PATCH(
       reason: parsed.data.reason,
     });
     if (!result.ok) {
-      return NextResponse.json({ ok: false, error: result.error }, { status: result.error === "NOT_FOUND" ? 404 : 400, headers: noStore });
+      const status =
+        result.error === "OWN_APPLICATION" ? 403 : result.error === "NOT_FOUND" ? 404 : 400;
+      return NextResponse.json({ ok: false, error: result.error }, { status, headers: noStore });
     }
     return NextResponse.json(result, { status: 200, headers: noStore });
   }
@@ -98,7 +100,9 @@ export async function PATCH(
       reason: parsed.data.reason,
     });
     if (!result.ok) {
-      return NextResponse.json({ ok: false, error: result.error }, { status: result.error === "NOT_FOUND" ? 404 : 400, headers: noStore });
+      const status =
+        result.error === "OWN_APPLICATION" ? 403 : result.error === "NOT_FOUND" ? 404 : 400;
+      return NextResponse.json({ ok: false, error: result.error }, { status, headers: noStore });
     }
     return NextResponse.json(result, { status: 200, headers: noStore });
   }
@@ -118,7 +122,8 @@ export async function PATCH(
     b3ExpiresAt,
   });
   if (!result.ok) {
-    return NextResponse.json({ ok: false, error: result.error }, { status: 404, headers: noStore });
+    const status = result.error === "OWN_APPLICATION" ? 403 : 404;
+    return NextResponse.json({ ok: false, error: result.error }, { status, headers: noStore });
   }
   return NextResponse.json(result, { status: 200, headers: noStore });
 }

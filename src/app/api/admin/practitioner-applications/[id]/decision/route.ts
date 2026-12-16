@@ -99,11 +99,13 @@ export async function POST(
 
   if (!result.ok) {
     const status =
-      result.error === "NOT_FOUND" || result.error === "USER_NOT_FOUND"
-        ? 404
-        : result.error === "REJECTION_REASON_REQUIRED"
-          ? 400
-          : 422;
+      result.error === "OWN_APPLICATION"
+        ? 403
+        : result.error === "NOT_FOUND" || result.error === "USER_NOT_FOUND"
+          ? 404
+          : result.error === "REJECTION_REASON_REQUIRED"
+            ? 400
+            : 422;
     return NextResponse.json({ ok: false, error: result.error }, { status, headers: noStore });
   }
 

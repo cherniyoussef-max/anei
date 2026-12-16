@@ -144,6 +144,36 @@ function toSafeDocumentView(row: ApplicationDocumentRow): SafeApplicationDocumen
   };
 }
 
+type TxExecutor = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function guardNotOwnApplication(
+  tx: TxExecutor,
+  input: {
+    adminUserId: string;
+    subjectUserId: string;
+    entityType: "practitioner_application" | "application_document" | "practitioner_approval";
+    entityId: string;
+    attemptedAction: string;
+    applicationId?: string | null;
+  },
+): Promise<{ ok: false; error: "OWN_APPLICATION" } | null> {
+  if (input.adminUserId !== input.subjectUserId) {
+    return null;
+  }
+  await tx.insert(auditLogs).values({
+    actorUserId: input.adminUserId,
+    action: "practitioner_application.self_action_denied",
+    entityType: input.entityType,
+    entityId: input.entityId,
+    metadata: {
+      attemptedAction: input.attemptedAction,
+      applicationId: input.applicationId ?? input.entityId,
+      reason: "OWN_APPLICATION",
+    },
+  });
+  return { ok: false as const, error: "OWN_APPLICATION" as const };
+}
+
 export async function getLearnerApplicationWorkspace(userId: string) {
   const [apps, avsElig, specElig, completedTracks, approvals, levels] = await Promise.all([
     db
@@ -803,95 +833,110 @@ export async function checkAndSyncExamResult(input: {
   actorUserId: string;
   isAdmin: boolean;
 }) {
-  const [app] = await db
-    .select()
-    .from(practitionerApplication)
-    .where(eq(practitionerApplication.id, input.applicationId))
-    .limit(1);
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${input.applicationId}))`);
 
-  if (!app) return { ok: false as const, error: "NOT_FOUND" as const };
-  if (!input.isAdmin && app.userId !== input.actorUserId) {
-    return { ok: false as const, error: "FORBIDDEN" as const };
-  }
+    const [app] = await tx
+      .select()
+      .from(practitionerApplication)
+      .where(eq(practitionerApplication.id, input.applicationId))
+      .for("update");
 
-  const now = new Date();
-
-  if (app.path === "TRACK") {
-    const elig = await getTrackEligibility(app.userId, app.target as PractitionerTarget);
-    if (!elig.eligible) {
-      return { ok: true as const, examStatus: app.examStatus as ExamStepStatus, passed: false };
+    if (!app) return { ok: false as const, error: "NOT_FOUND" as const };
+    if (!input.isAdmin && app.userId !== input.actorUserId) {
+      return { ok: false as const, error: "FORBIDDEN" as const };
     }
-    const [updated] = await db
+    if (input.isAdmin) {
+      const own = await guardNotOwnApplication(tx, {
+        adminUserId: input.actorUserId,
+        subjectUserId: app.userId,
+        entityType: "practitioner_application",
+        entityId: app.id,
+        applicationId: app.id,
+        attemptedAction: "exam.sync",
+      });
+      if (own) return own;
+    }
+
+    const now = new Date();
+
+    if (app.path === "TRACK") {
+      const elig = await getTrackEligibility(app.userId, app.target as PractitionerTarget);
+      if (!elig.eligible) {
+        return { ok: true as const, examStatus: app.examStatus as ExamStepStatus, passed: false };
+      }
+      const [updated] = await tx
+        .update(practitionerApplication)
+        .set({
+          trackId: elig.trackId ?? app.trackId,
+          examStatus: "PASSED",
+          examCheckedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(practitionerApplication.id, app.id))
+        .returning();
+      return {
+        ok: true as const,
+        examStatus: updated.examStatus as ExamStepStatus,
+        passed: true,
+        application: updated,
+      };
+    }
+
+    if (!app.equivalenceAssessmentId) {
+      return { ok: false as const, error: "EXAM_NOT_ASSIGNED" as const };
+    }
+
+    const [assessment] = await tx
+      .select({ id: learningAssessment.id, maxAttempts: learningAssessment.maxAttempts })
+      .from(learningAssessment)
+      .where(eq(learningAssessment.id, app.equivalenceAssessmentId))
+      .limit(1);
+
+    if (!assessment) {
+      return { ok: false as const, error: "ASSESSMENT_NOT_FOUND" as const };
+    }
+
+    const gradedAttempts = await tx
+      .select()
+      .from(learningAttempt)
+      .where(
+        and(
+          eq(learningAttempt.userId, app.userId),
+          eq(learningAttempt.assessmentId, assessment.id),
+          eq(learningAttempt.status, "GRADED"),
+        ),
+      )
+      .orderBy(desc(learningAttempt.passed), desc(learningAttempt.percentage), desc(learningAttempt.submittedAt));
+
+    const best = gradedAttempts[0];
+    let nextExamStatus: ExamStepStatus = "ASSIGNED";
+    if (best?.passed) {
+      nextExamStatus = "PASSED";
+    } else if (gradedAttempts.length >= assessment.maxAttempts) {
+      nextExamStatus = "FAILED";
+    }
+
+    const [updated] = await tx
       .update(practitionerApplication)
       .set({
-        trackId: elig.trackId ?? app.trackId,
-        examStatus: "PASSED",
+        examStatus: nextExamStatus,
+        examAttemptId: best?.id ?? null,
+        examScorePercent: best?.percentage ?? null,
         examCheckedAt: now,
         updatedAt: now,
       })
       .where(eq(practitionerApplication.id, app.id))
       .returning();
+
     return {
       ok: true as const,
-      examStatus: updated.examStatus as ExamStepStatus,
-      passed: true,
+      examStatus: nextExamStatus,
+      passed: nextExamStatus === "PASSED",
+      scorePercent: best?.percentage ?? null,
       application: updated,
     };
-  }
-
-  if (!app.equivalenceAssessmentId) {
-    return { ok: false as const, error: "EXAM_NOT_ASSIGNED" as const };
-  }
-
-  const [assessment] = await db
-    .select({ id: learningAssessment.id, maxAttempts: learningAssessment.maxAttempts })
-    .from(learningAssessment)
-    .where(eq(learningAssessment.id, app.equivalenceAssessmentId))
-    .limit(1);
-
-  if (!assessment) {
-    return { ok: false as const, error: "ASSESSMENT_NOT_FOUND" as const };
-  }
-
-  const gradedAttempts = await db
-    .select()
-    .from(learningAttempt)
-    .where(
-      and(
-        eq(learningAttempt.userId, app.userId),
-        eq(learningAttempt.assessmentId, assessment.id),
-        eq(learningAttempt.status, "GRADED"),
-      ),
-    )
-    .orderBy(desc(learningAttempt.passed), desc(learningAttempt.percentage), desc(learningAttempt.submittedAt));
-
-  const best = gradedAttempts[0];
-  let nextExamStatus: ExamStepStatus = "ASSIGNED";
-  if (best?.passed) {
-    nextExamStatus = "PASSED";
-  } else if (gradedAttempts.length >= assessment.maxAttempts) {
-    nextExamStatus = "FAILED";
-  }
-
-  const [updated] = await db
-    .update(practitionerApplication)
-    .set({
-      examStatus: nextExamStatus,
-      examAttemptId: best?.id ?? null,
-      examScorePercent: best?.percentage ?? null,
-      examCheckedAt: now,
-      updatedAt: now,
-    })
-    .where(eq(practitionerApplication.id, app.id))
-    .returning();
-
-  return {
-    ok: true as const,
-    examStatus: nextExamStatus,
-    passed: nextExamStatus === "PASSED",
-    scorePercent: best?.percentage ?? null,
-    application: updated,
-  };
+  });
 }
 
 export async function getAdminVerificationBoardData(filters?: {
@@ -1167,46 +1212,61 @@ export async function openApplicationDocumentAsAdmin(input: {
   reason: string;
 }) {
   const cleanReason = input.reason.trim();
-  if (cleanReason.length < 3) {
-    return { ok: false as const, error: "REASON_REQUIRED" as const };
-  }
 
-  const [doc] = await db
-    .select()
-    .from(applicationDocument)
-    .where(
-      and(
-        eq(applicationDocument.id, input.documentId),
-        eq(applicationDocument.applicationId, input.applicationId),
-      ),
-    )
-    .limit(1);
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${input.applicationId}))`);
 
-  if (!doc) return { ok: false as const, error: "NOT_FOUND" as const };
-  if (doc.deletedFromStorageAt) return { ok: false as const, error: "DOCUMENT_PURGED" as const };
+    const [doc] = await tx
+      .select()
+      .from(applicationDocument)
+      .where(
+        and(
+          eq(applicationDocument.id, input.documentId),
+          eq(applicationDocument.applicationId, input.applicationId),
+        ),
+      )
+      .for("update");
 
-  await db.insert(auditLogs).values({
-    actorUserId: input.adminUserId,
-    action: "practitioner_application.document.open",
-    entityType: "application_document",
-    entityId: doc.id,
-    metadata: {
+    if (!doc) return { ok: false as const, error: "NOT_FOUND" as const };
+
+    const own = await guardNotOwnApplication(tx, {
+      adminUserId: input.adminUserId,
+      subjectUserId: doc.userId,
+      entityType: "application_document",
+      entityId: doc.id,
       applicationId: input.applicationId,
-      documentType: doc.type,
-      reason: cleanReason,
-    },
-  });
+      attemptedAction: "document.open",
+    });
+    if (own) return own;
 
-  const { signedUrl, expiresAt } = issueDocumentSignedOpenUrl({
-    docId: doc.id,
-    actorId: input.adminUserId,
-  });
+    if (cleanReason.length < 3) {
+      return { ok: false as const, error: "REASON_REQUIRED" as const };
+    }
+    if (doc.deletedFromStorageAt) return { ok: false as const, error: "DOCUMENT_PURGED" as const };
 
-  return {
-    ok: true as const,
-    signedUrl,
-    expiresAt,
-  };
+    await tx.insert(auditLogs).values({
+      actorUserId: input.adminUserId,
+      action: "practitioner_application.document.open",
+      entityType: "application_document",
+      entityId: doc.id,
+      metadata: {
+        applicationId: input.applicationId,
+        documentType: doc.type,
+        reason: cleanReason,
+      },
+    });
+
+    const { signedUrl, expiresAt } = issueDocumentSignedOpenUrl({
+      docId: doc.id,
+      actorId: input.adminUserId,
+    });
+
+    return {
+      ok: true as const,
+      signedUrl,
+      expiresAt,
+    };
+  });
 }
 
 export async function reviewApplicationDocument(input: {
@@ -1217,10 +1277,6 @@ export async function reviewApplicationDocument(input: {
   reason?: string | null;
 }) {
   const cleanReason = input.reason?.trim() || null;
-  if (input.decision === "REJECTED" && (!cleanReason || cleanReason.length < 3)) {
-    return { ok: false as const, error: "REJECTION_REASON_REQUIRED" as const };
-  }
-
   let outboxKey: string | null = null;
 
   const txResult = await db.transaction(async (tx) => {
@@ -1233,6 +1289,19 @@ export async function reviewApplicationDocument(input: {
       .for("update");
 
     if (!app) return { ok: false as const, error: "NOT_FOUND" as const };
+    const own = await guardNotOwnApplication(tx, {
+      adminUserId: input.adminUserId,
+      subjectUserId: app.userId,
+      entityType: "practitioner_application",
+      entityId: app.id,
+      applicationId: app.id,
+      attemptedAction: "document.review",
+    });
+    if (own) return own;
+
+    if (input.decision === "REJECTED" && (!cleanReason || cleanReason.length < 3)) {
+      return { ok: false as const, error: "REJECTION_REASON_REQUIRED" as const };
+    }
     if (!isOpenApplicationStatus(app.status as ApplicationStatus)) {
       return { ok: false as const, error: "APPLICATION_CLOSED" as const };
     }
@@ -1368,6 +1437,15 @@ export async function assignEquivalenceExam(input: {
       .for("update");
 
     if (!app) return { ok: false as const, error: "NOT_FOUND" as const };
+    const own = await guardNotOwnApplication(tx, {
+      adminUserId: input.adminUserId,
+      subjectUserId: app.userId,
+      entityType: "practitioner_application",
+      entityId: app.id,
+      applicationId: app.id,
+      attemptedAction: "exam.assign",
+    });
+    if (own) return own;
     if (app.path !== "EQUIVALENCE") return { ok: false as const, error: "NOT_EQUIVALENCE_PATH" as const };
     if (!isOpenApplicationStatus(app.status as ApplicationStatus)) {
       return { ok: false as const, error: "APPLICATION_CLOSED" as const };
@@ -1491,15 +1569,17 @@ export async function advanceApplicationStep(input: {
   if (!preApp) return { ok: false as const, error: "NOT_FOUND" as const };
 
   let trackEligibility: Awaited<ReturnType<typeof getTrackEligibility>> | null = null;
-  if (preApp.path === "TRACK" && (input.toStatus === "EXAM" || input.toStatus === "INTERVIEW")) {
-    trackEligibility = await getTrackEligibility(preApp.userId, preApp.target as PractitionerTarget);
-  }
-  if (input.toStatus === "INTERVIEW") {
-    await checkAndSyncExamResult({
-      applicationId: preApp.id,
-      actorUserId: input.adminUserId,
-      isAdmin: true,
-    });
+  if (preApp.userId !== input.adminUserId) {
+    if (preApp.path === "TRACK" && (input.toStatus === "EXAM" || input.toStatus === "INTERVIEW")) {
+      trackEligibility = await getTrackEligibility(preApp.userId, preApp.target as PractitionerTarget);
+    }
+    if (input.toStatus === "INTERVIEW") {
+      await checkAndSyncExamResult({
+        applicationId: preApp.id,
+        actorUserId: input.adminUserId,
+        isAdmin: true,
+      });
+    }
   }
 
   return db.transaction(async (tx) => {
@@ -1512,6 +1592,15 @@ export async function advanceApplicationStep(input: {
       .for("update");
 
     if (!app) return { ok: false as const, error: "NOT_FOUND" as const };
+    const own = await guardNotOwnApplication(tx, {
+      adminUserId: input.adminUserId,
+      subjectUserId: app.userId,
+      entityType: "practitioner_application",
+      entityId: app.id,
+      applicationId: app.id,
+      attemptedAction: `step.advance:${input.toStatus}`,
+    });
+    if (own) return own;
 
     const activeDocs = await tx
       .select({ type: applicationDocument.type, status: applicationDocument.status })
@@ -1613,6 +1702,15 @@ export async function scheduleOrRecordInterview(input: {
       .for("update");
 
     if (!app) return { ok: false as const, error: "NOT_FOUND" as const };
+    const own = await guardNotOwnApplication(tx, {
+      adminUserId: input.adminUserId,
+      subjectUserId: app.userId,
+      entityType: "practitioner_application",
+      entityId: app.id,
+      applicationId: app.id,
+      attemptedAction: "interview.record",
+    });
+    if (own) return own;
     if (!["EXAM", "INTERVIEW", "DECISION"].includes(app.status)) {
       return { ok: false as const, error: "INVALID_STATE_FOR_INTERVIEW" as const };
     }
@@ -1769,6 +1867,16 @@ export async function approveApplication(input: {
       .for("update");
 
     if (!app) return { ok: false as const, error: "NOT_FOUND" as const };
+
+    const own = await guardNotOwnApplication(tx, {
+      adminUserId: input.adminUserId,
+      subjectUserId: app.userId,
+      entityType: "practitioner_application",
+      entityId: app.id,
+      applicationId: app.id,
+      attemptedAction: "decision.approve",
+    });
+    if (own) return own;
 
     // Idempotent re-approval for already APPROVED application
     if (app.status === "APPROVED") {
@@ -2046,10 +2154,6 @@ export async function rejectApplication(input: {
   reason: string;
 }) {
   const cleanReason = input.reason.trim();
-  if (cleanReason.length < 3) {
-    return { ok: false as const, error: "REJECTION_REASON_REQUIRED" as const };
-  }
-
   let outboxKey: string | null = null;
 
   const txResult = await db.transaction(async (tx) => {
@@ -2062,6 +2166,19 @@ export async function rejectApplication(input: {
       .for("update");
 
     if (!app) return { ok: false as const, error: "NOT_FOUND" as const };
+    const own = await guardNotOwnApplication(tx, {
+      adminUserId: input.adminUserId,
+      subjectUserId: app.userId,
+      entityType: "practitioner_application",
+      entityId: app.id,
+      applicationId: app.id,
+      attemptedAction: "decision.reject",
+    });
+    if (own) return own;
+
+    if (cleanReason.length < 3) {
+      return { ok: false as const, error: "REJECTION_REASON_REQUIRED" as const };
+    }
     if (!canTransitionApplicationStatus(app.status as ApplicationStatus, "REJECTED")) {
       return { ok: false as const, error: "INVALID_TRANSITION" as const };
     }
@@ -2143,18 +2260,30 @@ export async function updatePractitionerLevelAdmin(input: {
   reason: string;
 }) {
   const cleanReason = input.reason.trim();
-  if (cleanReason.length < 3) {
-    return { ok: false as const, error: "REASON_REQUIRED" as const };
-  }
 
   return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${input.approvalId}))`);
+
     const [approval] = await tx
       .select()
       .from(practitionerApproval)
       .where(eq(practitionerApproval.id, input.approvalId))
-      .limit(1);
+      .for("update");
 
     if (!approval) return { ok: false as const, error: "NOT_FOUND" as const };
+    const own = await guardNotOwnApplication(tx, {
+      adminUserId: input.adminUserId,
+      subjectUserId: approval.userId,
+      entityType: "practitioner_approval",
+      entityId: approval.id,
+      applicationId: approval.applicationId,
+      attemptedAction: "approval.set_level",
+    });
+    if (own) return own;
+
+    if (cleanReason.length < 3) {
+      return { ok: false as const, error: "REASON_REQUIRED" as const };
+    }
 
     const now = new Date();
     const [levelRow] = await tx
@@ -2195,10 +2324,6 @@ export async function suspendPractitionerApproval(input: {
   reason: string;
 }) {
   const cleanReason = input.reason.trim();
-  if (cleanReason.length < 3) {
-    return { ok: false as const, error: "REASON_REQUIRED" as const };
-  }
-
   let outboxKey: string | null = null;
 
   const txResult = await db.transaction(async (tx) => {
@@ -2211,6 +2336,20 @@ export async function suspendPractitionerApproval(input: {
     if (!approval) return { ok: false as const, error: "NOT_FOUND" as const };
 
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${approval.userId}))`);
+
+    const own = await guardNotOwnApplication(tx, {
+      adminUserId: input.adminUserId,
+      subjectUserId: approval.userId,
+      entityType: "practitioner_approval",
+      entityId: approval.id,
+      applicationId: approval.applicationId,
+      attemptedAction: "approval.suspend",
+    });
+    if (own) return own;
+
+    if (cleanReason.length < 3) {
+      return { ok: false as const, error: "REASON_REQUIRED" as const };
+    }
 
     const now = new Date();
     const [updatedApproval] = await tx
@@ -2339,6 +2478,16 @@ export async function renewPractitionerApproval(input: {
     if (!approval) return { ok: false as const, error: "NOT_FOUND" as const };
 
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${approval.userId}))`);
+
+    const own = await guardNotOwnApplication(tx, {
+      adminUserId: input.adminUserId,
+      subjectUserId: approval.userId,
+      entityType: "practitioner_approval",
+      entityId: approval.id,
+      applicationId: approval.applicationId,
+      attemptedAction: "approval.renew",
+    });
+    if (own) return own;
 
     const now = new Date();
     const nextRenewalDue = addOneYearUtc(now);
