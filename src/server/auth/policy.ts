@@ -31,12 +31,13 @@ export function enforceNewUserDefaults<T extends NewAuthUser>(data: T) {
   }
 
   const email = typeof data.email === "string" ? normalizeCanonicalEmail(data.email) : data.email;
-
-  return {
+  const cleaned = {
     ...data,
     email,
     role: "USER" as const,
     locale: data.locale === "ar" ? ("ar" as const) : ("fr" as const),
     profileType,
   };
+  Reflect.deleteProperty(cleaned, "isPreviewAccount");
+  return cleaned;
 }

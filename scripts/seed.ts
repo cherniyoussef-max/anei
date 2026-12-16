@@ -3,7 +3,44 @@ import { and, eq } from "drizzle-orm";
 import { auth } from "../src/server/auth";
 import { db, pool } from "../src/server/db";
 import { avsProfiles as avsSeed, courses as courseSeed, newsItems as newsSeed, resources as resourceSeed, webinars as webinarSeed } from "../src/lib/data";
-import { account, avsBookingRequests, avsProfiles, certificates, courseModules, courses, enrollments, lessonProgress, lessons, newsPosts, notifications, orders, personaMembership, purchases, resources, user, userProfile, webinarRegistrations, webinars } from "../src/server/db/schema";
+import {
+  account,
+  appointmentAvailabilityRule,
+  avsBookingRequests,
+  avsProfile,
+  avsProfiles,
+  avsStudentAssignment,
+  certificates,
+  cohort,
+  cohortMembership,
+  courseModules,
+  courses,
+  enrollments,
+  lessonProgress,
+  lessons,
+  newsPosts,
+  notifications,
+  orders,
+  organization,
+  organizationMembership,
+  organizationProfile,
+  parentStudentLink,
+  partnerEstablishments,
+  personaMembership,
+  purchases,
+  resources,
+  specialistProfile,
+  specialistStudentAssignment,
+  teacherClassrooms,
+  teacherClassroomStudents,
+  teacherCourseAssignment,
+  teacherEvaluations,
+  teacherProfile,
+  user,
+  userProfile,
+  webinarRegistrations,
+  webinars,
+} from "../src/server/db/schema";
 
 if (process.env.NODE_ENV === "production") {
   throw new Error("Refusing demo seed in production. Use scripts/create-super-admin.ts for initial privileged access.");
@@ -16,7 +53,7 @@ const tndToMillimes=(value:number)=>Math.round(value*1000);
 const durationMinutes=(value:string)=>Math.round(Number.parseFloat(value.replace(",","."))*60);
 const videoUrls=["/demo/inclusion-intro.mp4","/demo/avs-practice.mp4","/demo/classroom-tools.mp4"];
 
-async function upsertUser(input:{name:string;email:string;password:string;role:"USER"|"ADMIN"|"SUPER_ADMIN";profileType:"learner"|"teacher"|"avs"|"parent"|"specialist"|"institution"}){
+async function upsertUser(input:{name:string;email:string;password:string;role:"USER"|"ADMIN"|"SUPER_ADMIN";profileType:"learner"|"teacher"|"avs"|"parent"|"specialist"|"institution";isPreviewAccount?:boolean;phone?:string}){
   let [existing]=await db.select().from(user).where(eq(user.email,input.email)).limit(1);
   if(!existing){
     await auth.api.signUpEmail({body:{name:input.name,email:input.email,password:input.password,locale:"fr",profileType:input.profileType}});
@@ -29,22 +66,36 @@ async function upsertUser(input:{name:string;email:string;password:string;role:"
     const passwordHash = await context.password.hash(input.password);
     await context.internalAdapter.updatePassword(existing.id, passwordHash);
   }
-  const [updated]=await db.update(user).set({role:input.role,emailVerified:true,profileType:input.profileType,updatedAt:new Date()}).where(eq(user.id,existing.id)).returning();
+  const [updated]=await db.update(user).set({
+    role:input.role,
+    emailVerified:true,
+    profileType:input.profileType,
+    isPreviewAccount: Boolean(input.isPreviewAccount),
+    ...(input.phone ? { phone: input.phone } : {}),
+    updatedAt:new Date(),
+  }).where(eq(user.id,existing.id)).returning();
   return updated;
 }
 
 async function main(){
   console.log("Seeding ANEI...");
-  const admin=await upsertUser({name:"Admin ANEI",email:"admin@anei.local",password:"DemoAdmin!!2026",role:"SUPER_ADMIN",profileType:"institution"});
-  const learner=await upsertUser({name:"Amal Mansouri",email:"learner@anei.local",password:"DemoLearner!2026",role:"USER",profileType:"learner"});
-  const avsUser=await upsertUser({name:"Salma Karray",email:"avs@anei.local",password:"DemoAvs!2026Tunisie",role:"USER",profileType:"avs"});
-  const parentUser=await upsertUser({name:"Sonia Ben Salem",email:"parent@anei.local",password:"DemoParent!!2026",role:"USER",profileType:"parent"});
+  const admin=await upsertUser({name:"Admin ANEI",email:"admin@anei.local",password:"DemoAdmin!!2026",role:"SUPER_ADMIN",profileType:"institution",isPreviewAccount:false,phone:"+21620000001"});
+  const learner=await upsertUser({name:"Amal Mansouri",email:"learner@anei.local",password:"DemoLearner!2026",role:"USER",profileType:"learner",isPreviewAccount:true,phone:"+21620000002"});
+  const avsUser=await upsertUser({name:"Salma Karray",email:"avs@anei.local",password:"DemoAvs!2026Tunisie",role:"USER",profileType:"avs",isPreviewAccount:true,phone:"+21620000003"});
+  const parentUser=await upsertUser({name:"Sonia Ben Salem",email:"parent@anei.local",password:"DemoParent!!2026",role:"USER",profileType:"parent",isPreviewAccount:true,phone:"+21620000004"});
+  const teacherUser=await upsertUser({name:"Karim Ben Amor",email:"teacher@anei.local",password:"DemoProf!!2026Tunisie",role:"USER",profileType:"teacher",isPreviewAccount:true,phone:"+21620000005"});
+  const specialistUser=await upsertUser({name:"Dr. Amina Trabelsi",email:"specialist@anei.local",password:"DemoSpec!!2026Tunisie",role:"USER",profileType:"specialist",isPreviewAccount:true,phone:"+21620000006"});
+  const orgUser=await upsertUser({name:"Institut Pilote Inclusion",email:"organization@anei.local",password:"DemoInst!!2026Tunisie",role:"USER",profileType:"institution",isPreviewAccount:true,phone:"+21620000007"});
+
   const profileNow = new Date();
   for (const profile of [
     { userId: admin.id, firstName: "Admin", lastName: "ANEI", phoneNumber: "+21620000001", requestedPersona: "ORGANIZATION" },
     { userId: learner.id, firstName: "Amal", lastName: "Mansouri", phoneNumber: "+21620000002", requestedPersona: "STUDENT" },
-    { userId: avsUser.id, firstName: "Salma", lastName: "Karray", phoneNumber: "+21698123456", requestedPersona: "AVS" },
-    { userId: parentUser.id, firstName: "Sonia", lastName: "Ben Salem", phoneNumber: "+21650111222", requestedPersona: "PARENT" },
+    { userId: avsUser.id, firstName: "Salma", lastName: "Karray", phoneNumber: "+21620000003", requestedPersona: "AVS" },
+    { userId: parentUser.id, firstName: "Sonia", lastName: "Ben Salem", phoneNumber: "+21620000004", requestedPersona: "PARENT" },
+    { userId: teacherUser.id, firstName: "Karim", lastName: "Ben Amor", phoneNumber: "+21620000005", requestedPersona: "TEACHER" },
+    { userId: specialistUser.id, firstName: "Amina", lastName: "Trabelsi", phoneNumber: "+21620000006", requestedPersona: "SPECIALIST" },
+    { userId: orgUser.id, firstName: "Institut", lastName: "Pilote", phoneNumber: "+21620000007", requestedPersona: "ORGANIZATION" },
   ] as const) {
     await db.insert(userProfile).values({
       ...profile,
@@ -62,10 +113,13 @@ async function main(){
     }).onConflictDoUpdate({ target: userProfile.userId, set: { onboardingCompletedAt: profileNow, updatedAt: profileNow } });
   }
 
-  await db.insert(personaMembership).values({ userId: learner.id, persona: "STUDENT", status: "ACTIVE", isPrimary: true }).onConflictDoUpdate({ target: [personaMembership.userId, personaMembership.persona], set: { status: "ACTIVE", isPrimary: true } });
-  await db.insert(personaMembership).values({ userId: avsUser.id, persona: "AVS", status: "ACTIVE", isPrimary: true }).onConflictDoUpdate({ target: [personaMembership.userId, personaMembership.persona], set: { status: "ACTIVE", isPrimary: true } });
+  const [learnerMembership] = await db.insert(personaMembership).values({ userId: learner.id, persona: "STUDENT", status: "ACTIVE", isPrimary: true }).onConflictDoUpdate({ target: [personaMembership.userId, personaMembership.persona], set: { status: "ACTIVE", isPrimary: true } }).returning();
+  const [avsMembership] = await db.insert(personaMembership).values({ userId: avsUser.id, persona: "AVS", status: "ACTIVE", isPrimary: true }).onConflictDoUpdate({ target: [personaMembership.userId, personaMembership.persona], set: { status: "ACTIVE", isPrimary: true } }).returning();
   await db.insert(personaMembership).values({ userId: parentUser.id, persona: "PARENT", status: "ACTIVE", isPrimary: true }).onConflictDoUpdate({ target: [personaMembership.userId, personaMembership.persona], set: { status: "ACTIVE", isPrimary: true } });
-
+  const [teacherMembership] = await db.insert(personaMembership).values({ userId: teacherUser.id, persona: "TEACHER", status: "ACTIVE", isPrimary: true }).onConflictDoUpdate({ target: [personaMembership.userId, personaMembership.persona], set: { status: "ACTIVE", isPrimary: true } }).returning();
+  const [specialistMembership] = await db.insert(personaMembership).values({ userId: specialistUser.id, persona: "SPECIALIST", status: "ACTIVE", isPrimary: true }).onConflictDoUpdate({ target: [personaMembership.userId, personaMembership.persona], set: { status: "ACTIVE", isPrimary: true } }).returning();
+  const [orgMembership] = await db.insert(personaMembership).values({ userId: orgUser.id, persona: "ORGANIZATION", status: "ACTIVE", isPrimary: true }).onConflictDoUpdate({ target: [personaMembership.userId, personaMembership.persona], set: { status: "ACTIVE", isPrimary: true } }).returning();
+  void learnerMembership;
 
   const courseRows=[];
   for(const [index,item] of courseSeed.slice(0, 2).entries()){
@@ -230,21 +284,27 @@ async function main(){
     },
   ];
 
+  let aminaProfileId: string | null = null;
   for (const item of specialistSeed) {
     const [found] = await db.select().from(avsProfiles).where(eq(avsProfiles.displayName, item.displayName)).limit(1);
     const specValues = {
       ...item,
+      userId: item.displayName === "Dr. Amina Trabelsi" ? specialistUser.id : null,
       rating: 50,
       reviewCount: 0,
       addressFr: `${item.cityFr}, Tunisie`,
       addressAr: `${item.cityAr}، تونس`,
       updatedAt: new Date(),
     };
+    let profId: string;
     if (!found) {
-      await db.insert(avsProfiles).values(specValues);
+      const [inserted] = await db.insert(avsProfiles).values(specValues).returning();
+      profId = inserted.id;
     } else {
-      await db.update(avsProfiles).set(specValues).where(eq(avsProfiles.id, found.id));
+      const [updated] = await db.update(avsProfiles).set(specValues).where(eq(avsProfiles.id, found.id)).returning();
+      profId = updated.id;
     }
+    if (item.displayName === "Dr. Amina Trabelsi") aminaProfileId = profId;
   }
 
   if (salmaProfileId) {
@@ -255,17 +315,40 @@ async function main(){
         parentUserId: parentUser.id,
         parentName: "Sonia Ben Salem",
         parentEmail: "parent@anei.local",
-        parentPhone: "+216 50 111 222",
-        childName: "Youssef Ben Salem",
-        childAge: 7,
+        parentPhone: "+216 20 000 004",
+        childName: "Amal Mansouri",
+        childAge: 9,
         schoolName: "École Primaire Mutuelleville",
-        needDescription: "Recherche d'un accompagnement en classe (CP) pour un enfant avec troubles du spectre de l'autisme (TSA). Besoin de soutien sur la communication et la structuration des activités.",
+        needDescription: "Recherche d'un accompagnement en classe pour un élève avec troubles du spectre de l'autisme (TSA). Besoin de soutien sur la communication et la structuration des activités.",
         interventionDomain: "Autisme (TSA)",
         requestedDate: "2026-10-15",
         requestedTimeSlot: "10:00 - 11:00",
         meetingType: "IN_PERSON",
         status: "PENDING",
         notes: "Premier entretien de cadrage avec la famille et l'équipe pédagogique.",
+      });
+    }
+  }
+
+  if (aminaProfileId) {
+    const existingSpecReq = await db.select().from(avsBookingRequests).where(eq(avsBookingRequests.avsProfileId, aminaProfileId)).limit(1);
+    if (!existingSpecReq.length) {
+      await db.insert(avsBookingRequests).values({
+        avsProfileId: aminaProfileId,
+        parentUserId: parentUser.id,
+        parentName: "Sonia Ben Salem",
+        parentEmail: "parent@anei.local",
+        parentPhone: "+216 20 000 004",
+        childName: "Amal Mansouri",
+        childAge: 9,
+        schoolName: "Institut Pilote Inclusion",
+        needDescription: "Bilan orthophonique et suivi hebdomadaire pour troubles du langage écrit.",
+        interventionDomain: "Orthophonie",
+        requestedDate: "2026-10-18",
+        requestedTimeSlot: "14:00 - 14:45",
+        meetingType: "ONLINE_VISIO",
+        status: "CONFIRMED",
+        notes: "Bilan initial programmé en téléconsultation.",
       });
     }
   }
@@ -281,6 +364,219 @@ async function main(){
   const idem="seed-resource-purchase";let [order]=await db.select().from(orders).where(and(eq(orders.userId,learner.id),eq(orders.idempotencyKey,idem))).limit(1);if(!order){[order]=await db.insert(orders).values({userId:learner.id,itemType:"resource",itemId:resourceRows[0].id,itemLabel:resourceRows[0].titleFr,amountMillimes:resourceRows[0].priceMillimes,status:"paid",provider:"mock",idempotencyKey:idem}).returning()}if(order){await db.insert(purchases).values({userId:learner.id,orderId:order.id,resourceId:resourceRows[0].id}).onConflictDoNothing({target:[purchases.userId,purchases.resourceId]})}
   if(webinarRows[0])await db.insert(webinarRegistrations).values({webinarId:webinarRows[0].id,userId:learner.id}).onConflictDoNothing({target:[webinarRegistrations.webinarId,webinarRegistrations.userId]});
   const [welcome]=await db.select().from(notifications).where(and(eq(notifications.userId,learner.id),eq(notifications.type,"welcome"))).limit(1);if(!welcome)await db.insert(notifications).values({userId:learner.id,type:"welcome",title:"Bienvenue sur ANEI",body:"Votre environnement de démonstration est prêt.",href:"/fr/dashboard"});
-  console.log(`Seed complete. Admin: ${admin.email}; learner: ${learner.email}`);
+
+  // Demo persona profiles (owned by persona_membership)
+  await db.insert(avsProfile).values({
+    personaMembershipId: avsMembership.id,
+    qualification: "Certificat d'Accompagnement Scolaire Inclusif",
+    experienceYears: 5,
+    interventionDomains: ["Autisme (TSA)", "Troubles DYS"],
+  }).onConflictDoNothing({ target: avsProfile.personaMembershipId });
+
+  await db.insert(teacherProfile).values({
+    personaMembershipId: teacherMembership.id,
+    discipline: "Éducation inclusive & Adaptations pédagogiques",
+    qualification: "Master en Sciences de l'Éducation",
+    experienceYears: 8,
+    levelsTaught: ["Primaire", "Collège"],
+    professionalInstitution: "Institut Pilote Inclusion",
+  }).onConflictDoNothing({ target: teacherProfile.personaMembershipId });
+
+  await db.insert(specialistProfile).values({
+    personaMembershipId: specialistMembership.id,
+    specialty: "Orthophonie & Neurodéveloppement",
+    subSpecialties: ["Langage oral", "Dyslexie", "Bégaiement"],
+    licenseNumber: "ORD-TN-2022-014",
+    governorate: "Tunis",
+    city: "Tunis (El Menzah)",
+    qualification: "Master professionnel en Orthophonie — ISTMT Tunis",
+    experienceYears: 9,
+    practiceStructure: "Cabinet d'Orthophonie El Menzah",
+    interventionDomains: ["Orthophonie", "Troubles DYS"],
+  }).onConflictDoNothing({ target: specialistProfile.personaMembershipId });
+
+  await db.insert(organizationProfile).values({
+    personaMembershipId: orgMembership.id,
+    organizationName: "Institut Pilote Inclusion",
+    organizationType: "Établissement scolaire partenaire",
+    representativeRole: "Direction pédagogique",
+  }).onConflictDoNothing({ target: organizationProfile.personaMembershipId });
+
+  // Parent <-> Child verified link so Parent space shows child & progress
+  await db.insert(parentStudentLink).values({
+    parentUserId: parentUser.id,
+    studentUserId: learner.id,
+    relationshipType: "MOTHER",
+    status: "ACTIVE",
+    linkOrigin: "ADMIN",
+    verificationStatus: "VERIFIED_BY_ADMIN",
+    verifiedAt: profileNow,
+    verifiedByUserId: admin.id,
+    createdBy: admin.id,
+  }).onConflictDoUpdate({
+    target: [parentStudentLink.parentUserId, parentStudentLink.studentUserId],
+    set: {
+      status: "ACTIVE",
+      verificationStatus: "VERIFIED_BY_ADMIN",
+      verifiedAt: profileNow,
+      verifiedByUserId: admin.id,
+      updatedAt: new Date(),
+    },
+  });
+
+  // AVS <-> Student active assignment
+  const [existingAvsAssign] = await db.select({ id: avsStudentAssignment.id }).from(avsStudentAssignment).where(and(eq(avsStudentAssignment.avsUserId, avsUser.id), eq(avsStudentAssignment.studentUserId, learner.id), eq(avsStudentAssignment.status, "ACTIVE"))).limit(1);
+  if (!existingAvsAssign) {
+    await db.insert(avsStudentAssignment).values({
+      avsUserId: avsUser.id,
+      studentUserId: learner.id,
+      status: "ACTIVE",
+      requiresVerifiedParent: false,
+      createdBy: admin.id,
+    });
+  }
+
+  // Specialist <-> Student active assignment
+  const [existingSpecAssign] = await db.select({ id: specialistStudentAssignment.id }).from(specialistStudentAssignment).where(and(eq(specialistStudentAssignment.specialistUserId, specialistUser.id), eq(specialistStudentAssignment.studentUserId, learner.id), eq(specialistStudentAssignment.status, "ACTIVE"))).limit(1);
+  if (!existingSpecAssign) {
+    await db.insert(specialistStudentAssignment).values({
+      specialistUserId: specialistUser.id,
+      studentUserId: learner.id,
+      status: "ACTIVE",
+      requiresVerifiedParent: false,
+      createdBy: admin.id,
+      requestedByUserId: parentUser.id,
+    });
+  }
+
+  // Organization with members, cohort, teacher assignment & specialist availability
+  const [demoOrg] = await db.insert(organization).values({
+    name: "Institut Pilote Inclusion",
+    slug: "institut-pilote-inclusion",
+    status: "ACTIVE",
+  }).onConflictDoUpdate({
+    target: organization.slug,
+    set: { name: "Institut Pilote Inclusion", status: "ACTIVE", updatedAt: new Date() },
+  }).returning();
+
+  for (const orgMember of [
+    { userId: orgUser.id, role: "OWNER" as const },
+    { userId: teacherUser.id, role: "STAFF" as const },
+    { userId: specialistUser.id, role: "STAFF" as const },
+  ]) {
+    const [existingMember] = await db.select({ id: organizationMembership.id }).from(organizationMembership).where(and(eq(organizationMembership.organizationId, demoOrg.id), eq(organizationMembership.userId, orgMember.userId), eq(organizationMembership.status, "ACTIVE"))).limit(1);
+    if (!existingMember) {
+      await db.insert(organizationMembership).values({
+        organizationId: demoOrg.id,
+        userId: orgMember.userId,
+        role: orgMember.role,
+        status: "ACTIVE",
+      });
+    }
+  }
+
+  // Teacher course assignment & cohort
+  const [existingTeacherAssign] = await db.select({ id: teacherCourseAssignment.id }).from(teacherCourseAssignment).where(and(eq(teacherCourseAssignment.teacherUserId, teacherUser.id), eq(teacherCourseAssignment.courseId, courseRows[0].id), eq(teacherCourseAssignment.status, "ACTIVE"))).limit(1);
+  if (!existingTeacherAssign) {
+    await db.insert(teacherCourseAssignment).values({
+      teacherUserId: teacherUser.id,
+      courseId: courseRows[0].id,
+      organizationId: demoOrg.id,
+      status: "ACTIVE",
+      createdBy: admin.id,
+    });
+  }
+
+  let [demoCohort] = await db.select().from(cohort).where(and(eq(cohort.organizationId, demoOrg.id), eq(cohort.courseId, courseRows[0].id))).limit(1);
+  if (!demoCohort) {
+    [demoCohort] = await db.insert(cohort).values({
+      courseId: courseRows[0].id,
+      organizationId: demoOrg.id,
+      name: "Cohorte Pilote Inclusion",
+      status: "ACTIVE",
+      capacity: 30,
+      createdByUserId: admin.id,
+    }).returning();
+  }
+  await db.insert(cohortMembership).values({
+    cohortId: demoCohort.id,
+    enrollmentId: enrollmentA.id,
+  }).onConflictDoNothing({ target: cohortMembership.enrollmentId });
+
+  // Teacher inclusive classroom + students + evaluation (prevents auto-insert on GET)
+  const [existingClassroom] = await db.select().from(teacherClassrooms).where(eq(teacherClassrooms.teacherUserId, teacherUser.id)).limit(1);
+  if (!existingClassroom) {
+    const [classroom] = await db.insert(teacherClassrooms).values({
+      teacherUserId: teacherUser.id,
+      className: "Classe inclusive 4ème B (Démo)",
+      palettePreset: "Classique",
+    }).returning();
+    await db.insert(teacherClassroomStudents).values([
+      {
+        classroomId: classroom.id,
+        teacherUserId: teacherUser.id,
+        displayName: "Amine B.",
+        difficulties: ["dys"],
+        adaptations: ["police_dys", "consignes_courtes"],
+        personalNote: "Préfère les consignes lues à voix haute.",
+        downloadStatus: "A_TELECHARGER",
+      },
+      {
+        classroomId: classroom.id,
+        teacherUserId: teacherUser.id,
+        displayName: "Salma K.",
+        difficulties: ["tdah"],
+        adaptations: ["etapes_numerotees", "temps_majore"],
+        personalNote: "Prévoir des étapes découpées et un minuteur visuel.",
+        downloadStatus: "A_TELECHARGER",
+      },
+    ]);
+    await db.insert(teacherEvaluations).values({
+      classroomId: classroom.id,
+      teacherUserId: teacherUser.id,
+      title: "Évaluation formative adaptée — Compréhension (Démo)",
+      durationMinutes: 30,
+      questionsJson: [
+        { full: "Observe le texte court et entoure l'idée principale.", simple: "Entoure l'idée principale.", icon: "book" },
+        { full: "Associe chaque image au mot correspondant.", simple: "Relie image et mot.", icon: "puzzle" },
+      ],
+    });
+  }
+
+  // Specialist weekly availability rule
+  const [existingAvailability] = await db.select({ id: appointmentAvailabilityRule.id }).from(appointmentAvailabilityRule).where(and(eq(appointmentAvailabilityRule.organizationId, demoOrg.id), eq(appointmentAvailabilityRule.assignedToUserId, specialistUser.id))).limit(1);
+  if (!existingAvailability) {
+    await db.insert(appointmentAvailabilityRule).values({
+      organizationId: demoOrg.id,
+      assignedToUserId: specialistUser.id,
+      weekday: 1,
+      startMinute: 540,
+      endMinute: 720,
+      durationMinutes: 45,
+      type: "FOLLOW_UP",
+      sessionType: "INDIVIDUAL",
+      capacity: 1,
+      timezone: "Africa/Tunis",
+      active: true,
+    });
+  }
+
+  // Organization partner establishment (for /organization/partenariat)
+  const [existingEstablishment] = await db.select({ id: partnerEstablishments.id }).from(partnerEstablishments).where(eq(partnerEstablishments.managerUserId, orgUser.id)).limit(1);
+  if (!existingEstablishment) {
+    await db.insert(partnerEstablishments).values({
+      managerUserId: orgUser.id,
+      name: "Institut Pilote Inclusion",
+      level: "Collège",
+      region: "Tunis",
+      studentCount: 240,
+      needsBreakdownJson: { dys: 12, tdah: 8, vis: 2, aud: 1, tsa: 5, comp: 4 },
+      existingResourcesJson: ["Salle de remédiation", "Référent inclusion"],
+      constraintsJson: ["Besoin de formation continue des équipes"],
+      partnershipStage: 2,
+    });
+  }
+
+  console.log(`Seed complete. Admin: ${admin.email}; Preview accounts: ${learner.email}, ${teacherUser.email}, ${avsUser.email}, ${parentUser.email}, ${specialistUser.email}, ${orgUser.email}`);
 }
 main().catch(error=>{console.error(error);process.exitCode=1}).finally(async()=>{await pool.end()});
