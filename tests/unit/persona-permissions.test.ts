@@ -124,6 +124,7 @@ test("STUDENT navigation is isolated to learner-only routes and never shows cros
       "/fr/learning/live",
       "/fr/dashboard/ressources",
       "/fr/dashboard/certificats",
+      "/fr/dashboard/cv-public",
       "/fr/dashboard/profil",
     ],
   );
