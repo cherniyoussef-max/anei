@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Users, BookOpen, ArrowUpRight, Building2 } from "lucide-react";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { isLocale } from "@/lib/i18n";
 import { requireOrganizationAccess } from "@/server/auth/session";
 import { getOrganizationMembers } from "@/server/queries/organizations";
@@ -106,7 +107,7 @@ export default async function OrganizationPortalPage({ params }: { params: Promi
                   className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0056D2] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#00419E]"
                 >
                   <span>{ar ? "فتح المساحة" : "Ouvrir l'espace"}</span>
-                  <ArrowUpRight size={14} aria-hidden="true" />
+                  <DirectionalIcon icon={ArrowUpRight} size={14} aria-hidden="true" />
                 </Link>
               </div>
             }

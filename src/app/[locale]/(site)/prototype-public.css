@@ -6,12 +6,10 @@
   --prototype-muted: #4a5468;
   --prototype-shell: 1240px;
   --prototype-space: clamp(1rem, 3vw, 2rem);
-  --prototype-display: var(--font-playfair), Georgia, serif;
+  --prototype-display: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
 }
 [lang="ar"] .public-experience {
-  --font-arabic: var(--font-public-arabic);
-  --font-cairo: var(--font-public-arabic);
-  --prototype-display: var(--font-public-arabic), system-ui, sans-serif;
+  --prototype-display: var(--font-arabic), "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif;
   font-family: var(--prototype-display);
 }
 [lang="ar"] .public-experience .academy-home {
@@ -22,16 +20,20 @@
 }
 [lang="ar"] .public-experience :is(.prototype-catalog-intro h1, .prototype-course-detail .course-detail-copy h1) {
   font-size: clamp(2rem, 3.25vw, 2.9rem);
-  line-height: 1.3;
+  line-height: 1.38;
   letter-spacing: normal;
 }
 [lang="ar"] .public-experience .prototype-home-title {
-  line-height: 1.28;
+  line-height: 1.35;
   letter-spacing: normal;
 }
-[lang="ar"] .prototype-home-copy p {
+[lang="ar"] .prototype-home-copy p,
+[lang="ar"] .public-experience :is(.prototype-catalog-intro p, .academy-domain-copy p, .academy-news-copy p, .course-card-body p) {
   font-size: clamp(1.0625rem, 1.55vw, 1.375rem);
-  line-height: 1.6;
+  line-height: 1.75;
+}
+[lang="ar"] .public-experience :is(.academy-domain-copy p, .academy-news-copy p, .course-card-body p) {
+  font-size: 0.9375rem;
 }
 [lang="ar"] .public-experience :is(.prototype-primary, .prototype-secondary, .prototype-header-login, .prototype-header-register) {
   font-size: .975rem;

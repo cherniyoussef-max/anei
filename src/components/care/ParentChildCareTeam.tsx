@@ -30,6 +30,7 @@ import {
 import type { Locale } from "@/types";
 import type { ChildCareSummary } from "@/server/queries/care-notes-documents";
 import { AddChildButton } from "@/components/parent/AddChildButton";
+import { DirectionalIcon } from "@/components/ui/Icon";
 
 export function ParentChildCareTeam({
   locale,
@@ -651,7 +652,7 @@ export function ParentChildCareTeam({
                   disabled={parentNoteSending || !parentNoteText.trim()}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056D2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00419E] disabled:opacity-40 transition shadow-xs"
                 >
-                  <Send size={13} />
+                  <DirectionalIcon icon={Send} size={13} />
                   <span>
                     {parentNoteSending
                       ? ar

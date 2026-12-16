@@ -678,7 +678,7 @@ export function AvsBookingModal({
                     onClick={() => setStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4) : 1))}
                     className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-white transition-colors"
                   >
-                    {ar ? "← السابق" : "← Précédent"}
+                    {ar ? "→ السابق" : "← Précédent"}
                   </button>
                 ) : <div />}
 
@@ -699,7 +699,7 @@ export function AvsBookingModal({
                       ? "مراجعة الطلب"
                       : "Vérifier la demande"
                     : ar
-                    ? "التالي →"
+                    ? "التالي ←"
                     : "Suivant →"}
                 </button>
               </div>

@@ -79,7 +79,7 @@ test.describe("Public Header Redesign — French & Arabic RTL", () => {
       // Working Ctrl+K shortcut focuses center search input + submits to /recherche?q=
       const desktopSearch = header.locator("#header-site-search");
       await expect(desktopSearch).toBeVisible();
-      await expect(header.locator("kbd")).toHaveText("Ctrl K");
+      await expect(header.locator("kbd")).toHaveCount(0);
       await page.locator("main").click({ position: { x: 40, y: 40 } });
       await page.keyboard.press("Control+k");
       await expect(desktopSearch).toBeFocused();

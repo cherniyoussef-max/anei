@@ -46,9 +46,8 @@
   --border: #dde9f8;
   --card-shadow: 0 10px 30px rgba(11, 31, 75, 0.08);
   --card-shadow-hover: 0 20px 45px rgba(11, 31, 75, 0.16);
-  --font-serif: var(--font-playfair), 'Playfair Display', Georgia, serif;
-  --font-sans: var(--font-poppins), Poppins, system-ui, sans-serif;
-  --font-ar: var(--font-cairo), Cairo, var(--font-arabic), system-ui, sans-serif;
+  --font-sans: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-ar: var(--font-arabic), "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif;
 
   /* Compatibility aliases for the older shared component layer. */
   --bg: var(--public-surface-page);
@@ -83,7 +82,8 @@
 
 .public-experience :is(h1, h2, h3),
 .public-auth-experience :is(h1, h2, h3) {
-  font-family: var(--font-playfair), 'Playfair Display', Georgia, serif;
+  font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+  font-weight: 700;
   color: var(--public-text-primary);
 }
 
@@ -93,8 +93,10 @@
 }
 
 [dir="rtl"] .public-experience :is(h1, h2, h3, h4),
-[dir="rtl"] .public-auth-experience :is(h1, h2, h3, h4) {
-  font-family: var(--font-cairo), Cairo, var(--font-arabic), system-ui, sans-serif !important;
+[dir="rtl"] .public-auth-experience :is(h1, h2, h3, h4),
+html[lang="ar"] .public-experience :is(h1, h2, h3, h4),
+html[lang="ar"] .public-auth-experience :is(h1, h2, h3, h4) {
+  font-family: var(--font-arabic), "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif;
 }
 
 .public-experience :is(a, button, input, select, textarea):focus-visible,
@@ -142,7 +144,7 @@
 .public-experience .account-menu-panel :is(a, button) { min-height: 44px; display: flex; align-items: center; gap: 10px; border: 0; border-radius: 8px; padding: 9px 10px; background: transparent; color: var(--public-text-secondary); font-size: .75rem; font-weight: 700; text-align: start; }
 .public-experience .account-menu-signout { border-block-start: 1px solid var(--public-border-subtle) !important; border-radius: 0 0 8px 8px !important; margin-block-start: 5px; padding-block-start: 12px !important; }
 .public-experience .account-menu-signout > svg { transform: rotate(-45deg); }
-[dir="rtl"] .public-experience .account-menu-signout > svg { transform: scaleX(-1) rotate(-45deg); }
+[dir="rtl"] .public-experience .account-menu-signout > svg { transform: rotate(45deg); }
 
 .public-experience .btn-secondary,
 .public-auth-experience .btn-secondary {

@@ -8,9 +8,12 @@ const ROOT = process.cwd();
 const SRC_DIR = path.join(ROOT, "src");
 
 const DIRECTIONAL_ICON_RE =
-  /\b(ChevronLeft|ChevronRight|ArrowLeft|ArrowRight|ChevronsLeft|ChevronsRight)\b/;
+  /\b(ChevronLeft|ChevronRight|ArrowLeft|ArrowRight|ChevronsLeft|ChevronsRight|Send|LogOut|ArrowUpRight|ArrowDownRight|ArrowUpLeft|ArrowDownLeft|ArrowLeftRight)\b/;
+const ANEI_DIRECTIONAL_ICON_RE = /<Icon\b[^>]*\bname=["'](?:arrow|chevron)["'][^>]*>/g;
 const DIRECTIONAL_OPT_OUT_RE = /\/\/\s*bidi-ok:\s*\S+/;
 
+// Cross-agent scope boundary: src/components/learning/** is owned by Agent 10 (see AssessmentPlayer.tsx).
+const EXCLUDED_ICON_PREFIXES = ["src/components/learning/"];
 
 function walkTsxFiles(dir: string): string[] {
   const results: string[] = [];
@@ -25,13 +28,17 @@ function walkTsxFiles(dir: string): string[] {
   return results.sort();
 }
 
-function findUnwrappedDirectionalIcons(filePath: string): Array<{ line: number; text: string }> {
+function findUnwrappedDirectionalIcons(
+  filePath: string,
+  relPath: string,
+): Array<{ line: number; text: string }> {
   const raw = fs.readFileSync(filePath, "utf8");
   const lines = raw.split(/\r?\n/);
   const violations: Array<{ line: number; text: string }> = [];
 
   let inImportBlock = false;
   let inBlockComment = false;
+  const skipIconPropCheck = EXCLUDED_ICON_PREFIXES.some((prefix) => relPath.startsWith(prefix));
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i] ?? "";
@@ -62,15 +69,27 @@ function findUnwrappedDirectionalIcons(filePath: string): Array<{ line: number; 
       continue;
     }
 
-    if (!DIRECTIONAL_ICON_RE.test(line)) continue;
-
-    // KeyboardEvent.key checks (e.g. e.key === "ArrowLeft" / ["ArrowLeft", "ArrowRight"]) are key names, not UI icons.
-    const withoutKeyStrings = line.replace(/(["'])(ArrowLeft|ArrowRight)\1/g, "");
-    if (!DIRECTIONAL_ICON_RE.test(withoutKeyStrings)) continue;
-
-    // Context window handles multi-line <DirectionalIcon\n  icon={ArrowRight}\n/> and preceding-line comments.
     const prevLine = i > 0 ? lines[i - 1] ?? "" : "";
     const nextLine = i + 1 < lines.length ? lines[i + 1] ?? "" : "";
+
+    if (!skipIconPropCheck) {
+      const iconTags = line.match(ANEI_DIRECTIONAL_ICON_RE) ?? [];
+      for (const tag of iconTags) {
+        if (
+          !tag.includes("directional") &&
+          !DIRECTIONAL_OPT_OUT_RE.test(line) &&
+          !DIRECTIONAL_OPT_OUT_RE.test(prevLine)
+        ) {
+          violations.push({ line: i + 1, text: tag });
+        }
+      }
+    }
+
+    // Strip quoted string literals (e.g. e.key === "ArrowLeft" or copy "Send message") before checking icon identifiers.
+    const withoutStringLiterals = line.replace(/(["'])(?:\\.|(?!\1).)*\1/g, "");
+    if (!DIRECTIONAL_ICON_RE.test(withoutStringLiterals)) continue;
+
+    // Context window handles multi-line <DirectionalIcon\n  icon={ArrowRight}\n/> and preceding-line comments.
     const hasMechanism =
       line.includes("DirectionalIcon") ||
       prevLine.includes("DirectionalIcon") ||
@@ -97,7 +116,7 @@ test("RTL icon guard: all .tsx files use DirectionalIcon or an explicit bidi-ok 
   for (const absPath of tsxFiles) {
     const relPath = path.relative(ROOT, absPath).split(path.sep).join("/");
 
-    const violations = findUnwrappedDirectionalIcons(absPath);
+    const violations = findUnwrappedDirectionalIcons(absPath, relPath);
     for (const v of violations) {
       failures.push(`${relPath}:${v.line}: ${v.text}`);
     }
@@ -106,7 +125,7 @@ test("RTL icon guard: all .tsx files use DirectionalIcon or an explicit bidi-ok 
   assert.equal(
     failures.length,
     0,
-    `Directional icons must use <DirectionalIcon>, rtl:-scale-x-100, or // bidi-ok: <reason>:\n${failures.join("\n")}`,
+    `Directional icons must use <DirectionalIcon>, <Icon directional>, rtl:-scale-x-100, or // bidi-ok: <reason>:\n${failures.join("\n")}`,
   );
 });
 

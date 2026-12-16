@@ -14,7 +14,7 @@ export default function SiteNotFound() {
           Erreur 404
         </span>
 
-        <h1 className="text-2xl sm:text-3xl font-bold font-serif text-[#0b1f4b] mb-3">
+        <h1 className="text-2xl sm:text-3xl font-bold font-sans text-[#0b1f4b] mb-3">
           Page introuvable
         </h1>
 

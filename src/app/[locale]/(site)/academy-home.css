@@ -23,9 +23,8 @@
   --bg-soft: #f7faff;
   --border: #dde9f8;
 
-  --font-serif: var(--font-playfair), 'Playfair Display', Georgia, serif;
-  --font-sans: var(--font-poppins), Poppins, system-ui, sans-serif;
-  --font-ar: var(--font-cairo), Cairo, var(--font-arabic), system-ui, sans-serif;
+  --font-sans: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-ar: var(--font-arabic), "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif;
 }
 
 .academy-home {
@@ -34,6 +33,12 @@
   font-family: var(--font-sans);
   line-height: 1.6;
   overflow-x: clip;
+}
+
+[lang="ar"] .academy-home,
+[dir="rtl"] .academy-home {
+  font-family: var(--font-ar);
+  line-height: 1.75;
 }
 
 .wrap,
@@ -50,17 +55,19 @@
 .academy-home h1,
 .academy-home h2,
 .academy-home h3 {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
+  font-weight: 700;
   color: var(--navy);
 }
 
-[dir="rtl"] .academy-home h1,
-[dir="rtl"] .academy-home h2,
-[dir="rtl"] .academy-home h3,
-[dir="rtl"] .academy-home b,
-[dir="rtl"] .academy-home span,
-[dir="rtl"] .academy-home p {
-  font-family: var(--font-ar) !important;
+[dir="rtl"] .academy-home :is(h1, h2, h3, b, span, p),
+html[lang="ar"] .academy-home :is(h1, h2, h3, b, span, p) {
+  font-family: var(--font-ar);
+}
+
+[dir="rtl"] .academy-home p,
+html[lang="ar"] .academy-home p {
+  line-height: 1.75;
 }
 
 /* --------------------------------------------------------------------------

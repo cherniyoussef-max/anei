@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowLeftRight, Check } from "lucide-react";
-import { Icon } from "@/components/ui/Icon";
+import { DirectionalIcon, Icon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 import type { PersonaSpaceOption } from "@/modules/personas/domain/permissions";
 
@@ -26,8 +26,12 @@ export function PersonaSpaceSwitcher({
       }
       aria-label={ar ? "تبديل المساحة" : en ? "Switch space" : "Changer d’espace"}
     >
-      <div className="mb-1.5 flex items-center gap-1.5 px-2 text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-        <ArrowLeftRight size={12} strokeWidth={2} aria-hidden="true" />
+      <div
+        className={`mb-1.5 flex items-center gap-1.5 px-2 text-[11px] font-bold text-[#475569] ${
+          ar ? "" : "uppercase tracking-wider"
+        }`}
+      >
+        <DirectionalIcon icon={ArrowLeftRight} size={13} strokeWidth={2} className="shrink-0 text-[#0056D2]" />
         <span>{ar ? "مساحاتي" : en ? "My spaces" : "Mes espaces"}</span>
       </div>
       <div className="flex flex-col gap-1">
@@ -38,10 +42,12 @@ export function PersonaSpaceSwitcher({
               <span
                 key={space.persona}
                 aria-current="true"
-                className="flex min-h-[36px] items-center justify-between gap-2 rounded-lg bg-[#EFF6FF] px-2.5 py-1.5 text-xs font-semibold text-[#0056D2]"
+                className="flex min-h-[38px] items-center justify-between gap-2 rounded-lg border border-[#2559D6]/30 border-s-4 border-s-[#0056D2] bg-[#DBEAFE]/75 px-2.5 py-1.5 text-xs font-bold text-[#082D55] shadow-2xs"
               >
                 <span className="truncate">{label}</span>
-                <Check size={14} strokeWidth={2.2} aria-hidden="true" className="shrink-0" />
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#0056D2] text-white" aria-hidden="true">
+                  <Check size={12} strokeWidth={2.6} />
+                </span>
               </span>
             );
           }
@@ -49,7 +55,7 @@ export function PersonaSpaceSwitcher({
             <Link
               key={space.persona}
               href={space.href}
-              className="flex min-h-[36px] items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#334155] transition-colors hover:bg-white hover:text-[#0056D2]"
+              className="flex min-h-[38px] items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-medium text-[#334155] transition-colors hover:border-[#CBD5E1] hover:bg-white hover:text-[#0056D2]"
             >
               <span className="truncate">{label}</span>
               <Icon name="arrow" directional size={14} className="text-[#64748B] shrink-0" />

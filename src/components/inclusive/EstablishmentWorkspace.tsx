@@ -910,7 +910,7 @@ export function EstablishmentWorkspace({
               {isSubmittingRequest ? (
                 <RefreshCw className="w-4 h-4 animate-spin" />
               ) : (
-                <Send className="w-4 h-4 stroke-[2]" />
+                <DirectionalIcon icon={Send} className="w-4 h-4 stroke-[2]" />
               )}
               <span>{ar ? "تأكيد وإرسال الطلب للأكاديمية" : "Transmettre la demande"}</span>
             </button>
@@ -1049,7 +1049,7 @@ export function EstablishmentWorkspace({
                             disabled={!replyMessage.trim()}
                             className="bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs font-semibold px-3 py-2 rounded-xl transition-colors"
                           >
-                            <Send className="w-3.5 h-3.5" />
+                            <DirectionalIcon icon={Send} className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>

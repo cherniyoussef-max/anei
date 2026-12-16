@@ -393,7 +393,7 @@ export function StudentDashboard({
               </div>
               <h2 id="continue-hero-title" className="student-hero-heading">
                 {ar
-                  ? `أتممت ${completedCourses.length} دورة تدريبية بنجاح`
+                  ? <>أتممت <bdi dir="ltr">{completedCourses.length}</bdi> دورة تدريبية بنجاح</>
                   : en
                     ? `You completed ${completedCourses.length} course(s)`
                     : `Vous avez validé ${completedCourses.length} formation(s)`}
@@ -481,7 +481,7 @@ export function StudentDashboard({
               <p className="student-metric-caption">
                 {courses.length > 0
                   ? ar
-                    ? `متوسط الإنجاز على ${courses.length} مسار`
+                    ? <>متوسط الإنجاز على <bdi dir="ltr">{courses.length}</bdi> مسار</>
                     : `Moyenne sur ${courses.length} formation(s)`
                   : ar
                   ? "لا توجد دورات نشطة"
@@ -502,7 +502,7 @@ export function StudentDashboard({
               <span className="student-metric-num" dir="ltr">{inProgressCourses.length}</span>
               <p className="student-metric-caption">
                 {ar
-                  ? `${completedCourses.length} مكتملة · ${inProgressCourses.length} قيد المتابعة`
+                  ? <><bdi dir="ltr">{completedCourses.length}</bdi> مكتملة · <bdi dir="ltr">{inProgressCourses.length}</bdi> قيد المتابعة</>
                   : `${completedCourses.length} terminée(s) · ${inProgressCourses.length} en cours`}
               </p>
             </div>
@@ -851,7 +851,9 @@ export function StudentDashboard({
                             style={{ width: `${Math.min(100, Math.max(0, continueItem.progress))}%`, background: "#0056D2" }}
                           />
                         </div>
-                        <span dir="ltr">{continueItem.progress}% complété</span>
+                        <span>
+                          {ar ? <><bdi dir="ltr">{continueItem.progress}%</bdi> مكتمل</> : `${continueItem.progress}% complété`}
+                        </span>
                       </div>
                     ) : null}
                   </div>
@@ -919,7 +921,7 @@ export function StudentDashboard({
                         aria-label={`${ar ? "انضمام إلى اللقاء" : "Rejoindre la visio"}: ${session.title}`}
                       >
                         <span>{ar ? "انضمام" : "Rejoindre"}</span>
-                        <DirectionalIcon icon={ExternalLink} size={13} />
+                        <ExternalLink size={13} />
                       </a>
                     ) : null}
                   </article>

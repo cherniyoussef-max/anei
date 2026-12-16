@@ -281,7 +281,7 @@ export default async function CertificatePage({
                 download
                 className="btn btn-primary px-7 py-3 rounded-full font-bold text-xs shadow-md hover:shadow-lg inline-flex items-center gap-2"
               >
-                <Icon name="arrow" size={15} className="rotate-90 text-amber-300" />
+                <Icon name="download" size={15} className="text-amber-300" />
                 <span>{ar ? "تحميل الشهادة الرسمية (PDF A4)" : "Télécharger mon certificat officiel (PDF A4)"}</span>
               </a>
             )}

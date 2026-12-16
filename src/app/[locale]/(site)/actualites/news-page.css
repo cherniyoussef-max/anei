@@ -12,10 +12,11 @@
 .anei-news-masthead { padding-block-end: clamp(24px, 4vw, 48px); }
 .anei-news-masthead nav { display: flex; flex-wrap: wrap; gap: .65rem; font-size: .875rem; }
 .anei-news-masthead nav a { text-decoration: underline; text-underline-offset: .18em; }
-.anei-news h1, .anei-news h2, .anei-news h3 { font-family: var(--font-serif, Georgia), serif; }
-[dir="rtl"] .anei-news :is(h1,h2,h3) { font-family: inherit; }
+.anei-news h1, .anei-news h2, .anei-news h3 { font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif; font-weight: 700; }
+[dir="rtl"] .anei-news :is(h1,h2,h3), html[lang="ar"] .anei-news :is(h1,h2,h3) { font-family: var(--font-arabic), "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif; line-height: 1.38; }
 .anei-news h1 { margin-block: .35em .15em; font-size: clamp(2.15rem, 5vw, 4rem); line-height: 1.15; text-wrap: balance; }
 .anei-news-masthead p { max-inline-size: 64ch; margin: 0; line-height: 1.65; color: var(--public-text-secondary, #43526e); }
+[dir="rtl"] .anei-news p, html[lang="ar"] .anei-news p { line-height: 1.75; }
 
 .anei-news-filter { display: flex; flex-wrap: wrap; gap: .25rem .55rem; border-block: 1px solid #dad8d0; padding-block: .55rem; margin-block-end: clamp(20px, 3vw, 36px); }
 .anei-news-filter a { min-block-size: 44px; display: inline-flex; align-items: center; padding-inline: .9rem; border: 1px solid transparent; border-radius: 6px; font-size: .875rem; font-weight: 650; }

@@ -58,7 +58,19 @@ export default async function ContactPage({ params }: { params: Promise<{ locale
               <div>
                 <strong>{t("Appeler l’accueil", "اتصل بمكتب الاستقبال", "Call reception")}</strong>
                 <a href={`tel:${INSTITUTION.phones.national.replace(/\s/g, "")}`} dir="ltr">{INSTITUTION.phones.national}</a>
-                <span>{ar ? headquarters.hoursAr : headquarters.hoursFr}</span>
+                <span>
+                  {(() => {
+                    const hoursText = ar ? headquarters.hoursAr : headquarters.hoursFr;
+                    const [days, timeRange] = hoursText.split(" · ");
+                    return timeRange ? (
+                      <>
+                        {days} · <bdi dir="ltr">{timeRange}</bdi>
+                      </>
+                    ) : (
+                      hoursText
+                    );
+                  })()}
+                </span>
               </div>
             </li>
             <li>

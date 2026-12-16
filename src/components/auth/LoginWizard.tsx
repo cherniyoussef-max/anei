@@ -165,7 +165,7 @@ export function LoginWizard({
       ) : (
         <div>
           <div className="anei-auth-login-intro">
-            <h1 className="text-2xl font-bold font-serif text-[#0b1f4b] mb-1.5">
+            <h1 className="text-2xl font-bold font-sans text-[#0b1f4b] mb-1.5">
               {ar ? "تسجيل الدخول إلى حسابك" : "Connectez-vous à votre espace"}
             </h1>
             <p className="text-sm text-slate-600">
@@ -229,7 +229,7 @@ export function LoginWizard({
                 <div className="absolute inset-0 flex items-center">
                   <div className="w-full border-t border-slate-200" />
                 </div>
-                <span className="relative bg-white px-3 text-xs text-slate-600 font-semibold uppercase tracking-wider">
+                <span className={`relative bg-white px-3 text-xs text-slate-600 font-semibold ${ar ? "" : "uppercase tracking-wider"}`}>
                   {ar ? "أو باستخدام البريد الإلكتروني" : "ou avec votre adresse e-mail"}
                 </span>
               </div>

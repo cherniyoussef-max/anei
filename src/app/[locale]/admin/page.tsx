@@ -18,6 +18,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { formatMillimes, isLocale } from "@/lib/i18n";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { requireAdminPermission } from "@/server/auth/session";
 import {
   loadAdminDashboardSnapshot,
@@ -89,7 +90,9 @@ export default async function AdminOverview({
       value: formatMetricInt(overview?.newUsers),
       icon: UserPlus,
       tone: "cream" as const,
-      sub: ar ? `خلال ${period}` : `Sur ${period}`,
+      sub: ar
+        ? `خلال ${period === "7d" ? "7 أيام" : period === "90d" ? "90 يوماً" : period === "365d" ? "سنة" : "30 يوماً"}`
+        : `Sur ${period}`,
     },
     {
       label: ar ? "دورات منشورة" : "Formations publiées",
@@ -251,7 +254,7 @@ export default async function AdminOverview({
             title={ar ? "دليل ومواعيد المرافقين (AVS)" : "Annuaire & Rendez-vous AVS"}
             description={ar ? "متابعة طلبات المرافقة المدرسية وتأكيد الجلسات الحضورية وعن بعد." : "Instruire les dossiers d'accompagnement scolaire et valider les réservations."}
             icon={ShieldCheck}
-            badge="Annuaire /avs"
+            badge={ar ? "دليل المرافقين" : "Annuaire /avs"}
             href={`/${locale}/admin/avs`}
           />
           <AdminActionCard
@@ -279,6 +282,15 @@ export default async function AdminOverview({
         <div className="admin-kpi-grid grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
           {kpis.map((kpi) => {
             const IconComponent = kpi.icon;
+            const periodLabel = ar
+              ? period === "7d"
+                ? "7 أيام"
+                : period === "90d"
+                  ? "90 يوماً"
+                  : period === "365d"
+                    ? "سنة"
+                    : "30 يوماً"
+              : period;
             return (
               <div
                 key={kpi.label}
@@ -289,7 +301,7 @@ export default async function AdminOverview({
                     <IconComponent className="h-4 w-4 stroke-[1.7]" />
                   </div>
                   <span className="text-[11px] font-medium text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
-                    {period}
+                    {periodLabel}
                   </span>
                 </div>
                 <div className="text-[12px] font-medium text-slate-500 truncate mb-1">{kpi.label}</div>
@@ -313,7 +325,7 @@ export default async function AdminOverview({
               className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
             >
               <span>{ar ? "إدارة" : "Gérer"}</span>
-              <ArrowUpRight className="h-3 w-3" />
+              <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
             </Link>
           }
         >
@@ -352,7 +364,7 @@ export default async function AdminOverview({
               className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
             >
               <span>{ar ? "تفاصيل" : "Paiements"}</span>
-              <ArrowUpRight className="h-3 w-3" />
+              <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
             </Link>
           }
         >
@@ -392,7 +404,7 @@ export default async function AdminOverview({
               className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
             >
               <span>{ar ? "الندوات" : "Webinaires"}</span>
-              <ArrowUpRight className="h-3 w-3" />
+              <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
             </Link>
           }
         >
@@ -432,7 +444,7 @@ export default async function AdminOverview({
             className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
           >
             <span>{ar ? "عرض المستخدمين" : "Consulter utilisateurs"}</span>
-            <ArrowUpRight className="h-3 w-3" />
+            <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
           </Link>
         }
       >

@@ -360,9 +360,9 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                         <div>
                           <div className="font-bold text-sm text-[#0F172A]">{b.parentName}</div>
                           <div className="text-xs text-slate-500 flex items-center gap-2">
-                            <span>{b.parentPhone}</span>
+                            <span dir="ltr"><bdi dir="ltr">{b.parentPhone}</bdi></span>
                             <span>•</span>
-                            <span>{b.parentEmail}</span>
+                            <span dir="ltr"><bdi dir="ltr">{b.parentEmail}</bdi></span>
                           </div>
                         </div>
                       </div>
@@ -394,15 +394,20 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                       <div>
                         <span className="text-slate-400 block">{ar ? "التلميذ" : "Élève :"}</span>
                         <strong className="text-slate-800">{b.childName}</strong>
-                        {b.childAge ? <span className="text-slate-500"> ({b.childAge} {ar ? "سنوات" : "ans"})</span> : null}
+                        {b.childAge ? (
+                          <span className="text-slate-500">
+                            {" "}
+                            (<bdi dir="ltr">{b.childAge}</bdi> {ar ? "سنوات" : "ans"})
+                          </span>
+                        ) : null}
                         {b.schoolName ? <div className="text-slate-500">{b.schoolName}</div> : null}
                       </div>
 
                       <div>
                         <span className="text-slate-400 block">{ar ? "الموعد المطلوب" : "Date & Créneau :"}</span>
-                        <strong className="text-slate-800">{b.requestedDate}</strong>
+                        <strong className="text-slate-800"><bdi dir="ltr">{b.requestedDate}</bdi></strong>
                         <div className="text-slate-600 flex items-center gap-1.5 mt-0.5">
-                          <span>{b.requestedTimeSlot}</span>
+                          <span dir="ltr"><bdi dir="ltr">{b.requestedTimeSlot}</bdi></span>
                           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             b.meetingType === "ONLINE"
                               ? "bg-purple-100 text-purple-800 border border-purple-200"
@@ -423,7 +428,9 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                       <div>
                         <span className="text-slate-400 block">{ar ? "مجال التدخل" : "Besoin :"}</span>
                         <span className="inline-block px-2 py-0.5 rounded bg-slate-100 font-semibold text-slate-700">
-                          {b.interventionDomain || (ar ? "مرافقة عامة" : "Accompagnement")}
+                          {ar && b.interventionDomain === "Autisme (TSA)"
+                            ? "طيف التوحد (TSA)"
+                            : b.interventionDomain || (ar ? "مرافقة عامة" : "Accompagnement")}
                         </span>
                       </div>
                     </div>
