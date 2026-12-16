@@ -12,6 +12,7 @@ import {
   evaluatePracticalHoursTokenState,
   generatePracticalHoursToken,
   hashPracticalHoursToken,
+  isSupervisorSelfEmail,
   PRACTICAL_HOURS_TOKEN_TTL_DAYS,
 } from "../../src/server/tracks/tokens";
 
@@ -347,4 +348,13 @@ test("practical hours token hashing is deterministic, domain-separated, and vali
     ),
     "ALREADY_USED",
   );
+});
+
+test("supervisor self-email check normalizes case and whitespace cleanly", () => {
+  assert.equal(isSupervisorSelfEmail("learner@anei.tn", "learner@anei.tn"), true);
+  assert.equal(isSupervisorSelfEmail("  LEARNER@ANEI.TN ", "learner@anei.tn "), true);
+  assert.equal(isSupervisorSelfEmail("supervisor@anei.tn", "learner@anei.tn"), false);
+  assert.equal(isSupervisorSelfEmail(null, "learner@anei.tn"), false);
+  assert.equal(isSupervisorSelfEmail("learner@anei.tn", null), false);
+  assert.equal(isSupervisorSelfEmail("   ", "   "), false);
 });

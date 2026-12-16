@@ -36,7 +36,7 @@ CREATE INDEX IF NOT EXISTS "track_status_field_idx" ON "track" ("status", "field
 CREATE TABLE IF NOT EXISTS "track_item" (
   "id" text PRIMARY KEY,
   "track_id" text NOT NULL REFERENCES "track"("id") ON DELETE CASCADE,
-  "course_id" text NOT NULL REFERENCES "courses"("id") ON DELETE CASCADE,
+  "course_id" text NOT NULL REFERENCES "courses"("id") ON DELETE RESTRICT,
   "kind" text NOT NULL,
   "position" integer NOT NULL,
   "min_score" integer NOT NULL DEFAULT 70,
@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS "practical_hours_log" (
   "establishment_id" text REFERENCES "organization"("id") ON DELETE SET NULL,
   "description" text NOT NULL DEFAULT '',
   "status" text NOT NULL DEFAULT 'SUBMITTED',
+  "confirmed_via" text,
   "confirmed_by" text,
   "confirmed_at" timestamptz,
   "rejection_reason" text,
@@ -137,6 +138,9 @@ CREATE TABLE IF NOT EXISTS "practical_hours_log" (
   "updated_at" timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT "practical_hours_log_hours_check" CHECK ("hours" > 0 AND "hours" <= 12),
   CONSTRAINT "practical_hours_log_status_check" CHECK ("status" IN ('SUBMITTED', 'CONFIRMED', 'REJECTED')),
+  CONSTRAINT "practical_hours_log_confirmed_via_check" CHECK (
+    "confirmed_via" IS NULL OR "confirmed_via" IN ('ESTABLISHMENT_MANAGER', 'FREE_EMAIL')
+  ),
   CONSTRAINT "practical_hours_log_place_check" CHECK (char_length(btrim("place")) BETWEEN 2 AND 200),
   CONSTRAINT "practical_hours_log_supervisor_name_check" CHECK (char_length(btrim("supervisor_name")) BETWEEN 2 AND 160),
   CONSTRAINT "practical_hours_log_supervisor_contact_check" CHECK ("supervisor_email" IS NOT NULL OR "establishment_id" IS NOT NULL)

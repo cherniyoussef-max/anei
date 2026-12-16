@@ -47,6 +47,7 @@ import {
   evaluatePracticalHoursTokenState,
   generatePracticalHoursToken,
   hashPracticalHoursToken,
+  isSupervisorSelfEmail,
 } from "@/server/tracks/tokens";
 import type { Locale } from "@/types";
 
@@ -75,6 +76,8 @@ export type TrackSummaryDto = {
   progress: TrackProgressResult;
 };
 
+export type PracticalHoursConfirmedVia = "ESTABLISHMENT_MANAGER" | "FREE_EMAIL";
+
 export type PracticalHoursEntryDto = {
   id: string;
   workDate: string;
@@ -86,10 +89,19 @@ export type PracticalHoursEntryDto = {
   establishmentName: string | null;
   description: string;
   status: "SUBMITTED" | "CONFIRMED" | "REJECTED";
+  confirmedVia: PracticalHoursConfirmedVia | null;
   confirmedBy: string | null;
   confirmedAt: Date | null;
   rejectionReason: string | null;
   createdAt: Date;
+};
+
+export type AdminPracticalHoursLogDto = PracticalHoursEntryDto & {
+  enrollmentId: string;
+  enrollmentStatus: "ACTIVE" | "COMPLETED" | "LEFT";
+  learnerId: string;
+  learnerName: string;
+  learnerEmail: string;
 };
 
 export type TrackDetailDto = {
@@ -142,6 +154,10 @@ function mapPracticalHoursRow(
   row: PracticalHoursLogRow,
   establishmentName: string | null,
 ): PracticalHoursEntryDto {
+  const confirmedVia =
+    row.confirmedVia === "ESTABLISHMENT_MANAGER" || row.confirmedVia === "FREE_EMAIL"
+      ? row.confirmedVia
+      : null;
   return {
     id: row.id,
     workDate: String(row.workDate),
@@ -153,6 +169,7 @@ function mapPracticalHoursRow(
     establishmentName,
     description: row.description,
     status: row.status as PracticalHoursEntryDto["status"],
+    confirmedVia,
     confirmedBy: row.confirmedBy,
     confirmedAt: row.confirmedAt,
     rejectionReason: row.rejectionReason,
@@ -539,9 +556,16 @@ export async function submitPracticalHours(
       };
     }
 
+    const [learner] = await tx
+      .select({ name: user.name, email: user.email })
+      .from(user)
+      .where(eq(user.id, userId))
+      .limit(1);
+
+    const typedEmail = input.supervisorEmail?.trim().toLowerCase() || null;
     const establishmentId: string | null = input.establishmentId?.trim() || null;
     let establishmentName: string | null = null;
-    let resolvedEmail: string | null = input.supervisorEmail?.trim().toLowerCase() || null;
+    let resolvedEmail: string | null = typedEmail;
 
     if (establishmentId) {
       const [org] = await tx
@@ -568,7 +592,7 @@ export async function submitPracticalHours(
           )
           .orderBy(asc(organizationMembership.createdAt))
           .limit(1);
-        resolvedEmail = manager?.email ?? null;
+        resolvedEmail = manager?.email?.trim().toLowerCase() ?? null;
       }
     }
 
@@ -576,11 +600,9 @@ export async function submitPracticalHours(
       return { kind: "supervisor_email_required" as const };
     }
 
-    const [learner] = await tx
-      .select({ name: user.name })
-      .from(user)
-      .where(eq(user.id, userId))
-      .limit(1);
+    if (isSupervisorSelfEmail(resolvedEmail, learner?.email)) {
+      return { kind: "supervisor_is_self" as const };
+    }
 
     const [inserted] = await tx
       .insert(practicalHoursLog)
@@ -669,12 +691,14 @@ export type PracticalHoursTokenPreview =
         expiresAt: Date;
       };
     }
+  | { state: "SELF_FORBIDDEN" }
   | { state: "ALREADY_USED"; status: string }
   | { state: "EXPIRED" }
   | { state: "INVALID" };
 
 export async function getPracticalHoursConfirmationPreview(
   rawToken: string,
+  viewerUserId?: string | null,
 ): Promise<PracticalHoursTokenPreview> {
   if (!rawToken || rawToken.length < 16 || rawToken.length > 256) {
     return { state: "INVALID" };
@@ -684,6 +708,7 @@ export async function getPracticalHoursConfirmationPreview(
   const [row] = await db
     .select({
       log: practicalHoursLog,
+      learnerUserId: trackEnrollment.userId,
       learnerName: user.name,
       trackTitleFr: track.titleFr,
       trackTitleAr: track.titleAr,
@@ -696,6 +721,10 @@ export async function getPracticalHoursConfirmationPreview(
     .limit(1);
 
   if (!row) return { state: "INVALID" };
+
+  if (viewerUserId && viewerUserId === row.learnerUserId) {
+    return { state: "SELF_FORBIDDEN" };
+  }
 
   const tokenState = evaluatePracticalHoursTokenState({
     status: row.log.status,
@@ -731,6 +760,7 @@ export async function decidePracticalHoursByToken(
   rawToken: string,
   decision: "CONFIRMED" | "REJECTED",
   reason?: string,
+  actorUserId?: string | null,
 ) {
   if (await isPreviewModeActive()) {
     throw new PreviewReadOnlyError();
@@ -758,6 +788,10 @@ export async function decidePracticalHoursByToken(
 
     if (!locked) return { kind: "invalid" as const };
 
+    if (actorUserId && actorUserId === locked.enrollment.userId) {
+      return { kind: "supervisor_is_self" as const };
+    }
+
     const tokenState = evaluatePracticalHoursTokenState(
       {
         status: locked.log.status,
@@ -774,10 +808,33 @@ export async function decidePracticalHoursByToken(
       return { kind: "expired" as const };
     }
 
+    let confirmedVia: PracticalHoursConfirmedVia | null = null;
+    if (decision === "CONFIRMED") {
+      if (locked.log.establishmentId && locked.log.supervisorEmail) {
+        const [matchingManager] = await tx
+          .select({ id: organizationMembership.id })
+          .from(organizationMembership)
+          .innerJoin(user, eq(organizationMembership.userId, user.id))
+          .where(
+            and(
+              eq(organizationMembership.organizationId, locked.log.establishmentId),
+              eq(organizationMembership.status, "ACTIVE"),
+              inArray(organizationMembership.role, ["OWNER", "MANAGER"]),
+              sql`lower(btrim(${user.email})) = ${locked.log.supervisorEmail.trim().toLowerCase()}`,
+            ),
+          )
+          .limit(1);
+        confirmedVia = matchingManager ? "ESTABLISHMENT_MANAGER" : "FREE_EMAIL";
+      } else {
+        confirmedVia = "FREE_EMAIL";
+      }
+    }
+
     const [updated] = await tx
       .update(practicalHoursLog)
       .set({
         status: decision,
+        confirmedVia,
         confirmedBy: locked.log.supervisorName,
         confirmedAt: now,
         rejectionReason: decision === "REJECTED" ? (reason?.trim().slice(0, 500) || null) : null,
@@ -797,7 +854,7 @@ export async function decidePracticalHoursByToken(
     }
 
     await tx.insert(auditLogs).values({
-      actorUserId: null,
+      actorUserId: actorUserId ?? null,
       action:
         decision === "CONFIRMED"
           ? "track.practical_hours.confirmed"
@@ -809,6 +866,7 @@ export async function decidePracticalHoursByToken(
         enrollmentId: locked.enrollment.id,
         hours: Number.parseFloat(String(updated.hours)) || 0,
         decision,
+        confirmedVia,
       },
     });
 
@@ -825,6 +883,7 @@ export async function decidePracticalHoursByToken(
     return {
       kind: "ok" as const,
       status: decision,
+      confirmedVia,
       hours: Number.parseFloat(String(updated.hours)) || 0,
       workDate: String(updated.workDate),
     };
@@ -1366,7 +1425,7 @@ export async function getAdminTrackDetail(trackId: string) {
   const [trackRow] = await db.select().from(track).where(eq(track.id, trackId)).limit(1);
   if (!trackRow) return null;
 
-  const [itemsMap, examRows, enrollmentStats] = await Promise.all([
+  const [itemsMap, examRows, enrollmentStats, logRows] = await Promise.all([
     loadTrackItemsForTracks(db, [trackId]),
     db.select().from(trackExam).where(eq(trackExam.trackId, trackId)).limit(1),
     db
@@ -1377,6 +1436,22 @@ export async function getAdminTrackDetail(trackId: string) {
       .from(trackEnrollment)
       .where(eq(trackEnrollment.trackId, trackId))
       .groupBy(trackEnrollment.status),
+    db
+      .select({
+        log: practicalHoursLog,
+        enrollmentId: trackEnrollment.id,
+        enrollmentStatus: trackEnrollment.status,
+        learnerId: user.id,
+        learnerName: user.name,
+        learnerEmail: user.email,
+        establishmentName: organization.name,
+      })
+      .from(practicalHoursLog)
+      .innerJoin(trackEnrollment, eq(practicalHoursLog.enrollmentId, trackEnrollment.id))
+      .innerJoin(user, eq(trackEnrollment.userId, user.id))
+      .leftJoin(organization, eq(practicalHoursLog.establishmentId, organization.id))
+      .where(eq(trackEnrollment.trackId, trackId))
+      .orderBy(desc(practicalHoursLog.createdAt)),
   ]);
 
   const counts = { active: 0, completed: 0, left: 0 };
@@ -1386,11 +1461,21 @@ export async function getAdminTrackDetail(trackId: string) {
     else if (row.status === "LEFT") counts.left = Number(row.total);
   }
 
+  const practicalHoursLogs: AdminPracticalHoursLogDto[] = logRows.map((row) => ({
+    ...mapPracticalHoursRow(row.log, row.establishmentName),
+    enrollmentId: row.enrollmentId,
+    enrollmentStatus: row.enrollmentStatus as AdminPracticalHoursLogDto["enrollmentStatus"],
+    learnerId: row.learnerId,
+    learnerName: row.learnerName,
+    learnerEmail: row.learnerEmail,
+  }));
+
   return {
     track: trackRow,
     items: itemsMap.get(trackId) ?? [],
     exam: examRows[0] ?? null,
     enrollmentCounts: counts,
+    practicalHoursLogs,
   };
 }
 
@@ -1771,5 +1856,94 @@ export async function deleteDraftTrack(actorUserId: string, trackId: string) {
       metadata: { slug: existing.slug },
     });
     return { kind: "ok" as const };
+  });
+}
+
+export async function adminRejectPracticalHoursLog(
+  actorUserId: string,
+  trackId: string,
+  logId: string,
+  reason: string,
+) {
+  const trimmedReason = reason.trim();
+  if (trimmedReason.length < 3 || trimmedReason.length > 500) {
+    return { kind: "reason_required" as const };
+  }
+
+  const now = new Date();
+
+  return db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select({
+        log: practicalHoursLog,
+        enrollment: trackEnrollment,
+        trackRow: track,
+      })
+      .from(practicalHoursLog)
+      .innerJoin(trackEnrollment, eq(practicalHoursLog.enrollmentId, trackEnrollment.id))
+      .innerJoin(track, eq(trackEnrollment.trackId, track.id))
+      .where(
+        and(
+          eq(practicalHoursLog.id, logId),
+          eq(trackEnrollment.trackId, trackId),
+        ),
+      )
+      .limit(1)
+      .for("update", { of: practicalHoursLog });
+
+    if (!locked) return { kind: "not_found" as const };
+    if (locked.log.status === "REJECTED") {
+      return { kind: "already_rejected" as const };
+    }
+
+    const [updated] = await tx
+      .update(practicalHoursLog)
+      .set({
+        status: "REJECTED",
+        rejectionReason: trimmedReason,
+        tokenUsedAt: locked.log.tokenUsedAt ?? now,
+        updatedAt: now,
+      })
+      .where(eq(practicalHoursLog.id, logId))
+      .returning();
+
+    const enrollmentAlreadyCompleted = locked.enrollment.status === "COMPLETED";
+    const synced = await evaluateAndSyncTrackEnrollment(tx, {
+      userId: locked.enrollment.userId,
+      trackRow: locked.trackRow,
+      enrollment: locked.enrollment,
+      syncMutations: !enrollmentAlreadyCompleted,
+      now,
+    });
+
+    await tx.insert(auditLogs).values({
+      actorUserId,
+      action: "admin.track.practical_hours.reject",
+      entityType: "practical_hours_log",
+      entityId: logId,
+      metadata: {
+        trackId,
+        enrollmentId: locked.enrollment.id,
+        learnerUserId: locked.enrollment.userId,
+        previousStatus: locked.log.status,
+        previousConfirmedVia: locked.log.confirmedVia,
+        hours: Number.parseFloat(String(updated.hours)) || 0,
+        reason: trimmedReason,
+        enrollmentAlreadyCompleted,
+        enrollmentCompletionRetained: enrollmentAlreadyCompleted,
+        recalculatedProgressPercent: synced.progress.progressPercent,
+      },
+    });
+
+    return {
+      kind: "ok" as const,
+      entry: {
+        id: updated.id,
+        status: updated.status as "REJECTED",
+        rejectionReason: updated.rejectionReason,
+      },
+      enrollmentAlreadyCompleted,
+      recalculatedProgressPercent: synced.progress.progressPercent,
+    };
   });
 }

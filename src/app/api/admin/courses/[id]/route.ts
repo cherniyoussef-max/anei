@@ -12,6 +12,8 @@ import {
   learningAttempt,
   learningQuestion,
   learningQuestionOption,
+  track,
+  trackItem,
 } from "@/server/db/schema";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
@@ -323,10 +325,66 @@ export async function DELETE(
     return NextResponse.json({ ok: true, archived: true });
   }
 
-  const [course] = await db
-    .delete(courses)
-    .where(eq(courses.id, id.data))
-    .returning({ id: courses.id, slug: courses.slug });
+  const linkedTracks = await db
+    .select({
+      id: track.id,
+      slug: track.slug,
+      titleFr: track.titleFr,
+      titleAr: track.titleAr,
+    })
+    .from(trackItem)
+    .innerJoin(track, eq(trackItem.trackId, track.id))
+    .where(eq(trackItem.courseId, id.data));
+
+  if (linkedTracks.length > 0) {
+    const namesFr = linkedTracks.map((t) => `« ${t.titleFr} »`).join(", ");
+    const namesAr = linkedTracks.map((t) => `«${t.titleAr}»`).join("، ");
+    return NextResponse.json(
+      {
+        error: "COURSE_USED_IN_TRACK",
+        tracks: linkedTracks,
+        message:
+          linkedTracks.length === 1
+            ? `Cette formation est utilisée dans le parcours ${namesFr}.`
+            : `Cette formation est utilisée dans ${linkedTracks.length} parcours (${namesFr}).`,
+        messageFr:
+          linkedTracks.length === 1
+            ? `Cette formation est utilisée dans le parcours ${namesFr}.`
+            : `Cette formation est utilisée dans ${linkedTracks.length} parcours (${namesFr}).`,
+        messageAr:
+          linkedTracks.length === 1
+            ? `هذه الدورة مستخدمة في المسار ${namesAr}.`
+            : `هذه الدورة مستخدمة في ${linkedTracks.length} مسارات (${namesAr}).`,
+      },
+      { status: 409 }
+    );
+  }
+
+  let course: { id: string; slug: string } | undefined;
+  try {
+    const [deleted] = await db
+      .delete(courses)
+      .where(eq(courses.id, id.data))
+      .returning({ id: courses.id, slug: courses.slug });
+    course = deleted;
+  } catch (err) {
+    const pgCode =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : "";
+    if (pgCode === "23503") {
+      return NextResponse.json(
+        {
+          error: "COURSE_USED_IN_TRACK",
+          messageFr: "Cette formation est utilisée dans un parcours et ne peut pas être supprimée.",
+          messageAr: "هذه الدورة مستخدمة في مسار مهني ولا يمكن حذفها.",
+        },
+        { status: 409 }
+      );
+    }
+    throw err;
+  }
+
   if (!course) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   await deleteSyndicatedCourseNews(course.slug);
   await db.insert(auditLogs).values({

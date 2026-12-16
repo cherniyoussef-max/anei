@@ -44,6 +44,7 @@ type SerializedPracticalHours = {
   establishmentName: string | null;
   description: string;
   status: "SUBMITTED" | "CONFIRMED" | "REJECTED";
+  confirmedVia: "ESTABLISHMENT_MANAGER" | "FREE_EMAIL" | null;
   confirmedBy: string | null;
   confirmedAt: string | null;
   rejectionReason: string | null;
@@ -320,6 +321,10 @@ export function TrackRoadmapClient({
           msg = ar
             ? "يرجى إدخال البريد الإلكتروني للمشرف."
             : "Veuillez saisir l’adresse e-mail du superviseur.";
+        } else if (body.error === "SUPERVISOR_IS_SELF") {
+          msg = ar
+            ? "لا يمكنك إدخال بريدك الإلكتروني الشخصي كبريد للمشرف. أدخل بريد المشرف الميداني."
+            : "Vous ne pouvez pas saisir votre propre adresse e-mail comme superviseur.";
         } else if (body.error === "PREVIEW_READ_ONLY") {
           msg = ar
             ? "وضع المعاينة للقراءة فقط."
@@ -938,7 +943,18 @@ export function TrackRoadmapClient({
                   ) : null}
                 </div>
 
-                <div className="shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {entry.confirmedVia ? (
+                    <span className="inline-flex items-center rounded-full border border-[#C9D2DF] bg-[#F6F8FB] px-2.5 py-1 text-[11px] font-medium text-[#2D3A4F]">
+                      {entry.confirmedVia === "ESTABLISHMENT_MANAGER"
+                        ? ar
+                          ? "عبر مسؤول المؤسسة"
+                          : "Via responsable d’établissement"
+                        : ar
+                          ? "عبر البريد المصرّح به"
+                          : "Via e-mail saisi"}
+                    </span>
+                  ) : null}
                   {entry.status === "CONFIRMED" ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EAF6F1] px-3 py-1 text-xs font-semibold text-[#14765A]">
                       <CheckCircle2 size={14} aria-hidden="true" />

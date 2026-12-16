@@ -4255,7 +4255,7 @@ export const trackItem = pgTable(
       .references(() => track.id, { onDelete: "cascade" }),
     courseId: text("course_id")
       .notNull()
-      .references(() => courses.id, { onDelete: "cascade" }),
+      .references(() => courses.id, { onDelete: "restrict" }),
     kind: text("kind").notNull(),
     position: integer("position").notNull(),
     minScore: integer("min_score").notNull().default(70),
@@ -4374,6 +4374,7 @@ export const practicalHoursLog = pgTable(
     establishmentId: text("establishment_id").references(() => organization.id, { onDelete: "set null" }),
     description: text("description").notNull().default(""),
     status: text("status").notNull().default("SUBMITTED"),
+    confirmedVia: text("confirmed_via"),
     confirmedBy: text("confirmed_by"),
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
     rejectionReason: text("rejection_reason"),
@@ -4391,6 +4392,10 @@ export const practicalHoursLog = pgTable(
     index("practical_hours_log_enrollment_date_idx").on(table.enrollmentId, table.workDate),
     check("practical_hours_log_hours_check", sql`${table.hours} > 0 and ${table.hours} <= 12`),
     check("practical_hours_log_status_check", sql`${table.status} in ('SUBMITTED','CONFIRMED','REJECTED')`),
+    check(
+      "practical_hours_log_confirmed_via_check",
+      sql`${table.confirmedVia} is null or ${table.confirmedVia} in ('ESTABLISHMENT_MANAGER','FREE_EMAIL')`,
+    ),
     check("practical_hours_log_place_check", sql`char_length(btrim(${table.place})) between 2 and 200`),
     check(
       "practical_hours_log_supervisor_name_check",

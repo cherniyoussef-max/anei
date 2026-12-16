@@ -71,6 +71,30 @@ export type AdminTrackBuilderInitial = {
     completed: number;
     left: number;
   };
+  practicalHoursLogs?: AdminPracticalHoursLogItem[];
+};
+
+export type AdminPracticalHoursLogItem = {
+  id: string;
+  enrollmentId: string;
+  enrollmentStatus: "ACTIVE" | "COMPLETED" | "LEFT";
+  learnerId: string;
+  learnerName: string;
+  learnerEmail: string;
+  workDate: string;
+  hours: number;
+  place: string;
+  supervisorName: string;
+  supervisorEmail: string | null;
+  establishmentId: string | null;
+  establishmentName: string | null;
+  description: string;
+  status: "SUBMITTED" | "CONFIRMED" | "REJECTED";
+  confirmedVia: "ESTABLISHMENT_MANAGER" | "FREE_EMAIL" | null;
+  confirmedBy: string | null;
+  confirmedAt: string | null;
+  rejectionReason: string | null;
+  createdAt: string;
 };
 
 function slugifyTitle(value: string): string {
@@ -122,6 +146,13 @@ export function AdminTrackBuilder({
   const [examMinScore, setExamMinScore] = useState(initial?.exam?.minScore ?? 75);
   const [examMaxAttempts, setExamMaxAttempts] = useState(initial?.exam?.maxAttempts ?? 3);
   const [examCooldownHours, setExamCooldownHours] = useState(initial?.exam?.cooldownHours ?? 24);
+
+  const [logs, setLogs] = useState<AdminPracticalHoursLogItem[]>(
+    initial?.practicalHoursLogs ?? [],
+  );
+  const [rejectingLogId, setRejectingLogId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [submittingRejectId, setSubmittingRejectId] = useState<string | null>(null);
 
   const [savingMeta, setSavingMeta] = useState(false);
   const [savingItems, setSavingItems] = useState(false);
@@ -404,6 +435,75 @@ export function AdminTrackBuilder({
       router.refresh();
     } finally {
       setSavingStatus(false);
+    }
+  }
+
+  async function handleRejectPracticalHours(logId: string) {
+    if (!initial) return;
+    const trimmed = rejectReason.trim();
+    if (trimmed.length < 3) {
+      setFeedback({
+        type: "error",
+        text: ar
+          ? "يرجى إدخال سبب الرفض (3 أحرف على الأقل)."
+          : "Veuillez saisir un motif de refus (3 caractères minimum).",
+      });
+      return;
+    }
+
+    setSubmittingRejectId(logId);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/admin/tracks/${initial.id}/practical-hours/${logId}/reject`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason: trimmed }),
+        },
+      );
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        enrollmentAlreadyCompleted?: boolean;
+        recalculatedProgressPercent?: number;
+      };
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text:
+            body.error === "ALREADY_REJECTED"
+              ? ar
+                ? "تم رفض هذا التصريح مسبقًا."
+                : "Cette déclaration a déjà été refusée."
+              : ar
+                ? "تعذر رفض هذه الساعات."
+                : "Impossible de refuser ces heures.",
+        });
+        return;
+      }
+
+      setLogs((prev) =>
+        prev.map((item) =>
+          item.id === logId
+            ? { ...item, status: "REJECTED", rejectionReason: trimmed }
+            : item,
+        ),
+      );
+      setRejectingLogId(null);
+      setRejectReason("");
+      setFeedback({
+        type: "ok",
+        text: body.enrollmentAlreadyCompleted
+          ? ar
+            ? "تم رفض الساعات وتسجيل العملية في السجل الرقابي مع الحفاظ على إتمام المسار المسجّل مسبقًا."
+            : "Heures refusées et journalisées dans l’audit (la validation déjà acquise du parcours est conservée)."
+          : ar
+            ? `تم رفض الساعات وإعادة احتساب التقدم (${body.recalculatedProgressPercent ?? 0}%).`
+            : `Heures refusées et progression recalculée (${body.recalculatedProgressPercent ?? 0} %).`,
+      });
+      router.refresh();
+    } finally {
+      setSubmittingRejectId(null);
     }
   }
 
@@ -975,6 +1075,312 @@ export function AdminTrackBuilder({
                 </div>
               </div>
             </div>
+          </AdminSectionCard>
+
+          {/* 4. Practical Hours Logs & Audit Control */}
+          <AdminSectionCard
+            title={ar ? "4. تصريحات ساعات التدريب العملي" : "4. Heures pratiques déclarées"}
+            subtitle={
+              ar
+                ? "عرض سجل ساعات الممارسة للمتعلّمين مع مصدر التأكيد وإمكانية رفض الساعات عند الحاجة."
+                : "Liste en lecture seule des déclarations d’heures pratiques, source de validation et refus administratif."
+            }
+          >
+            {logs.length === 0 ? (
+              <p className="text-xs sm:text-sm text-slate-500">
+                {ar
+                  ? "لم يقم أي متعلّم بتسجيل ساعات تدريب عملي في هذا المسار بعد."
+                  : "Aucune heure pratique déclarée sur ce parcours pour le moment."}
+              </p>
+            ) : (
+              <div className="space-y-4">
+                <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-200">
+                  <table className="w-full text-start text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                        <th className="px-3 py-2.5 text-start font-semibold">
+                          {ar ? "المتعلّم(ة)" : "Apprenant(e)"}
+                        </th>
+                        <th className="px-3 py-2.5 text-start font-semibold">
+                          {ar ? "التاريخ / الساعات" : "Date / Heures"}
+                        </th>
+                        <th className="px-3 py-2.5 text-start font-semibold">
+                          {ar ? "المكان / المؤسسة" : "Lieu / Établissement"}
+                        </th>
+                        <th className="px-3 py-2.5 text-start font-semibold">
+                          {ar ? "المشرف" : "Superviseur"}
+                        </th>
+                        <th className="px-3 py-2.5 text-start font-semibold">
+                          {ar ? "مصدر التأكيد والتاريخ" : "Mode & date de confirmation"}
+                        </th>
+                        <th className="px-3 py-2.5 text-start font-semibold">
+                          {ar ? "الحالة" : "Statut"}
+                        </th>
+                        <th className="px-3 py-2.5 text-end font-semibold">
+                          {ar ? "إجراء" : "Action"}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {logs.map((log) => (
+                        <tr key={log.id} className="align-top text-slate-700">
+                          <td className="px-3 py-2.5">
+                            <p className="font-semibold text-slate-900">{log.learnerName}</p>
+                            <p className="text-[11px] text-slate-500" dir="ltr">
+                              {log.learnerEmail}
+                            </p>
+                          </td>
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <p className="font-mono font-semibold text-slate-900" dir="ltr">
+                              {log.workDate}
+                            </p>
+                            <p className="text-[11px] font-semibold text-[#2559D6]" dir="ltr">
+                              {log.hours} h
+                            </p>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <p className="font-medium text-slate-800">{log.place}</p>
+                            {log.establishmentName ? (
+                              <p className="text-[11px] text-slate-500">{log.establishmentName}</p>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <p className="font-medium text-slate-800">{log.supervisorName}</p>
+                            {log.supervisorEmail ? (
+                              <p className="text-[11px] text-slate-500" dir="ltr">
+                                {log.supervisorEmail}
+                              </p>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {log.confirmedVia ? (
+                              <p className="font-medium text-slate-800">
+                                {log.confirmedVia === "ESTABLISHMENT_MANAGER"
+                                  ? ar
+                                    ? "مسؤول المؤسسة (ESTABLISHMENT_MANAGER)"
+                                    : "Responsable d’établissement (ESTABLISHMENT_MANAGER)"
+                                  : ar
+                                    ? "بريد حر (FREE_EMAIL)"
+                                    : "E-mail saisi (FREE_EMAIL)"}
+                              </p>
+                            ) : (
+                              <p className="text-slate-400">—</p>
+                            )}
+                            {log.confirmedAt ? (
+                              <p className="text-[11px] text-slate-500" dir="ltr">
+                                {new Intl.DateTimeFormat("fr-TN", {
+                                  dateStyle: "short",
+                                  timeStyle: "short",
+                                }).format(new Date(log.confirmedAt))}
+                              </p>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span
+                              className={`admin-status ${
+                                log.status === "CONFIRMED"
+                                  ? "is-success"
+                                  : log.status === "REJECTED"
+                                    ? "is-danger"
+                                    : "is-warning"
+                              }`}
+                            >
+                              {log.status === "CONFIRMED"
+                                ? ar
+                                  ? "مؤكدة"
+                                  : "Confirmée"
+                                : log.status === "REJECTED"
+                                  ? ar
+                                    ? "مرفوضة"
+                                    : "Refusée"
+                                  : ar
+                                    ? "قيد الانتظار"
+                                    : "En attente"}
+                            </span>
+                            {log.rejectionReason ? (
+                              <p className="mt-1 text-[11px] text-[#B91C1C] max-w-[200px]">
+                                {log.rejectionReason}
+                              </p>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-2.5 text-end">
+                            {log.status !== "REJECTED" ? (
+                              rejectingLogId === log.id ? (
+                                <div className="space-y-2 text-start min-w-[210px]">
+                                  <textarea
+                                    rows={2}
+                                    value={rejectReason}
+                                    onChange={(e) => setRejectReason(e.target.value)}
+                                    placeholder={
+                                      ar ? "سبب الرفض الإجباري..." : "Motif obligatoire du refus..."
+                                    }
+                                    className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900"
+                                  />
+                                  <div className="flex flex-wrap gap-1.5 justify-end">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setRejectingLogId(null);
+                                        setRejectReason("");
+                                      }}
+                                      className="rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+                                    >
+                                      {ar ? "إلغاء" : "Annuler"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={submittingRejectId === log.id}
+                                      onClick={() => handleRejectPracticalHours(log.id)}
+                                      className="rounded-md bg-[#B91C1C] px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-95 disabled:opacity-50"
+                                    >
+                                      {submittingRejectId === log.id
+                                        ? ar
+                                          ? "جارٍ الرفض..."
+                                          : "Refus..."
+                                        : ar
+                                          ? "تأكيد الرفض"
+                                          : "Confirmer le refus"}
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRejectingLogId(log.id);
+                                    setRejectReason("");
+                                  }}
+                                  className="inline-flex h-8 items-center rounded-md border border-rose-200 bg-white px-2.5 text-[11px] font-semibold text-[#B91C1C] hover:bg-rose-50"
+                                >
+                                  {ar ? "رفض هذه الساعات" : "Refuser ces heures"}
+                                </button>
+                              )
+                            ) : (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile cards */}
+                <div className="md:hidden space-y-3">
+                  {logs.map((log) => (
+                    <article
+                      key={`mob-${log.id}`}
+                      className="rounded-lg border border-slate-200 p-3.5 space-y-2 text-xs text-slate-700"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="text-slate-900">{log.learnerName}</strong>
+                        <span
+                          className={`admin-status ${
+                            log.status === "CONFIRMED"
+                              ? "is-success"
+                              : log.status === "REJECTED"
+                                ? "is-danger"
+                                : "is-warning"
+                          }`}
+                        >
+                          {log.status === "CONFIRMED"
+                            ? ar
+                              ? "مؤكدة"
+                              : "Confirmée"
+                            : log.status === "REJECTED"
+                              ? ar
+                                ? "مرفوضة"
+                                : "Refusée"
+                              : ar
+                                ? "قيد الانتظار"
+                                : "En attente"}
+                        </span>
+                      </div>
+                      <p dir="ltr" className="text-[11px] text-slate-500">
+                        {log.workDate} · {log.hours} h
+                      </p>
+                      <p>
+                        {log.place}
+                        {log.establishmentName ? ` (${log.establishmentName})` : ""}
+                      </p>
+                      <p>
+                        {ar ? "المشرف:" : "Superviseur :"} {log.supervisorName}
+                        {log.supervisorEmail ? ` (${log.supervisorEmail})` : ""}
+                      </p>
+                      {log.confirmedVia ? (
+                        <p className="text-[11px] text-slate-600">
+                          {log.confirmedVia === "ESTABLISHMENT_MANAGER"
+                            ? ar
+                              ? "مصدر التأكيد: مسؤول المؤسسة"
+                              : "Source : Responsable d’établissement"
+                            : ar
+                              ? "مصدر التأكيد: بريد حر"
+                              : "Source : E-mail saisi"}
+                          {log.confirmedAt ? (
+                            <bdi dir="ltr">
+                              {" · "}
+                              {new Intl.DateTimeFormat("fr-TN", {
+                                dateStyle: "short",
+                                timeStyle: "short",
+                              }).format(new Date(log.confirmedAt))}
+                            </bdi>
+                          ) : null}
+                        </p>
+                      ) : null}
+                      {log.rejectionReason ? (
+                        <p className="text-[#B91C1C]">{log.rejectionReason}</p>
+                      ) : null}
+                      {log.status !== "REJECTED" ? (
+                        rejectingLogId === log.id ? (
+                          <div className="space-y-2 pt-1">
+                            <textarea
+                              rows={2}
+                              value={rejectReason}
+                              onChange={(e) => setRejectReason(e.target.value)}
+                              placeholder={
+                                ar ? "سبب الرفض الإجباري..." : "Motif obligatoire du refus..."
+                              }
+                              className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900"
+                            />
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRejectingLogId(null);
+                                  setRejectReason("");
+                                }}
+                                className="rounded-md border border-slate-300 px-3 py-1.5 text-[11px] font-semibold text-slate-700"
+                              >
+                                {ar ? "إلغاء" : "Annuler"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={submittingRejectId === log.id}
+                                onClick={() => handleRejectPracticalHours(log.id)}
+                                className="rounded-md bg-[#B91C1C] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50"
+                              >
+                                {ar ? "تأكيد الرفض" : "Confirmer le refus"}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRejectingLogId(log.id);
+                              setRejectReason("");
+                            }}
+                            className="inline-flex h-9 items-center rounded-md border border-rose-200 bg-white px-3 text-xs font-semibold text-[#B91C1C]"
+                          >
+                            {ar ? "رفض هذه الساعات" : "Refuser ces heures"}
+                          </button>
+                        )
+                      ) : null}
+                    </article>
+                  ))}
+                </div>
+              </div>
+            )}
           </AdminSectionCard>
         </>
       ) : null}

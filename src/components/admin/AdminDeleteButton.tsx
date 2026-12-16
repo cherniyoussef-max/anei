@@ -34,12 +34,22 @@ export function AdminDeleteButton({ locale, endpoint, confirmMessage, label }: {
         router.refresh();
         return;
       }
-      const data = await res.json().catch(() => ({}));
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        message?: string;
+        messageFr?: string;
+        messageAr?: string;
+      };
       if (res.status === 403 && data.error === "SUDO_REQUIRED") {
         setSudoOpen(true);
         return;
       }
-      setMessage(STATUS_MESSAGES[res.status]?.[ar ? "ar" : "fr"] ?? (ar ? "فشلت العملية." : "Échec de l'opération."));
+      const localizedMessage = (ar ? data.messageAr : data.messageFr) || data.message;
+      setMessage(
+        localizedMessage ||
+          STATUS_MESSAGES[res.status]?.[ar ? "ar" : "fr"] ||
+          (ar ? "فشلت العملية." : "Échec de l'opération."),
+      );
     } catch {
       setMessage(ar ? "خطأ في الشبكة." : "Erreur réseau.");
     } finally {
