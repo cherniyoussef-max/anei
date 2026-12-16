@@ -162,7 +162,7 @@ test("navigation resolver exposes only authorized sections per staff role", () =
   assert.equal(canAccessAdminNavPath("ADMIN", "/team", ["FINANCE"]), false);
 
   const verificationPaths = resolveAllowedAdminNavPaths("ADMIN", ["VERIFICATION"]);
-  assert.deepEqual(verificationPaths.sort(), ["", "/avs", "/institutions", "/users"].sort());
+  assert.deepEqual(verificationPaths.sort(), ["", "/avs", "/institutions", "/users", "/verification"].sort());
 
   const superPaths = resolveAllowedAdminNavPaths("SUPER_ADMIN");
   assert.equal(superPaths.includes("/team"), true);
