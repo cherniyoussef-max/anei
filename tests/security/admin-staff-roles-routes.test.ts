@@ -63,6 +63,7 @@ test("Navigation domain isolates admin sections strictly by staff role and SUPER
     "/avs",
     "/institutions",
     "/users",
+    "/verification",
   ]);
 
   assert.equal(canAccessAdminNavPath("ADMIN", "/team", ["SUPPORT"]), false);

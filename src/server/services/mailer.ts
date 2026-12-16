@@ -39,7 +39,8 @@ export type MailType =
   | "PRACTITIONER_BOOKING_ALERT"
   | "BOOKING_CONFIRMED"
   | "BOOKING_DECLINED"
-  | "PRACTICAL_HOURS_CONFIRMATION";
+  | "PRACTICAL_HOURS_CONFIRMATION"
+  | "PRACTITIONER_APPLICATION";
 
 /**
  * Sanitized failure category, safe to log and safe to report externally.
@@ -766,3 +767,183 @@ function escapeHtml(value: string) {
     "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;",
   })[char] ?? char);
 }
+
+export type PractitionerApplicationMailKind =
+  | "SUBMITTED"
+  | "DOCUMENT_REJECTED"
+  | "EXAM_ASSIGNED"
+  | "INTERVIEW_SCHEDULED"
+  | "APPROVED"
+  | "REJECTED"
+  | "SUSPENDED"
+  | "RENEWAL_REMINDER_30"
+  | "RENEWAL_REMINDER_7"
+  | "RENEWAL_REMINDER_0"
+  | "B3_EXPIRED";
+
+export async function sendPractitionerApplicationNotificationEmail(input: {
+  email: string;
+  name: string;
+  locale: Locale;
+  kind: PractitionerApplicationMailKind;
+  target: "AVS" | "SPECIALIST";
+  levelLabel?: string | null;
+  reason?: string | null;
+  interviewScheduledAt?: Date | null;
+  interviewVideoUrl?: string | null;
+  renewalDueAt?: Date | null;
+}) {
+  const ar = input.locale === "ar";
+  const en = input.locale === "en";
+  const safeName = escapeHtml(input.name);
+  const safeReason = input.reason ? escapeHtml(input.reason) : "";
+  const safeLevel = input.levelLabel ? escapeHtml(input.levelLabel) : "";
+  const targetLabel =
+    input.target === "AVS"
+      ? ar
+        ? "مرافق الحياة المدرسية (AVS)"
+        : en
+          ? "School Life Companion (AVS)"
+          : "Accompagnant de Vie Scolaire (AVS)"
+      : ar
+        ? "مختص معتمد"
+        : en
+          ? "Certified Specialist"
+          : "Spécialiste certifié";
+  const ctaUrl = `${env.APP_URL}/${input.locale}/candidature`;
+
+  let subject = "";
+  let heading = "";
+  let body = "";
+
+  switch (input.kind) {
+    case "SUBMITTED":
+      subject = ar ? `تم استلام طلب اعتمادكم (${targetLabel}) — ANEI` : `Candidature reçue (${targetLabel}) — ANEI`;
+      heading = ar ? "تم تسجيل طلب الاعتماد بنجاح" : "Votre candidature a bien été soumise";
+      body = ar
+        ? `تم تسجيل ملف ترشحكم بصفة <strong>${targetLabel}</strong> وهو الآن قيد المراجعة الأولية من قبل لجنة التحقق.`
+        : `Votre dossier pour devenir <strong>${targetLabel}</strong> a bien été transmis à l’équipe de vérification ANEI.`;
+      break;
+    case "DOCUMENT_REJECTED":
+      subject = ar ? "مراجعة الوثائق: مطلوب تعويض وثيقة — ANEI" : "Vérification de dossier : document à remplacer — ANEI";
+      heading = ar ? "مطلوب تعويض وثيقة في ملفكم" : "Un document nécessite une mise à jour";
+      body = ar
+        ? `تم رفض إحدى الوثائق في ملفكم. ${safeReason ? `<br/><strong>السبب:</strong> ${safeReason}` : ""}`
+        : `Une pièce justificative de votre dossier n’a pas pu être validée. ${safeReason ? `<br/><strong>Motif :</strong> ${safeReason}` : ""}`;
+      break;
+    case "EXAM_ASSIGNED":
+      subject = ar ? "تم تعيين امتحان المعادلة — ANEI" : "Examen d’équivalence assigné — ANEI";
+      heading = ar ? "اختبار المعادلة جاهز للاجتياز" : "Votre examen d’équivalence est disponible";
+      body = ar
+        ? "قامت لجنة التحقق بتعيين اختبار التقييم عبر الإنترنت الخاص بملفكم. يرجى الدخول إلى فضاء الترشح لاجتيازه."
+        : "Votre évaluation en ligne pour la voie par équivalence a été assignée. Rendez-vous dans votre espace candidature pour la passer.";
+      break;
+    case "INTERVIEW_SCHEDULED": {
+      const dateStr = input.interviewScheduledAt
+        ? new Intl.DateTimeFormat(ar ? "ar-TN" : "fr-TN", {
+            dateStyle: "medium",
+            timeStyle: "short",
+            timeZone: "Africa/Tunis",
+          }).format(input.interviewScheduledAt)
+        : "";
+      const safeVideo = input.interviewVideoUrl ? escapeHtml(input.interviewVideoUrl) : "";
+      subject = ar ? "تحديد موعد المقابلة عن بُعد — ANEI" : "Entretien vidéo planifié — ANEI";
+      heading = ar ? "تمت برمجة مقابلتكم عن بُعد" : "Votre entretien vidéo est planifié";
+      body = ar
+        ? `موعد المقابلة: <strong>${escapeHtml(dateStr)}</strong>${safeVideo ? `<br/>رابط الجلسة: <code>${safeVideo}</code>` : ""}`
+        : `Date de l’entretien : <strong>${escapeHtml(dateStr)}</strong>${safeVideo ? `<br/>Lien vidéo : <code>${safeVideo}</code>` : ""}`;
+      break;
+    }
+    case "APPROVED":
+      subject = ar ? `تهانينا! تم اعتمادكم (${targetLabel}) — ANEI` : `Félicitations ! Agrément accordé (${targetLabel}) — ANEI`;
+      heading = ar ? "تم اعتماد ملفكم المهني بنجاح" : "Votre agrément ANEI est actif";
+      body = ar
+        ? `يسعدنا إعلامكم بالموافقة على اعتمادكم بصفة <strong>${targetLabel}</strong>${safeLevel ? ` (${safeLevel})` : ""}. تم تفعيل فضائكم المهني وظهور ملفكم في الدليل الرسمي.`
+        : `Votre candidature au statut <strong>${targetLabel}</strong> a été approuvée${safeLevel ? ` (${safeLevel})` : ""}. Votre espace praticien et votre fiche annuaire sont désormais actifs.`;
+      break;
+    case "REJECTED":
+      subject = ar ? "نتيجة دراسة ملف الترشح — ANEI" : "Décision concernant votre candidature — ANEI";
+      heading = ar ? "تعذر قبول ملف الترشح حالياً" : "Votre candidature n’a pas été retenue";
+      body = ar
+        ? `نأسف لإعلامكم بعدم قبول الطلب حالياً.${safeReason ? `<br/><strong>السبب:</strong> ${safeReason}` : ""} يمكنكم تقديم طلب جديد بعد 30 يوماً.`
+        : `Votre dossier n’a pas pu être retenu pour le moment.${safeReason ? `<br/><strong>Motif :</strong> ${safeReason}` : ""} Vous pourrez soumettre une nouvelle candidature après un délai de 30 jours.`;
+      break;
+    case "SUSPENDED":
+      subject = ar ? "إشعار بتعليق الاعتماد المهني — ANEI" : "Notification de suspension d’agrément — ANEI";
+      heading = ar ? "تم تعليق اعتمادكم مؤقتاً" : "Votre agrément a été suspendu";
+      body = ar
+        ? `تم تعليق ظهوركم في الدليل وإيقاف الحجوزات الجديدة مؤقتاً.${safeReason ? `<br/><strong>السبب:</strong> ${safeReason}` : ""}`
+        : `Votre profil annuaire a été masqué et les nouvelles réservations sont bloquées.${safeReason ? `<br/><strong>Motif :</strong> ${safeReason}` : ""}`;
+      break;
+    case "RENEWAL_REMINDER_30":
+    case "RENEWAL_REMINDER_7":
+    case "RENEWAL_REMINDER_0":
+    case "B3_EXPIRED": {
+      const dueStr = input.renewalDueAt
+        ? new Intl.DateTimeFormat(ar ? "ar-TN" : "fr-TN", { dateStyle: "medium", timeZone: "Africa/Tunis" }).format(
+            input.renewalDueAt,
+          )
+        : "";
+      const isB3 = input.kind === "B3_EXPIRED";
+      const daysText =
+        input.kind === "RENEWAL_REMINDER_30"
+          ? ar
+            ? "خلال 30 يوماً"
+            : "dans 30 jours"
+          : input.kind === "RENEWAL_REMINDER_7"
+            ? ar
+              ? "خلال 7 أيام"
+              : "dans 7 jours"
+            : ar
+              ? "اليوم / منتهي الصلاحية"
+              : "aujourd’hui / arrivé à échéance";
+      subject = isB3
+        ? ar
+          ? "انتهاء صلاحية بطاقة عدد 3 — مطلوب التجديد — ANEI"
+          : "Bulletin n°3 expiré : renouvellement requis — ANEI"
+        : ar
+          ? `تذكير بتجديد الاعتماد (${daysText}) — ANEI`
+          : `Rappel de renouvellement d’agrément (${daysText}) — ANEI`;
+      heading = isB3
+        ? ar
+          ? "انتهاء صلاحية بطاقة عدد 3"
+          : "Votre Bulletin n°3 a expiré"
+        : ar
+          ? "تذكير بتجديد الاعتماد السنوي"
+          : "Renouvellement annuel de votre agrément";
+      body = isB3
+        ? ar
+          ? "انتهت صلاحية بطاقة عدد 3 الخاصة بكم وتم تحويل حالة اعتمادكم إلى (مطلوب التجديد). يرجى تحميل بطاقة محينة وإتمام التذكير التكويني."
+          : "Votre Bulletin n°3 a expiré et votre statut est passé en renouvellement requis. Merci de déposer un nouveau B3 depuis votre espace."
+        : ar
+          ? `موعد تجديد اعتمادكم كـ <strong>${targetLabel}</strong> مستحق ${daysText}${dueStr ? ` (${escapeHtml(dueStr)})` : ""}. يرجى تحيين بطاقة عدد 3.`
+          : `Votre agrément <strong>${targetLabel}</strong> arrive à échéance ${daysText}${dueStr ? ` (${escapeHtml(dueStr)})` : ""}. Pensez à renouveler votre Bulletin n°3.`;
+      break;
+    }
+  }
+
+  await sendMail(
+    {
+      to: input.email,
+      subject,
+      text: `${heading}\n\n${ctaUrl}`,
+      html: `<div dir="${ar ? "rtl" : "ltr"}" style="font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#082d55;line-height:1.6;padding:24px;border:1px solid #e2e8f0;border-top:4px solid #2559D6;border-radius:12px;background:#ffffff">
+        <div style="margin-bottom:16px;text-align:${ar ? "right" : "left"}">
+          <img src="${env.APP_URL}/brand/anei-logo-2x-transparent.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
+        </div>
+        <h2 style="color:#082d55;margin:0 0 12px 0;font-size:20px;font-weight:700">${heading}</h2>
+        <p style="font-size:15px;margin:0 0 12px 0">${ar ? `مرحباً <strong>${safeName}</strong>،` : `Bonjour <strong>${safeName}</strong>,`}</p>
+        <p style="font-size:14px;color:#334155;line-height:1.6">${body}</p>
+        <div style="text-align:center;margin:24px 0">
+          <a style="display:inline-block;background:#082d55;color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:14px" href="${ctaUrl}">
+            ${ar ? "فتح فضاء الترشح ←" : "Accéder à mon dossier →"}
+          </a>
+        </div>
+        <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0" />
+        <p style="font-size:12px;color:#94a3b8;margin:0">${ar ? "الأكاديمية الوطنية للتربية الدامجة (ANEI)" : "Académie Nationale de l’Éducation Inclusive (ANEI)"}</p>
+      </div>`,
+    },
+    "PRACTITIONER_APPLICATION",
+  );
+}
+

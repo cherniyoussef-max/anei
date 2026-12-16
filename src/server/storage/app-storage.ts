@@ -175,3 +175,14 @@ export async function getFullFileData(objectKey: string): Promise<Buffer | null>
 
   return row?.data || null;
 }
+
+/**
+ * Permanently deletes a stored file by objectKey. Safe/idempotent if already absent.
+ */
+export async function deleteUploadedFile(objectKey: string): Promise<boolean> {
+  const deleted = await db
+    .delete(appStorageFiles)
+    .where(eq(appStorageFiles.objectKey, objectKey))
+    .returning({ id: appStorageFiles.id });
+  return deleted.length > 0;
+}

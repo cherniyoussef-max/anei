@@ -13,6 +13,7 @@ export const outboxEventTypes = [
   "WHATSAPP_AI_REPLY",
   "CONTACT_EMAIL_SEND",
   "CRM_AUTOMATION_EXECUTE",
+  "PRACTITIONER_APPLICATION_EMAIL",
 ] as const;
 export type OutboxEventType = (typeof outboxEventTypes)[number];
 
@@ -54,12 +55,34 @@ export const contactEmailPayloadSchema = z.object({
 }).strict();
 export type ContactEmailPayload = z.infer<typeof contactEmailPayloadSchema>;
 
+export const practitionerApplicationEmailPayloadSchema = z.object({
+  userId: z.string().min(1),
+  applicationId: z.string().min(1).optional(),
+  approvalId: z.string().min(1).optional(),
+  kind: z.enum([
+    "SUBMITTED",
+    "DOCUMENT_REJECTED",
+    "EXAM_ASSIGNED",
+    "INTERVIEW_SCHEDULED",
+    "APPROVED",
+    "REJECTED",
+    "SUSPENDED",
+    "RENEWAL_REMINDER_30",
+    "RENEWAL_REMINDER_7",
+    "RENEWAL_REMINDER_0",
+    "B3_EXPIRED",
+  ]),
+  locale: z.enum(["fr", "ar", "en"]),
+}).strict();
+export type PractitionerApplicationEmailPayload = z.infer<typeof practitionerApplicationEmailPayloadSchema>;
+
 type OutboxPayloadMap = {
   CONTACT_EMAIL_SEND: ContactEmailPayload;
   WHATSAPP_TEMPLATE_SEND: WhatsAppTemplateSendPayload;
   AUTOMATION_TRIGGER: AutomationTriggerPayload;
   WHATSAPP_AI_REPLY: WhatsAppAiReplyPayload;
   CRM_AUTOMATION_EXECUTE: CrmAutomationExecutePayload;
+  PRACTITIONER_APPLICATION_EMAIL: PractitionerApplicationEmailPayload;
 };
 
 /** Parses/validates a raw JSONB payload against its event type's versioned schema. Returns null on any mismatch (malformed/version-drifted payloads fail safe, never throw into the worker loop). */
@@ -78,6 +101,10 @@ export function parseOutboxPayload<T extends OutboxEventType>(eventType: T, raw:
   }
   if (eventType === "CRM_AUTOMATION_EXECUTE") {
     const parsed = crmAutomationExecutePayloadSchema.safeParse(raw);
+    return (parsed.success ? parsed.data : null) as OutboxPayloadMap[T] | null;
+  }
+  if (eventType === "PRACTITIONER_APPLICATION_EMAIL") {
+    const parsed = practitionerApplicationEmailPayloadSchema.safeParse(raw);
     return (parsed.success ? parsed.data : null) as OutboxPayloadMap[T] | null;
   }
   const parsed = automationTriggerPayloadSchema.safeParse(raw);

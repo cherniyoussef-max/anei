@@ -214,6 +214,7 @@ export type PersonaFeature =
   | "student.live"
   | "student.resources"
   | "student.certificates"
+  | "student.application"
   | "student.profile"
   | "teacher.overview"
   | "teacher.cohorts"
@@ -252,6 +253,7 @@ export const PERSONA_FEATURES: Record<Persona, readonly PersonaFeature[]> = {
     "student.live",
     "student.resources",
     "student.certificates",
+    "student.application",
     "student.profile",
   ],
   TEACHER: [
@@ -316,7 +318,8 @@ export type PersonaPortalIconName =
   | "MessageSquare"
   | "GraduationCap"
   | "BookOpen"
-  | "CalendarDays";
+  | "CalendarDays"
+  | "FileCheck2";
 
 export type PersonaNavItemDescriptor = {
   feature: PersonaFeature;
@@ -334,6 +337,7 @@ export const PERSONA_NAV_DESCRIPTORS: Record<Persona, readonly PersonaNavItemDes
     { feature: "student.live", path: "/learning/live", icon: "MessageSquare", fr: "Directs & Webinaires", ar: "البث المباشر والندوات" },
     { feature: "student.resources", path: "/dashboard/ressources", icon: "BookOpen", fr: "Mes ressources", ar: "مواردي" },
     { feature: "student.certificates", path: "/dashboard/certificats", icon: "Contact", fr: "Mes certificats", ar: "شهاداتي" },
+    { feature: "student.application", path: "/candidature", icon: "FileCheck2", fr: "Ma candidature", ar: "طلبي" },
     { feature: "student.profile", path: "/dashboard/profil", icon: "UserCheck", fr: "Profil", ar: "الملف الشخصي" },
   ],
   TEACHER: [

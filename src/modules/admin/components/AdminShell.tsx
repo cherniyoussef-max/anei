@@ -39,6 +39,7 @@ import {
   Menu,
   X,
   Route,
+  ClipboardCheck,
 } from "lucide-react";
 
 interface NavItem {
@@ -130,6 +131,7 @@ export function AdminShell({
           { path: "/contacts", href: `${base}/contacts`, icon: Mail, fr: "Messages & Contacts", ar: "الرسائل والتواصل", en: "Contacts" },
           { path: "/news", href: `${base}/news`, icon: Newspaper, fr: "Actualités", ar: "الأخبار", en: "News" },
           { path: "/institutions", href: `${base}/institutions`, icon: Building2, fr: "Établissements & Demandes", ar: "المؤسسات وطلبات الدعم", en: "Establishments" },
+          { path: "/verification", href: `${base}/verification`, icon: ClipboardCheck, fr: "Vérification & Candidatures", ar: "التحقق والترشحات", en: "Verification Pipeline" },
           { path: "/avs", href: `${base}/avs`, icon: ShieldCheck, fr: "Annuaire & RDV AVS", ar: "دليل ومواعيد المرافقين", en: "AVS Directory" },
           { path: "/care", href: `${base}/care`, icon: Stethoscope, fr: "Suivis spécialistes", ar: "متابعات المختصين", en: "Care Follow-ups" },
         ],

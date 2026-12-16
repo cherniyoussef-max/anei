@@ -227,6 +227,28 @@ export async function getPrivateObjectBytes(
     throw err;
   }
 }
+
+/** Uploads private object bytes directly from the server into configured S3-compatible storage. */
+export async function putPrivateObjectBytes(input: {
+  objectKey: string;
+  contentType: string;
+  bytes: Uint8Array;
+}): Promise<void> {
+  assertPrivateObjectKey(input.objectKey);
+  const { copyTimeoutMs } = getStorageTimeouts();
+  await withStorageTimeout("PUT", copyTimeoutMs, (abortSignal, s3) =>
+    s3.send(
+      new PutObjectCommand({
+        Bucket: env.STORAGE_BUCKET!,
+        Key: input.objectKey,
+        Body: input.bytes,
+        ContentType: input.contentType,
+        ContentLength: input.bytes.length,
+      }),
+      { abortSignal },
+    ),
+  );
+}
 function maxUploadSizeForContentType(contentType: string): number {
   if (contentType === "video/mp4") return 500 * 1024 * 1024; // 500 MB
   if (contentType === "application/pdf") return 100 * 1024 * 1024; // 100 MB for educational manuals & slide decks

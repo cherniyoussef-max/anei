@@ -28,7 +28,7 @@ const PROFILE_HREF_PATTERN = /profileHref=\{`\/\$\{locale\}([a-z0-9/-]*)`\}/;
 
 function routeToPageFile(route: string): string {
   const segments = route.split("/").filter(Boolean);
-  if (route.startsWith("/dashboard") || route.startsWith("/learning")) {
+  if (route.startsWith("/dashboard") || route.startsWith("/learning") || route === "/candidature") {
     return `src/app/[locale]/(learner)/${segments.join("/")}/page.tsx`;
   }
   return `src/app/[locale]/(site)/${segments.join("/")}/page.tsx`;
