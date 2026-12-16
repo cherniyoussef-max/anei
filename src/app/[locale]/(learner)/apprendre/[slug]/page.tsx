@@ -357,6 +357,12 @@ export default async function CourseRoomPage({
                 quizCount={learningData?.quizQuestions.length ?? 0}
                 nextLessonHref={nextLesson ? lessonHref(nextLesson.id) : undefined}
                 nextLessonTitle={nextLesson ? (ar ? nextLesson.titleAr : nextLesson.titleFr) : undefined}
+                nextLessonDurationMinutes={
+                  nextLesson && nextLesson.durationSeconds > 0
+                    ? Math.max(1, Math.round(nextLesson.durationSeconds / 60))
+                    : undefined
+                }
+                nextLessonThumbnail={nextLesson && data.course.coverImage ? data.course.coverImage : undefined}
                 previousLessonHref={previousLesson ? lessonHref(previousLesson.id) : undefined}
                 previousLessonTitle={previousLesson ? (ar ? previousLesson.titleAr : previousLesson.titleFr) : undefined}
                 assessmentHref={assessmentHref}
@@ -448,6 +454,12 @@ export default async function CourseRoomPage({
                         locale={locale}
                         nextLessonHref={nextLesson ? lessonHref(nextLesson.id) : undefined}
                         nextLessonTitle={nextLesson ? (ar ? nextLesson.titleAr : nextLesson.titleFr) : undefined}
+                        nextLessonDurationMinutes={
+                          nextLesson && nextLesson.durationSeconds > 0
+                            ? Math.max(1, Math.round(nextLesson.durationSeconds / 60))
+                            : undefined
+                        }
+                        nextLessonThumbnail={nextLesson && data.course.coverImage ? data.course.coverImage : undefined}
                         assessmentHref={assessmentHref}
                       />
                     </section>
@@ -567,18 +579,19 @@ export default async function CourseRoomPage({
               <div className="course-overview-stat">
                 <span className="course-stat-label">{c.hours}</span>
                 <strong className="course-stat-val">
-                  {Math.max(1, Math.round(data.course.durationMinutes / 60))} h
+                  <span dir="ltr">{Math.max(1, Math.round(data.course.durationMinutes / 60))}</span>{" "}
+                  {ar ? "س" : "h"}
                 </strong>
               </div>
               <div className="course-overview-stat">
                 <span className="course-stat-label">{c.lessons}</span>
                 <strong className="course-stat-val">
-                  {data.lessons.length} {c.lessons.toLocaleLowerCase(locale)}
+                  <span dir="ltr">{data.lessons.length}</span> {c.lessons.toLocaleLowerCase(locale)}
                 </strong>
               </div>
               <div className="course-overview-stat">
                 <span className="course-stat-label">{c.progress}</span>
-                <strong className="course-stat-val">{progressPercent}%</strong>
+                <strong className="course-stat-val" dir="ltr">{progressPercent}%</strong>
               </div>
             </div>
           </section>
@@ -718,10 +731,10 @@ export default async function CourseRoomPage({
             <div>
               <h2 id="course-programme-title">{c.programmeTitle}</h2>
               <small>
-                {completedLessonsCount}/{data.lessons.length} {c.completed}
+                <span dir="ltr">{completedLessonsCount}/{data.lessons.length}</span> {c.completed}
               </small>
             </div>
-            <div className="course-syllabus-pill">
+            <div className="course-syllabus-pill" dir="ltr">
               {progressPercent}%
             </div>
           </header>
@@ -755,7 +768,10 @@ export default async function CourseRoomPage({
                         </span>
                         <div className="course-syllabus-item-copy">
                           <strong className="course-syllabus-item-title">{ar ? lesson.titleAr : lesson.titleFr}</strong>
-                          <span className="course-syllabus-item-meta">{Math.max(1, Math.round(lesson.durationSeconds / 60))} min</span>
+                          <span className="course-syllabus-item-meta">
+                            <span dir="ltr">{Math.max(1, Math.round(lesson.durationSeconds / 60))}</span>{" "}
+                            {ar ? "د" : "min"}
+                          </span>
                         </div>
                       </Link>
                     );
@@ -785,7 +801,13 @@ export default async function CourseRoomPage({
                         <div className="course-syllabus-item-copy">
                           <strong className="course-syllabus-item-title">{ar ? assessment.titleAr : assessment.titleFr}</strong>
                           <span className="course-syllabus-item-meta">
-                            {bestAttempt ? `${bestAttempt.percentage}%` : `${attemptsLeft} ${c.attempts}`}
+                            {bestAttempt ? (
+                              <span dir="ltr">{bestAttempt.percentage}%</span>
+                            ) : (
+                              <>
+                                <span dir="ltr">{attemptsLeft}</span> {c.attempts}
+                              </>
+                            )}
                           </span>
                         </div>
                       </Link>

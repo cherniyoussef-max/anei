@@ -124,6 +124,46 @@ export function usePrefersReducedMotion(): boolean {
   return useSyncExternalStore(subscribeReducedMotion, getReducedMotionSnapshot, () => false);
 }
 
+export const DOUBLE_TAP_HINT_STORAGE_KEY = "anei:double-tap-hint-seen";
+
+export function isTouchCapableDevice(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    "ontouchstart" in window ||
+    (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0) ||
+    Boolean(window.matchMedia?.("(any-pointer: coarse)").matches)
+  );
+}
+
+export function hasSeenDoubleTapHint(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(DOUBLE_TAP_HINT_STORAGE_KEY) === "1";
+  } catch {
+    return true;
+  }
+}
+
+export function markDoubleTapHintSeen(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(DOUBLE_TAP_HINT_STORAGE_KEY, "1");
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+}
+
+export function triggerHapticTick(): void {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return;
+  if (typeof navigator.vibrate !== "function") return;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  try {
+    navigator.vibrate(10);
+  } catch {
+    // Ignore vibrate errors in restricted contexts
+  }
+}
+
 export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
@@ -156,17 +196,20 @@ export type DoubleTapRipple = {
 export function useDoubleTapSeek({
   onSeekDelta,
   onSingleTap,
+  onFirstDoubleTap,
   enabled = true,
 }: {
   onSeekDelta: (delta: -10 | 10) => void;
-  onSingleTap?: () => void;
+  onSingleTap?: (info: { pointerType: string }) => void;
+  onFirstDoubleTap?: () => void;
   enabled?: boolean;
 }) {
   const [ripple, setRipple] = useState<DoubleTapRipple | null>(null);
   const lastTapRef = useRef<{ time: number; side: "left" | "right" } | null>(null);
   const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rippleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const pointerDownPosRef = useRef<{ x: number; y: number; pointerType: string } | null>(null);
+  const lastPointerTypeRef = useRef<string>("mouse");
   const movedTooFarRef = useRef(false);
   const rippleSeqRef = useRef(0);
 
@@ -187,7 +230,8 @@ export function useDoubleTapSeek({
   }, []);
 
   const onSurfacePointerDown = useCallback((event: PointerEvent<HTMLElement>) => {
-    pointerDownPosRef.current = { x: event.clientX, y: event.clientY };
+    pointerDownPosRef.current = { x: event.clientX, y: event.clientY, pointerType: event.pointerType };
+    lastPointerTypeRef.current = event.pointerType;
     movedTooFarRef.current = false;
   }, []);
 
@@ -207,6 +251,7 @@ export function useDoubleTapSeek({
         return;
       }
 
+      const pointerType = lastPointerTypeRef.current;
       const rect = event.currentTarget.getBoundingClientRect();
       const width = rect.width || 1;
       const relX = event.clientX - rect.left;
@@ -219,7 +264,7 @@ export function useDoubleTapSeek({
           clearTimeout(singleTapTimerRef.current);
           singleTapTimerRef.current = null;
         }
-        onSingleTap?.();
+        onSingleTap?.({ pointerType });
         return;
       }
 
@@ -234,6 +279,7 @@ export function useDoubleTapSeek({
         }
         lastTapRef.current = null;
         const delta: -10 | 10 = side === "left" ? -10 : 10;
+        onFirstDoubleTap?.();
         onSeekDelta(delta);
         showRipple(side, delta);
         return;
@@ -244,10 +290,10 @@ export function useDoubleTapSeek({
       singleTapTimerRef.current = setTimeout(() => {
         singleTapTimerRef.current = null;
         lastTapRef.current = null;
-        onSingleTap?.();
+        onSingleTap?.({ pointerType });
       }, 240);
     },
-    [enabled, onSeekDelta, onSingleTap, showRipple],
+    [enabled, onFirstDoubleTap, onSeekDelta, onSingleTap, showRipple],
   );
 
   return {

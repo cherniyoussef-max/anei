@@ -10,15 +10,21 @@ import {
   Minimize,
   Pause,
   Play,
+  RotateCcw,
+  RotateCw,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { useLessonStageOptional } from "./LessonStageContext";
 import {
   clearNextLessonVideoAutoplay,
   hasPendingNextLessonAutoplay,
+  hasSeenDoubleTapHint,
   isEditableKeyboardTarget,
   isInteractiveControlTarget,
+  isTouchCapableDevice,
+  markDoubleTapHintSeen,
   useDoubleTapSeek,
   useLessonVideoControls,
 } from "./useLessonVideoControls";
@@ -96,7 +102,10 @@ export function StreamLessonPlayer({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [tapForSoundHint, setTapForSoundHint] = useState(false);
+  const [showDoubleTapHint, setShowDoubleTapHint] = useState(false);
   const autoplayAttemptedRef = useRef(false);
+  const doubleTapHintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wasOverlayHiddenOnDownRef = useRef(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [resumedAtSeconds, setResumedAtSeconds] = useState<number | null>(null);
@@ -106,6 +115,34 @@ export function StreamLessonPlayer({
 
   const isFullscreen = stageCtx ? stageCtx.isFullscreen : false;
   const videoEndedOpen = stageCtx ? stageCtx.videoEndedOpen : localVideoEnded;
+  const hudHidden = stageCtx ? stageCtx.videoOverlayHidden : false;
+  const reportVideoPlaying = stageCtx?.reportVideoPlaying;
+
+  useEffect(() => {
+    return () => {
+      reportVideoPlaying?.(false);
+      if (doubleTapHintTimerRef.current) clearTimeout(doubleTapHintTimerRef.current);
+    };
+  }, [reportVideoPlaying]);
+
+  const dismissDoubleTapHint = useCallback(() => {
+    markDoubleTapHintSeen();
+    setShowDoubleTapHint(false);
+    if (doubleTapHintTimerRef.current) {
+      clearTimeout(doubleTapHintTimerRef.current);
+      doubleTapHintTimerRef.current = null;
+    }
+  }, []);
+
+  const maybeShowDoubleTapHint = useCallback(() => {
+    if (!isTouchCapableDevice() || hasSeenDoubleTapHint()) return;
+    markDoubleTapHintSeen();
+    setShowDoubleTapHint(true);
+    if (doubleTapHintTimerRef.current) clearTimeout(doubleTapHintTimerRef.current);
+    doubleTapHintTimerRef.current = setTimeout(() => {
+      setShowDoubleTapHint(false);
+    }, 6500);
+  }, []);
 
   const dismissEndOverlay = useCallback(() => {
     if (stageCtx) stageCtx.dismissVideoEnded();
@@ -309,15 +346,23 @@ export function StreamLessonPlayer({
       const target = Math.max(0, Math.min(maxDuration, media.currentTime + delta));
       media.currentTime = target;
       setCurrentTime(target);
+      stageCtx?.wakeVideoOverlay();
     },
-    [dismissEndOverlay, trackProgress],
+    [dismissEndOverlay, stageCtx, trackProgress],
   );
 
   const doubleTap = useDoubleTapSeek({
     enabled: !videoEndedOpen,
     onSeekDelta: (delta) => seekBy(delta),
-    onSingleTap: () => {
-      if (!controls.consumeHoldClick()) togglePlay();
+    onFirstDoubleTap: dismissDoubleTapHint,
+    onSingleTap: ({ pointerType }) => {
+      if (controls.consumeHoldClick()) return;
+      if (pointerType === "touch" && wasOverlayHiddenOnDownRef.current) {
+        wasOverlayHiddenOnDownRef.current = false;
+        stageCtx?.wakeVideoOverlay();
+        return;
+      }
+      togglePlay();
     },
   });
 
@@ -449,6 +494,8 @@ export function StreamLessonPlayer({
         ? `${ar ? "الدرس التالي:" : en ? "Next lesson:" : "Leçon suivante :"} ${nextLessonTitle}`
         : ar ? "التقييم النهائي" : en ? "Final assessment" : "Évaluation finale";
 
+  const showNextLessonPreviewOnEnd = !stageCtx?.nextStageAfterVideo && Boolean(nextLessonHref);
+
   return (
     <div className="lesson-player">
       <div
@@ -466,9 +513,9 @@ export function StreamLessonPlayer({
               title={title}
               allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
               allowFullScreen
-              className="aspect-video w-full border-0"
+              className="lesson-video-media aspect-video w-full border-0"
             />
-            <div dir={ar ? "rtl" : "ltr"} className="absolute top-2.5 inset-x-2.5 flex items-center justify-end gap-2 pointer-events-none">
+            <div dir={ar ? "rtl" : "ltr"} className="lesson-video-top-overlay absolute top-2.5 inset-x-2.5 flex items-center justify-end gap-2 pointer-events-none">
               <div className="pointer-events-auto flex items-center gap-1.5">
                 <PlayerSettingsMenu
                   locale={locale}
@@ -494,7 +541,7 @@ export function StreamLessonPlayer({
                       stageCtx?.skipVideoToNextStage();
                     }}
                   >
-                    <FastForward size={15} className="rtl:rotate-180" aria-hidden="true" />
+                    <FastForward size={15} className="rtl:-scale-x-100" aria-hidden="true" />
                     <span>{ar ? "تجاوز الفيديو" : en ? "Skip video" : "Passer la vidéo"}</span>
                   </button>
                 )}
@@ -507,6 +554,7 @@ export function StreamLessonPlayer({
               ref={videoRef}
               {...controls.bindings}
               onPointerDown={(event) => {
+                wasOverlayHiddenOnDownRef.current = hudHidden;
                 controls.bindings.onPointerDown(event);
                 doubleTap.surfaceHandlers.onPointerDown(event);
               }}
@@ -517,7 +565,7 @@ export function StreamLessonPlayer({
               onClick={doubleTap.surfaceHandlers.onClick}
               onDoubleClick={(event) => event.stopPropagation()}
               src={hlsUrl ? undefined : playback.videoUrl}
-              className="aspect-video w-full cursor-pointer bg-slate-900 touch-pan-y"
+              className="lesson-video-media aspect-video w-full cursor-pointer bg-slate-900 touch-pan-y"
               aria-label={title}
               playsInline
               preload="metadata"
@@ -528,6 +576,8 @@ export function StreamLessonPlayer({
               }}
               onPlay={event => {
                 setIsPlaying(true);
+                stageCtx?.reportVideoPlaying(true);
+                maybeShowDoubleTapHint();
                 dismissEndOverlay();
                 if (!complete.current) void trackProgress(telemetry.current.onPlay(event.currentTarget.currentTime));
               }}
@@ -548,6 +598,7 @@ export function StreamLessonPlayer({
               }}
               onPause={event => {
                 setIsPlaying(false);
+                stageCtx?.reportVideoPlaying(false);
                 if (!event.currentTarget.ended) {
                   dismissEndOverlay();
                   if (!complete.current) {
@@ -557,6 +608,7 @@ export function StreamLessonPlayer({
               }}
               onEnded={event => {
                 setIsPlaying(false);
+                stageCtx?.reportVideoPlaying(false);
                 setResumedAtSeconds(null);
                 if (!complete.current) {
                   void trackProgress(telemetry.current.onEnded(event.currentTarget.currentTime));
@@ -570,6 +622,33 @@ export function StreamLessonPlayer({
 
             <PlayerDoubleTapRipple ripple={doubleTap.ripple} />
 
+            {showDoubleTapHint && !videoEndedOpen && (
+              <div
+                dir={ar ? "rtl" : "ltr"}
+                role="status"
+                data-testid="video-doubletap-hint"
+                className="lesson-doubletap-hint"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <span>
+                  {ar
+                    ? "انقر مرتين على أحد الجانبين للتقديم أو الرجوع 10 ثوانٍ"
+                    : en
+                      ? "Tap twice on a side to skip 10 s"
+                      : "Appuyez deux fois sur un côté pour avancer ou reculer de 10 s"}
+                </span>
+                <button
+                  type="button"
+                  data-testid="video-doubletap-hint-dismiss"
+                  onClick={dismissDoubleTapHint}
+                  className="lesson-doubletap-hint-close"
+                  aria-label={ar ? "إغلاق" : en ? "Dismiss" : "Fermer"}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
             {!isPlaying && !videoEndedOpen && (
               <button
                 type="button"
@@ -582,7 +661,12 @@ export function StreamLessonPlayer({
             )}
 
             {!videoEndedOpen && (
-              <div dir={ar ? "rtl" : "ltr"} className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none">
+              <div
+                dir={ar ? "rtl" : "ltr"}
+                className={`lesson-video-top-overlay absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none transition-opacity duration-200 ${
+                  hudHidden ? "opacity-0" : "opacity-100"
+                }`}
+              >
                 <div className="pointer-events-auto flex flex-wrap items-center gap-2">
                   {tapForSoundHint && isMuted && (
                     <button
@@ -628,7 +712,7 @@ export function StreamLessonPlayer({
                       stageCtx?.skipVideoToNextStage();
                     }}
                   >
-                    <FastForward size={15} className="rtl:rotate-180" aria-hidden="true" />
+                    <FastForward size={15} className="rtl:-scale-x-100" aria-hidden="true" />
                     <span>{ar ? "تجاوز الفيديو" : en ? "Skip video" : "Passer la vidéo"}</span>
                   </button>
                 )}
@@ -636,7 +720,12 @@ export function StreamLessonPlayer({
             )}
 
             {!videoEndedOpen && (
-              <div dir="ltr" className="lesson-video-hud absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pb-2.5 pt-7">
+              <div
+                dir="ltr"
+                className={`lesson-video-hud absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pb-2.5 pt-7 transition-opacity duration-200 ${
+                  hudHidden ? "pointer-events-none opacity-0" : "opacity-100"
+                }`}
+              >
                 <div
                   className="group relative flex h-5 w-full cursor-pointer items-center"
                   onClick={onSeekBarClick}
@@ -664,30 +753,52 @@ export function StreamLessonPlayer({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 text-white">
-                  <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-center justify-between gap-1 sm:gap-2 text-white">
+                  <div className="flex flex-1 items-center gap-0.5 sm:gap-1.5 min-w-0">
                     <button
                       type="button"
                       onClick={togglePlay}
-                      className="lesson-player-hud-btn is-primary"
+                      className="lesson-player-hud-btn is-primary flex-none"
                       aria-label={isPlaying ? (ar ? "إيقاف مؤقت" : "Pause") : ar ? "تشغيل" : en ? "Play" : "Lecture"}
                     >
                       {isPlaying ? <Pause size={17} strokeWidth={2} /> : <Play size={17} strokeWidth={2} />}
                     </button>
                     <button
                       type="button"
+                      onClick={() => seekBy(-10)}
+                      data-player-seek-back
+                      className="lesson-player-hud-btn lesson-player-seek-btn flex-none"
+                      title={ar ? "الرجوع 10 ثوانٍ" : en ? "Rewind 10 s" : "Reculer de 10 s"}
+                      aria-label={ar ? "الرجوع 10 ثوانٍ" : en ? "Rewind 10 seconds" : "Reculer de 10 secondes"}
+                    >
+                      <RotateCcw size={15} strokeWidth={2} aria-hidden="true" />
+                      <span className="lesson-player-seek-num" dir="ltr">10</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => seekBy(10)}
+                      data-player-seek-forward
+                      className="lesson-player-hud-btn lesson-player-seek-btn flex-none"
+                      title={ar ? "التقديم 10 ثوانٍ" : en ? "Forward 10 s" : "Avancer de 10 s"}
+                      aria-label={ar ? "التقديم 10 ثوانٍ" : en ? "Forward 10 seconds" : "Avancer de 10 secondes"}
+                    >
+                      <RotateCw size={15} strokeWidth={2} aria-hidden="true" />
+                      <span className="lesson-player-seek-num" dir="ltr">10</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={toggleMute}
-                      className="lesson-player-hud-btn"
+                      className="lesson-player-hud-btn flex-none"
                       aria-label={isMuted ? (ar ? "تشغيل الصوت" : en ? "Unmute" : "Activer le son") : ar ? "كتم الصوت" : en ? "Mute" : "Couper le son"}
                     >
                       {isMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
                     </button>
-                    <span className="text-xs font-mono text-white/90 whitespace-nowrap" dir="ltr">
+                    <span className="text-[11px] sm:text-xs font-mono text-white/90 whitespace-nowrap flex-none" dir="ltr">
                       {formatTime(currentTime)} / {formatTime(duration)}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-none items-center gap-0.5 sm:gap-1">
                     <PlayerSettingsMenu
                       locale={locale}
                       rate={controls.rate}
@@ -720,6 +831,8 @@ export function StreamLessonPlayer({
               locale={locale}
               open={videoEndedOpen}
               upNextTitle={upNextTitle}
+              durationMinutes={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonDurationMinutes : undefined}
+              thumbnailUrl={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonThumbnail : undefined}
               onContinue={() => {
                 if (stageCtx) stageCtx.skipVideoToNextStage();
                 else if (effectiveNextHref) router.push(effectiveNextHref);

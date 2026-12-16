@@ -12,6 +12,7 @@ import {
   Award,
   X,
   RotateCcw,
+  RotateCw,
   Volume2,
   VolumeX,
   FastForward,
@@ -24,8 +25,12 @@ import { useLessonStageOptional } from "./LessonStageContext";
 import {
   clearNextLessonVideoAutoplay,
   hasPendingNextLessonAutoplay,
+  hasSeenDoubleTapHint,
   isEditableKeyboardTarget,
   isInteractiveControlTarget,
+  isTouchCapableDevice,
+  markDoubleTapHintSeen,
+  triggerHapticTick,
   useDoubleTapSeek,
   useLessonVideoControls,
 } from "./useLessonVideoControls";
@@ -123,7 +128,16 @@ export function VideoLessonPlayer({
   const [hudVisible, setHudVisible] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
   const [tapForSoundHint, setTapForSoundHint] = useState(false);
+  const [showDoubleTapHint, setShowDoubleTapHint] = useState(false);
+  const [activeTimelineMark, setActiveTimelineMark] = useState<{
+    id: string;
+    title: string;
+    time: number;
+    pct: number;
+  } | null>(null);
   const autoplayAttemptedRef = useRef(false);
+  const doubleTapHintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wasOverlayHiddenOnDownRef = useRef(false);
   const [playbackError, setPlaybackError] = useState(false);
   const [progressError, setProgressError] = useState(false);
   const [progressErrorInfo, setProgressErrorInfo] = useState<TelemetryErrorInfo | null>(null);
@@ -145,6 +159,54 @@ export function VideoLessonPlayer({
   const currentRate = controls.rate;
   const isFullscreen = stageCtx ? stageCtx.isFullscreen : localFullscreen;
   const videoEndedOpen = stageCtx ? stageCtx.videoEndedOpen : localVideoEnded;
+  const reportVideoPlaying = stageCtx?.reportVideoPlaying;
+  const setVideoOverlayLock = stageCtx?.setVideoOverlayLock;
+
+  useEffect(() => {
+    setVideoOverlayLock?.("chapters", showChaptersMenu);
+    return () => setVideoOverlayLock?.("chapters", false);
+  }, [setVideoOverlayLock, showChaptersMenu]);
+
+  useEffect(() => {
+    setVideoOverlayLock?.("shortcuts", showShortcutsHelp);
+    return () => setVideoOverlayLock?.("shortcuts", false);
+  }, [setVideoOverlayLock, showShortcutsHelp]);
+
+  useEffect(() => {
+    setVideoOverlayLock?.("post-video", postVideo.started);
+    return () => setVideoOverlayLock?.("post-video", false);
+  }, [postVideo.started, setVideoOverlayLock]);
+
+  useEffect(() => {
+    setVideoOverlayLock?.("timeline-mark", Boolean(activeTimelineMark));
+    return () => setVideoOverlayLock?.("timeline-mark", false);
+  }, [activeTimelineMark, setVideoOverlayLock]);
+
+  useEffect(() => {
+    return () => {
+      reportVideoPlaying?.(false);
+      if (doubleTapHintTimerRef.current) clearTimeout(doubleTapHintTimerRef.current);
+    };
+  }, [reportVideoPlaying]);
+
+  const dismissDoubleTapHint = useCallback(() => {
+    markDoubleTapHintSeen();
+    setShowDoubleTapHint(false);
+    if (doubleTapHintTimerRef.current) {
+      clearTimeout(doubleTapHintTimerRef.current);
+      doubleTapHintTimerRef.current = null;
+    }
+  }, []);
+
+  const maybeShowDoubleTapHint = useCallback(() => {
+    if (!isTouchCapableDevice() || hasSeenDoubleTapHint()) return;
+    markDoubleTapHintSeen();
+    setShowDoubleTapHint(true);
+    if (doubleTapHintTimerRef.current) clearTimeout(doubleTapHintTimerRef.current);
+    doubleTapHintTimerRef.current = setTimeout(() => {
+      setShowDoubleTapHint(false);
+    }, 6500);
+  }, []);
 
   const dismissEndOverlay = useCallback(() => {
     if (stageCtx) stageCtx.dismissVideoEnded();
@@ -246,17 +308,23 @@ export function VideoLessonPlayer({
       const target = Math.max(0, Math.min(duration || Infinity, video.current.currentTime + deltaSeconds));
       video.current.currentTime = target;
       setCurrentTime(target);
+      stageCtx?.wakeVideoOverlay();
     },
-    [applyProgressRequest, completed, dismissEndOverlay, duration]
+    [applyProgressRequest, completed, dismissEndOverlay, duration, stageCtx]
   );
 
   const doubleTap = useDoubleTapSeek({
     enabled: !postVideo.started && !videoEndedOpen,
     onSeekDelta: (delta) => skipTime(delta),
-    onSingleTap: () => {
-      if (!controls.consumeHoldClick()) {
-        togglePlay();
+    onFirstDoubleTap: dismissDoubleTapHint,
+    onSingleTap: ({ pointerType }) => {
+      if (controls.consumeHoldClick()) return;
+      if (pointerType === "touch" && wasOverlayHiddenOnDownRef.current) {
+        wasOverlayHiddenOnDownRef.current = false;
+        stageCtx?.wakeVideoOverlay();
+        return;
       }
+      togglePlay();
     },
   });
 
@@ -454,6 +522,7 @@ export function VideoLessonPlayer({
   // When video reaches end naturally: save telemetry, preserve post-video quiz, celebrate ONLY on server confirmation
   async function onEnded() {
     setIsPlaying(false);
+    stageCtx?.reportVideoPlaying(false);
     setResumedAtSeconds(null);
     onVideoEnded?.();
     if (checkpointState.length > 0) {
@@ -495,6 +564,7 @@ export function VideoLessonPlayer({
     setResponding(false);
     if (!response?.ok || !body) { setCheckpointError(true); return; }
 
+    triggerHapticTick();
     const delta = current.kind === "QUIZ" && body?.correct ? 1 : 0;
     const nextIndex = postVideo.index + 1;
 
@@ -527,6 +597,10 @@ export function VideoLessonPlayer({
   }, [stageCtx]);
 
   function onContainerMouseMove() {
+    if (stageCtx) {
+      stageCtx.wakeVideoOverlay();
+      return;
+    }
     setHudVisible(true);
     if (hudTimer.current) clearTimeout(hudTimer.current);
     hudTimer.current = setTimeout(() => {
@@ -534,7 +608,9 @@ export function VideoLessonPlayer({
     }, 3000);
   }
 
-  const hudHidden = isFullscreen && !hudVisible && isPlaying && !videoEndedOpen;
+  const hudHidden = stageCtx
+    ? stageCtx.videoOverlayHidden
+    : isFullscreen && !hudVisible && isPlaying && !videoEndedOpen;
   const effectiveNextHref = nextLessonHref || assessmentHref;
   const canSkip = Boolean(stageCtx?.hasRecall || stageCtx?.hasPractice || practiceHref || nextLessonHref || assessmentHref);
 
@@ -558,6 +634,8 @@ export function VideoLessonPlayer({
             ? "Final assessment"
             : "Évaluation finale";
 
+  const showNextLessonPreviewOnEnd = !stageCtx?.nextStageAfterVideo && Boolean(nextLessonHref);
+
   return (
     <div className="lesson-player">
       <div
@@ -568,7 +646,8 @@ export function VideoLessonPlayer({
         dir="ltr"
         onMouseMove={onContainerMouseMove}
         onMouseLeave={() => {
-          if (isPlaying) setHudVisible(false);
+          if (!stageCtx && isPlaying) setHudVisible(false);
+          setActiveTimelineMark(null);
         }}
         className="lesson-video-stage relative overflow-hidden bg-black"
       >
@@ -576,6 +655,7 @@ export function VideoLessonPlayer({
           ref={video}
           {...controls.bindings}
           onPointerDown={(event) => {
+            wasOverlayHiddenOnDownRef.current = hudHidden;
             controls.bindings.onPointerDown(event);
             doubleTap.surfaceHandlers.onPointerDown(event);
           }}
@@ -585,7 +665,7 @@ export function VideoLessonPlayer({
           }}
           onClick={doubleTap.surfaceHandlers.onClick}
           onDoubleClick={(event) => event.stopPropagation()}
-          className="aspect-video w-full cursor-pointer touch-pan-y"
+          className="lesson-video-media aspect-video w-full cursor-pointer touch-pan-y"
           aria-label={title}
           playsInline
           preload="metadata"
@@ -599,6 +679,8 @@ export function VideoLessonPlayer({
           onTimeUpdate={onTimeUpdate}
           onPlay={() => {
             setIsPlaying(true);
+            stageCtx?.reportVideoPlaying(true);
+            maybeShowDoubleTapHint();
             setPlaybackError(false);
             dismissEndOverlay();
             if (!completed && video.current) {
@@ -617,6 +699,7 @@ export function VideoLessonPlayer({
           }}
           onPause={() => {
             setIsPlaying(false);
+            stageCtx?.reportVideoPlaying(false);
             if (video.current && !video.current.ended) {
               dismissEndOverlay();
               if (!completed) {
@@ -637,6 +720,34 @@ export function VideoLessonPlayer({
         {/* Double-tap ±10 s ripple (unmirrored physical sides) */}
         <PlayerDoubleTapRipple ripple={doubleTap.ripple} />
 
+        {/* One-time touch double-tap onboarding hint */}
+        {showDoubleTapHint && !postVideo.started && !videoEndedOpen ? (
+          <div
+            dir={ar ? "rtl" : "ltr"}
+            role="status"
+            data-testid="video-doubletap-hint"
+            className="lesson-doubletap-hint"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span>
+              {ar
+                ? "انقر مرتين على أحد الجانبين للتقديم أو الرجوع 10 ثوانٍ"
+                : en
+                  ? "Tap twice on a side to skip 10 s"
+                  : "Appuyez deux fois sur un côté pour avancer ou reculer de 10 s"}
+            </span>
+            <button
+              type="button"
+              data-testid="video-doubletap-hint-dismiss"
+              onClick={dismissDoubleTapHint}
+              className="lesson-doubletap-hint-close"
+              aria-label={ar ? "إغلاق" : en ? "Dismiss" : "Fermer"}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
+
         {/* Big play button when paused (do not mirror Play icon) */}
         {!isPlaying && !postVideo.started && !videoEndedOpen ? (
           <button
@@ -653,7 +764,7 @@ export function VideoLessonPlayer({
         {!postVideo.started && !videoEndedOpen ? (
           <div
             dir={ar ? "rtl" : "ltr"}
-            className={`absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none transition-opacity duration-200 ${
+            className={`lesson-video-top-overlay absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none transition-opacity duration-200 ${
               hudHidden ? "opacity-0" : "opacity-100"
             }`}
           >
@@ -707,7 +818,7 @@ export function VideoLessonPlayer({
             {controls.holding && <span className="lesson-hold-rate" aria-hidden="true" dir="ltr">1.5×</span>}
             {canSkip && (
               <button type="button" onClick={skipVideo} className="lesson-video-skip">
-                <FastForward size={15} className="rtl:rotate-180" aria-hidden="true" />
+                <FastForward size={15} className="rtl:-scale-x-100" aria-hidden="true" />
                 <span>{ar ? "تجاوز الفيديو" : en ? "Skip video" : "Passer la vidéo"}</span>
               </button>
             )}
@@ -741,52 +852,111 @@ export function VideoLessonPlayer({
               aria-valuenow={currentTime}
               aria-label={ar ? "شريط التقدم" : en ? "Progress bar" : "Barre de progression"}
             >
+              {activeTimelineMark && (
+                <div
+                  dir={ar ? "rtl" : "ltr"}
+                  className="lesson-timeline-tooltip"
+                  data-testid="video-timeline-tooltip"
+                  style={{ left: `${Math.max(10, Math.min(90, activeTimelineMark.pct))}%` }}
+                >
+                  <span className="lesson-timeline-tooltip-title">{activeTimelineMark.title}</span>
+                  <span className="lesson-timeline-tooltip-time" dir="ltr">
+                    {formatTime(activeTimelineMark.time)}
+                  </span>
+                </div>
+              )}
+
               <div className="relative h-1.5 w-full rounded-full bg-white/30 transition-all group-hover:h-2">
                 <div
                   data-testid="video-timeline-fill"
                   className="h-full rounded-full bg-[#C9913F]"
                   style={{ width: duration ? `${Math.min(100, (currentTime / duration) * 100)}%` : "0%" }}
                 />
-                {/* Timeline Question Markers */}
+                {/* Timeline Question / Checkpoint Markers */}
                 {duration
-                  ? checkpointState.map((cp) => (
-                      <span
-                        key={cp.id}
-                        className={`absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/70 shadow-xs transition ${
-                          cp.answered ? "bg-[#082D55]" : "bg-[#C9913F]"
-                        }`}
-                        style={{
-                          left: `${Math.min(100, (Math.min(cp.triggerSeconds, duration) / duration) * 100)}%`,
-                        }}
-                        title={ar ? cp.promptAr : cp.promptFr}
-                      />
-                    ))
+                  ? checkpointState.map((cp) => {
+                      const pct = Math.min(100, (Math.min(cp.triggerSeconds, duration) / duration) * 100);
+                      const cpTitle = ar ? cp.promptAr : cp.promptFr;
+                      return (
+                        <button
+                          key={cp.id}
+                          type="button"
+                          data-testid="video-timeline-checkpoint"
+                          aria-label={`${cpTitle} (${formatTime(cp.triggerSeconds)})`}
+                          title={cpTitle}
+                          onMouseEnter={() =>
+                            setActiveTimelineMark({ id: cp.id, title: cpTitle, time: cp.triggerSeconds, pct })
+                          }
+                          onMouseLeave={() => setActiveTimelineMark((curr) => (curr?.id === cp.id ? null : curr))}
+                          onFocus={() =>
+                            setActiveTimelineMark({ id: cp.id, title: cpTitle, time: cp.triggerSeconds, pct })
+                          }
+                          onBlur={() => setActiveTimelineMark((curr) => (curr?.id === cp.id ? null : curr))}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setActiveTimelineMark({ id: cp.id, title: cpTitle, time: cp.triggerSeconds, pct });
+                            if (video.current) {
+                              if (!completed) void applyProgressRequest(telemetry.current.beginSeek());
+                              video.current.currentTime = Math.min(duration, cp.triggerSeconds);
+                              setCurrentTime(Math.min(duration, cp.triggerSeconds));
+                            }
+                          }}
+                          className={`lesson-timeline-marker lesson-timeline-checkpoint ${
+                            cp.answered ? "is-answered" : ""
+                          }`}
+                          style={{ left: `${pct}%` }}
+                        />
+                      );
+                    })
                   : null}
 
                 {/* Timeline Chapter Ticks */}
                 {duration && chapters.length
-                  ? chapters.map((ch) => (
-                      <span
-                        key={ch.id}
-                        className="absolute top-1/2 h-3.5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-xs bg-white/80 shadow-xs hover:bg-[#C9913F] transition-colors z-10 pointer-events-auto"
-                        style={{
-                          left: `${Math.min(100, (Math.min(ch.startSeconds, duration) / duration) * 100)}%`,
-                        }}
-                        title={`${ar ? ch.titleAr : ch.titleFr} (${formatTime(ch.startSeconds)})`}
-                      />
-                    ))
+                  ? chapters.map((ch) => {
+                      const pct = Math.min(100, (Math.min(ch.startSeconds, duration) / duration) * 100);
+                      const chTitle = ar ? ch.titleAr : ch.titleFr;
+                      return (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          data-testid="video-timeline-chapter"
+                          aria-label={`${chTitle} (${formatTime(ch.startSeconds)})`}
+                          title={`${chTitle} (${formatTime(ch.startSeconds)})`}
+                          onMouseEnter={() =>
+                            setActiveTimelineMark({ id: ch.id, title: chTitle, time: ch.startSeconds, pct })
+                          }
+                          onMouseLeave={() => setActiveTimelineMark((curr) => (curr?.id === ch.id ? null : curr))}
+                          onFocus={() =>
+                            setActiveTimelineMark({ id: ch.id, title: chTitle, time: ch.startSeconds, pct })
+                          }
+                          onBlur={() => setActiveTimelineMark((curr) => (curr?.id === ch.id ? null : curr))}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setActiveTimelineMark({ id: ch.id, title: chTitle, time: ch.startSeconds, pct });
+                            if (video.current) {
+                              if (!completed) void applyProgressRequest(telemetry.current.beginSeek());
+                              const target = Math.min(duration, ch.startSeconds);
+                              video.current.currentTime = target;
+                              setCurrentTime(target);
+                            }
+                          }}
+                          className="lesson-timeline-marker lesson-timeline-chapter"
+                          style={{ left: `${pct}%` }}
+                        />
+                      );
+                    })
                   : null}
               </div>
             </div>
 
             {/* Bottom Row Controls */}
-            <div className="flex items-center justify-between gap-2 text-white">
-              {/* Left group (play, mute, time, chapters) */}
-              <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center justify-between gap-1 sm:gap-2 text-white">
+              {/* Left group (play, -10s, +10s, mute, time, chapters) */}
+              <div className="flex flex-1 items-center gap-0.5 sm:gap-1.5 min-w-0">
                 <button
                   type="button"
                   onClick={togglePlay}
-                  className="lesson-player-hud-btn is-primary"
+                  className="lesson-player-hud-btn is-primary flex-none"
                   aria-label={isPlaying ? (ar ? "إيقاف مؤقت" : "Pause") : ar ? "تشغيل" : en ? "Play" : "Lecture"}
                 >
                   {isPlaying ? <Pause size={17} strokeWidth={2} /> : <Play size={17} strokeWidth={2} />}
@@ -794,36 +964,63 @@ export function VideoLessonPlayer({
 
                 <button
                   type="button"
+                  onClick={() => skipTime(-10)}
+                  data-player-seek-back
+                  className="lesson-player-hud-btn lesson-player-seek-btn flex-none"
+                  title={ar ? "الرجوع 10 ثوانٍ" : en ? "Rewind 10 s" : "Reculer de 10 s"}
+                  aria-label={ar ? "الرجوع 10 ثوانٍ" : en ? "Rewind 10 seconds" : "Reculer de 10 secondes"}
+                >
+                  <RotateCcw size={15} strokeWidth={2} aria-hidden="true" />
+                  <span className="lesson-player-seek-num" dir="ltr">10</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => skipTime(10)}
+                  data-player-seek-forward
+                  className="lesson-player-hud-btn lesson-player-seek-btn flex-none"
+                  title={ar ? "التقديم 10 ثوانٍ" : en ? "Forward 10 s" : "Avancer de 10 s"}
+                  aria-label={ar ? "التقديم 10 ثوانٍ" : en ? "Forward 10 seconds" : "Avancer de 10 secondes"}
+                >
+                  <RotateCw size={15} strokeWidth={2} aria-hidden="true" />
+                  <span className="lesson-player-seek-num" dir="ltr">10</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={toggleMute}
-                  className="lesson-player-hud-btn"
+                  className="lesson-player-hud-btn flex-none"
                   title={isMuted ? (ar ? "تشغيل الصوت" : en ? "Unmute" : "Activer le son") : ar ? "كتم الصوت" : en ? "Mute" : "Couper le son"}
                   aria-label={isMuted ? (ar ? "تشغيل الصوت" : en ? "Unmute" : "Activer le son") : ar ? "كتم الصوت" : en ? "Mute" : "Couper le son"}
                 >
                   {isMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
                 </button>
 
-                <span className="text-xs font-mono text-white/90 whitespace-nowrap" dir="ltr">
+                <span className="text-[11px] sm:text-xs font-mono text-white/90 whitespace-nowrap flex-none" dir="ltr">
                   {formatTime(currentTime)} / {formatTime(duration)}
                 </span>
 
                 {chapters.length > 0 ? (
-                  <div className="relative" dir={ar ? "rtl" : "ltr"}>
+                  <div className="relative min-w-0 shrink" dir={ar ? "rtl" : "ltr"}>
                     <button
                       type="button"
                       onClick={() => setShowChaptersMenu((prev) => !prev)}
-                      className="hidden sm:inline-flex min-h-11 items-center gap-1.5 rounded-md bg-white/10 px-2.5 py-1 text-xs font-semibold text-white/90 hover:bg-white/20 transition-colors"
+                      className="hidden md:inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md bg-white/10 px-2.5 py-1 text-xs font-semibold text-white/90 hover:bg-white/20 transition-colors"
                       title={ar ? "فصول الدرس" : en ? "Lesson chapters" : "Chapitres de la leçon"}
                       aria-label={ar ? "فصول الدرس" : en ? "Lesson chapters" : "Chapitres de la leçon"}
                       aria-expanded={showChaptersMenu}
                     >
-                      <ListOrdered size={13} className="text-[#C9913F]" />
+                      <ListOrdered size={13} className="text-[#C9913F] flex-none" />
                       <span className="max-w-[120px] truncate">
                         {currentChapter ? (ar ? currentChapter.titleAr : currentChapter.titleFr) : (ar ? "الفصول" : en ? "Chapters" : "Chapitres")}
                       </span>
                     </button>
 
                     {showChaptersMenu && (
-                      <div className="absolute bottom-full start-0 mb-2 w-64 rounded-xl border border-white/20 bg-[#082D55]/95 p-2 text-white shadow-xl backdrop-blur-md z-30 space-y-1">
+                      <div
+                        data-player-chapters-menu
+                        className="absolute bottom-full start-0 mb-2 w-64 rounded-xl border border-white/20 bg-[#082D55]/95 p-2 text-white shadow-xl backdrop-blur-md z-30 space-y-1"
+                      >
                         <div className="flex items-center justify-between border-b border-white/10 px-2 pb-1.5 text-[11px] font-bold text-white/70">
                           <span>{ar ? "فصول الدرس" : en ? "Chapters" : "Chapitres"}</span>
                           <button
@@ -868,7 +1065,7 @@ export function VideoLessonPlayer({
               </div>
 
               {/* Right group: Settings (speed, captions, autoplay next, shortcuts) + Fullscreen */}
-              <div className="flex items-center gap-1">
+              <div className="flex flex-none items-center gap-0.5 sm:gap-1">
                 <PlayerSettingsMenu
                   locale={locale}
                   rate={currentRate}
@@ -912,6 +1109,8 @@ export function VideoLessonPlayer({
             open={videoEndedOpen}
             upNextTitle={upNextTitle}
             completed={completed}
+            durationMinutes={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonDurationMinutes : undefined}
+            thumbnailUrl={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonThumbnail : undefined}
             onContinue={() => {
               if (stageCtx) {
                 stageCtx.skipVideoToNextStage();
@@ -1222,9 +1421,7 @@ function CourseCompletionModal({
         type="button"
         onClick={onClose}
         aria-label={ar ? "إغلاق" : en ? "Close" : "Fermer"}
-        className={`absolute top-6 grid h-10 w-10 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 ${
-          ar ? "left-6" : "right-6"
-        }`}
+        className="absolute top-6 end-6 grid h-10 w-10 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
       >
         <X size={18} strokeWidth={1.75} />
       </button>
@@ -1232,7 +1429,7 @@ function CourseCompletionModal({
         <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-[#F6F1E7]">
           <Award size={30} strokeWidth={1.75} className="text-[#a9752f]" />
         </span>
-        <p className="mt-6 font-[family-name:var(--font-fraunces)] text-3xl font-semibold text-white">
+        <p className="mt-6 text-3xl font-semibold text-white">
           {ar
             ? "تهانينا! لقد أتممت الدورة بنجاح"
             : en
@@ -1327,7 +1524,7 @@ function PostVideoQuizPanel({
           <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#C9913F]/20 text-[#C9913F]">
             <CheckCircle2 size={32} />
           </span>
-          <h3 className="mt-4 font-[family-name:var(--font-fraunces)] text-2xl font-bold">
+          <h3 className="mt-4 text-2xl font-bold">
             {lessonCompleted
               ? ar
                 ? "أحسنت! أكملت الدرس والاختبار"

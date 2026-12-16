@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, CheckCircle2, RotateCcw, X } from "lucide-react";
 import type { Locale } from "@/types";
@@ -14,6 +15,8 @@ export function VideoEndOverlay({
   open,
   upNextTitle,
   completed = false,
+  durationMinutes,
+  thumbnailUrl,
   onContinue,
   onReplay,
   onCancel,
@@ -22,6 +25,8 @@ export function VideoEndOverlay({
   open: boolean;
   upNextTitle: string;
   completed?: boolean;
+  durationMinutes?: number;
+  thumbnailUrl?: string;
   onContinue: () => void;
   onReplay: () => void;
   onCancel: () => void;
@@ -32,6 +37,8 @@ export function VideoEndOverlay({
       locale={locale}
       upNextTitle={upNextTitle}
       completed={completed}
+      durationMinutes={durationMinutes}
+      thumbnailUrl={thumbnailUrl}
       onContinue={onContinue}
       onReplay={onReplay}
       onCancel={onCancel}
@@ -43,6 +50,8 @@ function VideoEndOverlayCard({
   locale,
   upNextTitle,
   completed,
+  durationMinutes,
+  thumbnailUrl,
   onContinue,
   onReplay,
   onCancel,
@@ -50,6 +59,8 @@ function VideoEndOverlayCard({
   locale: Locale;
   upNextTitle: string;
   completed: boolean;
+  durationMinutes?: number;
+  thumbnailUrl?: string;
   onContinue: () => void;
   onReplay: () => void;
   onCancel: () => void;
@@ -142,6 +153,17 @@ function VideoEndOverlayCard({
             </div>
           )}
 
+          {thumbnailUrl && (
+            <Image
+              unoptimized
+              src={thumbnailUrl}
+              alt=""
+              width={64}
+              height={40}
+              className="h-10 w-16 flex-none rounded-lg border border-white/15 object-cover"
+            />
+          )}
+
           <div className="lesson-player-end-copy">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="lesson-player-end-eyebrow">{upNextPrefix}</span>
@@ -153,15 +175,22 @@ function VideoEndOverlayCard({
               )}
             </div>
             <strong className="lesson-player-end-title">{upNextTitle}</strong>
-            {counting && (
-              <span className="lesson-player-end-sub" aria-hidden="true">
-                {ar
-                  ? `خلال ${secondsLeft} ثوانٍ`
-                  : en
-                    ? `Starting in ${secondsLeft}s`
-                    : `Dans ${secondsLeft} s`}
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+              {typeof durationMinutes === "number" && durationMinutes > 0 && (
+                <span>
+                  <span dir="ltr">{durationMinutes}</span> {ar ? "د" : "min"}
+                </span>
+              )}
+              {counting && (
+                <span className="lesson-player-end-sub" aria-hidden="true">
+                  {ar
+                    ? `خلال ${secondsLeft} ثوانٍ`
+                    : en
+                      ? `Starting in ${secondsLeft}s`
+                      : `Dans ${secondsLeft} s`}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -13,6 +14,7 @@ import {
 import {
   clearNextLessonVideoAutoplay,
   requestNextLessonVideoAutoplay,
+  triggerHapticTick,
   useAutoplayNextPreference,
   usePrefersReducedMotion,
 } from "./useLessonVideoControls";
@@ -42,6 +44,8 @@ interface LessonValidationQuizProps {
   onPassed?: () => void;
   nextLessonHref?: string;
   nextLessonTitle?: string;
+  nextLessonDurationMinutes?: number;
+  nextLessonThumbnail?: string;
   assessmentHref?: string;
 }
 
@@ -63,6 +67,8 @@ export function LessonValidationQuiz({
   onPassed,
   nextLessonHref,
   nextLessonTitle,
+  nextLessonDurationMinutes,
+  nextLessonThumbnail,
   assessmentHref,
 }: LessonValidationQuizProps) {
   const router = useRouter();
@@ -167,6 +173,7 @@ export function LessonValidationQuiz({
 
       if (!res.ok) throw new Error("QUIZ_SUBMISSION_FAILED");
       const json = await res.json();
+      triggerHapticTick();
       setSecondsLeft(QUIZ_COUNTDOWN_SECONDS);
       setCountdownCancelled(false);
       setResult(json);
@@ -339,15 +346,32 @@ export function LessonValidationQuiz({
                     </span>
                   </div>
                 )}
+                {nextLessonHref && nextLessonThumbnail && (
+                  <Image
+                    unoptimized
+                    src={nextLessonThumbnail}
+                    alt=""
+                    width={64}
+                    height={40}
+                    className="h-10 w-16 flex-none rounded-lg border border-slate-200 object-cover"
+                  />
+                )}
                 <div className="min-w-0">
                   <strong className="block text-xs sm:text-sm font-bold text-[#0B172A] truncate">
                     {nextLabel}
                   </strong>
-                  {counting && (
-                    <span className="text-xs text-slate-600" aria-hidden="true">
-                      {isAr ? `الانتقال خلال ${secondsLeft} ثوانٍ` : en ? `Advancing in ${secondsLeft}s` : `Passage dans ${secondsLeft} s`}
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                    {nextLessonHref && typeof nextLessonDurationMinutes === "number" && nextLessonDurationMinutes > 0 && (
+                      <span data-testid="quiz-next-lesson-duration">
+                        <span dir="ltr">{nextLessonDurationMinutes}</span> {isAr ? "د" : "min"}
+                      </span>
+                    )}
+                    {counting && (
+                      <span aria-hidden="true">
+                        {isAr ? `الانتقال خلال ${secondsLeft} ثوانٍ` : en ? `Advancing in ${secondsLeft}s` : `Passage dans ${secondsLeft} s`}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
