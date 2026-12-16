@@ -120,6 +120,7 @@ test("STUDENT navigation is isolated to learner-only routes and never shows cros
     nav.map((item) => item.href),
     [
       "/fr/dashboard",
+      "/fr/dashboard/parcours",
       "/fr/dashboard/formations",
       "/fr/learning/live",
       "/fr/dashboard/ressources",

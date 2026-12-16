@@ -106,6 +106,7 @@ test("CONTENT role receives courses/resources/news/webinars/live/ai-knowledge an
   assert.equal(hasAdminPermission("ADMIN", "courses.create", roles), true);
   assert.equal(hasAdminPermission("ADMIN", "courses.update", roles), true);
   assert.equal(hasAdminPermission("ADMIN", "courses.publish", roles), true);
+  assert.equal(hasAdminPermission("ADMIN", "tracks.manage", roles), true);
   assert.equal(hasAdminPermission("ADMIN", "assessments.manage", roles), true);
   assert.equal(hasAdminPermission("ADMIN", "results.read", roles), true);
   assert.equal(hasAdminPermission("ADMIN", "enrollments.read", roles), true);
