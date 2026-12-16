@@ -4051,3 +4051,26 @@ export type CrmAutomationRuleRow = typeof crmAutomationRule.$inferSelect;
 export type CrmAutomationRunRow = typeof crmAutomationRun.$inferSelect;
 export type CrmBroadcastRow = typeof crmBroadcast.$inferSelect;
 export type CrmBroadcastRecipientRow = typeof crmBroadcastRecipient.$inferSelect;
+
+export const adminStaffRole = pgTable(
+  "admin_staff_role",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+    grantedBy: text("granted_by").references(() => user.id, { onDelete: "set null" }),
+    grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    primaryKey({ name: "admin_staff_role_pkey", columns: [table.userId, table.role] }),
+    index("admin_staff_role_role_idx").on(table.role),
+    check(
+      "admin_staff_role_role_check",
+      sql`${table.role} in ('VERIFICATION','FINANCE','SUPPORT','CONTENT')`,
+    ),
+  ],
+);
+
+export type AdminStaffRoleRow = typeof adminStaffRole.$inferSelect;
+
