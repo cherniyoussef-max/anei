@@ -12,6 +12,7 @@ export function AdminPaymentActions({
   status,
   amountMillimes,
   refundedMillimes,
+  pendingRefundMillimes = 0,
   itemLabel,
   userName,
   locale,
@@ -23,6 +24,7 @@ export function AdminPaymentActions({
   status: string;
   amountMillimes: number;
   refundedMillimes: number;
+  pendingRefundMillimes?: number;
   itemLabel: string;
   userName: string;
   locale: Locale;
@@ -33,7 +35,7 @@ export function AdminPaymentActions({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
 
-  const remainingMillimes = Math.max(0, amountMillimes - refundedMillimes);
+  const remainingMillimes = Math.max(0, amountMillimes - refundedMillimes - pendingRefundMillimes);
   const canRefund =
     canReconcile &&
     (provider === "clictopay" || provider === "mock") &&
@@ -117,8 +119,11 @@ export function AdminPaymentActions({
           reason: reason.trim(),
         }),
       });
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) {
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        pendingVerification?: boolean;
+      };
+      if (!response.ok && response.status !== 202) {
         setError(
           payload.error === "INVALID_REFUND_AMOUNT"
             ? ar
@@ -129,6 +134,16 @@ export function AdminPaymentActions({
             : "Échec du remboursement auprès de la passerelle.",
         );
         setSubmitting(false);
+        return;
+      }
+      if (payload.pendingVerification) {
+        setError(
+          ar
+            ? "انتهت مهلة البوابة — تم تسجيل الاسترداد بحالة قيد التحقق."
+            : "Délai dépassé côté passerelle — remboursement enregistré à vérifier.",
+        );
+        setSubmitting(false);
+        router.refresh();
         return;
       }
       setDialogOpen(false);

@@ -165,3 +165,21 @@ test("production and staging reject META_WEBHOOK_ALLOW_UNSIGNED=true", () => {
   assert.match(output, /META_WEBHOOK_ALLOW_UNSIGNED is strictly forbidden outside local development/);
 });
 
+test("production rejects PAYMENT_DEFAULT_PROVIDER=flouci with an actionable message instead of raw Zod enum error", () => {
+  const { ok, output } = runEnvCheck({ PAYMENT_DEFAULT_PROVIDER: "flouci" });
+  assert.equal(ok, false);
+  assert.match(
+    output,
+    /PAYMENT_DEFAULT_PROVIDER=flouci is no longer supported: set it to clictopay, or mock on a staging deployment/,
+  );
+});
+
+test("production ignores unused legacy ENABLE_FLOUCI and FLOUCI_* variables when ClicToPay is configured", () => {
+  const { ok, output } = runEnvCheck({
+    ENABLE_FLOUCI: "true",
+    FLOUCI_APP_PUBLIC: "legacy-public",
+    FLOUCI_APP_SECRET: "legacy-secret",
+  });
+  assert.equal(ok, true, `Expected clean boot when unused Flouci env vars exist, got:\n${output}`);
+});
+

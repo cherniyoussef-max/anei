@@ -217,3 +217,43 @@ test("clictopayGateway never leaks credentials in errors and strips cardAuthInfo
     globalThis.fetch = originalFetch;
   }
 });
+
+test("mapClicToPayVerification fails closed with AMOUNT_UNVERIFIED when amount or currency is missing or wrong", async () => {
+  const { mapClicToPayVerification, CLICTOPAY_ORDER_STATUS } = await import("../../src/server/payments/clictopay");
+
+  const missingAmount = mapClicToPayVerification("ext-missing-amt", {
+    orderStatus: CLICTOPAY_ORDER_STATUS.DEPOSITED_PAID,
+    actionCode: 0,
+    currency: "788",
+    orderNumber: "ord-1",
+  });
+  assert.equal(missingAmount.status, "failed");
+  assert.equal(missingAmount.failureReason, "AMOUNT_UNVERIFIED");
+
+  const missingCurrency = mapClicToPayVerification("ext-missing-cur", {
+    orderStatus: CLICTOPAY_ORDER_STATUS.DEPOSITED_PAID,
+    actionCode: 0,
+    amount: 35000,
+    orderNumber: "ord-1",
+  });
+  assert.equal(missingCurrency.status, "failed");
+  assert.equal(missingCurrency.failureReason, "AMOUNT_UNVERIFIED");
+
+  const wrongCurrency = mapClicToPayVerification("ext-wrong-cur", {
+    orderStatus: CLICTOPAY_ORDER_STATUS.DEPOSITED_PAID,
+    actionCode: 0,
+    amount: 35000,
+    currency: "978",
+    orderNumber: "ord-1",
+  });
+  assert.equal(wrongCurrency.status, "failed");
+  assert.equal(wrongCurrency.failureReason, "AMOUNT_UNVERIFIED");
+});
+
+test("mockGateway.verify returns expected amountMillimes and TND 788 currency", async () => {
+  const { mockGateway } = await import("../../src/server/payments/mock");
+  const verified = await mockGateway.verify("mock_ord-1", 45000);
+  assert.equal(verified.status, "pending");
+  assert.equal(verified.amountMillimes, 45000);
+  assert.equal(verified.currency, "788");
+});

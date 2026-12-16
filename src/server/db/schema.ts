@@ -1054,7 +1054,7 @@ export const paymentRefunds = pgTable(
     externalRefundId: text("external_refund_id"),
     amountMillimes: integer("amount_millimes").notNull(),
     reason: text("reason").notNull(),
-    status: text("status").notNull().default("succeeded"),
+    status: text("status").notNull().default("pending"),
     raw: jsonb("raw").$type<Record<string, unknown>>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
   },
@@ -1063,7 +1063,7 @@ export const paymentRefunds = pgTable(
     index("payment_refunds_order_idx").on(table.orderId),
     check("payment_refunds_amount_positive", sql`${table.amountMillimes} > 0`),
     check("payment_refunds_provider_check", sql`${table.provider} in ('mock','clictopay')`),
-    check("payment_refunds_status_check", sql`${table.status} in ('succeeded','failed')`),
+    check("payment_refunds_status_check", sql`${table.status} in ('pending','succeeded','failed')`),
   ],
 );
 

@@ -281,6 +281,7 @@ export type AdminPaymentItem = {
   status: string;
   amount_millimes: number;
   refunded_millimes: number;
+  pending_refund_millimes: number;
   refunded_at: Date | string | null;
   checkout_url: string | null;
   created_at: Date | string;
@@ -310,7 +311,9 @@ export async function getAdminPaymentsList(params: {
     db.execute<AdminPaymentItem>(sql`
       select 
         p.id, p.order_id, p.provider, p.external_payment_id, p.status, p.amount_millimes,
-        p.refunded_millimes, p.refunded_at, p.checkout_url, p.created_at,
+        p.refunded_millimes,
+        coalesce((select sum(pr.amount_millimes)::int from payment_refunds pr where pr.payment_id = p.id and pr.status = 'pending'), 0)::int as pending_refund_millimes,
+        p.refunded_at, p.checkout_url, p.created_at,
         o.item_type, o.item_label, o.user_id, u.name as user_name, u.email as user_email
       from payments p
       join orders o on o.id = p.order_id
