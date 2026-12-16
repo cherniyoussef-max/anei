@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getFreshSession } from "@/server/auth/session";
+import { rejectIfPreviewReadOnly } from "@/server/auth/api-session";
 import { getConversationRepository } from "@/server/ai/conversation-repository";
 import { processAiChatTurn } from "@/server/ai/chat-turn";
 import { env } from "@/server/env";
@@ -30,6 +31,9 @@ export async function POST(request: Request): Promise<Response> {
       headers: { "Content-Type": "application/json" },
     });
   }
+
+  const previewBlocked = await rejectIfPreviewReadOnly(request.headers);
+  if (previewBlocked) return previewBlocked;
 
   const session = await getFreshSession();
   if (!session?.user) {

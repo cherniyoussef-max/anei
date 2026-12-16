@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { getSession } from "@/server/auth/session";
+import { rejectIfPreviewReadOnly } from "@/server/auth/api-session";
 import { db } from "@/server/db";
 import { orders, payments } from "@/server/db/schema";
 import { verifyAndApplyPayment } from "@/server/services/checkout";
@@ -13,6 +14,8 @@ const schema = z.object({ orderId: z.string().uuid() });
 
 export async function POST(request: Request) {
   if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
+  const previewBlocked = await rejectIfPreviewReadOnly(request.headers);
+  if (previewBlocked) return previewBlocked;
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const rate = await consumeRateLimit(`payment-verify:${session.user.id}`, 10, 60);

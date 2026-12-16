@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import crypto from "node:crypto";
 import { getAdminSession, getAdminSessionFor, adminMutationRateLimit } from "@/server/auth/admin";
+import { rejectIfPreviewReadOnly } from "@/server/auth/api-session";
 import { isTrustedMutation } from "@/server/security/origin";
 import { saveChunk, finalizeChunkedUpload } from "@/server/storage/app-storage";
 import { db } from "@/server/db";
@@ -14,6 +15,8 @@ export async function POST(request: Request) {
   if (!isTrustedMutation(request)) {
     return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403, headers: noStore });
   }
+  const previewBlocked = await rejectIfPreviewReadOnly(request.headers);
+  if (previewBlocked) return previewBlocked;
 
   const session = await getAdminSession();
   if (!session) {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { evaluatePreviewReadOnlyGate } from "@/server/auth/impersonation-token";
 
 /**
  * Strict per-request CSP for rendered pages. Next.js reads the nonce from the CSP
@@ -6,6 +7,25 @@ import { NextRequest, NextResponse } from "next/server";
  * static rendering for a stronger script policy on the authenticated LMS.
  */
 export function proxy(request: NextRequest) {
+  const previewGate = evaluatePreviewReadOnlyGate(request);
+  if (previewGate.blocked) {
+    return NextResponse.json(previewGate.body, {
+      status: previewGate.status,
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  }
+
+  if (request.nextUrl.pathname.startsWith("/api")) {
+    return NextResponse.next();
+  }
+
+  if (
+    request.method === "GET" &&
+    (request.headers.has("next-router-prefetch") || request.headers.get("purpose") === "prefetch")
+  ) {
+    return NextResponse.next();
+  }
+
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const isDev = process.env.NODE_ENV === "development";
   const connectSources = ["'self'"];
@@ -114,6 +134,14 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    {
+      source: "/api/:path*",
+      has: [{ type: "cookie", key: "anei_impersonation" }],
+    },
+    {
+      source: "/((?!api|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml).*)",
+      has: [{ type: "cookie", key: "anei_impersonation" }],
+    },
     {
       source: "/((?!api|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml).*)",
       missing: [

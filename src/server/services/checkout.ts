@@ -13,6 +13,7 @@ import {
 } from "@/server/db/schema";
 import { getPaymentGateway } from "@/server/payments";
 import type { PaymentProvider, VerificationResult } from "@/server/payments/types";
+import { isPreviewModeActive } from "@/server/auth/impersonation";
 import { logger } from "@/server/security/logger";
 
 export type OrderItemType = "course" | "resource";
@@ -108,6 +109,9 @@ export async function createOrderCheckout(input: {
   provider: PaymentProvider;
   idempotencyKey: string;
 }) {
+  if (await isPreviewModeActive()) {
+    throw new Error("PREVIEW_READ_ONLY");
+  }
   const existing = await db.query.orders.findFirst({
     where: and(eq(orders.userId, input.userId), eq(orders.idempotencyKey, input.idempotencyKey)),
   });
@@ -189,6 +193,7 @@ export async function createOrderCheckout(input: {
 }
 
 export async function verifyAndApplyPayment(paymentId: string): Promise<VerificationResult> {
+  if (await isPreviewModeActive()) throw new Error("PREVIEW_READ_ONLY");
   const payment = await db.query.payments.findFirst({ where: eq(payments.id, paymentId) });
   if (!payment?.externalPaymentId) throw new Error("PAYMENT_NOT_FOUND");
   const result = await getPaymentGateway(payment.provider as PaymentProvider).verify(payment.externalPaymentId);
@@ -197,6 +202,7 @@ export async function verifyAndApplyPayment(paymentId: string): Promise<Verifica
 }
 
 export async function verifyAndApplyByExternalId(provider: PaymentProvider, externalPaymentId: string) {
+  if (await isPreviewModeActive()) throw new Error("PREVIEW_READ_ONLY");
   const payment = await db.query.payments.findFirst({
     where: and(eq(payments.provider, provider), eq(payments.externalPaymentId, externalPaymentId)),
   });
@@ -234,6 +240,7 @@ async function applyVerification(paymentId: string, orderId: string, result: Ver
 }
 
 export async function markMockOrderPaid(orderId: string) {
+  if (await isPreviewModeActive()) throw new Error("PREVIEW_READ_ONLY");
   await db.transaction(async (tx) => {
     const [order] = await tx
       .select()

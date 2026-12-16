@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getFreshPrimarySession } from "@/server/auth/session";
 import { getSessionAssurance } from "@/server/auth/assurance";
 import { isImpersonationActive } from "@/server/auth/impersonation";
+import { rejectIfPreviewReadOnly } from "@/server/auth/api-session";
 import { updateLearnerProfile } from "@/server/auth/profile";
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
@@ -9,6 +10,8 @@ import { consumeRateLimit } from "@/server/security/rate-limit";
 
 export async function PATCH(request: Request) {
   if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
+  const previewBlocked = await rejectIfPreviewReadOnly(request.headers);
+  if (previewBlocked) return previewBlocked;
   if (await isImpersonationActive(request.headers)) {
     return NextResponse.json({ error: "IMPERSONATION_READ_ONLY", message: "Action bloquée en mode prévisualisation support." }, { status: 403 });
   }

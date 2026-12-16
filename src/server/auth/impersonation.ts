@@ -1,73 +1,41 @@
 import "server-only";
-import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { env } from "@/server/env";
 import { db } from "@/server/db";
-import { auditLogs, user } from "@/server/db/schema";
-import { digestEqual } from "@/server/security/auth-otp-crypto";
+import { auditLogs, personaMembership, user } from "@/server/db/schema";
+import { hasAdminPermission } from "@/modules/admin/domain/permissions";
+import type { Persona } from "@/modules/personas/domain/permissions";
+import {
+  extractImpersonationCookie,
+  IMPERSONATION_COOKIE_NAME,
+  IMPERSONATION_TTL_MS,
+  signImpersonationToken,
+  verifyImpersonationToken,
+  type ImpersonationMode,
+  type ImpersonationPayload,
+} from "@/server/auth/impersonation-token";
 
-export const IMPERSONATION_COOKIE_NAME = "anei_impersonation";
-export const IMPERSONATION_TTL_MS = 30 * 60 * 1000; // 30 minutes max session
-
-export interface ImpersonationPayload {
-  impersonatorId: string;
-  impersonatorName: string;
-  impersonatorEmail: string;
-  targetUserId: string;
-  targetUserName: string;
-  targetUserEmail: string;
-  startedAt: number;
-  expiresAt: number;
-}
-
-export function signImpersonationToken(payload: ImpersonationPayload): string {
-  const payloadB64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const signature = crypto
-    .createHmac("sha256", env.BETTER_AUTH_SECRET)
-    .update(`anei:impersonate:v1:${payloadB64}`)
-    .digest("hex");
-
-  return `${payloadB64}.${signature}`;
-}
-
-export function verifyImpersonationToken(token: string): ImpersonationPayload | null {
-  if (!token || typeof token !== "string") return null;
-  const parts = token.split(".");
-  if (parts.length !== 2) return null;
-  const [payloadB64, signature] = parts;
-
-  const expectedSig = crypto
-    .createHmac("sha256", env.BETTER_AUTH_SECRET)
-    .update(`anei:impersonate:v1:${payloadB64}`)
-    .digest("hex");
-
-  if (!digestEqual(signature, expectedSig)) return null;
-
-  try {
-    const raw = Buffer.from(payloadB64, "base64url").toString("utf-8");
-    const payload = JSON.parse(raw) as ImpersonationPayload;
-    if (Date.now() > payload.expiresAt) return null;
-    return payload;
-  } catch {
-    return null;
-  }
-}
+export {
+  IMPERSONATION_COOKIE_NAME,
+  IMPERSONATION_TTL_MS,
+  signImpersonationToken,
+  verifyImpersonationToken,
+  type ImpersonationMode,
+  type ImpersonationPayload,
+};
 
 /**
- * Returns the active impersonation payload if present, cryptographically valid,
- * and the impersonating user is still an active SUPER_ADMIN in PostgreSQL.
+ * Returns the active impersonation/preview payload if present, cryptographically valid,
+ * the impersonator still holds the required admin role/permission in PostgreSQL,
+ * and (in preview mode) the target user is still a flagged preview account.
  */
 export async function getImpersonationSession(headersList?: Headers): Promise<ImpersonationPayload | null> {
   let token: string | undefined;
 
   if (headersList) {
-    const cookieHeader = headersList.get("cookie");
-    if (cookieHeader) {
-      const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${IMPERSONATION_COOKIE_NAME}=([^;]+)`));
-      if (match && match[1]) token = decodeURIComponent(match[1]);
-    }
+    token = extractImpersonationCookie(headersList.get("cookie"));
   }
 
   if (!token) {
@@ -84,12 +52,27 @@ export async function getImpersonationSession(headersList?: Headers): Promise<Im
   const payload = verifyImpersonationToken(token);
   if (!payload) return null;
 
-  // Strict enterprise gate: verify impersonator is STILL a valid active SUPER_ADMIN in live database
+  // Strict enterprise gate: verify impersonator is STILL a valid active admin in live database
   const [impersonator] = await db
     .select({ id: user.id, role: user.role })
     .from(user)
     .where(eq(user.id, payload.impersonatorId))
     .limit(1);
+
+  if (payload.mode === "preview") {
+    if (!impersonator || !hasAdminPermission(impersonator.role, "personas.preview")) {
+      return null;
+    }
+    const [previewTarget] = await db
+      .select({ id: user.id, role: user.role, isPreviewAccount: user.isPreviewAccount })
+      .from(user)
+      .where(eq(user.id, payload.targetUserId))
+      .limit(1);
+    if (!previewTarget || !previewTarget.isPreviewAccount || previewTarget.role !== "USER") {
+      return null;
+    }
+    return payload;
+  }
 
   if (!impersonator || impersonator.role !== "SUPER_ADMIN") {
     return null;
@@ -108,6 +91,7 @@ export async function getImpersonatedTargetUser(targetUserId: string) {
       role: user.role,
       locale: user.locale,
       profileType: user.profileType,
+      isPreviewAccount: user.isPreviewAccount,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     })
@@ -118,9 +102,54 @@ export async function getImpersonatedTargetUser(targetUserId: string) {
   return targetUser ?? null;
 }
 
+export async function resolvePreviewTargetForPersona(persona: Persona) {
+  const [target] = await db
+    .select({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      locale: user.locale,
+    })
+    .from(user)
+    .innerJoin(personaMembership, eq(personaMembership.userId, user.id))
+    .where(
+      and(
+        eq(user.isPreviewAccount, true),
+        eq(user.role, "USER"),
+        eq(personaMembership.persona, persona),
+        eq(personaMembership.status, "ACTIVE"),
+      ),
+    )
+    .orderBy(desc(personaMembership.isPrimary), user.createdAt)
+    .limit(1);
+
+  return target ?? null;
+}
+
 export async function isImpersonationActive(headersList?: Headers): Promise<boolean> {
   const session = await getImpersonationSession(headersList);
   return Boolean(session);
+}
+
+export async function isPreviewModeActive(headersList?: Headers): Promise<boolean> {
+  const session = await getImpersonationSession(headersList);
+  return session?.mode === "preview";
+}
+
+export async function getActivePreviewBannerData(): Promise<{
+  persona: Persona;
+  expiresAt: number;
+  initialRemainingMs: number;
+} | null> {
+  const session = await getImpersonationSession();
+  if (!session || session.mode !== "preview" || !session.previewPersona) {
+    return null;
+  }
+  return {
+    persona: session.previewPersona,
+    expiresAt: session.expiresAt,
+    initialRemainingMs: Math.max(0, session.expiresAt - Date.now()),
+  };
 }
 
 export function setImpersonationCookie(response: NextResponse, token: string, expiresAt: Date) {
@@ -153,12 +182,31 @@ export async function recordImpersonationAudit(
   adminId: string,
   targetUserId: string,
   action: "start" | "stop",
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>,
 ) {
   try {
     await db.insert(auditLogs).values({
       actorUserId: adminId,
       action: action === "start" ? "user.impersonate.start" : "user.impersonate.stop",
+      entityType: "user",
+      entityId: targetUserId,
+      metadata: metadata || {},
+    });
+  } catch {
+    // Audit logging is non-blocking
+  }
+}
+
+export async function recordViewAsAudit(
+  adminId: string,
+  action: "view_as.start" | "view_as.exit",
+  targetUserId: string,
+  metadata?: Record<string, unknown>,
+) {
+  try {
+    await db.insert(auditLogs).values({
+      actorUserId: adminId,
+      action,
       entityType: "user",
       entityId: targetUserId,
       metadata: metadata || {},

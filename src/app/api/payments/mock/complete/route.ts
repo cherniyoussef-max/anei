@@ -3,6 +3,7 @@ import { z } from "zod";
 import { mockGateway, verifyMockToken } from "@/server/payments/mock";
 import { markMockOrderPaid } from "@/server/services/checkout";
 import { env } from "@/server/env";
+import { rejectIfPreviewReadOnly } from "@/server/auth/api-session";
 import { isTrustedMutation } from "@/server/security/origin";
 import { consumeRateLimit, requestFingerprint } from "@/server/security/rate-limit";
 
@@ -19,6 +20,8 @@ const schema = z.object({
 export async function POST(request: Request) {
   if (!mockGateway.isConfigured()) return new NextResponse("Not found", { status: 404 });
   if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
+  const previewBlocked = await rejectIfPreviewReadOnly(request.headers);
+  if (previewBlocked) return previewBlocked;
   const rate = await consumeRateLimit(`mock-payment-ip:${requestFingerprint(request)}`, 20, 60);
   if (!rate.allowed) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });
   const declaredLength = Number(request.headers.get("content-length") ?? "0");

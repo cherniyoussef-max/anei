@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/server/db";
 import { outboxEvent, type OutboxEventRow } from "@/server/db/schema";
+import { isPreviewModeActive } from "@/server/auth/impersonation";
 import { isOutboxEventType, type OutboxEventType } from "@/server/queue/event-types";
 
 type DbClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -49,6 +50,9 @@ function buildOutboxRow(input: EnqueueOutboxEventInput) {
  * just application logic).
  */
 export async function enqueueOutboxEvent(tx: DbClient, input: EnqueueOutboxEventInput): Promise<{ id: string; created: boolean }> {
+  if (await isPreviewModeActive()) {
+    throw new Error("PREVIEW_READ_ONLY");
+  }
   const [inserted] = await tx
     .insert(outboxEvent)
     .values(buildOutboxRow(input))
@@ -71,6 +75,9 @@ export async function enqueueOutboxEventsBatch(
   tx: DbClient,
   inputs: EnqueueOutboxEventInput[],
 ): Promise<void> {
+  if (await isPreviewModeActive()) {
+    throw new Error("PREVIEW_READ_ONLY");
+  }
   if (!inputs.length) return;
   await tx
     .insert(outboxEvent)

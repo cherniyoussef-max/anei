@@ -5,18 +5,28 @@ import {
   clearImpersonationCookie,
   getImpersonationSession,
   recordImpersonationAudit,
+  recordViewAsAudit,
 } from "@/server/auth/impersonation";
 
 export async function GET(request: Request) {
-  const impersonation = await getImpersonationSession();
+  const impersonation = await getImpersonationSession(request.headers);
   const url = new URL(request.url);
   const targetLocale = url.pathname.startsWith("/ar") ? "ar" : "fr";
   const redirectTarget = impersonation
-    ? `/${targetLocale}/admin/users/${impersonation.targetUserId}`
+    ? impersonation.mode === "preview"
+      ? `/${targetLocale}/admin`
+      : `/${targetLocale}/admin/users/${impersonation.targetUserId}`
     : `/${targetLocale}/admin/users`;
 
   if (impersonation) {
-    await recordImpersonationAudit(impersonation.impersonatorId, impersonation.targetUserId, "stop");
+    if (impersonation.mode === "preview") {
+      await recordViewAsAudit(impersonation.impersonatorId, "view_as.exit", impersonation.targetUserId, {
+        persona: impersonation.previewPersona,
+        targetEmail: impersonation.targetUserEmail,
+      });
+    } else {
+      await recordImpersonationAudit(impersonation.impersonatorId, impersonation.targetUserId, "stop");
+    }
   }
 
   const response = NextResponse.redirect(new URL(redirectTarget, request.url));
@@ -39,13 +49,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
   }
 
-  const impersonation = await getImpersonationSession();
+  const impersonation = await getImpersonationSession(request.headers);
   const redirectTarget = impersonation
-    ? `/fr/admin/users/${impersonation.targetUserId}`
+    ? impersonation.mode === "preview"
+      ? `/fr/admin`
+      : `/fr/admin/users/${impersonation.targetUserId}`
     : `/fr/admin/users`;
 
   if (impersonation) {
-    await recordImpersonationAudit(impersonation.impersonatorId, impersonation.targetUserId, "stop");
+    if (impersonation.mode === "preview") {
+      await recordViewAsAudit(impersonation.impersonatorId, "view_as.exit", impersonation.targetUserId, {
+        persona: impersonation.previewPersona,
+        targetEmail: impersonation.targetUserEmail,
+      });
+    } else {
+      await recordImpersonationAudit(impersonation.impersonatorId, impersonation.targetUserId, "stop");
+    }
   }
 
   const response = NextResponse.json({ ok: true, redirectUrl: redirectTarget });

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getFreshSession } from "@/server/auth/session";
+import { rejectIfPreviewReadOnly } from "@/server/auth/api-session";
 import { isImpersonationActive } from "@/server/auth/impersonation";
 import { getCareMessages } from "@/server/queries/care-messaging";
 import { sendCareMessage } from "@/server/services/care-messaging";
@@ -49,6 +50,9 @@ export async function POST(
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
+
+  const previewBlocked = await rejectIfPreviewReadOnly(request.headers);
+  if (previewBlocked) return previewBlocked;
 
   if (await isImpersonationActive(request.headers)) {
     return NextResponse.json({ error: "IMPERSONATION_READ_ONLY" }, { status: 403 });

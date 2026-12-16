@@ -6,6 +6,7 @@ import { db } from "@/server/db";
 import { avsBookingRequests, avsProfiles, notifications, personaMembership, user } from "@/server/db/schema";
 import { hasActivePersona } from "@/server/queries/personas";
 import { getSession } from "@/server/auth/session";
+import { rejectIfPreviewReadOnly } from "@/server/auth/api-session";
 import { isImpersonationActive } from "@/server/auth/impersonation";
 import { consumeRateLimit } from "@/server/security/rate-limit";
 import { isTrustedMutation } from "@/server/security/origin";
@@ -33,6 +34,8 @@ export async function POST(request: Request) {
   if (!isTrustedMutation(request)) {
     return NextResponse.json({ ok: false, error: "UNTRUSTED_ORIGIN" }, { status: 403 });
   }
+  const previewBlocked = await rejectIfPreviewReadOnly(request.headers);
+  if (previewBlocked) return previewBlocked;
 
   // Enforce authentication: parent MUST have an account and be logged in
   const session = await getSession();

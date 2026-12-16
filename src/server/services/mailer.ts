@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import nodemailer from "nodemailer";
 import { env } from "@/server/env";
+import { isPreviewModeActive } from "@/server/auth/impersonation";
 import { logger } from "@/server/security/logger";
 import { getProviderMeta } from "@/lib/webinars";
 import type { Locale } from "@/types";
@@ -73,6 +74,10 @@ function maskRecipient(value: string) {
 }
 
 export async function sendMail(message: Mail, type: MailType) {
+  if (await isPreviewModeActive()) {
+    logger.warn("mail.send.blocked_preview", { type });
+    throw new Error("PREVIEW_READ_ONLY");
+  }
   const contactMail = type === "CONTACT_INQUIRY" || type === "CONTACT_CONFIRMATION";
   const recipient = contactMail ? undefined : maskRecipient(message.to);
   logger.info("mail.send.started", { type, recipient, provider: env.SMTP_HOST });

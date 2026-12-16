@@ -4,6 +4,7 @@ import {
   whatsappApiVersion,
   whatsappConfigured,
 } from "@/server/whatsapp/config";
+import { isPreviewModeActive } from "@/server/auth/impersonation";
 import {
   WhatsAppNotConfiguredError,
   WhatsAppProviderError,
@@ -77,6 +78,7 @@ export const metaWhatsAppCloudProvider: WhatsAppProvider = {
   isConfigured: () => whatsappConfigured,
 
   async sendTemplateMessage(input: SendTemplateInput): Promise<SendTemplateResult> {
+    if (await isPreviewModeActive()) throw new Error("PREVIEW_READ_ONLY");
     if (!whatsappConfigured) throw new WhatsAppNotConfiguredError();
     const url = `${whatsappApiBaseUrl}/${whatsappApiVersion}/${encodeURIComponent(input.phoneNumberId)}/messages`;
 
@@ -118,6 +120,7 @@ export const metaWhatsAppCloudProvider: WhatsAppProvider = {
   },
 
   async sendTextMessage(input: SendTextInput): Promise<SendTextResult> {
+    if (await isPreviewModeActive()) throw new Error("PREVIEW_READ_ONLY");
     if (!whatsappConfigured) throw new WhatsAppNotConfiguredError();
     const url = `${whatsappApiBaseUrl}/${whatsappApiVersion}/${encodeURIComponent(input.phoneNumberId)}/messages`;
 

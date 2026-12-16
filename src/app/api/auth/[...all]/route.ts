@@ -6,12 +6,15 @@ import { auditLogs } from "@/server/db/schema";
 import { consumeRateLimit } from "@/server/security/rate-limit";
 import { normalizeCanonicalEmail } from "@/lib/auth/canonical-identity";
 import { readLimitedJson } from "@/server/security/request-body";
+import { rejectIfPreviewReadOnly } from "@/server/auth/api-session";
 
 const handler = toNextJsHandler(auth);
 
 export const GET = handler.GET;
 
 export const POST = async (request: Request) => {
+  const previewBlocked = await rejectIfPreviewReadOnly(request.headers);
+  if (previewBlocked) return previewBlocked;
   const url = new URL(request.url);
 
   // Block direct unverified Better Auth sign-up endpoint - all registrations must pass through /api/auth/register-wizard

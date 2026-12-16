@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSession } from "@/server/auth/session";
+import { rejectIfPreviewReadOnly } from "@/server/auth/api-session";
 import { mapProgressRouteError, updateLessonProgress } from "@/server/services/progress";
 import { isTrustedMutation } from "@/server/security/origin";
 import { consumeRateLimit } from "@/server/security/rate-limit";
@@ -42,6 +43,8 @@ const schema = z.union([batchTelemetrySchema, singleTelemetrySchema]);
 
 export async function PUT(request: Request) {
   if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
+  const previewBlocked = await rejectIfPreviewReadOnly(request.headers);
+  if (previewBlocked) return previewBlocked;
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const rate = await consumeRateLimit(`progress:${session.user.id}`, 120, 60);

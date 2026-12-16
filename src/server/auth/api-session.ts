@@ -1,25 +1,54 @@
 import "server-only";
 import { headers } from "next/headers";
+import { NextResponse } from "next/server";
 import { auth } from "@/server/auth";
 import { getSessionAssurance } from "@/server/auth/assurance";
-import { getImpersonatedTargetUser, getImpersonationSession } from "@/server/auth/impersonation";
+import {
+  getImpersonatedTargetUser,
+  getImpersonationSession,
+  isPreviewModeActive,
+  type ImpersonationMode,
+} from "@/server/auth/impersonation";
+import type { Persona } from "@/modules/personas/domain/permissions";
+
+export type ImpersonationContext = {
+  active: boolean;
+  mode: ImpersonationMode;
+  previewPersona?: Persona;
+  impersonatorId: string;
+  impersonatorName: string;
+  impersonatorEmail: string;
+  startedAt: number;
+  expiresAt: number;
+};
 
 export type AssuredSessionResult = {
   session:
     | ((typeof auth.$Infer.Session) & {
-        impersonation?: {
-          active: boolean;
-          impersonatorId: string;
-          impersonatorName: string;
-          impersonatorEmail: string;
-        };
+        impersonation?: ImpersonationContext;
+        previewReadOnly?: boolean;
       })
     | null;
   assurance: Awaited<ReturnType<typeof getSessionAssurance>> | null;
 };
 
+export class PreviewReadOnlyError extends Error {
+  readonly code = "PREVIEW_READ_ONLY";
+
+  constructor(message = "Preview mode is read-only.") {
+    super(message);
+    this.name = "PreviewReadOnlyError";
+  }
+}
+
+export function isPreviewSession(
+  session: { impersonation?: { active?: boolean; mode?: ImpersonationMode }; previewReadOnly?: boolean } | null | undefined,
+): boolean {
+  return Boolean(session?.previewReadOnly || (session?.impersonation?.active && session.impersonation.mode === "preview"));
+}
+
 /**
- * Single core implementation of session resolution (impersonation + Better Auth
+ * Single core implementation of session resolution (impersonation/preview + Better Auth
  * session + OTP assurance). Accepts explicit request headers (or falls back to
  * Next.js `headers()`) without importing `next/navigation`, so both `session.ts`
  * (via React `cache()`) and Node/tsx API route handlers share the exact same
@@ -40,16 +69,17 @@ export async function resolveAssuredSessionState(
 
   const impersonation = await getImpersonationSession(resolvedHeaders);
   if (impersonation) {
+    const mode: ImpersonationMode = impersonation.mode === "preview" ? "preview" : "impersonate";
     const targetUser = await getImpersonatedTargetUser(impersonation.targetUserId);
-    if (targetUser) {
+    if (targetUser && (mode !== "preview" || (targetUser.isPreviewAccount && targetUser.role === "USER"))) {
       const syntheticSession = {
         session: {
-          id: `impersonated-${targetUser.id}`,
+          id: `${mode === "preview" ? "preview" : "impersonated"}-${targetUser.id}`,
           userId: targetUser.id,
           expiresAt: new Date(impersonation.expiresAt),
           createdAt: new Date(impersonation.startedAt),
           updatedAt: new Date(),
-          token: "impersonated",
+          token: mode === "preview" ? "preview" : "impersonated",
           ipAddress: null,
           userAgent: null,
         },
@@ -66,17 +96,22 @@ export async function resolveAssuredSessionState(
         },
         impersonation: {
           active: true,
+          mode,
+          previewPersona: impersonation.previewPersona,
           impersonatorId: impersonation.impersonatorId,
           impersonatorName: impersonation.impersonatorName,
           impersonatorEmail: impersonation.impersonatorEmail,
+          startedAt: impersonation.startedAt,
+          expiresAt: impersonation.expiresAt,
         },
+        previewReadOnly: mode === "preview",
       } as unknown as NonNullable<AssuredSessionResult["session"]>;
 
       return {
         session: syntheticSession,
         assurance: {
-          id: "impersonated-assurance",
-          sessionId: `impersonated-${targetUser.id}`,
+          id: `${mode === "preview" ? "preview" : "impersonated"}-assurance`,
+          sessionId: `${mode === "preview" ? "preview" : "impersonated"}-${targetUser.id}`,
           userId: targetUser.id,
           method: "EMAIL" as const,
           verifiedAt: new Date(impersonation.startedAt),
@@ -102,4 +137,21 @@ export async function resolveAssuredSession(reqHeaders?: Headers) {
 
 export async function getSessionFromRequest(reqHeaders?: Headers) {
   return resolveAssuredSession(reqHeaders);
+}
+
+/**
+ * Secondary server-side preview write guard for route handlers that may be
+ * invoked without passing through `src/proxy.ts`.
+ */
+export async function rejectIfPreviewReadOnly(reqHeaders?: Headers): Promise<NextResponse | null> {
+  if (await isPreviewModeActive(reqHeaders)) {
+    return NextResponse.json(
+      {
+        error: "PREVIEW_READ_ONLY",
+        message: "Action bloquée en mode prévisualisation (lecture seule).",
+      },
+      { status: 403 },
+    );
+  }
+  return null;
 }

@@ -7,6 +7,7 @@ import { contactMessages } from "@/server/db/schema";
 import { enqueueOutboxEvent } from "@/server/queue/outbox";
 import { consumeRateLimit, requestFingerprint } from "@/server/security/rate-limit";
 import { isTrustedMutation } from "@/server/security/origin";
+import { rejectIfPreviewReadOnly } from "@/server/auth/api-session";
 import { readLimitedJson } from "@/server/security/request-body";
 import { contactEmailKey, contactEmailKinds, dispatchContactEmail } from "@/server/services/contact-delivery";
 
@@ -14,6 +15,8 @@ export const maxDuration = 60;
 
 export async function POST(request: Request) {
   if (!isTrustedMutation(request)) return NextResponse.json({ error: "UNTRUSTED_ORIGIN" }, { status: 403 });
+  const previewBlocked = await rejectIfPreviewReadOnly(request.headers);
+  if (previewBlocked) return previewBlocked;
   const rate = await consumeRateLimit(`contact:${requestFingerprint(request)}`, 5, 600);
   if (!rate.allowed) return NextResponse.json({ ok: false, error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });
   const parsed = contactSchema.safeParse(await readLimitedJson(request).catch(() => null));

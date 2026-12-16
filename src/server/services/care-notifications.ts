@@ -6,6 +6,7 @@ import {
   user,
 } from "@/server/db/schema";
 import { sendCareAlertEmail } from "@/server/services/mailer";
+import { isPreviewModeActive } from "@/server/auth/impersonation";
 import { logger } from "@/server/security/logger";
 import type { Locale } from "@/types";
 
@@ -132,6 +133,9 @@ export async function dispatchCareNotification(input: CareNotificationInput): Pr
   emailSent: boolean;
   whatsappSent: boolean;
 }> {
+  if (await isPreviewModeActive()) {
+    return { inAppSent: false, emailSent: false, whatsappSent: false };
+  }
   const prefs = await getCareNotificationPreferences(input.recipientUserId);
 
   // Check category-level opt-outs
