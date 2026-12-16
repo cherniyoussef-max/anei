@@ -49,3 +49,17 @@ export function evaluatePracticalHoursTokenState(
   }
   return "VALID";
 }
+
+/**
+ * Normalizes and compares supervisor email against the learner's account email
+ * so learners cannot submit or self-confirm their own practical hours.
+ */
+export function isSupervisorSelfEmail(
+  supervisorEmail: string | null | undefined,
+  learnerEmail: string | null | undefined,
+): boolean {
+  const normalizedSupervisor = supervisorEmail?.trim().toLowerCase() ?? "";
+  const normalizedLearner = learnerEmail?.trim().toLowerCase() ?? "";
+  if (!normalizedSupervisor || !normalizedLearner) return false;
+  return normalizedSupervisor === normalizedLearner;
+}
