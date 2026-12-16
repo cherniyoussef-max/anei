@@ -7,6 +7,10 @@
     {
       "path": "/api/cron/media-cleanup",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/practitioner-applications",
+      "schedule": "0 4 * * *"
     }
   ]
 }
