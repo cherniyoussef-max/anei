@@ -13,6 +13,7 @@ import {
 } from "@/server/db/schema";
 import { checkAndGrantAvsCertification } from "@/server/services/avs-certification-engine";
 import { grantPoints, POINT_VALUES } from "@/server/services/points";
+import { syncUserTrackEnrollmentsForCourse } from "@/server/tracks/loader";
 import { logger } from "@/server/security/logger";
 
 export class LessonAccessDeniedError extends Error {
@@ -633,6 +634,7 @@ export async function evaluateCourseCompletion(
         .limit(1);
       certificateCode = existing?.code ?? null;
     }
+    await syncUserTrackEnrollmentsForCourse(tx, enrollment.userId, enrollment.courseId, nowDate);
   }
 
   return {

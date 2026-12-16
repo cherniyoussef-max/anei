@@ -9,6 +9,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   real,
@@ -796,7 +797,7 @@ export const pointsLedger = pgTable(
   (table) => [
     index("points_ledger_user_idx").on(table.userId, table.createdAt),
     uniqueIndex("points_ledger_idempotency_unique").on(table.userId, table.reason, table.referenceId).where(sql`${table.referenceId} is not null`),
-    check("points_ledger_reason_check", sql`${table.reason} in ('LESSON_COMPLETE','COURSE_COMPLETE','QUIZ_PASSED','REFERRAL_BONUS','REWARD_REDEMPTION','ADMIN_ADJUSTMENT')`),
+    check("points_ledger_reason_check", sql`${table.reason} in ('LESSON_COMPLETE','COURSE_COMPLETE','QUIZ_PASSED','REFERRAL_BONUS','REWARD_REDEMPTION','ADMIN_ADJUSTMENT','TRACK_MILESTONE')`),
   ],
 );
 
@@ -4198,4 +4199,214 @@ export const adminStaffRole = pgTable(
 );
 
 export type AdminStaffRoleRow = typeof adminStaffRole.$inferSelect;
+
+// -----------------------------------------------------------------------------
+// Phase 2: Professional Tracks, Roadmap, Track Exam & Practical Hours
+// -----------------------------------------------------------------------------
+
+export const track = pgTable(
+  "track",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    slug: text("slug").notNull(),
+    field: text("field").notNull(),
+    specialistCategory: text("specialist_category"),
+    titleFr: text("title_fr").notNull(),
+    titleAr: text("title_ar").notNull(),
+    summaryFr: text("summary_fr").notNull().default(""),
+    summaryAr: text("summary_ar").notNull().default(""),
+    optionalCoursesRequiredCount: integer("optional_courses_required_count").notNull().default(0),
+    practicalHoursRequired: integer("practical_hours_required").notNull().default(0),
+    status: text("status").notNull().default("DRAFT"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    uniqueIndex("track_slug_unique").on(table.slug),
+    index("track_status_field_idx").on(table.status, table.field, table.updatedAt),
+    check("track_field_check", sql`${table.field} in ('AVS','SPECIALIST')`),
+    check(
+      "track_specialist_category_check",
+      sql`(${table.field} = 'AVS' and ${table.specialistCategory} is null) or (${table.field} = 'SPECIALIST')`,
+    ),
+    check(
+      "track_optional_count_check",
+      sql`${table.optionalCoursesRequiredCount} >= 0 and ${table.optionalCoursesRequiredCount} <= 50`,
+    ),
+    check(
+      "track_practical_hours_check",
+      sql`${table.practicalHoursRequired} >= 0 and ${table.practicalHoursRequired} <= 2000`,
+    ),
+    check("track_status_check", sql`${table.status} in ('DRAFT','PUBLISHED','ARCHIVED')`),
+    check("track_slug_length_check", sql`char_length(btrim(${table.slug})) between 2 and 120`),
+    check("track_title_fr_length_check", sql`char_length(btrim(${table.titleFr})) between 2 and 200`),
+    check("track_title_ar_length_check", sql`char_length(btrim(${table.titleAr})) between 2 and 200`),
+  ],
+);
+
+export const trackItem = pgTable(
+  "track_item",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    trackId: text("track_id")
+      .notNull()
+      .references(() => track.id, { onDelete: "cascade" }),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    position: integer("position").notNull(),
+    minScore: integer("min_score").notNull().default(70),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    uniqueIndex("track_item_track_course_unique").on(table.trackId, table.courseId),
+    index("track_item_track_position_idx").on(table.trackId, table.position),
+    index("track_item_course_idx").on(table.courseId),
+    check("track_item_kind_check", sql`${table.kind} in ('REQUIRED','OPTIONAL')`),
+    check("track_item_position_check", sql`${table.position} >= 1 and ${table.position} <= 200`),
+    check("track_item_min_score_check", sql`${table.minScore} between 0 and 100`),
+  ],
+);
+
+export const trackEnrollment = pgTable(
+  "track_enrollment",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    trackId: text("track_id")
+      .notNull()
+      .references(() => track.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("ACTIVE"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().$defaultFn(now),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    uniqueIndex("track_enrollment_track_user_unique").on(table.trackId, table.userId),
+    index("track_enrollment_user_status_idx").on(table.userId, table.status),
+    index("track_enrollment_track_status_idx").on(table.trackId, table.status),
+    check("track_enrollment_status_check", sql`${table.status} in ('ACTIVE','COMPLETED','LEFT')`),
+    check(
+      "track_enrollment_completed_at_check",
+      sql`(${table.status} = 'COMPLETED' and ${table.completedAt} is not null) or (${table.status} <> 'COMPLETED')`,
+    ),
+  ],
+);
+
+export const trackExam = pgTable(
+  "track_exam",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    trackId: text("track_id")
+      .notNull()
+      .references(() => track.id, { onDelete: "cascade" }),
+    assessmentId: text("assessment_id")
+      .notNull()
+      .references(() => learningAssessment.id, { onDelete: "restrict" }),
+    minScore: integer("min_score").notNull().default(75),
+    maxAttempts: integer("max_attempts").notNull().default(3),
+    cooldownHours: integer("cooldown_hours").notNull().default(24),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    uniqueIndex("track_exam_track_unique").on(table.trackId),
+    index("track_exam_assessment_idx").on(table.assessmentId),
+    check("track_exam_min_score_check", sql`${table.minScore} between 0 and 100`),
+    check("track_exam_max_attempts_check", sql`${table.maxAttempts} between 1 and 20`),
+    check("track_exam_cooldown_hours_check", sql`${table.cooldownHours} between 0 and 720`),
+  ],
+);
+
+export const trackExamAttempt = pgTable(
+  "track_exam_attempt",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    trackExamId: text("track_exam_id")
+      .notNull()
+      .references(() => trackExam.id, { onDelete: "cascade" }),
+    enrollmentId: text("enrollment_id")
+      .notNull()
+      .references(() => trackEnrollment.id, { onDelete: "cascade" }),
+    attemptNumber: integer("attempt_number").notNull(),
+    status: text("status").notNull().default("IN_PROGRESS"),
+    score: integer("score"),
+    rawPoints: integer("raw_points"),
+    maxPoints: integer("max_points"),
+    passed: boolean("passed"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().$defaultFn(now),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    answers: jsonb("answers").$type<Array<{ questionId: string; selectedOptionIds: string[]; pointsAwarded: number }>>(),
+    cheatingDetected: boolean("cheating_detected").notNull().default(false),
+  },
+  (table) => [
+    uniqueIndex("track_exam_attempt_enrollment_number_unique").on(table.enrollmentId, table.attemptNumber),
+    uniqueIndex("track_exam_attempt_one_active_unique")
+      .on(table.enrollmentId)
+      .where(sql`${table.status} = 'IN_PROGRESS'`),
+    index("track_exam_attempt_enrollment_finished_idx").on(table.enrollmentId, table.finishedAt),
+    check("track_exam_attempt_number_check", sql`${table.attemptNumber} between 1 and 20`),
+    check("track_exam_attempt_status_check", sql`${table.status} in ('IN_PROGRESS','GRADED','EXPIRED')`),
+    check("track_exam_attempt_score_check", sql`${table.score} is null or ${table.score} between 0 and 100`),
+    check("track_exam_attempt_raw_points_check", sql`${table.rawPoints} is null or ${table.rawPoints} >= 0`),
+    check("track_exam_attempt_max_points_check", sql`${table.maxPoints} is null or ${table.maxPoints} > 0`),
+  ],
+);
+
+export const practicalHoursLog = pgTable(
+  "practical_hours_log",
+  {
+    id: text("id").primaryKey().$defaultFn(id),
+    enrollmentId: text("enrollment_id")
+      .notNull()
+      .references(() => trackEnrollment.id, { onDelete: "cascade" }),
+    workDate: date("work_date").notNull(),
+    hours: numeric("hours", { precision: 4, scale: 2 }).notNull(),
+    place: text("place").notNull(),
+    supervisorName: text("supervisor_name").notNull(),
+    supervisorEmail: text("supervisor_email"),
+    establishmentId: text("establishment_id").references(() => organization.id, { onDelete: "set null" }),
+    description: text("description").notNull().default(""),
+    status: text("status").notNull().default("SUBMITTED"),
+    confirmedBy: text("confirmed_by"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    rejectionReason: text("rejection_reason"),
+    confirmationTokenHash: text("confirmation_token_hash"),
+    tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
+    tokenUsedAt: timestamp("token_used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
+  },
+  (table) => [
+    uniqueIndex("practical_hours_log_token_hash_unique")
+      .on(table.confirmationTokenHash)
+      .where(sql`${table.confirmationTokenHash} is not null`),
+    index("practical_hours_log_enrollment_status_idx").on(table.enrollmentId, table.status),
+    index("practical_hours_log_enrollment_date_idx").on(table.enrollmentId, table.workDate),
+    check("practical_hours_log_hours_check", sql`${table.hours} > 0 and ${table.hours} <= 12`),
+    check("practical_hours_log_status_check", sql`${table.status} in ('SUBMITTED','CONFIRMED','REJECTED')`),
+    check("practical_hours_log_place_check", sql`char_length(btrim(${table.place})) between 2 and 200`),
+    check(
+      "practical_hours_log_supervisor_name_check",
+      sql`char_length(btrim(${table.supervisorName})) between 2 and 160`,
+    ),
+    check(
+      "practical_hours_log_supervisor_contact_check",
+      sql`${table.supervisorEmail} is not null or ${table.establishmentId} is not null`,
+    ),
+  ],
+);
+
+export type TrackRow = typeof track.$inferSelect;
+export type TrackItemRow = typeof trackItem.$inferSelect;
+export type TrackEnrollmentRow = typeof trackEnrollment.$inferSelect;
+export type TrackExamRow = typeof trackExam.$inferSelect;
+export type TrackExamAttemptRow = typeof trackExamAttempt.$inferSelect;
+export type PracticalHoursLogRow = typeof practicalHoursLog.$inferSelect;
+
 

@@ -38,7 +38,8 @@ export type MailType =
   | "BOOKING_ESCROW"
   | "PRACTITIONER_BOOKING_ALERT"
   | "BOOKING_CONFIRMED"
-  | "BOOKING_DECLINED";
+  | "BOOKING_DECLINED"
+  | "PRACTICAL_HOURS_CONFIRMATION";
 
 /**
  * Sanitized failure category, safe to log and safe to report externally.
@@ -691,6 +692,72 @@ export async function sendRequesterBookingDeclinedNotification(input: RequesterB
       </div>`,
     },
     "BOOKING_DECLINED"
+  );
+}
+
+export interface PracticalHoursConfirmationMailInput {
+  supervisorName: string;
+  supervisorEmail: string;
+  learnerName: string;
+  trackTitleFr: string;
+  trackTitleAr: string;
+  workDate: string;
+  hours: number;
+  place: string;
+  description?: string;
+  confirmUrl: string;
+  locale?: Locale;
+}
+
+export async function sendPracticalHoursConfirmationEmail(
+  input: PracticalHoursConfirmationMailInput,
+) {
+  const ar = input.locale === "ar";
+  const supervisorName = escapeHtml(input.supervisorName);
+  const learnerName = escapeHtml(input.learnerName);
+  const trackTitle = escapeHtml(ar ? input.trackTitleAr : input.trackTitleFr);
+  const workDate = escapeHtml(input.workDate);
+  const place = escapeHtml(input.place);
+  const description = escapeHtml(input.description?.trim() ?? "");
+  const confirmUrl = escapeHtml(input.confirmUrl);
+  const hoursFormatted = Number.isInteger(input.hours)
+    ? String(input.hours)
+    : input.hours.toFixed(2).replace(/\.?0+$/, "");
+
+  const subject = ar
+    ? `طلب تأكيد ساعات التدريب العملي — ${input.learnerName} — ANEI`
+    : `Confirmation d’heures pratiques — ${input.learnerName} — ANEI`;
+
+  const text = ar
+    ? `مرحباً ${input.supervisorName}،\nأعلن المتعلّم(ة) ${input.learnerName} عن ${hoursFormatted} ساعة من التدريب العملي بتاريخ ${input.workDate} في ${input.place} ضمن مسار "${input.trackTitleAr}".\nلتأكيد أو رفض هذه الساعات (رابط صالح لمدة 14 يومًا للاستخدام مرة واحدة): ${input.confirmUrl}`
+    : `Bonjour ${input.supervisorName},\nL’apprenant(e) ${input.learnerName} a déclaré ${hoursFormatted} h de pratique supervisée le ${input.workDate} à ${input.place} dans le cadre du parcours "${input.trackTitleFr}".\nPour confirmer ou refuser ces heures (lien à usage unique valable 14 jours) : ${input.confirmUrl}`;
+
+  const bodyHtml = ar
+    ? `أعلن المتعلّم(ة) <strong>${learnerName}</strong> عن إتمام <strong><bdi dir="ltr">${hoursFormatted}</bdi> ساعة</strong> من الممارسة الميدانية ضمن مسار <strong>« ${trackTitle} »</strong>.<br/><br/>
+       <strong>التاريخ:</strong> <bdi dir="ltr">${workDate}</bdi><br/>
+       <strong>المكان / المؤسسة:</strong> ${place}${description ? `<br/><strong>الوصف:</strong> ${description}` : ""}`
+    : `L’apprenant(e) <strong>${learnerName}</strong> a déclaré <strong>${hoursFormatted} h</strong> de pratique supervisée dans le cadre du parcours <strong>« ${trackTitle} »</strong>.<br/><br/>
+       <strong>Date :</strong> ${workDate}<br/>
+       <strong>Lieu / Établissement :</strong> ${place}${description ? `<br/><strong>Activités :</strong> ${description}` : ""}`;
+
+  await sendMail(
+    {
+      to: input.supervisorEmail,
+      subject,
+      text,
+      html: emailFrame({
+        dir: ar ? "rtl" : "ltr",
+        title: ar ? "تأكيد ساعات التدريب العملي" : "Validation d’heures pratiques",
+        greeting: ar ? `مرحباً ${supervisorName}،` : `Bonjour ${supervisorName},`,
+        body: bodyHtml,
+        action: ar ? "مراجعة وتأكيد الساعات" : "Vérifier et confirmer les heures",
+        url: confirmUrl,
+        footer: ar
+          ? "هذا الرابط صالح لمدة 14 يومًا ويُستخدم لمرة واحدة فقط دون الحاجة إلى حساب."
+          : "Ce lien est à usage unique, valable 14 jours, et ne nécessite pas de compte.",
+      }),
+    },
+    "PRACTICAL_HOURS_CONFIRMATION",
   );
 }
 

@@ -11,7 +11,7 @@ export const POINT_VALUES = {
   REFERRAL_BONUS: 100,
 } as const;
 
-type PointsReason = "LESSON_COMPLETE" | "COURSE_COMPLETE" | "QUIZ_PASSED" | "REFERRAL_BONUS" | "REWARD_REDEMPTION" | "ADMIN_ADJUSTMENT";
+type PointsReason = "LESSON_COMPLETE" | "COURSE_COMPLETE" | "QUIZ_PASSED" | "REFERRAL_BONUS" | "REWARD_REDEMPTION" | "ADMIN_ADJUSTMENT" | "TRACK_MILESTONE";
 type DbClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
