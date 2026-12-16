@@ -120,3 +120,52 @@ test("cron route is protected by CRON_SECRET with timingSafeEqual", async () => 
   assert.equal(cronSource.includes("process.env.CRON_SECRET"), true);
   assert.equal(cronSource.includes("timingSafeEqual("), true);
 });
+
+test("Round 1 security: every admin verification action route maps OWN_APPLICATION to 403 and service guards all admin mutations with audit logging", async () => {
+  const adminMutatingRoutes = [
+    "src/app/api/admin/practitioner-applications/[id]/documents/[docId]/open-url/route.ts",
+    "src/app/api/admin/practitioner-applications/[id]/documents/[docId]/review/route.ts",
+    "src/app/api/admin/practitioner-applications/[id]/advance/route.ts",
+    "src/app/api/admin/practitioner-applications/[id]/assign-exam/route.ts",
+    "src/app/api/admin/practitioner-applications/[id]/interview/route.ts",
+    "src/app/api/admin/practitioner-applications/[id]/decision/route.ts",
+    "src/app/api/admin/practitioner-approvals/[id]/route.ts",
+  ];
+
+  for (const file of adminMutatingRoutes) {
+    const source = await readFile(file, "utf8");
+    assert.equal(
+      source.includes('"OWN_APPLICATION"'),
+      true,
+      `${file} must explicitly handle OWN_APPLICATION error`,
+    );
+    assert.equal(source.includes("403"), true, `${file} must return HTTP 403 for OWN_APPLICATION`);
+  }
+
+  const serviceSource = await readFile("src/server/practitioner-applications/service.ts", "utf8");
+  assert.equal(serviceSource.includes("async function guardNotOwnApplication("), true);
+  assert.equal(serviceSource.includes('"practitioner_application.self_action_denied"'), true);
+
+  const guardedActions = [
+    "document.open",
+    "document.review",
+    "exam.assign",
+    "exam.sync",
+    "step.advance:",
+    "interview.record",
+    "decision.approve",
+    "decision.reject",
+    "approval.set_level",
+    "approval.suspend",
+    "approval.renew",
+  ];
+
+  for (const action of guardedActions) {
+    assert.equal(
+      serviceSource.includes(action),
+      true,
+      `service.ts must guard ${action} with guardNotOwnApplication`,
+    );
+  }
+});
+

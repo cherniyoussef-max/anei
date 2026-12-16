@@ -319,7 +319,12 @@ test("learner applies by equivalence (AR 375, PDF upload), Verification admin re
 
     expect(consoleErrors).toEqual([]);
   } finally {
-    await db.query(`DELETE FROM app_storage_files WHERE object_key LIKE 'practitioner-applications/%'`).catch(() => undefined);
+    await db
+      .query(
+        `DELETE FROM app_storage_files WHERE object_key IN (SELECT object_key FROM application_document WHERE user_id = ANY($1::text[]))`,
+        [[learnerId, otherUserId, verifAdminId, financeAdminId]],
+      )
+      .catch(() => undefined);
     await db.query(`DELETE FROM "user" WHERE id = ANY($1::text[])`, [
       [learnerId, otherUserId, verifAdminId, financeAdminId],
     ]).catch(() => undefined);
@@ -327,3 +332,178 @@ test("learner applies by equivalence (AR 375, PDF upload), Verification admin re
     await db.end();
   }
 });
+
+test("Round 1: verification admin cannot act on own application via any admin route (403 OWN_APPLICATION) or board UI", async ({
+  browser,
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  test.skip(!databaseUrl || !baseURL, "TEST_DATABASE_URL and PLAYWRIGHT_BASE_URL are required.");
+  if (!loopback.has(new URL(databaseUrl!).hostname) || !loopback.has(new URL(baseURL!).hostname)) {
+    throw new Error("E2E requires loopback database and baseURL.");
+  }
+
+  const db = new Client({ connectionString: databaseUrl });
+  await db.connect();
+
+  const runTag = randomUUID().slice(0, 8);
+  const selfAdminId = randomUUID();
+  const peerAdminId = randomUUID();
+  const selfEmail = `self-verif-${runTag}@example.test`;
+  const peerEmail = `peer-verif-${runTag}@example.test`;
+  const selfName = `Self Admin ${runTag}`;
+  const password = "TestPassword!2026";
+  const passwordHash = await hashPassword(password);
+  const origin = new URL(baseURL!).origin;
+
+  const insertUser = async (id: string, email: string, name: string) => {
+    await db.query(
+      `INSERT INTO "user" (id, name, email, email_verified, role, locale, profile_type, created_at, updated_at)
+       VALUES ($1, $2, $3, true, 'ADMIN', 'fr', 'learner', now(), now())`,
+      [id, name, email],
+    );
+    await db.query(
+      `INSERT INTO account (id, account_id, provider_id, user_id, password, created_at, updated_at)
+       VALUES ($1, $2, 'credential', $3, $4, now(), now())`,
+      [randomUUID(), id, id, passwordHash],
+    );
+    await db.query(
+      `INSERT INTO admin_staff_role (user_id, role, granted_at)
+       VALUES ($1, 'VERIFICATION', now())`,
+      [id],
+    );
+  };
+
+  try {
+    await insertUser(selfAdminId, selfEmail, selfName);
+    await insertUser(peerAdminId, peerEmail, `Peer Admin ${runTag}`);
+
+    // Self admin applies cleanly via API
+    await signInAssured(page, db, origin, selfEmail, password);
+
+    const createRes = await page.request.post("/api/practitioner-applications", {
+      headers: { origin },
+      data: {
+        target: "AVS",
+        path: "EQUIVALENCE",
+        locale: "fr",
+        equivalenceDiplomaTitle: "Master Pédagogie",
+      },
+    });
+    expect(createRes.status()).toBe(201);
+    const appId = (await createRes.json()).application.id as string;
+
+    const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n");
+    const uploadRes = await page.request.post(`/api/practitioner-applications/${appId}/documents`, {
+      headers: { origin },
+      multipart: {
+        type: "DIPLOMA",
+        file: { name: "diploma-self.pdf", mimeType: "application/pdf", buffer: pdfBytes },
+      },
+    });
+    expect(uploadRes.status()).toBe(201);
+    const docId = (await uploadRes.json()).document.id as string;
+
+    const submitRes = await page.request.post(`/api/practitioner-applications/${appId}/submit`, {
+      headers: { origin },
+    });
+    expect(submitRes.status()).toBe(200);
+
+    // Every admin mutation route refuses own application with HTTP 403 OWN_APPLICATION
+    const selfChecks: Array<Promise<{ route: string; status: number; error?: string }>> = [
+      page.request
+        .post(`/api/admin/practitioner-applications/${appId}/documents/${docId}/open-url`, {
+          headers: { origin },
+          data: { reason: "Trying own doc" },
+        })
+        .then(async (r) => ({ route: "open-url", status: r.status(), error: (await r.json()).error })),
+      page.request
+        .post(`/api/admin/practitioner-applications/${appId}/documents/${docId}/review`, {
+          headers: { origin },
+          data: { decision: "ACCEPTED" },
+        })
+        .then(async (r) => ({ route: "review", status: r.status(), error: (await r.json()).error })),
+      page.request
+        .post(`/api/admin/practitioner-applications/${appId}/advance`, {
+          headers: { origin },
+          data: { toStatus: "EXAM" },
+        })
+        .then(async (r) => ({ route: "advance", status: r.status(), error: (await r.json()).error })),
+      page.request
+        .post(`/api/admin/practitioner-applications/${appId}/assign-exam`, {
+          headers: { origin },
+          data: { action: "assign", assessmentId: randomUUID() },
+        })
+        .then(async (r) => ({ route: "assign-exam", status: r.status(), error: (await r.json()).error })),
+      page.request
+        .post(`/api/admin/practitioner-applications/${appId}/assign-exam`, {
+          headers: { origin },
+          data: { action: "sync" },
+        })
+        .then(async (r) => ({ route: "assign-exam sync", status: r.status(), error: (await r.json()).error })),
+      page.request
+        .post(`/api/admin/practitioner-applications/${appId}/interview`, {
+          headers: { origin },
+          data: { interviewStatus: "PASSED", score: 100 },
+        })
+        .then(async (r) => ({ route: "interview", status: r.status(), error: (await r.json()).error })),
+      page.request
+        .post(`/api/admin/practitioner-applications/${appId}/decision`, {
+          headers: { origin },
+          data: { decision: "APPROVE", level: 3 },
+        })
+        .then(async (r) => ({ route: "decision APPROVE", status: r.status(), error: (await r.json()).error })),
+      page.request
+        .post(`/api/admin/practitioner-applications/${appId}/decision`, {
+          headers: { origin },
+          data: { decision: "REJECT", reason: "Self reject" },
+        })
+        .then(async (r) => ({ route: "decision REJECT", status: r.status(), error: (await r.json()).error })),
+    ];
+
+    for (const check of await Promise.all(selfChecks)) {
+      expect(check.status, `${check.route} status`).toBe(403);
+      expect(check.error, `${check.route} error`).toBe("OWN_APPLICATION");
+    }
+
+    // Board UI shows "Votre candidature" badge & disables action buttons for self admin
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/fr/admin/verification");
+    const ownCard = page.getByRole("button", { name: new RegExp(selfName) });
+    await expect(ownCard.getByText("Votre candidature")).toBeVisible();
+    await ownCard.click();
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("Votre candidature", { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/Vous ne pouvez pas instruire ni approuver votre propre candidature/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Ouvrir (URL signée)" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Accepter" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Refuser" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Valider documents → Examen" })).toBeDisabled();
+    await checkNoOverflowAndShot(page, "admin-verification-own-application-fr-1440", 1440, 900);
+    await dialog.getByRole("button", { name: "Fermer" }).click();
+
+    // Peer admin context DOES NOT see "Votre candidature" and CAN act on the same application
+    const peerContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const peerPage = await peerContext.newPage();
+    await signInAssured(peerPage, db, origin, peerEmail, password);
+    const peerAcceptRes = await peerPage.request.post(
+      `/api/admin/practitioner-applications/${appId}/documents/${docId}/review`,
+      { headers: { origin }, data: { decision: "ACCEPTED" } },
+    );
+    expect(peerAcceptRes.status()).toBe(200);
+    await peerContext.close();
+  } finally {
+    await db
+      .query(
+        `DELETE FROM app_storage_files WHERE object_key IN (SELECT object_key FROM application_document WHERE user_id = ANY($1::text[]))`,
+        [[selfAdminId, peerAdminId]],
+      )
+      .catch(() => undefined);
+    await db.query(`DELETE FROM "user" WHERE id = ANY($1::text[])`, [[selfAdminId, peerAdminId]]).catch(() => undefined);
+    await db.end();
+  }
+});
+

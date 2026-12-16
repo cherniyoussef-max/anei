@@ -407,6 +407,348 @@ test(
   },
 );
 
+test(
+  "Round 1: admin cannot act on own application (OWN_APPLICATION + audit log), second admin can approve, and approval mutations stay guarded",
+  { skip: !url },
+  async () => {
+    await withDb(async (client, { db, schema, service }) => {
+      const createdUserIds: string[] = [];
+      const createdCourseIds: string[] = [];
+
+      try {
+        const selfAdminId = await seedUser(client, { role: "ADMIN", name: "Self Verif Admin" });
+        const secondAdminId = await seedUser(client, { role: "ADMIN", name: "Second Verif Admin" });
+        createdUserIds.push(selfAdminId, secondAdminId);
+
+        const draft = await service.createApplicationDraft({
+          userId: selfAdminId,
+          target: "AVS",
+          path: "EQUIVALENCE",
+          locale: "fr",
+          equivalenceDiplomaTitle: "Master Inclusion",
+        });
+        assert.equal(draft.ok, true);
+        if (!draft.ok) return;
+        const appId = draft.application.id;
+
+        const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n");
+        const docRes = await service.uploadApplicationDocument({
+          userId: selfAdminId,
+          applicationId: appId,
+          type: "DIPLOMA",
+          originalName: "diplome-self.pdf",
+          bytes: pdfBytes,
+        });
+        assert.equal(docRes.ok, true);
+        if (!docRes.ok) return;
+        const docId = docRes.document.id;
+
+        const sub = await service.submitApplication({ userId: selfAdminId, applicationId: appId });
+        assert.equal(sub.ok, true);
+
+        const courseId = crypto.randomUUID();
+        const assessmentId = crypto.randomUUID();
+        createdCourseIds.push(courseId);
+        await client.query(
+          `insert into courses (id, slug, title_fr, title_ar, summary_fr, summary_ar, description_fr, description_ar, category, level, mode, trainer_name, duration_minutes, price_millimes, objectives, published, created_at, updated_at)
+           values ($1, $2, 'Cours Self', 'دورة', 'S', 'س', 'D', 'و', 'AVS', 'intermediate', 'online', 'Formateur', 60, 0, '[]'::jsonb, true, now(), now())`,
+          [courseId, `eq-self-${courseId.slice(0, 8)}`],
+        );
+        await client.query(
+          `insert into learning_assessment (id, course_id, title_fr, title_ar, passing_score, max_attempts, published, created_at, updated_at)
+           values ($1, $2, 'Examen Self', 'امتحان', 70, 3, true, now(), now())`,
+          [assessmentId, courseId],
+        );
+
+        // Self admin tries every admin action on their own application -> all refused with OWN_APPLICATION
+        const selfOpen = await service.openApplicationDocumentAsAdmin({
+          applicationId: appId,
+          documentId: docId,
+          adminUserId: selfAdminId,
+          reason: "Audit check",
+        });
+        assert.deepEqual(selfOpen, { ok: false, error: "OWN_APPLICATION" });
+
+        const selfReview = await service.reviewApplicationDocument({
+          applicationId: appId,
+          documentId: docId,
+          adminUserId: selfAdminId,
+          decision: "ACCEPTED",
+        });
+        assert.deepEqual(selfReview, { ok: false, error: "OWN_APPLICATION" });
+
+        const selfAdvance = await service.advanceApplicationStep({
+          applicationId: appId,
+          toStatus: "EXAM",
+          adminUserId: selfAdminId,
+        });
+        assert.deepEqual(selfAdvance, { ok: false, error: "OWN_APPLICATION" });
+
+        const selfAssign = await service.assignEquivalenceExam({
+          applicationId: appId,
+          assessmentId,
+          adminUserId: selfAdminId,
+        });
+        assert.deepEqual(selfAssign, { ok: false, error: "OWN_APPLICATION" });
+
+        const selfSync = await service.checkAndSyncExamResult({
+          applicationId: appId,
+          actorUserId: selfAdminId,
+          isAdmin: true,
+        });
+        assert.deepEqual(selfSync, { ok: false, error: "OWN_APPLICATION" });
+
+        const selfInterview = await service.scheduleOrRecordInterview({
+          applicationId: appId,
+          adminUserId: selfAdminId,
+          interviewStatus: "PASSED",
+          score: 99,
+        });
+        assert.deepEqual(selfInterview, { ok: false, error: "OWN_APPLICATION" });
+
+        const selfApprove = await service.approveApplication({
+          applicationId: appId,
+          adminUserId: selfAdminId,
+          level: 3,
+        });
+        assert.deepEqual(selfApprove, { ok: false, error: "OWN_APPLICATION" });
+
+        const selfReject = await service.rejectApplication({
+          applicationId: appId,
+          adminUserId: selfAdminId,
+          reason: "Attempt reject own",
+        });
+        assert.deepEqual(selfReject, { ok: false, error: "OWN_APPLICATION" });
+
+        // Audit logs captured all refused attempts
+        const deniedLogs = await db
+          .select()
+          .from(schema.auditLogs)
+          .where(
+            and(
+              eq(schema.auditLogs.actorUserId, selfAdminId),
+              eq(schema.auditLogs.action, "practitioner_application.self_action_denied"),
+            ),
+          );
+        assert.ok(deniedLogs.length >= 8, `Expected >= 8 self_action_denied audit logs, got ${deniedLogs.length}`);
+
+        // Another verification admin completes the full review & approves the application
+        const otherDocAccept = await service.reviewApplicationDocument({
+          applicationId: appId,
+          documentId: docId,
+          adminUserId: secondAdminId,
+          decision: "ACCEPTED",
+        });
+        assert.equal(otherDocAccept.ok, true);
+
+        const otherAdvExam = await service.advanceApplicationStep({
+          applicationId: appId,
+          toStatus: "EXAM",
+          adminUserId: secondAdminId,
+        });
+        assert.equal(otherAdvExam.ok, true);
+
+        const otherAssign = await service.assignEquivalenceExam({
+          applicationId: appId,
+          assessmentId,
+          adminUserId: secondAdminId,
+        });
+        assert.equal(otherAssign.ok, true);
+
+        const [enr] = await db
+          .select({ id: schema.enrollments.id })
+          .from(schema.enrollments)
+          .where(and(eq(schema.enrollments.userId, selfAdminId), eq(schema.enrollments.courseId, courseId)))
+          .limit(1);
+        assert.ok(enr);
+
+        await client.query(
+          `insert into learning_attempt (id, assessment_id, enrollment_id, user_id, attempt_number, status, started_at, expires_at, submitted_at, raw_points, max_points, percentage, passed)
+           values ($1, $2, $3, $4, 1, 'GRADED', now() - interval '10 min', now() + interval '10 min', now(), 10, 10, 100, true)`,
+          [crypto.randomUUID(), assessmentId, enr.id, selfAdminId],
+        );
+
+        const otherAdvInt = await service.advanceApplicationStep({
+          applicationId: appId,
+          toStatus: "INTERVIEW",
+          adminUserId: secondAdminId,
+        });
+        assert.equal(otherAdvInt.ok, true);
+
+        const otherInt = await service.scheduleOrRecordInterview({
+          applicationId: appId,
+          adminUserId: secondAdminId,
+          interviewStatus: "PASSED",
+          score: 90,
+        });
+        assert.equal(otherInt.ok, true);
+
+        const otherApprove = await service.approveApplication({
+          applicationId: appId,
+          adminUserId: secondAdminId,
+          level: 2,
+          reason: "Approved by peer admin",
+        });
+        assert.equal(otherApprove.ok, true);
+        if (!otherApprove.ok || !otherApprove.approval) return;
+
+        // Even after approval, self-admin cannot modify level, suspend, renew, or re-approve own
+        const selfSetLevel = await service.updatePractitionerLevelAdmin({
+          approvalId: otherApprove.approval.id,
+          adminUserId: selfAdminId,
+          level: 3,
+          reason: "Self upgrade attempt",
+        });
+        assert.deepEqual(selfSetLevel, { ok: false, error: "OWN_APPLICATION" });
+
+        const selfSuspend = await service.suspendPractitionerApproval({
+          approvalId: otherApprove.approval.id,
+          adminUserId: selfAdminId,
+          reason: "Self suspend attempt",
+        });
+        assert.deepEqual(selfSuspend, { ok: false, error: "OWN_APPLICATION" });
+
+        const selfRenew = await service.renewPractitionerApproval({
+          approvalId: otherApprove.approval.id,
+          adminUserId: selfAdminId,
+        });
+        assert.deepEqual(selfRenew, { ok: false, error: "OWN_APPLICATION" });
+      } finally {
+        await client.query(`delete from app_storage_files where object_key like 'practitioner-applications/%'`).catch(() => undefined);
+        for (const uid of createdUserIds) {
+          await client.query(`delete from "user" where id = $1`, [uid]).catch(() => undefined);
+        }
+        for (const cid of createdCourseIds) {
+          await client.query(`delete from courses where id = $1`, [cid]).catch(() => undefined);
+        }
+      }
+    });
+  },
+);
+
+test(
+  "Round 1: TRACK path enforces real Agent 15 track completion (no stub) and allows full review + approval once track_enrollment is COMPLETED",
+  { skip: !url },
+  async () => {
+    await withDb(async (client, { service }) => {
+      const createdUserIds: string[] = [];
+      const createdTrackIds: string[] = [];
+
+      try {
+        const learnerId = await seedUser(client, { name: "Track Learner" });
+        const adminId = await seedUser(client, { role: "SUPER_ADMIN", name: "Track Verifier" });
+        createdUserIds.push(learnerId, adminId);
+
+        const trackId = crypto.randomUUID();
+        const enrollmentId = crypto.randomUUID();
+        createdTrackIds.push(trackId);
+
+        await client.query(
+          `insert into track (id, slug, field, specialist_category, title_fr, title_ar, optional_courses_required_count, practical_hours_required, status, created_by, created_at, updated_at)
+           values ($1, $2, 'AVS', null, 'Parcours AVS Certifiant', 'مسار المرافق', 0, 20, 'PUBLISHED', $3, now(), now())`,
+          [trackId, `avs-track-${trackId.slice(0, 8)}`, adminId],
+        );
+
+        await client.query(
+          `insert into track_enrollment (id, track_id, user_id, status, started_at, completed_at, updated_at)
+           values ($1, $2, $3, 'ACTIVE', now() - interval '2 days', null, now())`,
+          [enrollmentId, trackId, learnerId],
+        );
+
+        const draft = await service.createApplicationDraft({
+          userId: learnerId,
+          target: "AVS",
+          path: "TRACK",
+          locale: "fr",
+        });
+        assert.equal(draft.ok, true);
+        if (!draft.ok) return;
+
+        // Incomplete track -> real getTrackEligibility returns ineligible -> TRACK_NOT_COMPLETED
+        const blockedSubmit = await service.submitApplication({
+          userId: learnerId,
+          applicationId: draft.application.id,
+        });
+        assert.equal(blockedSubmit.ok, false);
+        if (!blockedSubmit.ok) assert.equal(blockedSubmit.error, "TRACK_NOT_COMPLETED");
+
+        // Complete the track_enrollment
+        await client.query(
+          `update track_enrollment set status = 'COMPLETED', completed_at = now(), updated_at = now() where id = $1`,
+          [enrollmentId],
+        );
+
+        const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n");
+        const idDoc = await service.uploadApplicationDocument({
+          userId: learnerId,
+          applicationId: draft.application.id,
+          type: "ID",
+          originalName: "cin.pdf",
+          bytes: pdfBytes,
+        });
+        assert.equal(idDoc.ok, true);
+        if (!idDoc.ok) return;
+
+        const submitOk = await service.submitApplication({
+          userId: learnerId,
+          applicationId: draft.application.id,
+        });
+        assert.equal(submitOk.ok, true);
+
+        const reviewOk = await service.reviewApplicationDocument({
+          applicationId: draft.application.id,
+          documentId: idDoc.document.id,
+          adminUserId: adminId,
+          decision: "ACCEPTED",
+        });
+        assert.equal(reviewOk.ok, true);
+
+        const advExam = await service.advanceApplicationStep({
+          applicationId: draft.application.id,
+          toStatus: "EXAM",
+          adminUserId: adminId,
+        });
+        assert.equal(advExam.ok, true);
+        if (advExam.ok) {
+          assert.equal(advExam.application.examStatus, "PASSED");
+          assert.equal(advExam.application.trackId, trackId);
+        }
+
+        const advInt = await service.advanceApplicationStep({
+          applicationId: draft.application.id,
+          toStatus: "INTERVIEW",
+          adminUserId: adminId,
+        });
+        assert.equal(advInt.ok, true);
+
+        const intOk = await service.scheduleOrRecordInterview({
+          applicationId: draft.application.id,
+          adminUserId: adminId,
+          interviewStatus: "PASSED",
+          score: 92,
+        });
+        assert.equal(intOk.ok, true);
+
+        const approved = await service.approveApplication({
+          applicationId: draft.application.id,
+          adminUserId: adminId,
+          level: 1,
+          reason: "Track validated cleanly",
+        });
+        assert.equal(approved.ok, true);
+      } finally {
+        await client.query(`delete from app_storage_files where object_key like 'practitioner-applications/%'`).catch(() => undefined);
+        for (const tid of createdTrackIds) {
+          await client.query(`delete from track where id = $1`, [tid]).catch(() => undefined);
+        }
+        for (const uid of createdUserIds) {
+          await client.query(`delete from "user" where id = $1`, [uid]).catch(() => undefined);
+        }
+      }
+    });
+  },
+);
+
 test.after(async () => {
   const { pool } = await import("@/server/db");
   await pool.end().catch(() => undefined);
