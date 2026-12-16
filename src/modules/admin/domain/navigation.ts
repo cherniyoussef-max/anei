@@ -30,6 +30,7 @@ export const ADMIN_NAV_PATH_RULES: Record<string, AdminNavAccessRule> = {
   "/contacts": { mode: "all", permissions: ["contacts.read"] },
   "/news": { mode: "all", permissions: ["news.manage"] },
   "/institutions": { mode: "all", permissions: ["organizations.manage"] },
+  "/verification": { mode: "all", permissions: ["verification.manage"] },
   "/avs": { mode: "any", permissions: ["verification.manage", "relationships.manage"] },
   "/care": { mode: "all", permissions: ["care.relationships.manage"] },
   "/approvals": { mode: "all", permissions: ["relationships.manage"] },
