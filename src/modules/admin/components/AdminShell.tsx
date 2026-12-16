@@ -38,6 +38,7 @@ import {
   Globe,
   Menu,
   X,
+  Route,
 } from "lucide-react";
 
 interface NavItem {
@@ -100,6 +101,7 @@ export function AdminShell({
         items: [
           { path: "/courses", href: `${base}/courses`, icon: BookOpen, fr: "Formations", ar: "الدورات", en: "Courses" },
           { path: "/courses/editor", href: `${base}/courses/editor`, icon: FileEdit, fr: "Éditeur de cours", ar: "محرر الدورات", en: "Course Editor" },
+          { path: "/tracks", href: `${base}/tracks`, icon: Route, fr: "Parcours métiers", ar: "المسارات المهنية", en: "Career Tracks" },
           { path: "/enrollments", href: `${base}/enrollments`, icon: GraduationCap, fr: "Inscriptions", ar: "التسجيلات", en: "Enrollments" },
           { path: "/assessments", href: `${base}/assessments`, icon: BarChart3, fr: "Évaluations & résultats", ar: "التقييمات والنتائج", en: "Assessments" },
           { path: "/certificates", href: `${base}/certificates`, icon: Award, fr: "Certificats", ar: "الشهادات", en: "Certificates" },

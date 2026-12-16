@@ -209,6 +209,7 @@ export function resolveOrganizationShellProfileHref(
 
 export type PersonaFeature =
   | "student.dashboard"
+  | "student.tracks"
   | "student.courses"
   | "student.live"
   | "student.resources"
@@ -246,6 +247,7 @@ export type PersonaFeature =
 export const PERSONA_FEATURES: Record<Persona, readonly PersonaFeature[]> = {
   STUDENT: [
     "student.dashboard",
+    "student.tracks",
     "student.courses",
     "student.live",
     "student.resources",
@@ -327,6 +329,7 @@ export type PersonaNavItemDescriptor = {
 export const PERSONA_NAV_DESCRIPTORS: Record<Persona, readonly PersonaNavItemDescriptor[]> = {
   STUDENT: [
     { feature: "student.dashboard", path: "/dashboard", icon: "LayoutDashboard", fr: "Tableau de bord", ar: "لوحة التحكم" },
+    { feature: "student.tracks", path: "/dashboard/parcours", icon: "BookOpen", fr: "Mon parcours", ar: "مساري" },
     { feature: "student.courses", path: "/dashboard/formations", icon: "GraduationCap", fr: "Mes formations", ar: "دوراتي" },
     { feature: "student.live", path: "/learning/live", icon: "MessageSquare", fr: "Directs & Webinaires", ar: "البث المباشر والندوات" },
     { feature: "student.resources", path: "/dashboard/ressources", icon: "BookOpen", fr: "Mes ressources", ar: "مواردي" },

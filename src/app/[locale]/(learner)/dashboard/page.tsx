@@ -12,6 +12,7 @@ import { avsBookingRequests, avsProfiles } from "@/server/db/schema";
 import { BookingNotifications } from "@/components/practitioner/BookingNotifications";
 import { StudentDashboard } from "@/components/student/StudentDashboard";
 import { getLearnerDailyReviewSummary } from "@/server/queries/learning-experience";
+import { getLearnerDashboardTrackSummary } from "@/server/tracks/service";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +57,7 @@ export default async function DashboardPage({
   }
 
   const ar = locale === "ar";
-  const [data, appointments, learnerLiveSessions, parentBookings, dailyReviewSummary, publishedCourses] = await Promise.all([
+  const [data, appointments, learnerLiveSessions, parentBookings, dailyReviewSummary, publishedCourses, trackSummary] = await Promise.all([
     getDashboardData(session.user.id),
     getLearnerAppointments(session.user.id, false, 4),
     getLiveSessionsForLearner(session.user.id),
@@ -86,7 +87,41 @@ export default async function DashboardPage({
       .limit(6),
     getLearnerDailyReviewSummary(session.user.id),
     searchPublishedCourses({ page: 1, pageSize: 6, sort: "newest" }).catch(() => ({ items: [] })),
+    getLearnerDashboardTrackSummary(session.user.id).catch(() => ({ activeTrack: null, suggestedTrack: null })),
   ]);
+
+  const targetTrack = trackSummary.activeTrack ?? trackSummary.suggestedTrack;
+  const trackRoadmap = targetTrack
+    ? {
+        slug: targetTrack.slug,
+        field: targetTrack.field,
+        title: ar ? targetTrack.titleAr : targetTrack.titleFr,
+        enrolled: targetTrack.enrolled,
+        progressPercent: targetTrack.progress.progressPercent,
+        completed: targetTrack.progress.completed,
+        nextStepLabel: (() => {
+          const ns = targetTrack.progress.nextStep;
+          switch (ns.kind) {
+            case "ENROLL_TRACK":
+              return ar ? "ابدأ المسار المهني" : "Démarrer ce parcours";
+            case "COMPLETE_REQUIRED_COURSE":
+              return ar ? `أتمم: ${ns.titleAr}` : `Compléter : ${ns.titleFr}`;
+            case "COMPLETE_OPTIONAL_COURSE":
+              return ar
+                ? `اختر ${ns.remainingCount} دورة اختيارية`
+                : `Valider ${ns.remainingCount} formation(s) optionnelle(s)`;
+            case "LOG_PRACTICAL_HOURS":
+              return ar
+                ? `تبقى ${ns.remainingHours} ساعة تدريب`
+                : `${ns.remainingHours} h de pratique restantes`;
+            case "TAKE_TRACK_EXAM":
+              return ar ? "اجتز الامتحان النهائي للمسار" : "Passer l’examen final";
+            case "APPLY_FOR_CERTIFICATION":
+              return ar ? "جاهز لتقديم طلب الاعتماد" : "Prêt pour déposer votre candidature";
+          }
+        })(),
+      }
+    : null;
 
   const enrolledIds = new Set(data.enrollmentRows.map(({ course }) => course.id));
   const nextCatalogCourse = publishedCourses.items.find((c) => !enrolledIds.has(c.id));
@@ -148,6 +183,7 @@ export default async function DashboardPage({
       dailyReview={dailyReviewSummary}
       hasParentBookings={parentBookings.length > 0}
       recommendedCourse={recommendedCourse}
+      trackRoadmap={trackRoadmap}
       continueItem={continueRow ? {
         id: continueRow.enrollment.id,
         slug: continueRow.course.slug,

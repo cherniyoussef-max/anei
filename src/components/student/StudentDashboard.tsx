@@ -22,6 +22,7 @@ import {
   ArrowUpRight,
   Brain,
   Sparkles,
+  Compass,
   type LucideIcon,
 } from "lucide-react";
 import type { Locale } from "@/types";
@@ -29,6 +30,16 @@ import { getCourseVisual } from "@/lib/visuals";
 import { selectArabicNounForm } from "@/lib/arabic-locale";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { DailyReviewModal, type DailyReviewCard } from "@/components/learning/DailyReviewModal";
+
+export type StudentTrackRoadmapProp = {
+  slug: string;
+  field: "AVS" | "SPECIALIST";
+  title: string;
+  enrolled: boolean;
+  progressPercent: number;
+  completed: boolean;
+  nextStepLabel: string;
+};
 
 export type StudentCourseItem = {
   id: string;
@@ -182,6 +193,7 @@ export function StudentDashboard({
   dailyReview,
   hasParentBookings = false,
   recommendedCourse,
+  trackRoadmap,
 }: {
   locale: Locale;
   userName: string;
@@ -196,6 +208,7 @@ export function StudentDashboard({
   dailyReview?: DailyReviewSummaryProp;
   hasParentBookings?: boolean;
   recommendedCourse?: { slug: string; title: string; summary: string };
+  trackRoadmap?: StudentTrackRoadmapProp | null;
 }) {
   const ar = locale === "ar";
   const en = locale === "en";
@@ -605,6 +618,110 @@ export function StudentDashboard({
             </div>
           </div>
         </div>
+      </section>
+
+      {/* 3.5 CAREER TRACK ROADMAP CARD */}
+      <section
+        className="rounded-2xl border border-[#DFE5EE] bg-white p-5 sm:p-6 shadow-2xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5"
+        aria-labelledby="dashboard-track-roadmap-heading"
+      >
+        {trackRoadmap ? (
+          <>
+            <div className="space-y-2 flex-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F0F6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#2559D6]">
+                  <Compass size={13} aria-hidden="true" />
+                  {ar ? "مساري المهني" : "Mon parcours"} · {trackRoadmap.field}
+                </span>
+                {trackRoadmap.completed ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF6F1] px-2.5 py-0.5 text-[11px] font-bold text-[#14765A]">
+                    <CheckCircle2 size={12} aria-hidden="true" />
+                    {ar ? "مكتمل 100%" : "Validé 100 %"}
+                  </span>
+                ) : trackRoadmap.enrolled ? (
+                  <span className="text-xs font-bold text-[#0B172A] tabular-nums" dir="ltr">
+                    {trackRoadmap.progressPercent}%
+                  </span>
+                ) : null}
+              </div>
+              <h2
+                id="dashboard-track-roadmap-heading"
+                className="text-base sm:text-lg font-bold text-[#0B172A] truncate"
+              >
+                {trackRoadmap.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#68758A]">{trackRoadmap.nextStepLabel}</p>
+              {trackRoadmap.enrolled ? (
+                <div
+                  className="h-2 w-full max-w-md overflow-hidden rounded-full bg-[#F1F4F8]"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={trackRoadmap.progressPercent}
+                  aria-label={ar ? "تقدم المسار المهني" : "Progression du parcours"}
+                >
+                  <div
+                    className="h-full rounded-full bg-[#2559D6]"
+                    style={{ inlineSize: `${trackRoadmap.progressPercent}%` }}
+                  />
+                </div>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Link
+                href={`/${locale}/dashboard/parcours/${trackRoadmap.slug}`}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#2559D6] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition hover:bg-[#1745B8]"
+              >
+                <span>
+                  {trackRoadmap.enrolled
+                    ? ar
+                      ? "عرض خارطة المسار"
+                      : "Voir ma feuille de route"
+                    : ar
+                      ? "استكشاف المسار"
+                      : "Découvrir le parcours"}
+                </span>
+                <DirectionalIcon icon={ArrowRight} size={15} />
+              </Link>
+              {trackRoadmap.completed ? (
+                <Link
+                  href={`/${locale}/candidature`}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[#14765A] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition hover:opacity-95"
+                >
+                  <span>{ar ? "تقديم الطلب" : "Postuler"}</span>
+                  <DirectionalIcon icon={ArrowRight} size={14} />
+                </Link>
+              ) : null}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="space-y-1 flex-1 min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#2559D6]">
+                <Compass size={13} aria-hidden="true" />
+                {ar ? "المسارات المهنية" : "Parcours métiers ANEI"}
+              </span>
+              <h2
+                id="dashboard-track-roadmap-heading"
+                className="text-base sm:text-lg font-bold text-[#0B172A]"
+              >
+                {ar ? "اكتشف المسار المؤهل للاعتماد المهني" : "Découvrez nos parcours certifiants AVS & Spécialistes"}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#68758A]">
+                {ar
+                  ? "اتبع خارطة طريق منظمة تجمع بين الدورات والتدريب الميداني والامتحان النهائي."
+                  : "Suivez une feuille de route claire vers votre certification professionnelle."}
+              </p>
+            </div>
+            <Link
+              href={`/${locale}/dashboard/parcours`}
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-[#C9D2DF] bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-[#0B172A] transition hover:bg-[#F6F8FB]"
+            >
+              <span>{ar ? "عرض المسارات" : "Explorer les parcours"}</span>
+              <DirectionalIcon icon={ArrowRight} size={15} />
+            </Link>
+          </>
+        )}
       </section>
 
       {/* 4. COURSERA TABS & COURSES SECTION */}

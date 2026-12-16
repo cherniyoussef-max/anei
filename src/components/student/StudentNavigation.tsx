@@ -13,6 +13,7 @@ import {
   Menu,
   X,
   ChevronRight,
+  Route,
   type LucideIcon,
 } from "lucide-react";
 import type { Locale } from "@/types";
@@ -42,6 +43,7 @@ function learnerItems(locale: Locale, activePersona: Persona): StudentNavItem[] 
   const base = `/${locale}/dashboard`;
   const allItems: StudentNavItem[] = [
     { feature: "student.dashboard", href: base, icon: LayoutDashboard, en: "Dashboard", fr: "Tableau de bord", ar: "لوحة التحكم", shortEn: "Dashboard", shortFr: "Accueil", shortAr: "الرئيسية" },
+    { feature: "student.tracks", href: `${base}/parcours`, icon: Route, en: "My track", fr: "Mon parcours", ar: "مساري", shortEn: "Track", shortFr: "Parcours", shortAr: "مساري" },
     { feature: "student.courses", href: `${base}/formations`, icon: GraduationCap, en: "My courses", fr: "Mes formations", ar: "دوراتي", shortEn: "Courses", shortFr: "Formations", shortAr: "دوراتي" },
     { feature: "student.live", href: `/${locale}/learning/live`, icon: Video, en: "Live & Webinars", fr: "Directs & Webinaires", ar: "البث المباشر والندوات", shortEn: "Live", shortFr: "Directs", shortAr: "مباشر" },
     { feature: "student.resources", href: `${base}/ressources`, icon: BookOpen, en: "My resources", fr: "Mes ressources", ar: "مواردي", shortEn: "Resources", shortFr: "Ressources", shortAr: "مواردي" },

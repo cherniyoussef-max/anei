@@ -33,13 +33,24 @@ export function AssessmentPlayer({
   data,
   courseHref,
   learner,
+  startAttemptUrl,
+  submitAttemptBaseUrl = "/api/learning/attempts",
+  backLabel,
+  passedNotice,
+  postPassAction,
 }: {
   locale: Locale;
   data: AssessmentData;
   courseHref: string;
   learner?: { id: string; email: string; name: string | null };
+  startAttemptUrl?: string;
+  submitAttemptBaseUrl?: string;
+  backLabel?: string;
+  passedNotice?: string;
+  postPassAction?: { href: string; label: string };
 }) {
   const ar = locale === "ar";
+  const resolvedStartUrl = startAttemptUrl ?? `/api/learning/assessments/${data.assessment.id}/attempts`;
   const [phase, setPhase] = useState<Phase>("starting");
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
@@ -47,30 +58,41 @@ export function AssessmentPlayer({
   const [remainingSeconds, setRemainingSeconds] = useState(data.assessment.timeLimitSeconds);
   const [result, setResult] = useState<Result | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [cooldownNextAt, setCooldownNextAt] = useState<string | null>(null);
   const [cheatingReason, setCheatingReason] = useState<string | null>(null);
   const confirmRef = useRef<HTMLDialogElement>(null);
   const [history, setHistory] = useState<AttemptHistory[]>(() => data.attempts.filter((item) => item.status === "GRADED"));
 
   const startAttempt = useCallback(async () => {
-    setPhase("starting"); setErrorCode(null); setCheatingReason(null); setAnswers({}); setCurrentIndex(0); setResult(null);
-    const response = await fetch(`/api/learning/assessments/${data.assessment.id}/attempts`, { method: "POST" });
+    setPhase("starting"); setErrorCode(null); setCooldownNextAt(null); setCheatingReason(null); setAnswers({}); setCurrentIndex(0); setResult(null);
+    const response = await fetch(resolvedStartUrl, { method: "POST" });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok || body.kind !== "ok") { setErrorCode(body.error ?? "ERROR"); setPhase("error"); return; }
+    if (!response.ok || body.kind !== "ok") {
+      setErrorCode(body.error ?? "ERROR");
+      if (body.nextAllowedAt) setCooldownNextAt(String(body.nextAllowedAt));
+      setPhase("error");
+      return;
+    }
     setAttempt(body.attempt); setRemainingSeconds(Math.max(0, Math.round((new Date(body.attempt.expiresAt).getTime() - Date.now()) / 1000))); setPhase("in_progress");
-  }, [data.assessment.id]);
+  }, [resolvedStartUrl]);
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/learning/assessments/${data.assessment.id}/attempts`, { method: "POST" })
+    fetch(resolvedStartUrl, { method: "POST" })
       .then(async (response) => ({ response, body: await response.json().catch(() => ({})) }))
       .then(({ response, body }) => {
         if (cancelled) return;
-        if (!response.ok || body.kind !== "ok") { setErrorCode(body.error ?? "ERROR"); setPhase("error"); return; }
+        if (!response.ok || body.kind !== "ok") {
+          setErrorCode(body.error ?? "ERROR");
+          if (body.nextAllowedAt) setCooldownNextAt(String(body.nextAllowedAt));
+          setPhase("error");
+          return;
+        }
         setAttempt(body.attempt); setRemainingSeconds(Math.max(0, Math.round((new Date(body.attempt.expiresAt).getTime() - Date.now()) / 1000))); setPhase("in_progress");
       })
       .catch(() => { if (!cancelled) { setErrorCode("ERROR"); setPhase("error"); } });
     return () => { cancelled = true; };
-  }, [data.assessment.id]);
+  }, [resolvedStartUrl]);
 
   useEffect(() => {
     if (phase !== "in_progress" || !attempt) return;
@@ -91,7 +113,7 @@ export function AssessmentPlayer({
     confirmRef.current?.close();
 
     // Instantly notify server of cheating violation
-    await fetch(`/api/learning/attempts/${attempt.id}/submit`, {
+    await fetch(`${submitAttemptBaseUrl}/${attempt.id}/submit`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -112,7 +134,7 @@ export function AssessmentPlayer({
     };
     setResult(failResult);
     setHistory((current) => [...current, { ...failResult, status: "GRADED" }]);
-  }, [attempt]);
+  }, [attempt, submitAttemptBaseUrl]);
 
   useEffect(() => {
     if (phase !== "in_progress") return;
@@ -154,7 +176,7 @@ export function AssessmentPlayer({
   }
   async function submit() {
     if (!attempt || !allAnswered) return; confirmRef.current?.close(); setPhase("submitting");
-    const response = await fetch(`/api/learning/attempts/${attempt.id}/submit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers: data.questions.map((question) => ({ questionId: question.id, optionIds: answers[question.id] ?? [] })) }) });
+    const response = await fetch(`${submitAttemptBaseUrl}/${attempt.id}/submit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers: data.questions.map((question) => ({ questionId: question.id, optionIds: answers[question.id] ?? [] })) }) });
     const body = await response.json().catch(() => ({}));
     if (!response.ok || !body.attempt) { setErrorCode(body.error ?? "ERROR"); setPhase("error"); return; }
     const nextResult: Result = {
@@ -172,6 +194,8 @@ export function AssessmentPlayer({
     setHistory((current) => current.some((item) => item.id === nextResult.id) ? current : [...current, { ...nextResult, status: "GRADED" }]);
     setPhase("result");
   }
+
+  const resolvedBackLabel = backLabel ?? (ar ? "العودة إلى الدورة" : "Retour au cours");
 
   if (phase === "starting") return <div className="assessment-player-loading" role="status"><span/><span/><span/><p>{ar ? "جارٍ تحضير التقييم..." : "Préparation de l’évaluation..."}</p></div>;
 
@@ -200,7 +224,7 @@ export function AssessmentPlayer({
 
         <div className="assessment-result-actions pt-2">
           <a className="btn btn-secondary px-6 py-2.5 rounded-xl text-xs font-bold" href={courseHref}>
-            {ar ? "العودة إلى مسار التكوين" : "Retour au cours"}
+            {resolvedBackLabel}
           </a>
         </div>
         {gradedHistory.length ? <AttemptHistoryList locale={locale} attempts={gradedHistory} bestScore={bestScore}/> : null}
@@ -208,7 +232,7 @@ export function AssessmentPlayer({
     );
   }
 
-  if (phase === "error") return <section className="assessment-player-error" role="alert"><Icon name="shield" size={28}/><h1>{errorCode === "MAX_ATTEMPTS" ? (ar ? "لا توجد محاولات متبقية" : "Aucune tentative restante") : errorCode === "EXPIRED" ? (ar ? "انتهى وقت المحاولة" : "Le temps est écoulé") : (ar ? "تعذر فتح التقييم" : "Impossible d’ouvrir l’évaluation")}</h1><p>{errorCode === "MAX_ATTEMPTS" ? (ar ? "لقد استنفدت عدد المحاولات المسموح بها." : "Vous avez utilisé toutes les tentatives autorisées.") : errorCode === "EXPIRED" ? (ar ? "لم يعد بإمكانك إرسال هذه المحاولة. عُد إلى الدورة أو ابدأ محاولة جديدة إذا كانت متاحة." : "Cette tentative ne peut plus être envoyée. Retournez au cours ou recommencez si une tentative reste disponible.") : errorCode === "FORBIDDEN" ? (ar ? "غير مسموح لك بإجراء هذا التقييم." : "Vous n’êtes pas autorisé à passer cette évaluation.") : (ar ? "حدث خطأ. حاول مرة أخرى." : "Une erreur est survenue. Réessayez.")}</p><div className="assessment-result-actions"><a className="btn btn-secondary" href={courseHref}>{ar ? "العودة إلى الدورة" : "Retour au cours"}</a>{errorCode === "EXPIRED" && attemptsRemaining > 0 ? <button className="btn btn-primary" onClick={() => void startAttempt()}>{ar ? "محاولة جديدة" : "Nouvelle tentative"}</button> : null}</div>{gradedHistory.length ? <AttemptHistoryList locale={locale} attempts={gradedHistory} bestScore={bestScore}/> : null}</section>;
+  if (phase === "error") return <section className="assessment-player-error" role="alert"><Icon name="shield" size={28}/><h1>{errorCode === "MAX_ATTEMPTS" ? (ar ? "لا توجد محاولات متبقية" : "Aucune tentative restante") : errorCode === "COOLDOWN_ACTIVE" ? (ar ? "فترة انتظار نشطة" : "Délai de carence actif") : errorCode === "ALREADY_PASSED" ? (ar ? "تم اجتياز التقييم مسبقًا" : "Épreuve déjà réussie") : errorCode === "EXPIRED" ? (ar ? "انتهى وقت المحاولة" : "Le temps est écoulé") : (ar ? "تعذر فتح التقييم" : "Impossible d’ouvrir l’évaluation")}</h1><p>{errorCode === "MAX_ATTEMPTS" ? (ar ? "لقد استنفدت عدد المحاولات المسموح بها." : "Vous avez utilisé toutes les tentatives autorisées.") : errorCode === "COOLDOWN_ACTIVE" ? (ar ? `يجب الانتظار قبل بدء محاولة جديدة${cooldownNextAt ? ` (متاح في: ${new Intl.DateTimeFormat("ar-TN", { dateStyle: "short", timeStyle: "short" }).format(new Date(cooldownNextAt))})` : ""}.` : `Un délai d’attente est requis avant une nouvelle tentative${cooldownNextAt ? ` (disponible le ${new Intl.DateTimeFormat("fr-TN", { dateStyle: "short", timeStyle: "short" }).format(new Date(cooldownNextAt))})` : ""}.`) : errorCode === "ALREADY_PASSED" ? (ar ? "لقد نجحت في هذا التقييم بالفعل." : "Vous avez déjà validé cette épreuve.") : errorCode === "PREREQUISITES_NOT_MET" ? (ar ? "يجب إكمال جميع الدورات وساعات التدريب قبل اجتياز الامتحان." : "Vous devez valider tous les prérequis du parcours avant de passer l’examen.") : errorCode === "EXPIRED" ? (ar ? "لم يعد بإمكانك إرسال هذه المحاولة. عُد أو ابدأ محاولة جديدة إذا كانت متاحة." : "Cette tentative ne peut plus être envoyée. Retournez ou recommencez si une tentative reste disponible.") : errorCode === "FORBIDDEN" ? (ar ? "غير مسموح لك بإجراء هذا التقييم." : "Vous n’êtes pas autorisé à passer cette évaluation.") : (ar ? "حدث خطأ. حاول مرة أخرى." : "Une erreur est survenue. Réessayez.")}</p><div className="assessment-result-actions"><a className="btn btn-secondary" href={courseHref}>{resolvedBackLabel}</a>{errorCode === "EXPIRED" && attemptsRemaining > 0 ? <button className="btn btn-primary" onClick={() => void startAttempt()}>{ar ? "محاولة جديدة" : "Nouvelle tentative"}</button> : null}</div>{gradedHistory.length ? <AttemptHistoryList locale={locale} attempts={gradedHistory} bestScore={bestScore}/> : null}</section>;
 
   if (phase === "result" && result) return <section className={`assessment-result ${result.passed ? "is-pass" : "is-fail"}`}>
     <div className="assessment-result-heading">
@@ -221,23 +245,27 @@ export function AssessmentPlayer({
     <div className="assessment-score-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={result.percentage} aria-label={ar ? "النتيجة" : "Score"}><span style={{ inlineSize: `${result.percentage}%` }}/></div>
     
     {/* Admin Transmission Confirmation Banner */}
-    <div className="assessment-admin-notice" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px", borderRadius: 8, background: "#f8fafc", border: "1px solid #e2e8f0", margin: "16px 0 10px", fontSize: 13, color: "#334155" }}>
+    <div className="assessment-admin-notice my-4 flex items-center gap-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 text-[13px] text-[#334155]">
       <Icon name="check" size={16} />
       <span>{ar ? "تم تسجيل النتيجة على الخادم وإرسالها مباشرة إلى إدارة ANEI." : "Résultat enregistré sur le serveur et transmis directement à l’administration ANEI."}</span>
     </div>
 
     {result.passed ? (
-      <div className="assessment-success-notice" style={{ padding: "14px 18px", borderRadius: 8, background: "#ecfdf5", border: "1px solid #a7f3d0", margin: "0 0 16px", color: "#065f46", fontSize: 13, fontWeight: 500 }}>
-        {ar
+      <div className="assessment-success-notice mb-4 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3.5 text-[13px] font-medium text-[#065F46]">
+        {passedNotice ?? (ar
           ? "تهانينا! لقد اجتزت التقييم بنجاح. تم تأكيد استيفاء متطلبات الدورة وتفعيل الشهادة الرسمية."
-          : "Félicitations ! Vous avez validé votre évaluation. Votre parcours de formation est validé et votre certificat officiel ANEI est débloqué."}
+          : "Félicitations ! Vous avez validé votre évaluation. Votre parcours de formation est validé et votre certificat officiel ANEI est débloqué.")}
       </div>
     ) : null}
 
     <dl className="assessment-result-facts"><div><dt>{ar ? "درجة النجاح" : "Seuil de réussite"}</dt><dd>{data.assessment.passingScore}%</dd></div><div><dt>{ar ? "نتيجتك" : "Votre score"}</dt><dd>{result.percentage}%</dd></div><div><dt>{ar ? "أفضل نتيجة" : "Meilleur score"}</dt><dd>{bestScore ?? result.percentage}%</dd></div><div><dt>{ar ? "المحاولة" : "Tentative"}</dt><dd>{result.attemptNumber} / {data.assessment.maxAttempts}</dd></div><div><dt>{ar ? "المحاولات المتبقية" : "Tentatives restantes"}</dt><dd>{attemptsRemaining}</dd></div></dl>
     <div className="assessment-result-actions">
-      <a className="btn btn-secondary" href={courseHref}>{ar ? "العودة إلى الدورة" : "Retour au cours"}</a>
-      {attemptsRemaining > 0 ? (
+      <a className="btn btn-secondary" href={courseHref}>{resolvedBackLabel}</a>
+      {result.passed && postPassAction ? (
+        <a className="btn btn-primary" href={postPassAction.href}>{postPassAction.label}</a>
+      ) : !result.passed && attemptsRemaining > 0 ? (
+        <button className="btn btn-primary" onClick={() => void startAttempt()}>{ar ? "إعادة التقييم" : "Réessayer l’évaluation"}</button>
+      ) : attemptsRemaining > 0 && !postPassAction ? (
         <button className="btn btn-primary" onClick={() => void startAttempt()}>{ar ? "إعادة التقييم" : "Réessayer l’évaluation"}</button>
       ) : (
         <span className="assessment-no-attempts">{ar ? "لا توجد محاولات متبقية" : "Aucune tentative restante"}</span>

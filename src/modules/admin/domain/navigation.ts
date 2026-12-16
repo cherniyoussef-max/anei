@@ -16,6 +16,7 @@ export const ADMIN_NAV_PATH_RULES: Record<string, AdminNavAccessRule> = {
   "/users": { mode: "all", permissions: ["users.read"] },
   "/courses": { mode: "all", permissions: ["courses.read"] },
   "/courses/editor": { mode: "all", permissions: ["courses.create"] },
+  "/tracks": { mode: "all", permissions: ["tracks.manage"] },
   "/enrollments": { mode: "all", permissions: ["enrollments.read"] },
   "/assessments": { mode: "all", permissions: ["results.read"] },
   "/certificates": { mode: "all", permissions: ["certificates.read"] },
