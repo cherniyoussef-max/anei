@@ -268,10 +268,15 @@ test.describe.serial("Lesson Player Round 3 Ergonomics & Arabic RTL", () => {
     await expect(shell).not.toHaveClass(/is-overlay-hidden/);
     await expect(topbar).toHaveCSS("opacity", "1");
 
-    // Open settings menu while playing -> overlay locks visible past 3.5s
+    // Open settings menu while playing -> overlay locks visible past 3.5s & panel stays inside video bounds
     await page.getByRole("button", { name: "Paramètres du lecteur" }).click();
     const settingsSheet = page.locator(".lesson-player-settings-sheet");
     await expect(settingsSheet).toBeVisible();
+    await expect(settingsSheet).toHaveAttribute("data-sheet-mode", "in-player");
+    const fsSheetBox = await settingsSheet.boundingBox();
+    expect(fsSheetBox).not.toBeNull();
+    expect(fsSheetBox!.y).toBeGreaterThanOrEqual(0);
+    expect(fsSheetBox!.y + fsSheetBox!.height).toBeLessThanOrEqual(900);
     await page.waitForTimeout(3300);
     await expect(shell).not.toHaveClass(/is-overlay-hidden/);
     await expect(topbar).toHaveCSS("opacity", "1");
@@ -369,12 +374,95 @@ test.describe.serial("Lesson Player Round 3 Ergonomics & Arabic RTL", () => {
       });
     });
 
-    // 1. 360x740 FR tabs single-line & zero count badge
+    // 1. 360x740 FR tabs single-line & zero count badge, and 375x667 FR settings bottom sheet
     await page.setViewportSize({ width: 360, height: 740 });
     await page.goto("/fr/apprendre/trouble-spectre-autisme-accompagnement-scolaire");
     await assertTabsSingleLineAndNoExtraBadge(page);
 
+    async function verifyMobileSettingsSheet(localeLabel: string) {
+      const trigger = page.locator("[data-player-settings-toggle]").first();
+      await trigger.click();
+      const sheet = page.locator("[data-player-settings-sheet]");
+      await expect(sheet).toBeVisible();
+      await expect(sheet).toHaveAttribute("data-sheet-mode", "bottom-sheet");
+      const backdrop = page.locator("[data-player-settings-backdrop]");
+      await expect(backdrop).toBeVisible();
+
+      const chips = sheet.locator(".lesson-player-speed-chip");
+      await expect(chips).toHaveCount(5);
+      const chipCount = await chips.count();
+      for (let i = 0; i < chipCount; i++) {
+        const chip = chips.nth(i);
+        await expect(chip).toBeVisible();
+        const box = await chip.boundingBox();
+        expect(box, `${localeLabel} chip ${i} box`).not.toBeNull();
+        expect(box!.y).toBeGreaterThanOrEqual(0);
+        expect(box!.y + box!.height).toBeLessThanOrEqual(667);
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+        const notCovered = await chip.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return Boolean(hit && (el === hit || el.contains(hit)));
+        });
+        expect(notCovered, `${localeLabel} speed chip ${i} must not be covered`).toBe(true);
+      }
+
+      const switches = sheet.locator('[role="switch"]');
+      const switchCount = await switches.count();
+      expect(switchCount).toBe(2);
+      for (let i = 0; i < switchCount; i++) {
+        const sw = switches.nth(i);
+        await expect(sw).toBeVisible();
+        const box = await sw.boundingBox();
+        expect(box, `${localeLabel} switch ${i} box`).not.toBeNull();
+        expect(box!.y).toBeGreaterThanOrEqual(0);
+        expect(box!.y + box!.height).toBeLessThanOrEqual(667);
+        const notCovered = await sw.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return Boolean(hit && (el === hit || el.contains(hit)));
+        });
+        expect(notCovered, `${localeLabel} switch ${i} must not be covered`).toBe(true);
+      }
+
+      await sheet.getByRole("button", { name: "1.25×" }).click();
+      await expect
+        .poll(() => page.locator("#lesson-video video").evaluate((el) => (el as HTMLVideoElement).playbackRate))
+        .toBe(1.25);
+
+      // Focus stays trapped inside sheet on Tab / Shift+Tab, and Escape restores focus to gear
+      await page.keyboard.press("Tab");
+      const focusedInsideSheet = await page.evaluate(() =>
+        Boolean(document.activeElement?.closest("[data-player-settings-sheet]")),
+      );
+      expect(focusedInsideSheet).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(sheet).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+
+      // Backdrop click also closes cleanly
+      await trigger.click();
+      await expect(sheet).toBeVisible();
+      await backdrop.click({ position: { x: 20, y: 20 } });
+      await expect(sheet).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+    }
+
+    await page.setViewportSize({ width: 375, height: 667 });
+    await expect
+      .poll(() =>
+        page.locator("#lesson-video video").evaluate(
+          (el) =>
+            (el as HTMLVideoElement).readyState > 0 &&
+            Object.keys(el).some((k) => k.startsWith("__reactProps")),
+        ),
+      )
+      .toBe(true);
+    await verifyMobileSettingsSheet("FR");
+
     // 2. 360x740 AR tabs single-line, syllabus uses "د" and "س" (no "min" / "h" in syllabus/meta), --font-arabic applied
+    await page.setViewportSize({ width: 360, height: 740 });
     await page.goto("/ar/apprendre/trouble-spectre-autisme-accompagnement-scolaire");
     await assertTabsSingleLineAndNoExtraBadge(page);
 
@@ -405,11 +493,24 @@ test.describe.serial("Lesson Player Round 3 Ergonomics & Arabic RTL", () => {
     const metaBarText = await page.locator(".course-overview-grid").innerText();
     expect(metaBarText).toMatch(/س/);
 
-    // 3. 375x667 AR touch gestures
+    // 3. 375x667 AR settings bottom sheet & touch gestures
     await page.setViewportSize({ width: 375, height: 667 });
     const shell = page.locator(".lesson-stage-shell");
     const viewport = page.locator(".lesson-stage-viewport");
     const videoEl = page.locator("#lesson-video video");
+
+    await expect
+      .poll(() =>
+        videoEl.evaluate(
+          (el) =>
+            (el as HTMLVideoElement).readyState > 0 &&
+            Object.keys(el).some((k) => k.startsWith("__reactProps")),
+        ),
+      )
+      .toBe(true);
+
+    await verifyMobileSettingsSheet("AR");
+    await page.locator("[data-player-settings-toggle]").first().evaluate((el) => (el as HTMLElement).blur());
 
     await expect
       .poll(() =>

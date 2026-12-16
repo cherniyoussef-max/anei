@@ -912,16 +912,22 @@ export function VideoLessonPlayer({
 
                 {/* Timeline Chapter Ticks */}
                 {duration && chapters.length
-                  ? chapters.map((ch) => {
+                  ? chapters.map((ch, idx) => {
                       const pct = Math.min(100, (Math.min(ch.startSeconds, duration) / duration) * 100);
                       const chTitle = ar ? ch.titleAr : ch.titleFr;
+                      const formattedTime = formatTime(ch.startSeconds);
+                      const chapterMarkAriaLabel = ar
+                        ? `الانتقال إلى الفصل ${idx + 1} · ${formattedTime}`
+                        : en
+                          ? `Jump to chapter ${idx + 1} · ${formattedTime}`
+                          : `Aller au chapitre ${idx + 1} · ${formattedTime}`;
                       return (
                         <button
                           key={ch.id}
                           type="button"
                           data-testid="video-timeline-chapter"
-                          aria-label={`${chTitle} (${formatTime(ch.startSeconds)})`}
-                          title={`${chTitle} (${formatTime(ch.startSeconds)})`}
+                          aria-label={chapterMarkAriaLabel}
+                          title={`${chTitle} (${formattedTime})`}
                           onMouseEnter={() =>
                             setActiveTimelineMark({ id: ch.id, title: chTitle, time: ch.startSeconds, pct })
                           }
