@@ -18,6 +18,7 @@ import {
   RotateCw,
 } from "lucide-react";
 import type { Locale } from "@/types";
+import { DirectionalIcon } from "@/components/ui/Icon";
 import { useLessonStageOptional } from "./LessonStageContext";
 
 export type RecallCard = {
@@ -477,7 +478,7 @@ export function LessonRecall({
               onClick={() => goToCard(activeIndex - 1)}
               aria-label={ar ? "البطاقة السابقة" : en ? "Previous card" : "Carte précédente"}
             >
-              <ChevronLeft size={16} className="rtl:-scale-x-100" aria-hidden="true" />
+              <DirectionalIcon icon={ChevronLeft} size={16} />
               <span className="lesson-recall-nav-label">{ar ? "السابق" : en ? "Previous" : "Précédente"}</span>
             </button>
 
@@ -509,7 +510,7 @@ export function LessonRecall({
                   aria-label={ar ? "البطاقة التالية" : en ? "Next card" : "Carte suivante"}
                 >
                   <span className="lesson-recall-nav-label">{ar ? "التالي" : en ? "Next" : "Suivante"}</span>
-                  <ChevronRight size={16} className="rtl:-scale-x-100" aria-hidden="true" />
+                  <DirectionalIcon icon={ChevronRight} size={16} />
                 </button>
               )}
             </div>
@@ -529,7 +530,7 @@ export function LessonRecall({
                       ? "Continue to quiz"
                       : "Passer au quiz"}
                 </span>
-                <ArrowRight size={15} className="rtl:-scale-x-100" aria-hidden="true" />
+                <DirectionalIcon icon={ArrowRight} size={15} />
               </a>
             </div>
           )}

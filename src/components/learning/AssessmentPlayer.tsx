@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Icon } from "@/components/ui/Icon";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { DirectionalIcon, Icon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 
 type Option = { id: string; questionId: string; textFr: string; textAr: string; position: number };
@@ -279,7 +280,7 @@ export function AssessmentPlayer({
 
   return (
     <section
-      className="assessment-player-shell select-none relative overflow-hidden"
+      className="assessment-player-shell select-none relative overflow-x-clip"
       style={{ userSelect: "none", WebkitUserSelect: "none" }}
       onContextMenu={(e) => e.preventDefault()}
       onCopy={(e) => e.preventDefault()}
@@ -301,21 +302,95 @@ export function AssessmentPlayer({
       </div>
 
       <header className="assessment-player-header">
-        <div>
-          <span>{ar ? `السؤال ${currentIndex + 1} من ${data.questions.length}` : `Question ${currentIndex + 1} sur ${data.questions.length}`}</span>
-          <h1>{ar ? data.assessment.titleAr : data.assessment.titleFr}</h1>
+        <div className="assessment-player-header-main">
+          <div className="assessment-step-meta">
+            <span
+              className="assessment-step-badge"
+              dir="ltr"
+              aria-label={ar ? `السؤال ${currentIndex + 1} من ${data.questions.length}` : `Question ${currentIndex + 1} sur ${data.questions.length}`}
+            >
+              {currentIndex + 1} / {data.questions.length}
+            </span>
+            <span className="assessment-points-pill">
+              <span dir="ltr">{current.points}</span>{" "}
+              {current.points === 1 ? (ar ? "نقطة" : "pt") : (ar ? "نقاط" : "pts")}
+            </span>
+          </div>
+          <h1 className="assessment-player-title">{ar ? data.assessment.titleAr : data.assessment.titleFr}</h1>
         </div>
         <div className={`assessment-timer ${remainingSeconds <= 60 ? "is-urgent" : ""}`} aria-live="off">
           <Icon name="clock" size={18}/>
-          <span><strong>{formatSeconds(remainingSeconds)}</strong><small>{ar ? "متبقٍ" : "restantes"}</small></span>
+          <span><strong dir="ltr">{formatSeconds(remainingSeconds)}</strong><small>{ar ? "متبقٍ" : "restantes"}</small></span>
         </div>
       </header>
       <div className="assessment-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-label={ar ? `التقدم ${progress}%` : `Progression ${progress}%`}><span style={{ inlineSize: `${progress}%` }}/></div>
-      {(ar ? data.assessment.instructionsAr : data.assessment.instructionsFr) ? <p className="assessment-player-instructions">{ar ? data.assessment.instructionsAr : data.assessment.instructionsFr}</p> : null}
+      {(ar ? data.assessment.instructionsAr : data.assessment.instructionsFr) ? (
+        <details className="assessment-instructions-disclosure">
+          <summary>{ar ? "تعليمات الاختبار" : "Instructions de l’épreuve"}</summary>
+          <p className="assessment-player-instructions">{ar ? data.assessment.instructionsAr : data.assessment.instructionsFr}</p>
+        </details>
+      ) : null}
       <nav className="assessment-question-navigator" aria-label={ar ? "التنقل بين الأسئلة" : "Navigation entre les questions"}>{data.questions.map((question, index) => { const answered = Boolean(answers[question.id]?.length); const selected = index === currentIndex; return <button type="button" key={question.id} className={`${selected ? "is-current" : ""} ${answered ? "is-answered" : ""}`} aria-current={selected ? "step" : undefined} aria-label={ar ? `السؤال ${index + 1}${answered ? "، تمت الإجابة" : ""}` : `Question ${index + 1}${answered ? ", répondue" : ""}`} onClick={() => setCurrentIndex(index)}>{answered && !selected ? <Icon name="check" size={14}/> : index + 1}</button>; })}</nav>
-      <fieldset className="assessment-current-question"><legend>{ar ? `السؤال ${currentIndex + 1}` : `Question ${currentIndex + 1}`}<span>{current.points} {current.points === 1 ? (ar ? "نقطة" : "point") : (ar ? "نقاط" : "points")}</span></legend><h2>{ar ? current.promptAr : current.promptFr}</h2>{current.type === "MULTIPLE_CHOICE" ? <p className="assessment-selection-hint">{ar ? "اختر جميع الإجابات الصحيحة." : "Sélectionnez toutes les réponses correctes."}</p> : null}<div className="assessment-choice-list">{current.options.map((option, index) => { const checked = (answers[current.id] ?? []).includes(option.id); return <label key={option.id} className={`assessment-choice ${checked ? "is-selected" : ""}`}><input type={current.type === "MULTIPLE_CHOICE" ? "checkbox" : "radio"} name={`question-${current.id}`} checked={checked} onChange={() => current.type === "MULTIPLE_CHOICE" ? toggleMultiple(current.id, option.id) : selectSingle(current.id, option.id)}/><span className="assessment-choice-letter" aria-hidden="true">{answerLetter(index)}</span><span className="assessment-choice-text">{ar ? option.textAr : option.textFr}</span>{checked ? <Icon name="check" size={18}/> : null}</label>; })}</div></fieldset>
-      {/* // bidi-ok: "Previous" chevron points back in both directions via its own scale classes */}
-      <footer className="assessment-player-footer"><button type="button" className="btn btn-secondary" onClick={() => setCurrentIndex((index) => Math.max(0, index - 1))} disabled={currentIndex === 0}><Icon name="chevron" size={16} className="-scale-x-100 rtl:scale-x-100"/>{ar ? "السابق" : "Précédent"}</button><span><bdi>{answeredCount} / {data.questions.length}</bdi> {ar ? "تمت الإجابة" : "répondues"}</span>{currentIndex < data.questions.length - 1 ? <button type="button" className="btn btn-primary" onClick={() => setCurrentIndex((index) => Math.min(data.questions.length - 1, index + 1))}>{ar ? "التالي" : "Suivant"}<Icon name="chevron" size={16} directional/></button> : <button type="button" className="btn btn-primary" onClick={() => confirmRef.current?.showModal()}>{ar ? "إنهاء التقييم" : "Terminer l’évaluation"}</button>}</footer>
+      <fieldset className="assessment-current-question">
+        <legend className="sr-only">
+          {ar ? `السؤال ${currentIndex + 1} من ${data.questions.length}` : `Question ${currentIndex + 1} sur ${data.questions.length}`}
+        </legend>
+        <h2>{ar ? current.promptAr : current.promptFr}</h2>
+        {current.type === "MULTIPLE_CHOICE" ? <p className="assessment-selection-hint">{ar ? "اختر جميع الإجابات الصحيحة." : "Sélectionnez toutes les réponses correctes."}</p> : null}
+        <div className="assessment-choice-list">
+          {current.options.map((option, index) => {
+            const checked = (answers[current.id] ?? []).includes(option.id);
+            return (
+              <label key={option.id} className={`assessment-choice ${checked ? "is-selected" : ""}`}>
+                <input
+                  type={current.type === "MULTIPLE_CHOICE" ? "checkbox" : "radio"}
+                  name={`question-${current.id}`}
+                  checked={checked}
+                  onChange={() => current.type === "MULTIPLE_CHOICE" ? toggleMultiple(current.id, option.id) : selectSingle(current.id, option.id)}
+                />
+                <span className="assessment-choice-letter" aria-hidden="true">{answerLetter(index)}</span>
+                <span className="assessment-choice-text">{ar ? option.textAr : option.textFr}</span>
+                {checked ? <Icon name="check" size={18}/> : null}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+      <footer className="assessment-player-footer">
+        <button
+          type="button"
+          className="btn btn-secondary"
+          data-assessment-prev
+          onClick={() => setCurrentIndex((index) => Math.max(0, index - 1))}
+          disabled={currentIndex === 0}
+        >
+          <DirectionalIcon icon={ChevronLeft} size={16} />
+          <span>{ar ? "السابق" : "Précédent"}</span>
+        </button>
+        <span className="assessment-footer-count">
+          <bdi dir="ltr">{answeredCount} / {data.questions.length}</bdi> {ar ? "تمت الإجابة" : "répondues"}
+        </span>
+        {currentIndex < data.questions.length - 1 ? (
+          <button
+            type="button"
+            className="btn btn-primary"
+            data-assessment-next
+            onClick={() => setCurrentIndex((index) => Math.min(data.questions.length - 1, index + 1))}
+          >
+            <span>{ar ? "التالي" : "Suivant"}</span>
+            <DirectionalIcon icon={ChevronRight} size={16} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-primary"
+            data-assessment-finish
+            onClick={() => confirmRef.current?.showModal()}
+          >
+            {ar ? "إنهاء التقييم" : "Terminer l’évaluation"}
+          </button>
+        )}
+      </footer>
       <dialog ref={confirmRef} className="assessment-submit-dialog" aria-labelledby="assessment-submit-title" onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}><div><button type="button" className="assessment-dialog-close" onClick={() => confirmRef.current?.close()} aria-label={ar ? "إغلاق" : "Fermer"}><Icon name="close" size={18}/></button><Icon name="shield" size={24}/><h2 id="assessment-submit-title">{ar ? "إرسال تقييمك؟" : "Soumettre votre évaluation ?"}</h2><p><strong><bdi>{answeredCount} / {data.questions.length}</bdi></strong> {ar ? "أسئلة تمت الإجابة عنها" : "questions répondues"}</p>{unanswered.length ? <p className="assessment-dialog-warning">{ar ? `الأسئلة ${unanswered.map((item) => item.number).join("، ")} دون إجابة.` : `Questions ${unanswered.map((item) => item.number).join(", ")} sans réponse.`}</p> : <p>{ar ? "بعد الإرسال، سيتم تقييم إجاباتك على الخادم." : "Après l’envoi, vos réponses seront évaluées par le serveur."}</p>}<div className="assessment-dialog-actions"><button type="button" className="btn btn-secondary" onClick={() => confirmRef.current?.close()}>{ar ? "عودة" : "Retour"}</button><button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={!allAnswered || phase === "submitting"}>{ar ? "إرسال التقييم" : "Soumettre l’évaluation"}</button></div></div></dialog>
     </section>
   );
