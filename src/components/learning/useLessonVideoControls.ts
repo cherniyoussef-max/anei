@@ -18,6 +18,18 @@ export const AUTOPLAY_NEXT_STORAGE_KEY = "anei:lesson-autoplay-next";
 const AUTOPLAY_PREF_EVENT = "anei:autoplay-pref-change";
 const AUTOPLAY_NEXT_START_STORAGE_KEY = "anei:lesson-autoplay-start";
 
+export function isVideoNearEnd(currentTime: number, duration: number): boolean {
+  if (!Number.isFinite(currentTime) || !Number.isFinite(duration) || duration <= 0) {
+    return false;
+  }
+  if (duration > 11) {
+    return currentTime >= duration - 10;
+  }
+  // Short demo clips (e.g. 5s): trigger in the final 40% (never at t=0)
+  const threshold = Math.max(1, duration - Math.min(10, duration * 0.4));
+  return currentTime > 0 && currentTime >= threshold;
+}
+
 export function readAutoplayNextPreference(): boolean {
   if (typeof window === "undefined") return true;
   try {

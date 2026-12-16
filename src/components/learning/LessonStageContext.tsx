@@ -7,6 +7,9 @@ export type LessonStageId = "video" | "document" | "recall" | "quiz";
 export type LessonStageContextValue = {
   activeStage: LessonStageId;
   stages: LessonStageId[];
+  lessonTitle: string;
+  currentChapterTitle: string | null;
+  setCurrentChapterTitle: (title: string | null) => void;
   hasRecall: boolean;
   hasPractice: boolean;
   nextStageAfterVideo: LessonStageId | null;
@@ -21,15 +24,22 @@ export type LessonStageContextValue = {
   skipVideoToNextStage: () => void;
   videoEndedOpen: boolean;
   dismissVideoEnded: () => void;
+  videoNearEnd: boolean;
+  videoHasEnded: boolean;
+  reportVideoProgress: (currentTime: number, duration: number) => void;
   isFullscreen: boolean;
   isImmersive: boolean;
   enterFullscreen: () => Promise<void>;
   exitFullscreen: (options?: { restoreFocus?: boolean }) => Promise<void>;
   toggleFullscreen: () => Promise<void>;
   videoOverlayHidden: boolean;
+  fsIntroActive: boolean;
   reportVideoPlaying: (playing: boolean) => void;
   wakeVideoOverlay: () => void;
+  toggleVideoOverlay: () => void;
   setVideoOverlayLock: (lockId: string, locked: boolean) => void;
+  videoInteractionTick: number;
+  notifyVideoInteraction: () => void;
 };
 
 export const LessonStageContext = createContext<LessonStageContextValue | null>(null);
