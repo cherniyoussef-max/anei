@@ -75,7 +75,7 @@ export async function POST(request: Request) {
 
   // Check target AVS or Specialist profile exists and is visible via unified service
   const profile = await getPractitionerProfile({ id: parsed.data.avsProfileId });
-  if (!profile || !profile.visible) {
+  if (!profile || !profile.visible || profile.verificationStatus === "SUSPENDED") {
     return NextResponse.json({ ok: false, error: "AVS_NOT_FOUND" }, { status: 404 });
   }
 
