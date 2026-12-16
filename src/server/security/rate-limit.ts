@@ -84,10 +84,14 @@ export function setRateLimitRedisResolverForTests(resolver: (() => Promise<RateL
   redisResolver = resolver ?? getRedis;
 }
 
-export function requestFingerprint(request: Request) {
-  const forwarded = env.TRUST_PROXY_HEADERS ? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() : undefined;
-  const realIp = env.TRUST_PROXY_HEADERS ? request.headers.get("x-real-ip") ?? undefined : undefined;
-  const userAgent = request.headers.get("user-agent") ?? "unknown-agent";
+export function headersFingerprint(hdrs: Pick<Headers, "get">) {
+  const forwarded = env.TRUST_PROXY_HEADERS ? hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() : undefined;
+  const realIp = env.TRUST_PROXY_HEADERS ? hdrs.get("x-real-ip") ?? undefined : undefined;
+  const userAgent = hdrs.get("user-agent") ?? "unknown-agent";
   const ip = forwarded || realIp || "direct-client";
   return crypto.createHash("sha256").update(`${ip}|${userAgent}`).digest("hex").slice(0, 24);
+}
+
+export function requestFingerprint(request: Request) {
+  return headersFingerprint(request.headers);
 }
