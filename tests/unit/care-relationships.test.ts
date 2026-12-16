@@ -33,10 +33,11 @@ test("calculateChildAge: handles edge cases gracefully", () => {
   assert.equal(calculateChildAge(futureDate, null), 0);
 });
 
-test("adminPermissions: care.relationships.manage is registered and granted to ADMIN and SUPER_ADMIN", () => {
+test("adminPermissions: care.relationships.manage is registered and granted to SUPPORT ADMIN and SUPER_ADMIN", () => {
   assert.ok(adminPermissions.includes("care.relationships.manage"));
   assert.equal(hasAdminPermission("SUPER_ADMIN", "care.relationships.manage"), true);
-  assert.equal(hasAdminPermission("ADMIN", "care.relationships.manage"), true);
+  assert.equal(hasAdminPermission("ADMIN", "care.relationships.manage", ["SUPPORT"]), true);
+  assert.equal(hasAdminPermission("ADMIN", "care.relationships.manage", ["CONTENT"]), false);
   assert.equal(hasAdminPermission("USER", "care.relationships.manage"), false);
   assert.equal(hasAdminPermission(null, "care.relationships.manage"), false);
 });

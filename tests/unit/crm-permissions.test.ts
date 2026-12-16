@@ -25,9 +25,11 @@ test("adminPermissions declares crm.read and crm.manage", () => {
   assert.ok(adminPermissions.includes("crm.manage"));
 });
 
-test("platform ADMIN receives operational CRM capability, USER receives none, SUPER_ADMIN receives all", () => {
-  assert.equal(hasAdminPermission("ADMIN", "crm.read"), true);
-  assert.equal(hasAdminPermission("ADMIN", "crm.manage"), true);
+test("platform ADMIN receives operational CRM capability only with SUPPORT role, USER receives none, SUPER_ADMIN receives all", () => {
+  assert.equal(hasAdminPermission("ADMIN", "crm.read", ["SUPPORT"]), true);
+  assert.equal(hasAdminPermission("ADMIN", "crm.manage", ["SUPPORT"]), true);
+  assert.equal(hasAdminPermission("ADMIN", "crm.read", ["FINANCE"]), false);
+  assert.equal(hasAdminPermission("ADMIN", "crm.read", []), false);
   assert.equal(hasAdminPermission("USER", "crm.read"), false);
   assert.equal(hasAdminPermission("USER", "crm.manage"), false);
   assert.equal(hasAdminPermission("SUPER_ADMIN", "crm.read"), true);

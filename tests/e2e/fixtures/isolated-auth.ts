@@ -176,6 +176,15 @@ export async function createIsolatedUser(options: {
       );
     }
 
+    await client.query(
+      `INSERT INTO admin_staff_role (user_id, role)
+       SELECT $1, role
+       FROM admin_staff_role
+       WHERE user_id = $2
+       ON CONFLICT (user_id, role) DO NOTHING`,
+      [userId, template.id],
+    );
+
     if (options.copyEnrollments) {
       await client.query(
         `INSERT INTO enrollments (id, user_id, course_id, status, progress_percent, enrolled_at)

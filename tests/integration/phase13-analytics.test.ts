@@ -53,6 +53,12 @@ async function seedUser(
      values ($1, $2, $3, true, $4, 'learner', now(), now())`,
     [id, `${label} ${role}`, `p13-${id}@example.test`, role],
   );
+  if (role === "ADMIN") {
+    await client.query(
+      `insert into admin_staff_role (user_id, role) values ($1, 'SUPPORT') on conflict do nothing`,
+      [id],
+    );
+  }
   return id;
 }
 

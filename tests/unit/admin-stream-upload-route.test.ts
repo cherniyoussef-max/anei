@@ -32,9 +32,9 @@ test("admin stream upload responses enforce private no-store headers", async () 
   assert.ok(source.includes('"Cache-Control": "private, no-store"'));
 });
 
-test("mock stream upload route enforces origin check, auth, and rate limit", async () => {
+test("mock stream upload route enforces origin check, courses.update permission, and rate limit", async () => {
   const source = await readFile(MOCK_STREAM_ROUTE, "utf8");
   assert.ok(source.includes("isTrustedMutation(request)"));
-  assert.ok(source.includes("getAdminSession()"));
+  assert.ok(source.includes('getAdminSessionFor("courses.update")'));
   assert.ok(source.includes("adminMutationRateLimit(session.user.id)"));
 });
