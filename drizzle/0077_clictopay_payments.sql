@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS "payment_refunds" (
   "external_refund_id" text,
   "amount_millimes" integer NOT NULL,
   "reason" text NOT NULL,
-  "status" text NOT NULL DEFAULT 'succeeded',
+  "status" text NOT NULL DEFAULT 'pending',
   "raw" jsonb,
   "created_at" timestamp with time zone NOT NULL DEFAULT now()
 );
@@ -53,7 +53,7 @@ ALTER TABLE "payment_refunds" ADD CONSTRAINT "payment_refunds_provider_check"
 
 ALTER TABLE "payment_refunds" DROP CONSTRAINT IF EXISTS "payment_refunds_status_check";
 ALTER TABLE "payment_refunds" ADD CONSTRAINT "payment_refunds_status_check"
-  CHECK ("status" IN ('succeeded','failed'));
+  CHECK ("status" IN ('pending','succeeded','failed'));
 
 CREATE INDEX IF NOT EXISTS "payment_refunds_payment_idx" ON "payment_refunds" ("payment_id");
 CREATE INDEX IF NOT EXISTS "payment_refunds_order_idx" ON "payment_refunds" ("order_id");

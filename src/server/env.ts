@@ -73,7 +73,7 @@ const schema = z.object({
   CLICTOPAY_BASE_URL: clictopayBaseUrl,
   CLICTOPAY_RETURN_BASE_URL: optionalUrl,
   PAYMENT_ALLOW_MOCK: boolString,
-  PAYMENT_DEFAULT_PROVIDER: z.enum(["clictopay", "mock"]).default("mock"),
+  PAYMENT_DEFAULT_PROVIDER: z.enum(["clictopay", "mock", "flouci"]).default("mock"),
   CONTACT_EMAIL: z.string().email().default("contact@anei.local"),
   CONTACT_PHONE: optionalTrimmed,
   CONTACT_ADDRESS: z.string().default("Tunis, Tunisie"),
@@ -133,11 +133,20 @@ const schema = z.object({
 });
 
 const parsed = schema.parse(process.env);
+if (parsed.PAYMENT_DEFAULT_PROVIDER === "flouci") {
+  throw new Error(
+    "PAYMENT_DEFAULT_PROVIDER=flouci is no longer supported: set it to clictopay, or mock on a staging deployment",
+  );
+}
 const isBuildPhase = process.env.ANEI_BUILD_PHASE === "1";
 export const isLocalProductionSmoke = process.env.ANEI_LOCAL_PRODUCTION === "1";
 const origins = Array.from(new Set([parsed.APP_URL, ...parsed.TRUSTED_ORIGINS]));
 
-export const env = { ...parsed, TRUSTED_ORIGINS: origins };
+export const env = {
+  ...parsed,
+  PAYMENT_DEFAULT_PROVIDER: parsed.PAYMENT_DEFAULT_PROVIDER as "clictopay" | "mock",
+  TRUSTED_ORIGINS: origins,
+};
 
 if (
   env.ANEI_N8N_DISPATCH_TOKEN

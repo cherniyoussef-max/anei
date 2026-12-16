@@ -35,8 +35,14 @@ export const mockGateway: PaymentGateway = {
       raw: { mode: "local-demo" },
     };
   },
-  async verify(): Promise<VerificationResult> {
-    return { status: "pending" };
+  async verify(externalPaymentId: string, expectedAmountMillimes?: number): Promise<VerificationResult> {
+    return {
+      status: "pending",
+      externalPaymentId,
+      amountMillimes: expectedAmountMillimes,
+      currency: "788",
+      raw: { mode: "local-demo" },
+    };
   },
   async refund(externalPaymentId: string, amountMillimes: number): Promise<RefundResult> {
     if (!this.isConfigured()) {

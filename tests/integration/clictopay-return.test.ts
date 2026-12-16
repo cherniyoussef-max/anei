@@ -339,3 +339,156 @@ test("booking escrow checkout reuses open ClicToPay order, settles HELD_IN_ESCRO
     }
   });
 });
+
+test("concurrent refundPayment calls serialize via FOR UPDATE pending reservation so gateway.refund is called once", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    const { createOrderCheckout, verifyAndApplyByOrderId, refundPayment } = await import(
+      "../../src/server/services/checkout"
+    );
+    const parentId = await seedUser(client, "ConcurrentRefundParent");
+    const adminId = await seedAdmin(client);
+    const { practitionerId, profileId, bookingId } = await seedBooking(client, parentId, 45000);
+
+    const originalFetch = globalThis.fetch;
+    try {
+      const created = await createOrderCheckout({
+        userId: parentId,
+        userName: "Concurrent Parent",
+        userEmail: "concurrent@example.test",
+        locale: "fr",
+        itemType: "booking",
+        itemId: bookingId,
+        provider: "clictopay",
+        idempotencyKey: crypto.randomUUID(),
+      });
+      await submitFakeHostedDecision(created.payment!.checkoutUrl!, "pay");
+      await verifyAndApplyByOrderId(created.order.id);
+
+      let refundGatewayCalls = 0;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const target = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (target.endsWith("/refund.do")) {
+          refundGatewayCalls += 1;
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          return new Response(JSON.stringify({ errorCode: "0" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return originalFetch(input, init);
+      }) as typeof fetch;
+
+      const [r1, r2] = await Promise.allSettled([
+        refundPayment({
+          paymentId: created.payment!.id,
+          actorUserId: adminId,
+          reason: "Concurrent admin A",
+        }),
+        refundPayment({
+          paymentId: created.payment!.id,
+          actorUserId: adminId,
+          reason: "Concurrent admin B",
+        }),
+      ]);
+
+      assert.equal(refundGatewayCalls, 1, "gateway.refund must only be called once under concurrent requests");
+      const fulfilled = [r1, r2].filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof refundPayment>>> => r.status === "fulfilled");
+      const rejected = [r1, r2].filter((r): r is PromiseRejectedResult => r.status === "rejected");
+      assert.equal(fulfilled.length, 1);
+      assert.equal(rejected.length, 1);
+      assert.match(String(rejected[0].reason), /INVALID_REFUND_AMOUNT/);
+
+      const paymentRow = await client.query(
+        "select amount_millimes, refunded_millimes, status from payments where id = $1",
+        [created.payment!.id],
+      );
+      assert.equal(paymentRow.rows[0].refunded_millimes, 45000);
+      assert.equal(paymentRow.rows[0].status, "refunded");
+
+      const refundRows = await client.query(
+        "select status, amount_millimes from payment_refunds where payment_id = $1",
+        [created.payment!.id],
+      );
+      assert.equal(refundRows.rows.length, 1);
+      assert.equal(refundRows.rows[0].status, "succeeded");
+    } finally {
+      globalThis.fetch = originalFetch;
+      await cleanup(client, [parentId, adminId, practitionerId], [], [profileId]);
+    }
+  });
+});
+
+test("provider timeout leaves payment_refunds row pending (à vérifier / قيد التحقق) and blocks conflicting refunds", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    const { createOrderCheckout, verifyAndApplyByOrderId, refundPayment } = await import(
+      "../../src/server/services/checkout"
+    );
+    const parentId = await seedUser(client, "TimeoutRefundParent");
+    const adminId = await seedAdmin(client);
+    const { practitionerId, profileId, bookingId } = await seedBooking(client, parentId, 40000);
+
+    const originalFetch = globalThis.fetch;
+    try {
+      const created = await createOrderCheckout({
+        userId: parentId,
+        userName: "Timeout Parent",
+        userEmail: "timeout@example.test",
+        locale: "fr",
+        itemType: "booking",
+        itemId: bookingId,
+        provider: "clictopay",
+        idempotencyKey: crypto.randomUUID(),
+      });
+      await submitFakeHostedDecision(created.payment!.checkoutUrl!, "pay");
+      await verifyAndApplyByOrderId(created.order.id);
+
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const target = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (target.endsWith("/refund.do")) {
+          const timeoutErr = new DOMException("The operation timed out.", "TimeoutError");
+          throw timeoutErr;
+        }
+        return originalFetch(input, init);
+      }) as typeof fetch;
+
+      const timedOutResult = await refundPayment({
+        paymentId: created.payment!.id,
+        actorUserId: adminId,
+        amountMillimes: 40000,
+        reason: "Timeout test refund",
+      });
+      assert.equal(timedOutResult.status, "pending");
+      assert.equal(timedOutResult.pendingVerification, true);
+
+      const refundRows = await client.query(
+        "select status, amount_millimes from payment_refunds where payment_id = $1",
+        [created.payment!.id],
+      );
+      assert.equal(refundRows.rows.length, 1);
+      assert.equal(refundRows.rows[0].status, "pending");
+      assert.equal(refundRows.rows[0].amount_millimes, 40000);
+
+      const paymentRow = await client.query(
+        "select refunded_millimes, status from payments where id = $1",
+        [created.payment!.id],
+      );
+      assert.equal(paymentRow.rows[0].refunded_millimes, 0);
+      assert.equal(paymentRow.rows[0].status, "paid");
+
+      // A second refund attempt while the full amount is pending must be rejected.
+      await assert.rejects(
+        () =>
+          refundPayment({
+            paymentId: created.payment!.id,
+            actorUserId: adminId,
+            amountMillimes: 1000,
+            reason: "Duplicate during pending timeout",
+          }),
+        /INVALID_REFUND_AMOUNT/,
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      await cleanup(client, [parentId, adminId, practitionerId], [], [profileId]);
+    }
+  });
+});

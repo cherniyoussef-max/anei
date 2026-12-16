@@ -23,7 +23,9 @@ export type VerificationResult = {
   status: "paid" | "pending" | "failed" | "expired";
   externalPaymentId?: string;
   amountMillimes?: number;
+  currency?: string;
   merchantReference?: string;
+  failureReason?: string;
   raw?: Record<string, unknown>;
 };
 
@@ -38,8 +40,9 @@ export interface PaymentGateway {
   readonly name: PaymentProvider;
   isConfigured(): boolean;
   createCheckout(request: CheckoutRequest): Promise<CheckoutSession>;
-  verify(externalPaymentId: string): Promise<VerificationResult>;
+  verify(externalPaymentId: string, expectedAmountMillimes?: number): Promise<VerificationResult>;
   refund(externalPaymentId: string, amountMillimes: number): Promise<RefundResult>;
 }
 
 export class PaymentConfigurationError extends Error {}
+export class PaymentProviderTimeoutError extends Error {}

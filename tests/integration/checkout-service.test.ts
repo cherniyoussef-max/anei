@@ -378,3 +378,46 @@ test("a course PAID confirmation grants an enrollment exactly once, preserving i
     }
   });
 });
+
+test("applyVerification fails closed with reason AMOUNT_UNVERIFIED when paid payload has missing amount, missing currency, wrong currency, or wrong amount", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    const { verifyAndApplyByExternalId } = await import("../../src/server/services/checkout");
+    const cases: Array<{ label: string; payload: Record<string, unknown> }> = [
+      { label: "missing-amount", payload: { errorCode: "0", orderStatus: 2, actionCode: 0, currency: "788" } },
+      { label: "missing-currency", payload: { errorCode: "0", orderStatus: 2, actionCode: 0, amount: 5000 } },
+      { label: "wrong-currency", payload: { errorCode: "0", orderStatus: 2, actionCode: 0, amount: 5000, currency: "840" } },
+      { label: "wrong-amount", payload: { errorCode: "0", orderStatus: 2, actionCode: 0, amount: 4999, currency: "788" } },
+    ];
+
+    const userId = await seedUser(client, "Unverified Amount");
+    const resourceId = await seedResource(client, 5000);
+    try {
+      for (const testCase of cases) {
+        const { orderId, externalPaymentId } = await seedOrderAndPayment(client, {
+          userId,
+          itemType: "resource",
+          itemId: resourceId,
+          amountMillimes: 5000,
+        });
+        await withStubbedFetch(
+          (async () =>
+            new Response(JSON.stringify({ ...testCase.payload, orderNumber: orderId }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            })) as typeof fetch,
+          () => verifyAndApplyByExternalId("clictopay", externalPaymentId),
+        );
+        const orderRow = await client.query("select status from orders where id = $1", [orderId]);
+        assert.equal(orderRow.rows[0].status, "failed", `${testCase.label} must fail order`);
+        const paymentRow = await client.query("select status, raw from payments where order_id = $1", [orderId]);
+        assert.equal(paymentRow.rows[0].status, "failed", `${testCase.label} must fail payment`);
+        assert.equal(paymentRow.rows[0].raw?.reason, "AMOUNT_UNVERIFIED", `${testCase.label} must record AMOUNT_UNVERIFIED`);
+      }
+
+      const purchases = await client.query("select count(*) from purchases where user_id = $1", [userId]);
+      assert.equal(Number(purchases.rows[0].count), 0);
+    } finally {
+      await cleanup(client, [userId], [resourceId]);
+    }
+  });
+});

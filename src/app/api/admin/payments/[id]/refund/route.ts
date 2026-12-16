@@ -51,7 +51,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       amountMillimes: parsedBody.data.amountMillimes,
       reason: parsedBody.data.reason,
     });
-    return NextResponse.json({ ok: true, refund: result });
+    return NextResponse.json(
+      { ok: !result.pendingVerification, pendingVerification: result.pendingVerification, refund: result },
+      { status: result.pendingVerification ? 202 : 200 },
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "REFUND_FAILED";
     if (message === "PAYMENT_NOT_FOUND") return NextResponse.json({ error: message }, { status: 404 });

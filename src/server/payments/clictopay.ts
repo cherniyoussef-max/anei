@@ -6,7 +6,7 @@ import type {
   RefundResult,
   VerificationResult,
 } from "./types";
-import { PaymentConfigurationError } from "./types";
+import { PaymentConfigurationError, PaymentProviderTimeoutError } from "./types";
 
 const CLICTOPAY_TIMEOUT_MS = 10_000;
 const TND_ISO_CURRENCY = "788";
@@ -138,12 +138,28 @@ export function mapClicToPayVerification(
   const merchantReference = typeof payload.orderNumber === "string" && payload.orderNumber.trim()
     ? payload.orderNumber.trim()
     : undefined;
-  const currencyOk = payload.currency === undefined || String(payload.currency) === TND_ISO_CURRENCY;
+  const currency =
+    typeof payload.currency === "number"
+      ? String(payload.currency)
+      : typeof payload.currency === "string" && payload.currency.trim()
+        ? payload.currency.trim()
+        : undefined;
+  const currencyOk = currency === TND_ISO_CURRENCY;
+  const amountPresent = amountMillimes !== undefined && amountMillimes > 0;
 
   let status: VerificationResult["status"] = "pending";
+  let failureReason: string | undefined;
   if (orderStatus === CLICTOPAY_ORDER_STATUS.DEPOSITED_PAID) {
     const actionOk = actionCode === undefined || actionCode === 0;
-    status = actionOk && currencyOk ? "paid" : "failed";
+    if (!amountPresent || !currencyOk) {
+      status = "failed";
+      failureReason = "AMOUNT_UNVERIFIED";
+    } else if (!actionOk) {
+      status = "failed";
+      failureReason = "ACTION_CODE_DECLINED";
+    } else {
+      status = "paid";
+    }
   } else if (
     orderStatus === CLICTOPAY_ORDER_STATUS.REVERSED ||
     orderStatus === CLICTOPAY_ORDER_STATUS.REFUNDED ||
@@ -162,7 +178,9 @@ export function mapClicToPayVerification(
     status,
     externalPaymentId,
     amountMillimes,
+    currency,
     merchantReference,
+    ...(failureReason ? { failureReason } : {}),
     raw: sanitizeClicToPayRaw(payload),
   };
 }
@@ -171,17 +189,47 @@ function isClicToPayErrorCodeOk(errorCode: string | number | undefined): boolean
   return errorCode === undefined || errorCode === 0 || errorCode === "0";
 }
 
+function isTimeoutError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { name?: string; code?: string; message?: string; cause?: unknown };
+  if (
+    err.name === "TimeoutError" ||
+    err.name === "AbortError" ||
+    err.code === "ETIMEDOUT" ||
+    err.code === "UND_ERR_CONNECT_TIMEOUT" ||
+    err.code === "UND_ERR_BODY_TIMEOUT" ||
+    err.code === "UND_ERR_HEADERS_TIMEOUT"
+  ) {
+    return true;
+  }
+  if (typeof err.message === "string" && /\btime(?:d\s*)?out\b|aborted due to timeout/i.test(err.message)) {
+    return true;
+  }
+  return err.cause ? isTimeoutError(err.cause) : false;
+}
+
 async function postForm<T extends Record<string, unknown>>(
   url: string,
   params: URLSearchParams,
 ): Promise<{ status: number; ok: boolean; payload: T }> {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: params.toString(),
-    cache: "no-store",
-    signal: AbortSignal.timeout(CLICTOPAY_TIMEOUT_MS),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: params.toString(),
+      cache: "no-store",
+      signal: AbortSignal.timeout(CLICTOPAY_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      throw new PaymentProviderTimeoutError("ClicToPay request timed out.", { cause: error });
+    }
+    throw error;
+  }
+  if (response.status === 504) {
+    throw new PaymentProviderTimeoutError("ClicToPay gateway timeout (504).");
+  }
   const payload = (await response.json().catch(() => ({}))) as T;
   return { status: response.status, ok: response.ok, payload };
 }

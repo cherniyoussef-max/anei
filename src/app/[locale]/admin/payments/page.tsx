@@ -188,18 +188,31 @@ export default async function AdminPaymentsPage({
                           : `Remboursé : ${formatMillimes(row.refunded_millimes, locale)}`}
                       </small>
                     ) : null}
+                    {row.pending_refund_millimes > 0 ? (
+                      <small className="text-xs text-amber-700 tabular-nums block">
+                        {ar
+                          ? `قيد التحقق: ${formatMillimes(row.pending_refund_millimes, locale)}`
+                          : `À vérifier : ${formatMillimes(row.pending_refund_millimes, locale)}`}
+                      </small>
+                    ) : null}
                   </td>
                   <td>
                     <span
                       className={`admin-status ${
-                        row.status === "paid"
+                        row.pending_refund_millimes > 0
+                          ? "is-warning"
+                          : row.status === "paid"
                           ? "is-success"
                           : row.status === "pending" || row.status === "partially_refunded"
                           ? "is-warning"
                           : "is-danger"
                       }`}
                     >
-                      {row.status === "paid"
+                      {row.pending_refund_millimes > 0
+                        ? ar
+                          ? "قيد التحقق"
+                          : "à vérifier"
+                        : row.status === "paid"
                         ? ar
                           ? "مقبول"
                           : "Payé"
@@ -230,6 +243,7 @@ export default async function AdminPaymentsPage({
                         status={row.status}
                         amountMillimes={row.amount_millimes}
                         refundedMillimes={row.refunded_millimes}
+                        pendingRefundMillimes={row.pending_refund_millimes}
                         itemLabel={row.item_label}
                         userName={row.user_name}
                         locale={locale}
