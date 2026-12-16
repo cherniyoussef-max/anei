@@ -151,7 +151,7 @@ export function PublicCvSettingsClient({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [normalizedSlug, localSlugValidation]);
+  }, [normalizedSlug, localSlugValidation, savedSlug]);
 
   const previewProjection: PublicCvProjection = useMemo(() => {
     const built = buildPublicCvProjection({
