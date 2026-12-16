@@ -31,8 +31,12 @@ export async function POST(request: Request) {
     .where(and(eq(orders.id, parsed.data.orderId), eq(orders.userId, session.user.id)))
     .limit(1);
   if (!row) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
-  if (row.order.status === "paid") return NextResponse.json({ status: "paid" });
-  if (!row.payment || row.payment.provider === "mock") return NextResponse.json({ status: row.order.status });
+  if (row.order.status === "paid" || row.order.status === "refunded" || row.order.status === "partially_refunded") {
+    return NextResponse.json({ status: row.order.status });
+  }
+  if (!row.payment || row.payment.provider === "mock" || row.payment.provider === "flouci") {
+    return NextResponse.json({ status: row.order.status });
+  }
 
   try {
     const result = await verifyAndApplyPayment(row.payment.id);

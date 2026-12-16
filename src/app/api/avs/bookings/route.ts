@@ -26,7 +26,7 @@ const bookingSchema = z.object({
   requestedTimeSlot: z.string().trim().min(3).max(50),
   meetingType: z.enum(["IN_PERSON", "ONLINE", "HOME", "ONLINE_VISIO"]).default("IN_PERSON"),
   notes: z.string().trim().max(1000).optional().default(""),
-  paymentMethod: z.enum(["CARD_ESCROW", "FLOUCI", "ESCROW_SIMULATION", "PAY_ON_SITE"]).default("CARD_ESCROW"),
+  paymentMethod: z.enum(["CARD_ESCROW", "CLICTOPAY", "PAY_ON_SITE"]).default("CARD_ESCROW"),
   locale: z.enum(["fr", "ar", "en"]).default("fr"),
 });
 

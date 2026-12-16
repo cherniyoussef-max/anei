@@ -10,7 +10,7 @@ import { consumeRateLimit, requestFingerprint } from "@/server/security/rate-lim
 const schema = z.object({
   order: z.string().uuid(),
   token: z.string().min(32).max(256),
-  locale: z.enum(["fr", "ar"]).default("fr"),
+  locale: z.enum(["fr", "ar", "en"]).default("fr"),
 });
 
 /**

@@ -34,7 +34,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     if (row.order.status === "paid") {
       await grantOrder(row.order.id);
-    } else if (row.payment?.externalPaymentId && row.payment.provider !== "mock") {
+    } else if (row.payment?.externalPaymentId && row.payment.provider === "clictopay") {
       await verifyAndApplyPayment(row.payment.id);
     } else {
       return NextResponse.json({ error: "NOT_RECONCILABLE" }, { status: 409 });

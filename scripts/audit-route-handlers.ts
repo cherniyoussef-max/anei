@@ -15,7 +15,6 @@ interface RouteAudit {
 
 const WEBHOOK_OR_INTERNAL_ROUTES = [
   "src/app/api/webhooks/",
-  "src/app/api/payments/flouci/webhook",
   "src/app/api/internal/automation/",
   "src/app/api/auth/[...all]",
   "src/app/api/mcp",

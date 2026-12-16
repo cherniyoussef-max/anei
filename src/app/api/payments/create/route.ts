@@ -8,10 +8,10 @@ import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 
 const bodySchema = z.object({
-  itemType: z.enum(["course", "resource"]),
-  itemId: z.string().uuid(),
-  provider: z.enum(["mock", "flouci"]).optional(),
-  locale: z.enum(["fr", "ar"]).default("fr"),
+  itemType: z.enum(["course", "resource", "booking"]),
+  itemId: z.string().min(1).max(64),
+  provider: z.enum(["clictopay", "mock"]).optional(),
+  locale: z.enum(["fr", "ar", "en"]).default("fr"),
   idempotencyKey: z.string().min(12).max(160).optional(),
 });
 
@@ -33,10 +33,20 @@ export async function POST(request: Request) {
   if (!rate.allowed) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } });
   const parsed = bodySchema.safeParse(await readLimitedJson(request).catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "INVALID_INPUT", issues: parsed.error.flatten() }, { status: 400 });
-  const idempotencyKey = parsed.data.idempotencyKey ?? request.headers.get("Idempotency-Key") ?? `${session.user.id}:${parsed.data.itemType}:${parsed.data.itemId}:${crypto.randomUUID()}`;
+  if (parsed.data.itemType !== "booking" && !z.string().uuid().safeParse(parsed.data.itemId).success) {
+    return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+  }
+  const idempotencyKey =
+    parsed.data.idempotencyKey ??
+    request.headers.get("Idempotency-Key") ??
+    `${session.user.id}:${parsed.data.itemType}:${parsed.data.itemId}:${crypto.randomUUID()}`;
+  const fallbackSuccessPath =
+    parsed.data.itemType === "booking"
+      ? `/${parsed.data.locale}/mes-rendez-vous`
+      : `/${parsed.data.locale}/dashboard`;
   try {
     if (await hasEntitlement(session.user.id, parsed.data.itemType, parsed.data.itemId)) {
-      return NextResponse.json({ status: "owned", checkoutUrl: `/${parsed.data.locale}/dashboard`, provider: "existing" });
+      return NextResponse.json({ status: "owned", checkoutUrl: fallbackSuccessPath, provider: "existing" });
     }
     const result = await createOrderCheckout({
       userId: session.user.id,
@@ -51,7 +61,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       orderId: result.order.id,
       status: result.order.status,
-      checkoutUrl: result.payment?.checkoutUrl ?? `/${parsed.data.locale}/dashboard`,
+      checkoutUrl: result.payment?.checkoutUrl ?? fallbackSuccessPath,
       provider: result.order.provider,
       reused: result.reused,
     });
