@@ -8,8 +8,9 @@ import {
   type IsolatedUser,
 } from "./fixtures/isolated-auth";
 
-async function grantTeacherPersona(userId: string) {
+async function grantTeacherPersonaAndDueFlashcards(userId: string): Promise<() => Promise<void>> {
   const client = new Client({ connectionString: getTestDbUrl() });
+  const createdCardIds: string[] = [];
   await client.connect();
   try {
     await verifyIsolatedRunDatabaseOwnership(client);
@@ -20,9 +21,66 @@ async function grantTeacherPersona(userId: string) {
        SET status = 'ACTIVE', updated_at = now()`,
       [userId],
     );
+
+    const existingDue = await client.query<{ cnt: number }>(
+      `SELECT count(*)::int AS cnt
+       FROM lesson_flashcards lf
+       JOIN lessons l ON l.id = lf.lesson_id
+       JOIN enrollments e ON e.course_id = l.course_id
+       WHERE e.user_id = $1 AND e.status IN ('active', 'completed') AND lf.is_draft = false`,
+      [userId],
+    );
+
+    if ((existingDue.rows[0]?.cnt ?? 0) === 0) {
+      const lessonRes = await client.query<{ lesson_id: string }>(
+        `SELECT l.id AS lesson_id
+         FROM lessons l
+         JOIN enrollments e ON e.course_id = l.course_id
+         WHERE e.user_id = $1 AND e.status IN ('active', 'completed')
+         ORDER BY l.position ASC
+         LIMIT 1`,
+        [userId],
+      );
+      const lessonId = lessonRes.rows[0]?.lesson_id;
+      if (!lessonId) {
+        throw new Error(`Expected an enrolled course with at least one lesson for test user ${userId}`);
+      }
+      for (let i = 1; i <= 5; i += 1) {
+        const cardRes = await client.query<{ id: string }>(
+          `INSERT INTO lesson_flashcards
+            (id, lesson_id, concept_fr, concept_ar, definition_fr, definition_ar, position, is_draft, created_at)
+           VALUES
+            (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, false, now())
+           RETURNING id`,
+          [
+            lessonId,
+            `Notion E2E ${i}`,
+            `مفهوم اختباري ${i}`,
+            `Définition E2E ${i}`,
+            `تعريف اختباري ${i}`,
+            100 + i,
+          ],
+        );
+        if (cardRes.rows[0]?.id) {
+          createdCardIds.push(cardRes.rows[0].id);
+        }
+      }
+    }
   } finally {
     await client.end();
   }
+
+  return async () => {
+    if (!createdCardIds.length) return;
+    const db = new Client({ connectionString: getTestDbUrl() });
+    await db.connect();
+    try {
+      await verifyIsolatedRunDatabaseOwnership(db);
+      await db.query(`DELETE FROM lesson_flashcards WHERE id = ANY($1::text[])`, [createdCardIds]);
+    } finally {
+      await db.end();
+    }
+  };
 }
 
 const VIEWPORTS = [
@@ -153,7 +211,8 @@ test.describe("Arabic RTL Design System & Icon Direction Verification", () => {
       copyEnrollments: true,
     });
     cleanups.push(learnerTeacher.cleanup);
-    await grantTeacherPersona(learnerTeacher.userId);
+    const cleanupCards = await grantTeacherPersonaAndDueFlashcards(learnerTeacher.userId);
+    cleanups.push(cleanupCards);
 
     await signInWithIsolatedUser(
       page,
@@ -188,6 +247,14 @@ test.describe("Arabic RTL Design System & Icon Direction Verification", () => {
         await page.setViewportSize({ width: vp.width, height: vp.height });
         await page.goto(route, { waitUntil: "load" });
         await auditArabicPageSurface(page, route, vp.name);
+
+        if (route === "/ar/dashboard") {
+          const dailyReviewBanner = page.locator("#daily-review");
+          await expect(dailyReviewBanner).toBeVisible();
+          await expect(dailyReviewBanner).not.toContainText("مكتمل");
+          await expect(dailyReviewBanner).toContainText(/~\s*\d+\s*د/);
+          await expect(dailyReviewBanner).toContainText(/بطاق(?:ة|تان|ات)\s+مفهوم مستحقة/);
+        }
       }
     }
   });

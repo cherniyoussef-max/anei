@@ -171,3 +171,34 @@ export function localizeCourseCategory(category: string, locale: Locale): string
   if (item) return item[locale] || item.fr;
   return category.replaceAll("-", " ");
 }
+
+export interface ArabicNounForms {
+  /** Singular form used for 1 and by default for 11+ (e.g. "بطاقة"). */
+  singular: string;
+  /** Dual form used for 2 (e.g. "بطاقتان"). */
+  dual: string;
+  /** Plural form used for 3-10 (e.g. "بطاقات"). */
+  plural: string;
+  /** Optional override for 11+ (e.g. "درسًا"). Defaults to `singular`. */
+  many?: string;
+  /** Optional override for 0. Defaults to `plural`. */
+  zero?: string;
+}
+
+/**
+ * Selects the grammatically appropriate Arabic noun form for an integer count:
+ * - 0 -> zero ?? plural ("0 بطاقات")
+ * - 1 -> singular ("1 بطاقة")
+ * - 2 -> dual ("2 بطاقتان")
+ * - 3..10 -> plural ("5 بطاقات")
+ * - 11+ -> many ?? singular ("11 بطاقة")
+ */
+export function selectArabicNounForm(count: number, forms: ArabicNounForms): string {
+  const normalized = Number.isFinite(count) ? Math.abs(Math.trunc(count)) : 0;
+  if (normalized === 0) return forms.zero ?? forms.plural;
+  if (normalized === 1) return forms.singular;
+  if (normalized === 2) return forms.dual;
+  if (normalized >= 3 && normalized <= 10) return forms.plural;
+  return forms.many ?? forms.singular;
+}
+

@@ -445,7 +445,9 @@ export function StudentLiveRoom({
 
               <div className="flex justify-between py-1 border-b border-[#F1F5F9]">
                 <span className="text-[#64748B]">{ar ? "المدة التقديرية" : "Durée estimée"}</span>
-                <span className="font-semibold text-[#1E293B]">{session.durationMinutes} min</span>
+                <span className="font-semibold text-[#1E293B]">
+                  {ar ? <><bdi dir="ltr">{session.durationMinutes}</bdi> د</> : `${session.durationMinutes} min`}
+                </span>
               </div>
 
               <div className="flex justify-between py-1 border-b border-[#F1F5F9]">

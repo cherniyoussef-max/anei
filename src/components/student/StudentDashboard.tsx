@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { getCourseVisual } from "@/lib/visuals";
+import { selectArabicNounForm } from "@/lib/arabic-locale";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { DailyReviewModal, type DailyReviewCard } from "@/components/learning/DailyReviewModal";
 
@@ -248,13 +249,33 @@ export function StudentDashboard({
                 {ar ? "التثبيت الذهني اليومي (SM-2)" : "Ancrage mémoriel quotidien (SM-2)"}
               </span>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
-                {dailyReview && dailyReview.dueCount > 0 ? `~${dailyReview.estimatedMinutes} min` : ar ? "مكتمل" : "À jour"}
+                {dailyReview && dailyReview.dueCount > 0 ? (
+                  ar ? (
+                    <>~<bdi dir="ltr">{dailyReview.estimatedMinutes}</bdi> د</>
+                  ) : (
+                    `~${dailyReview.estimatedMinutes} min`
+                  )
+                ) : ar ? (
+                  "مكتمل"
+                ) : (
+                  "À jour"
+                )}
               </span>
             </div>
             <strong className="text-sm sm:text-base text-[#0A192F] font-bold block mt-0.5">
               {dailyReview && dailyReview.dueCount > 0
                 ? ar
-                  ? `${dailyReview.dueCount} بطاقة مفهوم مستحقة للمراجعة وتثبيت الذاكرة اليوم`
+                  ? (
+                    <>
+                      <bdi dir="ltr">{dailyReview.dueCount}</bdi>{" "}
+                      {selectArabicNounForm(dailyReview.dueCount, {
+                        singular: "بطاقة",
+                        dual: "بطاقتان",
+                        plural: "بطاقات",
+                      })}{" "}
+                      مفهوم مستحقة للمراجعة وتثبيت الذاكرة اليوم
+                    </>
+                  )
                   : `${dailyReview.dueCount} notion(s) prêtes pour ancrage mémoriel aujourd'hui`
                 : ar
                 ? "جميع مراجعاتك لليوم مكتملة ومثبتة بنجاح"
@@ -330,7 +351,18 @@ export function StudentDashboard({
                   <span>
                     {continueItem.totalLessonsCount
                       ? ar
-                        ? `${continueItem.completedLessonsCount ?? 0} من أصل ${continueItem.totalLessonsCount} درسًا مكتملة`
+                        ? (
+                          <>
+                            <bdi dir="ltr">{continueItem.completedLessonsCount ?? 0}</bdi> من أصل{" "}
+                            <bdi dir="ltr">{continueItem.totalLessonsCount}</bdi>{" "}
+                            {selectArabicNounForm(continueItem.totalLessonsCount, {
+                              singular: "درس مكتمل",
+                              dual: "درسين مكتملين",
+                              plural: "دروس مكتملة",
+                              many: "درسًا مكتملًا",
+                            })}
+                          </>
+                        )
                         : `${continueItem.completedLessonsCount ?? 0} sur ${continueItem.totalLessonsCount} leçons complétées`
                       : ar
                       ? "تابع المسار من آخر نقطة توقفت عندها"
@@ -339,7 +371,18 @@ export function StudentDashboard({
                   {continueItem.remainingMinutes ? (
                     <span className="student-hero-time-pill">
                       <Clock size={13} />
-                      {ar ? `~${continueItem.remainingMinutes} دقيقة متبقية` : `~${continueItem.remainingMinutes} min restantes`}
+                      {ar ? (
+                        <>
+                          ~<bdi dir="ltr">{continueItem.remainingMinutes}</bdi>{" "}
+                          {selectArabicNounForm(continueItem.remainingMinutes, {
+                            singular: "دقيقة متبقية",
+                            dual: "دقيقتان متبقيتان",
+                            plural: "دقائق متبقية",
+                          })}
+                        </>
+                      ) : (
+                        `~${continueItem.remainingMinutes} min restantes`
+                      )}
                     </span>
                   ) : null}
                 </div>
@@ -392,11 +435,21 @@ export function StudentDashboard({
                 </span>
               </div>
               <h2 id="continue-hero-title" className="student-hero-heading">
-                {ar
-                  ? <>أتممت <bdi dir="ltr">{completedCourses.length}</bdi> دورة تدريبية بنجاح</>
-                  : en
-                    ? `You completed ${completedCourses.length} course(s)`
-                    : `Vous avez validé ${completedCourses.length} formation(s)`}
+                {ar ? (
+                  <>
+                    أتممت <bdi dir="ltr">{completedCourses.length}</bdi>{" "}
+                    {selectArabicNounForm(completedCourses.length, {
+                      singular: "دورة تدريبية",
+                      dual: "دورتين تدريبيتين",
+                      plural: "دورات تدريبية",
+                    })}{" "}
+                    بنجاح
+                  </>
+                ) : en ? (
+                  `You completed ${completedCourses.length} course(s)`
+                ) : (
+                  `Vous avez validé ${completedCourses.length} formation(s)`
+                )}
               </h2>
               <p className="student-empty-hero-desc">
                 {ar
@@ -481,7 +534,17 @@ export function StudentDashboard({
               <p className="student-metric-caption">
                 {courses.length > 0
                   ? ar
-                    ? <>متوسط الإنجاز على <bdi dir="ltr">{courses.length}</bdi> مسار</>
+                    ? (
+                      <>
+                        متوسط الإنجاز على <bdi dir="ltr">{courses.length}</bdi>{" "}
+                        {selectArabicNounForm(courses.length, {
+                          singular: "مسار",
+                          dual: "مسارين",
+                          plural: "مسارات",
+                          many: "مسار",
+                        })}
+                      </>
+                    )
                     : `Moyenne sur ${courses.length} formation(s)`
                   : ar
                   ? "لا توجد دورات نشطة"
