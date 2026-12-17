@@ -23,14 +23,14 @@
   --bg-soft: #f7faff;
   --border: #dde9f8;
 
-  --font-sans: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+  --academy-font-sans: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
   --font-ar: var(--font-arabic), "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif;
 }
 
 .academy-home {
   background: var(--bg-page);
   color: var(--navy);
-  font-family: var(--font-sans);
+  font-family: var(--academy-font-sans);
   line-height: 1.6;
   overflow-x: clip;
 }
@@ -55,7 +55,7 @@
 .academy-home h1,
 .academy-home h2,
 .academy-home h3 {
-  font-family: var(--font-sans);
+  font-family: var(--academy-font-sans);
   font-weight: 700;
   color: var(--navy);
 }

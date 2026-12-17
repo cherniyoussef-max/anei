@@ -46,8 +46,8 @@
   --border: #dde9f8;
   --card-shadow: 0 10px 30px rgba(11, 31, 75, 0.08);
   --card-shadow-hover: 0 20px 45px rgba(11, 31, 75, 0.16);
-  --font-sans: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-ar: var(--font-arabic), "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif;
+  --public-font-sans: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+  --public-font-ar: var(--font-arabic), "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif;
 
   /* Compatibility aliases for the older shared component layer. */
   --bg: var(--public-surface-page);
@@ -68,6 +68,22 @@
   flex-direction: column;
   background: var(--public-surface-page);
   color: var(--public-text-secondary);
+  font-family: var(--public-font-sans);
+}
+
+.public-experience:not(:has(.academy-home)),
+.public-experience:not(:has(.academy-home)) > main {
+  --public-surface-page: var(--surface-page-warm, #faf8f5);
+  --public-surface-warm: var(--surface-subtle-warm, #f4efe6);
+  --public-border-subtle: var(--border-warm, #e5dfd3);
+  --public-border-strong: var(--border-control, #cfc7b8);
+  --public-radius-control: var(--radius-control, 12px);
+  --public-radius-card: var(--radius-card, 20px);
+  --public-brand-gold-strong: var(--brand-gold-accent, #846017);
+  --public-text-primary: var(--text-primary-warm, #0b1f4b);
+  --public-text-secondary: var(--text-secondary-warm, #364152);
+  --public-text-muted: var(--text-muted-warm, #586375);
+  background: var(--surface-page-warm, #faf8f5);
 }
 
 .public-experience main {
@@ -82,7 +98,7 @@
 
 .public-experience :is(h1, h2, h3),
 .public-auth-experience :is(h1, h2, h3) {
-  font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+  font-family: var(--public-font-sans);
   font-weight: 700;
   color: var(--public-text-primary);
 }
@@ -92,11 +108,13 @@
   color: var(--public-text-primary);
 }
 
-[dir="rtl"] .public-experience :is(h1, h2, h3, h4),
+[dir="rtl"] .public-experience,
+[dir="rtl"] .public-experience :is(h1, h2, h3, h4, p, a, button, input, select, textarea, label),
 [dir="rtl"] .public-auth-experience :is(h1, h2, h3, h4),
-html[lang="ar"] .public-experience :is(h1, h2, h3, h4),
+html[lang="ar"] .public-experience,
+html[lang="ar"] .public-experience :is(h1, h2, h3, h4, p, a, button, input, select, textarea, label),
 html[lang="ar"] .public-auth-experience :is(h1, h2, h3, h4) {
-  font-family: var(--font-arabic), "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif;
+  font-family: var(--public-font-ar);
 }
 
 .public-experience :is(a, button, input, select, textarea):focus-visible,
@@ -106,97 +124,115 @@ html[lang="ar"] .public-auth-experience :is(h1, h2, h3, h4) {
 }
 
 /* Shared public controls */
-.public-experience .btn,
+.public-experience:not(:has(.academy-home)) :is(.btn, .prototype-primary, .prototype-secondary, .anei-avs-primary, .anei-avs-card-link, .anei-library-primary, .anei-library-secondary, .payment-method),
 .public-auth-experience .btn {
-  min-height: 44px;
-  border-radius: 9999px;
+  min-height: var(--btn-height, 44px);
+  border-radius: var(--radius-control, 12px) !important;
   box-shadow: none;
   font-weight: 600;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
 }
 
-.public-experience .btn-primary,
+.public-experience:not(:has(.academy-home)) :is(.btn-cta, .btn-lg) {
+  min-height: var(--btn-height-cta, 52px);
+}
+
+.public-experience:not(:has(.academy-home)) :is(.btn-primary, .prototype-primary, .anei-avs-primary, .anei-library-primary),
 .public-auth-experience .btn-primary {
-  background: var(--navy-900, #1B3A5C) !important;
+  background: var(--brand-navy, #0b1f4b) !important;
   color: #FFFFFF !important;
-  border: 1px solid var(--navy-900, #1B3A5C) !important;
-  border-radius: 9999px !important;
-  padding: 10px 24px;
+  border: 1px solid var(--brand-navy, #0b1f4b) !important;
+  border-radius: var(--radius-control, 12px) !important;
+  padding: 10px 20px;
 }
 
-.public-experience .btn-primary:hover,
+.public-experience:not(:has(.academy-home)) :is(.btn-primary, .prototype-primary, .anei-avs-primary, .anei-library-primary):hover,
 .public-auth-experience .btn-primary:hover {
-  background: var(--navy-700, #24476E) !important;
-  border-color: var(--navy-700, #24476E) !important;
-  box-shadow: 0 6px 18px rgba(27, 58, 92, 0.18) !important;
+  background: var(--brand-navy-hover, #16336e) !important;
+  border-color: var(--brand-navy-hover, #16336e) !important;
+  box-shadow: 0 6px 18px rgba(11, 31, 75, 0.16) !important;
 }
 
 .public-experience .account-menu { position: relative; }
 
-.public-experience .btn-secondary,
+.public-experience:not(:has(.academy-home)) :is(.btn-secondary, .prototype-secondary, .anei-avs-card-link, .anei-library-secondary),
 .public-auth-experience .btn-secondary {
-  border: 1.5px solid var(--navy-900, #1B3A5C) !important;
-  background: transparent !important;
-  color: var(--navy-900, #1B3A5C) !important;
-  border-radius: 9999px !important;
-  padding: 10px 24px;
+  border: 1.5px solid var(--brand-navy, #0b1f4b) !important;
+  background: #FFFFFF !important;
+  color: var(--brand-navy, #0b1f4b) !important;
+  border-radius: var(--radius-control, 12px) !important;
+  padding: 10px 20px;
 }
 
-.public-experience .btn-secondary:hover,
+.public-experience:not(:has(.academy-home)) :is(.btn-secondary, .prototype-secondary, .anei-avs-card-link, .anei-library-secondary):hover,
 .public-auth-experience .btn-secondary:hover {
-  background: var(--navy-900, #1B3A5C) !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 6px 18px rgba(27, 58, 92, 0.14) !important;
+  background: var(--surface-page-warm, #faf8f5) !important;
+  color: var(--brand-navy, #0b1f4b) !important;
+  box-shadow: 0 4px 14px rgba(11, 31, 75, 0.10) !important;
 }
 
 .public-experience :is(.btn-ghost, .btn-soft),
 .public-auth-experience :is(.btn-ghost, .btn-soft) {
   border: 1px solid var(--public-border-strong);
-  background: transparent;
+  background: #FFFFFF;
   color: var(--public-brand-navy);
+  border-radius: var(--radius-control, 12px) !important;
 }
 
-.public-experience :is(.text-link, .back-link),
+.public-experience :is(.text-link, .back-link, .anei-text-link),
 .public-auth-experience :is(.text-link, .back-link) {
-  color: var(--public-brand-navy);
+  color: var(--brand-navy, #0b1f4b);
+  font-weight: 600;
 }
 
-.public-experience :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]), select, textarea),
+.public-experience :is(.text-link, .back-link, .anei-text-link):hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.public-experience:not(:has(.academy-home)) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not(.public-header-search-input), select, textarea),
 .public-auth-experience :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]), select, textarea) {
-  border-color: var(--public-border-strong);
-  border-radius: var(--public-radius-control);
-  background: var(--public-surface-card);
-  color: var(--public-text-primary);
+  min-height: var(--btn-height, 44px);
+  border-color: var(--border-control, #cfc7b8);
+  border-radius: var(--radius-control, 12px);
+  background: var(--surface-card, #ffffff);
+  color: var(--brand-navy, #0b1f4b);
 }
 
 .public-experience :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]), select, textarea):focus,
 .public-auth-experience :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]), select, textarea):focus {
-  border-color: var(--public-brand-navy-soft);
-  box-shadow: 0 0 0 3px rgb(8 45 85 / 10%);
+  border-color: var(--brand-navy, #0b1f4b);
+  box-shadow: 0 0 0 3px rgb(11 31 75 / 12%);
 }
 
 .public-experience .search-field,
 .public-auth-experience .search-field {
   border-color: var(--public-border-strong);
-  border-radius: var(--public-radius-control);
+  border-radius: var(--radius-control, 12px);
   background: var(--public-surface-card);
   color: var(--public-text-muted);
 }
 
 .public-experience .eyebrow,
 .public-auth-experience .eyebrow {
-  color: var(--public-brand-gold-strong);
+  color: var(--brand-gold-accent, #846017);
 }
 
 .public-experience .section-tint {
   background: var(--public-surface-muted);
 }
 
+/* Chips (fully round) */
+.public-experience:not(:has(.academy-home)) :is(.anei-chip, .anei-avs-topics a, .anei-news-filter a, .anei-search-tab) {
+  border-radius: var(--radius-chip, 9999px) !important;
+  min-height: var(--btn-height, 44px);
+}
+
 /* Secondary-page hero: one flat editorial field, no blue/green effects. */
 .public-experience .page-hero {
-  padding-block: clamp(64px, 7vw, 92px);
-  border-bottom: 1px solid var(--public-border-subtle);
-  background: var(--public-surface-warm);
+  padding-block: clamp(48px, 6vw, 72px);
+  border-bottom: 1px solid var(--border-warm, #e5dfd3);
+  background: #ffffff;
 }
 
 .public-experience .page-hero::before {
@@ -205,7 +241,7 @@ html[lang="ar"] .public-auth-experience :is(h1, h2, h3, h4) {
   inset-block: 0;
   inset-inline-start: 0;
   width: 4px;
-  background: var(--public-brand-gold);
+  background: var(--brand-gold, #b8923a);
 }
 
 .public-experience .page-hero-orb {
@@ -213,17 +249,17 @@ html[lang="ar"] .public-auth-experience :is(h1, h2, h3, h4) {
 }
 
 .public-experience .page-hero h1 {
-  max-width: 18ch;
-  margin-block: 14px 18px;
-  color: var(--public-text-primary);
-  font-size: clamp(3rem, 4.1vw, 4rem);
-  line-height: 1.08;
+  max-width: 24ch;
+  margin-block: 12px 14px;
+  color: var(--brand-navy, #0b1f4b);
+  font-size: clamp(1.875rem, 2.8vw, 2.5rem);
+  line-height: 1.15;
   text-wrap: balance;
 }
 
 .public-experience .page-hero p {
   max-width: 66ch;
-  color: var(--public-text-secondary);
+  color: var(--text-secondary-warm, #364152);
 }
 
 /* Catalogues and directory */
@@ -255,9 +291,9 @@ html[lang="ar"] .public-auth-experience :is(h1, h2, h3, h4) {
 }
 
 .public-experience :is(.catalog-toolbar, .avs-search-panel) {
-  border: 1px solid var(--public-border-subtle) !important;
-  border-radius: var(--public-radius-card) !important;
-  background: var(--public-surface-card) !important;
+  border: 1px solid var(--border-warm, #e5dfd3) !important;
+  border-radius: var(--radius-card, 20px) !important;
+  background: var(--surface-card, #ffffff) !important;
   box-shadow: none;
 }
 
@@ -265,27 +301,33 @@ html[lang="ar"] .public-auth-experience :is(h1, h2, h3, h4) {
   color: var(--public-text-muted);
 }
 
-.public-experience :is(.course-card, .resource-card, .avs-card, .webinar-large-card, .calendar-card, .news-card, .value-card, .prose-card, .info-card, .contact-info-card, .contact-form, .purchase-note) {
-  border: 1px solid var(--border, #E3E8EF) !important;
-  border-radius: 12px !important;
-  background: #FFFFFF !important;
-  box-shadow: 0 4px 16px rgba(27, 58, 92, 0.05) !important;
+.public-experience:not(:has(.academy-home)) :is(.anei-public-card, .course-card, .resource-card, .avs-card, .anei-avs-card, .webinar-large-card, .calendar-card, .news-card, .anei-news-card, .anei-news-lead, .anei-library-item, .anei-search-card, .anei-contact-form-panel, .value-card, .prose-card, .info-card, .contact-info-card, .contact-form, .purchase-note, .enroll-card, [data-testid="space-empty-state"]) {
+  border: 1px solid var(--border-warm, #e5dfd3) !important;
+  border-radius: var(--radius-card, 20px) !important;
+  background: var(--surface-card, #ffffff) !important;
+  box-shadow: var(--shadow-card-soft, 0 4px 20px rgba(11, 31, 75, 0.055)) !important;
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
-.public-experience :is(.course-card, .resource-card, .avs-card, .webinar-large-card, .news-card):hover {
+.public-experience:not(:has(.academy-home)) :is(.anei-public-card, .course-card, .resource-card, .avs-card, .anei-avs-card, .webinar-large-card, .news-card, .anei-news-card, .anei-news-lead, .anei-library-item, .anei-search-card):hover {
   transform: translateY(-2px);
-  border-color: #CBD5E1 !important;
-  box-shadow: 0 8px 24px rgba(27, 58, 92, 0.11) !important;
+  border-color: var(--border-control, #cfc7b8) !important;
+  box-shadow: var(--shadow-card-hover, 0 12px 28px rgba(11, 31, 75, 0.10)) !important;
+}
+
+.public-experience:not(:has(.academy-home)) .pagination a {
+  min-width: var(--btn-height, 44px);
+  min-height: var(--btn-height, 44px);
+  border-radius: var(--radius-control, 12px) !important;
 }
 
 .public-experience .course-catalog-premium .course-card-human {
-  border-color: var(--border, #E3E8EF);
-  border-radius: 12px;
+  border-color: var(--border-warm, #e5dfd3);
+  border-radius: var(--radius-card, 20px);
 }
 
 .public-experience :is(.course-category-label, .resource-audience, .news-tag) {
-  color: var(--gold-500, #B8925A) !important;
+  color: var(--brand-gold-accent, #846017) !important;
   font-weight: 700;
   text-transform: uppercase;
   font-size: 11px;
@@ -293,10 +335,10 @@ html[lang="ar"] .public-auth-experience :is(h1, h2, h3, h4) {
 }
 
 .public-experience :is(.course-level-label, .resource-level) {
-  border: 1px solid var(--border, #E3E8EF);
-  background: var(--bg-soft, #F4F7FA);
-  color: var(--text-700, #3D4A5C);
-  border-radius: 9999px;
+  border: 1px solid var(--border-warm, #e5dfd3);
+  background: var(--surface-page-warm, #faf8f5);
+  color: var(--text-secondary-warm, #364152);
+  border-radius: var(--radius-chip, 9999px);
   font-size: 11px;
   font-weight: 600;
   padding: 3px 10px;

@@ -345,17 +345,17 @@ export function HeaderSearchCombobox({
 
   const dropdownPositionClass =
     variant === "mobile-drawer"
-      ? "mt-2 w-full rounded-[12px] border border-[#DFE5EE] bg-white shadow-[0_12px_32px_rgba(11,31,75,0.12)] max-h-[44dvh] overflow-y-auto"
+      ? "mt-2 w-full rounded-[16px] border border-[#E5DFD3] bg-white shadow-[0_12px_32px_rgba(11,31,75,0.12)] max-h-[44dvh] overflow-y-auto"
       : variant === "desktop"
-        ? "absolute top-full start-1/2 -translate-x-1/2 rtl:translate-x-1/2 z-[70] mt-2 w-[min(560px,calc(100vw-2rem))] rounded-[14px] border border-[#DFE5EE] bg-white shadow-[0_16px_38px_rgba(11,31,75,0.14)] max-h-[min(72dvh,540px)] overflow-y-auto"
-        : "absolute top-full start-0 end-0 z-[70] mt-2 rounded-[14px] border border-[#DFE5EE] bg-white shadow-[0_16px_38px_rgba(11,31,75,0.14)] max-h-[min(70dvh,520px)] overflow-y-auto";
+        ? "absolute top-full start-1/2 -translate-x-1/2 rtl:translate-x-1/2 z-[70] mt-2 w-[min(560px,calc(100vw-2rem))] rounded-[16px] border border-[#E5DFD3] bg-white shadow-[0_16px_38px_rgba(11,31,75,0.14)] max-h-[min(72dvh,540px)] overflow-y-auto"
+        : "absolute top-full start-0 end-0 z-[70] mt-3 rounded-[16px] border border-[#E5DFD3] bg-white shadow-[0_16px_38px_rgba(11,31,75,0.12)] max-h-[calc(100dvh-130px)] overflow-y-auto";
 
   const pillClasses =
     variant === "desktop"
-      ? "public-header-search-pill flex items-center w-full h-[42px] rounded-full border border-[#C9D2DF] bg-[#F8FAFC] hover:border-[#94A3B8] px-3.5 gap-2"
+      ? "public-header-search-pill flex items-center w-full h-[44px] rounded-[12px] border border-[#CFC7B8] bg-white hover:border-[#0B1F4B]/50 px-3.5 gap-2"
       : variant === "mobile-bar"
-        ? "public-header-search-pill flex items-center flex-1 min-w-0 h-[44px] rounded-full border border-[#C9D2DF] bg-[#F8FAFC] px-3.5 gap-2"
-        : "public-header-search-pill flex items-center w-full min-h-[44px] rounded-full border border-[#C9D2DF] bg-[#F8FAFC] focus-within:border-[#2559D6] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#2559D6]/20 px-3.5 gap-2";
+        ? "public-header-search-pill flex items-center flex-1 min-w-0 h-[44px] rounded-[12px] border border-[#CFC7B8] bg-white px-3.5 gap-2"
+        : "public-header-search-pill flex items-center w-full min-h-[44px] rounded-[12px] border border-[#CFC7B8] bg-white focus-within:border-[#2559D6] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#2559D6]/20 px-3.5 gap-2";
 
   return (
     <div ref={containerRef} className="relative w-full" dir={ar ? "rtl" : "ltr"}>
@@ -433,7 +433,7 @@ export function HeaderSearchCombobox({
         {showSubmitButton && (
           <button
             type="submit"
-            className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-full bg-[#0B172A] text-white text-[13px] font-semibold hover:bg-[#142D66] shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+            className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-[12px] bg-[#0B1F4B] text-white text-[13px] font-semibold hover:bg-[#16336E] shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
           >
             {ar ? "بحث" : en ? "Search" : "Rechercher"}
           </button>
@@ -665,6 +665,13 @@ export function HeaderSearchCombobox({
                                 {item.meta}
                               </span>
                             )}
+                            {item.highlights.title.length === 0 &&
+                              item.highlights.snippet.length > 0 &&
+                              item.snippet && (
+                                <span className="text-[11.5px] text-[#4A5468] line-clamp-1">
+                                  <HighlightedText text={item.snippet} ranges={item.highlights.snippet} />
+                                </span>
+                              )}
                           </Link>
                         );
                       })}

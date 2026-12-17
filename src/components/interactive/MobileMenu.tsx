@@ -113,7 +113,7 @@ export function MobileMenu({ locale }: { locale: Locale }) {
       <button
         ref={triggerRef}
         disabled={!mounted}
-        className="inline-flex items-center justify-center w-11 h-11 rounded-[10px] border border-[#DFE5EE] bg-white text-[#0B172A] hover:bg-[#F1F4F8] motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+        className="inline-flex items-center justify-center w-11 h-11 rounded-[12px] border border-[#DFE5EE] bg-white text-[#0B172A] hover:bg-[#F1F4F8] motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
@@ -237,14 +237,14 @@ export function MobileMenu({ locale }: { locale: Locale }) {
                       <Link
                         href={portalPath}
                         onClick={closeMenu}
-                        className="w-full inline-flex items-center justify-center min-h-[44px] rounded-full bg-[#0B172A] text-white font-semibold text-sm hover:bg-[#142D66] motion-safe:transition-colors"
+                        className="w-full inline-flex items-center justify-center min-h-[44px] rounded-[12px] bg-[#0B1F4B] text-white font-semibold text-sm hover:bg-[#16336E] motion-safe:transition-colors"
                       >
                         {portalLabel}
                       </Link>
                       <button
                         type="button"
                         onClick={logout}
-                        className="w-full inline-flex items-center justify-center min-h-[44px] rounded-full border border-[#C9D2DF] text-[#2D3A4F] font-semibold text-sm hover:bg-[#F6F8FB] motion-safe:transition-colors"
+                        className="w-full inline-flex items-center justify-center min-h-[44px] rounded-[12px] border-[1.5px] border-[#0B1F4B] bg-white text-[#0B1F4B] font-semibold text-sm hover:bg-[#FAF8F5] motion-safe:transition-colors"
                       >
                         {ar ? "تسجيل الخروج" : en ? "Sign out" : "Se déconnecter"}
                       </button>
@@ -254,14 +254,14 @@ export function MobileMenu({ locale }: { locale: Locale }) {
                       <Link
                         href={`/${locale}/connexion`}
                         onClick={closeMenu}
-                        className="w-full inline-flex items-center justify-center min-h-[44px] rounded-full border border-[#C9D2DF] text-[#0B172A] font-semibold text-sm hover:bg-[#F6F8FB] motion-safe:transition-colors"
+                        className="w-full inline-flex items-center justify-center min-h-[44px] rounded-[12px] border-[1.5px] border-[#0B1F4B] bg-white text-[#0B1F4B] font-semibold text-sm hover:bg-[#FAF8F5] motion-safe:transition-colors"
                       >
                         {ar ? "تسجيل الدخول" : en ? "Sign in" : "Connexion"}
                       </Link>
                       <Link
                         href={`/${locale}/inscription`}
                         onClick={closeMenu}
-                        className="w-full inline-flex items-center justify-center min-h-[44px] rounded-full bg-[#0B172A] text-white font-semibold text-sm hover:bg-[#142D66] motion-safe:transition-colors"
+                        className="w-full inline-flex items-center justify-center min-h-[44px] rounded-[12px] bg-[#0B1F4B] text-white font-semibold text-sm hover:bg-[#16336E] motion-safe:transition-colors"
                       >
                         {ar ? "إنشاء حساب مجاني" : en ? "Sign up free" : "S’inscrire gratuitement"}
                       </Link>

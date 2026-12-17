@@ -119,6 +119,15 @@ export function SiteHeader({
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [formationsOpen]);
 
+  useEffect(() => {
+    if (!mobileSearchOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileSearchOpen]);
+
   function toggleMobileSearch() {
     setMobileSearchOpen((prev) => {
       const next = !prev;
@@ -153,8 +162,8 @@ export function SiteHeader({
       }`}
     >
       <div className="prototype-navbar-inner w-full mx-auto px-3 sm:px-4 lg:px-6">
-        {/* Top row: Brand identity, centered site-wide search, locale switch, Connexion & S'inscrire gratuitement */}
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-y-2 gap-x-1.5 sm:gap-x-2 lg:gap-x-4 xl:gap-x-5 py-2 sm:py-2.5 min-h-[56px] lg:min-h-[64px]">
+        {/* Top row: Brand identity, centered site-wide search, locale switch, account/menu */}
+        <div className="flex flex-nowrap items-center gap-x-1.5 sm:gap-x-2 lg:gap-x-4 xl:gap-x-5 py-2 sm:py-2.5 min-h-[60px] lg:min-h-[64px]">
           {/* Brand lockup (Start) */}
           <Link
             href={`/${locale}`}
@@ -175,7 +184,7 @@ export function SiteHeader({
               height={1117}
               priority
               unoptimized
-              className="h-[30px] sm:h-[32px] lg:h-[38px] w-auto object-contain shrink-0"
+              className="h-[28px] sm:h-[32px] lg:h-[38px] w-auto object-contain shrink-0"
             />
             <span
               className="hidden min-[400px]:block w-px h-6 lg:h-7 bg-[#DFE5EE] shrink-0"
@@ -229,7 +238,7 @@ export function SiteHeader({
                       : "Fermer la recherche"
                   : searchAccessibleLabel
               }
-              className="navbar-search-btn lg:hidden inline-flex items-center justify-center w-11 h-11 rounded-full border border-[#DFE5EE] bg-white text-[#0B172A] hover:bg-[#F1F4F8] motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+              className="navbar-search-btn lg:hidden inline-flex items-center justify-center w-11 h-11 rounded-[12px] border border-[#DFE5EE] bg-white text-[#0B172A] hover:bg-[#F1F4F8] motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
             >
               {mobileSearchOpen ? (
                 <X size={18} aria-hidden="true" />
@@ -239,43 +248,72 @@ export function SiteHeader({
             </button>
 
             {/* Language Switch: shows the other language ("عربي" on FR, "Français" on AR) */}
-            <LanguageSwitch locale={locale} variant="pill" className="navbar-lang-switch" />
+            <LanguageSwitch locale={locale} variant="pill" className="navbar-lang-switch px-2.5 sm:px-3.5" />
           </div>
 
-          {/* Mobile Menu Trigger (order-3 on xs right after lang; order-5 after account actions on sm..md) */}
-          <div className="order-3 sm:order-5 lg:hidden shrink-0">
-            <MobileMenu locale={locale} />
-          </div>
-
-          {/* Account Actions: wraps cleanly into compact mobile bar (<640px), inline on sm+ */}
-          <div className="order-4 w-full sm:w-auto sm:order-4 flex items-center justify-between sm:justify-end pt-2 sm:pt-0 border-t border-[#E8EDF4] sm:border-t-0 shrink-0">
+          {/* Account Actions: on phone (<640px) only shows avatar when signed in; Connexion/S'inscrire live in menu */}
+          <div className="order-3 sm:order-4 flex items-center justify-end shrink-0">
             <AccountActions
               locale={locale}
               initialUser={initialUser}
               publicStyle={isHome ? "home" : "editorial"}
             />
           </div>
+
+          {/* Mobile Menu Trigger */}
+          <div className="order-4 sm:order-5 lg:hidden shrink-0">
+            <MobileMenu locale={locale} />
+          </div>
         </div>
 
-        {/* Expandable Inline Search Bar on Mobile & Tablet (<1024px) */}
-        <div
-          id="header-mobile-search"
-          hidden={!mobileSearchOpen}
-          className={mobileSearchOpen ? "lg:hidden border-t border-[#E8EDF4] py-2.5" : "hidden"}
-        >
-          <HeaderSearchCombobox
-            locale={locale}
-            variant="mobile-bar"
-            inputId="header-mobile-search-input"
-            inputRef={mobileSearchRef}
-            value={searchQuery}
-            onValueChange={setSearchQuery}
-            onNavigate={() => setMobileSearchOpen(false)}
-            placeholder={searchPlaceholder}
-            accessibleLabel={searchAccessibleLabel}
-            showSubmitButton
-          />
-        </div>
+        {/* Full-Screen Search Overlay on Mobile & Tablet (<1024px) */}
+        {mobileSearchOpen ? (
+          <div
+            id="header-mobile-search"
+            role="dialog"
+            aria-modal="true"
+            aria-label={searchAccessibleLabel}
+            dir={ar ? "rtl" : "ltr"}
+            className="lg:hidden fixed inset-0 z-[100] bg-[var(--surface-page-warm,#faf8f5)] flex flex-col"
+          >
+            <div className="flex items-center gap-2 px-3 py-3 bg-white border-b border-[var(--border-warm,#e5dfd3)]">
+              <div className="flex-1 min-w-0">
+                <HeaderSearchCombobox
+                  locale={locale}
+                  variant="mobile-bar"
+                  inputId="header-mobile-search-input"
+                  inputRef={mobileSearchRef}
+                  value={searchQuery}
+                  onValueChange={setSearchQuery}
+                  onNavigate={() => setMobileSearchOpen(false)}
+                  placeholder={searchPlaceholder}
+                  accessibleLabel={searchAccessibleLabel}
+                  showSubmitButton
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSearchOpen(false);
+                  requestAnimationFrame(() => mobileSearchBtnRef.current?.focus());
+                }}
+                aria-label={ar ? "إغلاق البحث" : en ? "Close search" : "Fermer la recherche"}
+                className="inline-flex items-center justify-center w-11 h-11 rounded-[12px] border border-[var(--border-warm,#e5dfd3)] bg-white text-[#0B1F4B] hover:bg-[#F4EFE6] shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-4 pt-3 pb-6">
+              <p className="text-xs font-medium text-[#586375]">
+                {ar
+                  ? "اكتب كلمتين أو أكثر للبحث في التكوينات والمكتبة والمرافقين والأخصائيين."
+                  : en
+                    ? "Type at least 2 characters to search courses, guides, AVS and specialists."
+                    : "Saisissez au moins 2 caractères pour rechercher une formation, un guide, un AVS ou un spécialiste."}
+              </p>
+            </div>
+          </div>
+        ) : null}
 
         {/* Second row: Desktop Primary Navigation + Opposite Institutional Contact Utilities */}
         <div className="hidden lg:flex items-center justify-between gap-4 border-t border-[#E8EDF4] min-h-[46px]">

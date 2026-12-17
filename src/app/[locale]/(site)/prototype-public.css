@@ -73,6 +73,7 @@
   outline-offset: 2px;
   box-shadow: none;
 }
+.public-experience .prototype-navbar .public-header-search-pill .public-header-search-input,
 .public-header-search-pill .public-header-search-input {
   border: 0 !important;
   border-radius: 0 !important;
@@ -83,6 +84,8 @@
   min-height: 0 !important;
   height: 100%;
 }
+.public-experience .prototype-navbar .public-header-search-pill .public-header-search-input:focus,
+.public-experience .prototype-navbar .public-header-search-pill .public-header-search-input:focus-visible,
 .public-header-search-pill .public-header-search-input:focus,
 .public-header-search-pill .public-header-search-input:focus-visible {
   border: 0 !important;
@@ -93,7 +96,7 @@
   -webkit-appearance: none;
   appearance: none;
 }
-.prototype-header-account { display: flex; align-items: center; gap: .5rem; }
+.prototype-header-account { align-items: center; gap: .5rem; }
 .prototype-header-login,
 .prototype-header-register {
   display: inline-flex;
@@ -104,6 +107,9 @@
   font-weight: 700;
   white-space: nowrap;
   border-radius: 999px;
+}
+.prototype-navbar-editorial :is(.prototype-header-login, .prototype-header-register) {
+  border-radius: var(--radius-control, 12px);
 }
 .prototype-header-login {
   color: var(--prototype-ink);
@@ -378,13 +384,17 @@
 .prototype-results-bar h2 { font-size: .95rem; margin: 0 auto 0 0; margin-inline-end: auto; margin-inline-start: 0; }
 .prototype-results-bar label { display: flex; align-items: center; gap: .45rem; min-inline-size: 0; }
 .prototype-results-bar select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 44px; background: white; border: 1px solid var(--prototype-line); border-radius: 10px; padding-inline: .55rem; }
-.prototype-course-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 1rem; }
-.public-experience .prototype-course-grid .course-card { border-radius: 16px; border-color: var(--prototype-line); background: white; min-inline-size: 0; }
-.prototype-course-photo { position: relative; aspect-ratio: 1.72; overflow: hidden; }
-.public-experience .prototype-course-grid .course-card h3 { font-family: var(--prototype-display); color: var(--prototype-ink); }
+.prototype-course-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--space-6, 24px); align-items: stretch; }
+.public-experience .prototype-course-grid .course-card { display: flex; flex-direction: column; justify-content: flex-start; height: 100%; min-height: 0; border-radius: var(--radius-card, 20px); border-color: var(--border-warm, #e5dfd3); background: var(--surface-card, #ffffff); min-inline-size: 0; overflow: hidden; }
+.prototype-course-photo { position: relative; aspect-ratio: 16 / 10; flex-shrink: 0; overflow: hidden; }
+.public-experience .prototype-course-grid .course-card-body { flex: 1 1 auto; display: flex; flex-direction: column; padding: 20px 22px 22px; }
+.public-experience .prototype-course-grid .course-card-topline { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.public-experience .prototype-course-grid .course-card h3 { font-family: var(--prototype-display); color: var(--prototype-ink); margin: 10px 0 8px; }
+.public-experience .prototype-course-grid .course-card-body > p { margin: 0 0 14px; color: var(--text-secondary-warm, #364152); min-height: 0; }
+.public-experience .prototype-course-grid .trainer-row { margin: 14px 0; }
 .prototype-course-grid .course-category-label, .prototype-free-label { line-height: 1.25; }
-.prototype-free-label { display: inline-flex; background: #e8f3ec; color: #1d5a35; border-radius: 999px; padding: .25rem .5rem; font-size: .75rem; font-weight: 700; }
-.prototype-course-grid .card-footer { flex-wrap: wrap; }
+.prototype-free-label { display: inline-flex; background: #e8f3ec; color: #1d5a35; border-radius: var(--radius-chip, 9999px); padding: .25rem .6rem; font-size: .75rem; font-weight: 700; }
+.public-experience .prototype-course-grid .card-footer { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border-warm, #e5dfd3); flex-wrap: wrap; }
 
 .public-experience .prototype-course-detail .course-detail-hero {
   background: linear-gradient(to bottom, var(--prototype-ink) 0%, var(--prototype-ink) calc(100% - 125px), var(--prototype-paper) calc(100% - 125px));
