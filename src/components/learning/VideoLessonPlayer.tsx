@@ -772,6 +772,7 @@ export function VideoLessonPlayer({
             setIsPlaying(false);
             stageCtx?.reportVideoPlaying(false);
             if (video.current && !video.current.ended) {
+              setUpNextCountdownCancelled(true);
               bumpInteraction();
               dismissEndOverlay();
               if (!completed) {
@@ -1277,9 +1278,15 @@ export function VideoLessonPlayer({
             stageCtx ? stageCtx.nextStageAfterVideo || effectiveNextHref : effectiveNextHref,
           );
           const isVideoStageActive = !stageCtx || stageCtx.activeStage === "video";
+          const showUpNext =
+            isVideoStageActive &&
+            localNearEnd &&
+            !upNextDismissed &&
+            canAdvanceTarget &&
+            (isPlaying || Boolean(stageCtx?.nextStageAfterVideo));
           const videoOverlayMode = videoEndedOpen
             ? ("ended" as const)
-            : isVideoStageActive && localNearEnd && !upNextDismissed && canAdvanceTarget
+            : showUpNext
               ? ("up-next" as const)
               : null;
           const interactionTick = stageCtx ? stageCtx.videoInteractionTick : localInteractionTick;
@@ -1294,7 +1301,12 @@ export function VideoLessonPlayer({
               durationMinutes={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonDurationMinutes : undefined}
               thumbnailUrl={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonThumbnail : undefined}
               interactionTick={interactionTick}
-              countdownDisabled={videoOverlayMode === "ended" || upNextCountdownCancelled}
+              countdownDisabled={
+                videoOverlayMode === "ended" ||
+                upNextCountdownCancelled ||
+                progressError ||
+                (!stageCtx?.nextStageAfterVideo && !completed)
+              }
               onCountdownCancelled={() => setUpNextCountdownCancelled(true)}
               onContinue={() => {
                 if (stageCtx) {

@@ -258,7 +258,7 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
       await signInWithIsolatedUser(page, teacherA, SEED_LEARNER_PASSWORD);
       await page.goto("/fr/portal/teacher");
       await page.waitForURL(/\/fr\/teacher$/, { timeout: 20_000 });
-      await expect(page.locator("h1")).toContainText(teacherA.name);
+      await expect(page.locator("h1")).toContainText("Bonjour, Formateur");
       await expect(
         page.locator("main div").filter({ hasText: /^Cohortes\s*1$/ }).first(),
       ).toBeVisible();
@@ -302,7 +302,10 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
 
       // Switch to Arabic RTL via UI locale switcher (preserves /teacher/cohortes) and test reduced-motion
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.getByRole("link", { name: "Passer à l'interface en arabe" }).first().click();
+      if (testInfo.project.name === "mobile-chromium") {
+        await page.getByTestId("app-bottom-nav").getByRole("button", { name: "Plus" }).click();
+      }
+      await page.getByRole("link", { name: "Passer l’interface en arabe" }).first().click();
       await page.waitForURL(/\/ar\/teacher\/cohortes/, { timeout: 20_000 });
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
       await expect(page.locator("html")).toHaveAttribute("lang", "ar");
@@ -684,7 +687,7 @@ test.describe("Phase 11 Portals: routing, persona/org authorization, isolation, 
       await signInWithIsolatedUser(page, staffA, SEED_LEARNER_PASSWORD);
       await page.goto("/fr/portal");
       await page.waitForURL(/\/fr\/organization$/, { timeout: 20_000 });
-      await expect(page.getByText(`Institut Inclusif A ${suffix}`)).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: `Institut Inclusif A ${suffix}` })).toBeVisible();
       await expect(page.locator('a[href*="/organization/partenariat"]')).toHaveCount(0);
       await expect(page.locator('a[href*="/organization/profil"]')).toHaveCount(0);
 

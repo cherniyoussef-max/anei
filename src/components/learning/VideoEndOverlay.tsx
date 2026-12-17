@@ -115,7 +115,7 @@ function VideoEndOverlayCard({
     }
   }, [interactionTick]);
 
-  const counting = autoplayNext && !countdownCancelled;
+  const counting = autoplayNext && !countdownDisabled && !countdownCancelled;
 
   useEffect(() => {
     if (!counting) return;

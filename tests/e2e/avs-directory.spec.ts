@@ -42,7 +42,7 @@ test.describe("AVS Directory and Booking Platform (FR & AR)", () => {
       await expect(page).toHaveURL(/specialty=/);
     });
 
-    test(`verifies AVS detailed profile page and pedagogical sections [${locale}]`, async ({ page }) => {
+    test(`verifies AVS detailed profile page and pedagogical sections [${locale}]`, async ({ page }, testInfo) => {
       const response = await page.goto(`/${locale}/avs/salma-karray`);
       expect(response?.status()).toBe(200);
 
@@ -50,14 +50,24 @@ test.describe("AVS Directory and Booking Platform (FR & AR)", () => {
       const profileName = page.locator("h1");
       await expect(profileName).toContainText(isAr ? "سلمى" : "Salma");
 
-      // Verify booking widget
+      // Verify booking widget (desktop inline controls vs phone sticky bar + sheet)
       const bookingWidget = page.locator(".avs-booking-widget");
       await expect(bookingWidget).toBeVisible();
-      await expect(bookingWidget.locator("button").first()).toBeVisible();
+      if (testInfo.project.name === "mobile-chromium") {
+        const stickyBar = page.getByTestId("booking-sticky-bar");
+        await expect(stickyBar).toBeVisible();
+        await stickyBar.getByRole("button").click();
+        const sheet = page.getByRole("dialog");
+        await expect(sheet).toBeVisible();
+        await expect(sheet.getByTestId("booking-step-format")).toBeVisible();
+        await expect(sheet.getByTestId("booking-step-format").locator("button").first()).toBeVisible();
+      } else {
+        await expect(bookingWidget.locator("button").first()).toBeVisible();
+      }
     });
   }
 
-  test("completes end-to-end appointment booking flow from AVS directory [fr]", async ({ page }) => {
+  test("completes end-to-end appointment booking flow from AVS directory [fr]", async ({ page }, testInfo) => {
     await page.goto("/fr/avs");
 
     const profileLinks = page.locator('.avs-card a:has-text("Consulter le profil")');
@@ -67,31 +77,58 @@ test.describe("AVS Directory and Booking Platform (FR & AR)", () => {
     );
 
     const bookingWidget = page.locator(".avs-booking-widget");
+    const isPhone = testInfo.project.name === "mobile-chromium";
     let foundBookable = false;
     for (const href of hrefs) {
       await page.goto(href);
       await expect(bookingWidget).toBeVisible();
-      const hasSlots = (await bookingWidget.locator(".anei-avs-date-options button:enabled").count()) > 0;
-      const hasModalTrigger = (await bookingWidget.getByTestId("booking-desktop-cta").count()) > 0;
-      if (hasSlots && hasModalTrigger) {
-        foundBookable = true;
-        break;
+      if (isPhone) {
+        const hasStickyBar = (await page.getByTestId("booking-sticky-bar").getByRole("button").count()) > 0;
+        if (hasStickyBar) {
+          foundBookable = true;
+          break;
+        }
+      } else {
+        const hasSlots = (await bookingWidget.locator(".anei-avs-date-options button:enabled").count()) > 0;
+        const hasModalTrigger = (await bookingWidget.getByTestId("booking-desktop-cta").count()) > 0;
+        if (hasSlots && hasModalTrigger) {
+          foundBookable = true;
+          break;
+        }
       }
     }
     expect(foundBookable).toBe(true);
 
-    // Verify at least one modality option is shown (Sur place or En ligne)
-    await expect(
-      bookingWidget.locator('button:has-text("Sur place"), button:has-text("En ligne")').first(),
-    ).toBeVisible();
+    if (isPhone) {
+      // Open booking sheet from sticky phone bar, then verify format, day, and time steps
+      const stickyBarBtn = page.getByTestId("booking-sticky-bar").getByRole("button");
+      await expect(stickyBarBtn).toBeVisible();
+      await stickyBarBtn.click();
 
-    // Click booking CTA button
-    const bookBtn = bookingWidget.getByTestId("booking-desktop-cta");
-    await expect(bookBtn).toBeVisible();
-    await bookBtn.click();
+      const modal = page.getByRole("dialog");
+      await expect(modal).toBeVisible();
+      await expect(
+        modal.getByTestId("booking-step-format").locator('button:has-text("Sur place"), button:has-text("En ligne")').first(),
+      ).toBeVisible();
+      await modal.getByTestId("booking-next-btn").click();
+      await expect(modal.getByTestId("booking-step-day").locator("button:enabled").first()).toBeVisible();
+      await modal.getByTestId("booking-next-btn").click();
+      await expect(modal.getByTestId("booking-step-time").locator("button:enabled").first()).toBeVisible();
+      await modal.getByTestId("booking-next-btn").click();
+    } else {
+      // Verify at least one modality option is shown (Sur place or En ligne)
+      await expect(
+        bookingWidget.locator('button:has-text("Sur place"), button:has-text("En ligne")').first(),
+      ).toBeVisible();
 
-    // Verify accessible booking modal opened
-    const modal = page.getByRole("dialog");
-    await expect(modal).toBeVisible();
+      // Click booking CTA button
+      const bookBtn = bookingWidget.getByTestId("booking-desktop-cta");
+      await expect(bookBtn).toBeVisible();
+      await bookBtn.click();
+
+      // Verify accessible booking modal opened
+      const modal = page.getByRole("dialog");
+      await expect(modal).toBeVisible();
+    }
   });
 });
