@@ -96,6 +96,8 @@ export function StreamLessonPlayer({
   const position = useRef(initialSeconds);
   const savedPosition = useRef(initialWatchedSeconds ?? 0);
   const complete = useRef(initiallyCompleted);
+  // Mirrors `complete` for rendering: the up-next countdown must start once the lesson is completed.
+  const [lessonCompleted, setLessonCompleted] = useState(initiallyCompleted);
   const [playback, setPlayback] = useState<Playback>({ status: "loading" });
   const [request, setRequest] = useState(0);
   const [fallback, setFallback] = useState(false);
@@ -181,6 +183,7 @@ export function StreamLessonPlayer({
     } else {
       complete.current = result.lessonCompleted;
     }
+    setLessonCompleted(result.lessonCompleted);
   }, [router]);
 
   useEffect(() => {
@@ -1001,7 +1004,7 @@ export function StreamLessonPlayer({
                     videoOverlayMode === "ended" ||
                     upNextCountdownCancelled ||
                     saveError ||
-                    (!stageCtx?.nextStageAfterVideo && !initiallyCompleted)
+                    (!stageCtx?.nextStageAfterVideo && !lessonCompleted)
                   }
                   onCountdownCancelled={() => setUpNextCountdownCancelled(true)}
                   onContinue={() => {
