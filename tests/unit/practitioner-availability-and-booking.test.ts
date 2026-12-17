@@ -149,7 +149,7 @@ test("Collision logic correctly identifies conflicting slot reservations", () =>
   assert.equal(isSlotConflicting("prof-ortho-2", "2026-10-20", "10:30"), false);
 });
 
-test("Pricing & commission calculations: 0% presentiel vs 15% visio", () => {
+test("Pricing & commission calculations: specialists always pay online (15% fee), AVS keeps request flow", () => {
   function computeBookingFinancials(params: {
     directoryType: "AVS" | "SPECIALIST";
     meetingType: "IN_PERSON" | "ONLINE" | "ONLINE_VISIO";
@@ -159,8 +159,7 @@ test("Pricing & commission calculations: 0% presentiel vs 15% visio", () => {
     const isOnline = params.meetingType === "ONLINE" || params.meetingType === "ONLINE_VISIO";
     const isSpecialist = params.directoryType === "SPECIALIST";
 
-    if (!isOnline) {
-      // 0% platform fee for in-person cabinet
+    if (!isSpecialist) {
       return {
         paymentMode: "PAY_ON_SITE",
         platformCommissionPercent: 0,
@@ -171,9 +170,8 @@ test("Pricing & commission calculations: 0% presentiel vs 15% visio", () => {
       };
     }
 
-    // Online visio: 15% for specialists, 10% for AVS
-    const commissionPercent = isSpecialist ? 15 : 10;
-    const baseRate = params.onlinePriceMillimes;
+    const commissionPercent = 15;
+    const baseRate = isOnline ? params.onlinePriceMillimes : params.inPersonPriceMillimes;
     const platformFee = Math.round(baseRate * (commissionPercent / 100));
     return {
       paymentMode: "PLATFORM_ESCROW",
@@ -185,20 +183,21 @@ test("Pricing & commission calculations: 0% presentiel vs 15% visio", () => {
     };
   }
 
-  // Case 1: Specialist in cabinet (45 DT)
+  // Case 1: Specialist in cabinet (45 DT + 15% = 51.75 DT online)
   const specialistCabinet = computeBookingFinancials({
     directoryType: "SPECIALIST",
     meetingType: "IN_PERSON",
     inPersonPriceMillimes: 45000,
     onlinePriceMillimes: 40000,
   });
-  assert.equal(specialistCabinet.paymentMode, "PAY_ON_SITE");
-  assert.equal(specialistCabinet.platformCommissionPercent, 0);
-  assert.equal(specialistCabinet.platformFeeMillimes, 0);
+  assert.equal(specialistCabinet.paymentMode, "PLATFORM_ESCROW");
+  assert.equal(specialistCabinet.platformCommissionPercent, 15);
+  assert.equal(specialistCabinet.platformFeeMillimes, 6750);
+  assert.equal(specialistCabinet.totalAmountMillimes, 51750);
   assert.equal(specialistCabinet.practitionerPayoutMillimes, 45000);
-  assert.equal(specialistCabinet.escrowStatus, "NOT_APPLICABLE");
+  assert.equal(specialistCabinet.escrowStatus, "HELD_IN_ESCROW");
 
-  // Case 2: Specialist in Visio (40 DT + 15% commission = 46 DT total)
+  // Case 2: Specialist in Visio (40 DT + 15% = 46 DT online)
   const specialistVisio = computeBookingFinancials({
     directoryType: "SPECIALIST",
     meetingType: "ONLINE_VISIO",
@@ -211,4 +210,15 @@ test("Pricing & commission calculations: 0% presentiel vs 15% visio", () => {
   assert.equal(specialistVisio.totalAmountMillimes, 46000);
   assert.equal(specialistVisio.practitionerPayoutMillimes, 40000);
   assert.equal(specialistVisio.escrowStatus, "HELD_IN_ESCROW");
+
+  // Case 3: AVS request flow (no online payment)
+  const avsRequest = computeBookingFinancials({
+    directoryType: "AVS",
+    meetingType: "IN_PERSON",
+    inPersonPriceMillimes: 25000,
+    onlinePriceMillimes: 25000,
+  });
+  assert.equal(avsRequest.paymentMode, "PAY_ON_SITE");
+  assert.equal(avsRequest.platformCommissionPercent, 0);
+  assert.equal(avsRequest.platformFeeMillimes, 0);
 });

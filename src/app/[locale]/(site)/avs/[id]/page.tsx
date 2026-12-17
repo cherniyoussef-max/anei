@@ -1,26 +1,23 @@
-import { hasActivePersona } from "@/server/queries/personas";
-import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Star } from "lucide-react";
-import "../avs.css";
-import { formatDate, isLocale } from "@/lib/i18n";
+import { notFound } from "next/navigation";
+import { hasActivePersona } from "@/server/queries/personas";
+import { getSession } from "@/server/auth/session";
+import { getLinkedStudentsForParent } from "@/server/queries/relationships";
 import { getAvsByIdOrSlug } from "@/server/queries/catalog";
-import { avsProfiles as avsTranslations } from "@/lib/data";
-import { Icon } from "@/components/ui/Icon";
-import { AvsProfileBookingSection } from "@/components/interactive/AvsProfileBookingSection";
 import { getAvsCertificationProof } from "@/server/services/avs-certification-engine";
 import { computeFreeSlots } from "@/server/practitioners/profile";
 import { addDaysIso, getTunisNowParts } from "@/server/practitioners/availability-math";
 import { getPractitionerPublicStatus } from "@/server/practitioner-applications/public";
 import { listCompletedTracks } from "@/server/tracks/public";
-import { PractitionerCredentialsBadges } from "@/components/practitioners/PractitionerCredentialsBadges";
+import { avsProfiles as avsTranslations } from "@/lib/data";
+import { formatDate, isLocale } from "@/lib/i18n";
+import { formatAccessiblePrice, formatCityGovernorate, getInitials } from "@/lib/formatters";
 import {
   localizeAvsName,
-  localizeAvsInitials,
   localizeDomain,
   localizeMethod,
 } from "@/lib/arabic-locale";
+import { PractitionerProfileView } from "@/components/practitioners/PractitionerProfileView";
 
 export const dynamic = "force-dynamic";
 
@@ -45,10 +42,12 @@ export async function generateMetadata({
 
 export default async function AvsProfileDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string; id: string }>;
+  searchParams: Promise<{ mode?: string; date?: string; slot?: string; book?: string }>;
 }) {
-  const { locale, id } = await params;
+  const [{ locale, id }, query] = await Promise.all([params, searchParams]);
   if (!isLocale(locale)) notFound();
   const ar = locale === "ar";
   const en = locale === "en";
@@ -57,77 +56,71 @@ export default async function AvsProfileDetailPage({
   if (!profile) notFound();
 
   const translated = avsTranslations.find(
-    (item) => item.name === profile.displayName || item.slug === profile.slug
+    (item) => item.name === profile.displayName || item.slug === profile.slug,
   );
 
-  const city = ar
-    ? profile.cityAr
-    : en
-    ? translated?.city.en ?? profile.cityFr
-    : profile.cityFr;
-
+  const city = ar ? profile.cityAr : en ? translated?.city.en ?? profile.cityFr : profile.cityFr;
   const governorate = ar
     ? profile.governorateAr
     : en
-    ? translated?.governorate?.en ?? profile.governorateFr
-    : profile.governorateFr;
-
-  const specialty = ar
-    ? profile.specialtyAr
-    : en
-    ? translated?.specialty.en ?? profile.specialtyFr
-    : profile.specialtyFr;
-
-  const bio = ar
-    ? profile.bioAr
-    : en
-    ? translated?.bio?.en ?? profile.bioFr
-    : profile.bioFr;
-
+      ? translated?.governorate?.en ?? profile.governorateFr
+      : profile.governorateFr;
+  const specialty = ar ? profile.specialtyAr : en ? translated?.specialty.en ?? profile.specialtyFr : profile.specialtyFr;
+  const bio = ar ? profile.bioAr : en ? translated?.bio?.en ?? profile.bioFr : profile.bioFr;
   const schoolsCovered = ar
     ? profile.schoolsCoveredAr
     : en
-    ? translated?.schoolsCovered?.en ?? profile.schoolsCoveredFr
-    : profile.schoolsCoveredFr;
-
+      ? translated?.schoolsCovered?.en ?? profile.schoolsCoveredFr
+      : profile.schoolsCoveredFr;
   const address = ar ? profile.addressAr : profile.addressFr;
-  const hourlyRateTnd =
-    profile.hourlyRateMillimes > 0 ? Math.round(profile.hourlyRateMillimes / 1000) : 25;
 
-  const certProof = (profile.uniqueIdentifier || profile.id)
-    ? await getAvsCertificationProof(profile.uniqueIdentifier || profile.id)
-    : null;
+  const hourlyRateMillimes = profile.hourlyRateMillimes > 0 ? profile.hourlyRateMillimes : 25000;
+  const hourlyRateTnd = Math.round(hourlyRateMillimes / 1000);
 
-  const rawSpecialties = Array.isArray(profile.specialtiesJson) && profile.specialtiesJson.length > 0
-    ? profile.specialtiesJson
-    : [];
-
+  const rawSpecialties = Array.isArray(profile.specialtiesJson) && profile.specialtiesJson.length > 0 ? profile.specialtiesJson : [];
   const baseDomains = profile.interventionDomains ?? translated?.interventionDomains ?? [];
   const domains = [...baseDomains, ...rawSpecialties];
 
-  const rawMethods = Array.isArray(profile.methodsJson) && profile.methodsJson.length > 0
-    ? profile.methodsJson
-    : [];
-
+  const rawMethods = Array.isArray(profile.methodsJson) && profile.methodsJson.length > 0 ? profile.methodsJson : [];
   const baseMethods = profile.pedagogicalMethods ?? translated?.pedagogicalMethods ?? [];
   const methods = [...baseMethods, ...rawMethods];
 
   const displayName = ar ? localizeAvsName(profile.displayName, locale) : profile.displayName;
-  const isCertified = certProof?.isCertified ?? false;
-  const education = profile.educationLevel || profile.universityDegree;
-  const status = profile.verificationStatus === "SUSPENDED"
-    ? ar ? "معلّق" : "Suspendu"
-    : isCertified ? ar ? "اعتماد ساري" : "Certification active"
-      : ar ? "الاعتماد غير مؤكد" : "Certification non confirmée";
-  const initials = localizeAvsInitials(profile.displayName, locale);
+  const initials = getInitials(displayName, locale, "AV");
   const localizedDomains = [...new Set(domains.map((dom) => localizeDomain(dom, locale)))];
   const localizedMethods = [...new Set(methods.map((method) => localizeMethod(method, locale)))];
 
-  const [isAvsActive, practitionerStatus, completedTracks] = await Promise.all([
+  const [certProof, isAvsActive, practitionerStatus, completedTracks, session] = await Promise.all([
+    profile.uniqueIdentifier || profile.id
+      ? getAvsCertificationProof(profile.uniqueIdentifier || profile.id)
+      : Promise.resolve(null),
     profile.userId ? hasActivePersona(profile.userId, "AVS") : Promise.resolve(false),
     profile.userId ? getPractitionerPublicStatus(profile.userId) : Promise.resolve(null),
     profile.userId ? listCompletedTracks(profile.userId) : Promise.resolve([]),
+    getSession(),
   ]);
+
+  const linkedChildrenRows = session?.user ? await getLinkedStudentsForParent(session.user.id) : [];
+  const linkedChildren = linkedChildrenRows.map(({ student }) => ({
+    id: student.id,
+    name: student.name,
+  }));
+
+  const isCertified = (certProof?.isCertified ?? false) || (profile.certified && profile.verificationStatus === "CERTIFIED_ACTIVE");
+  const education = profile.educationLevel || profile.universityDegree;
+  const certStatusText =
+    profile.verificationStatus === "SUSPENDED"
+      ? ar
+        ? "معلّق"
+        : "Suspendu"
+      : isCertified
+        ? ar
+          ? "اعتماد ساري"
+          : "Certification active"
+        : ar
+          ? "الاعتماد قيد التحقق"
+          : "Certification en cours";
+
   const { dateIso: tunisToday } = getTunisNowParts();
   const freeSlots =
     isAvsActive && profile.availabilityStatusLabel !== "UNAVAILABLE"
@@ -135,271 +128,134 @@ export default async function AvsProfileDetailPage({
       : [];
   const nextAvailableSlot = freeSlots[0] ?? null;
 
+  const credentials = [
+    ...(education
+      ? [
+          {
+            label: ar ? "المستوى والتأهيل" : en ? "Academic qualification" : "Niveau académique et diplôme",
+            value: education,
+          },
+        ]
+      : []),
+    {
+      label: ar ? "حالة الاعتماد" : en ? "Certification status" : "Statut de certification",
+      value: profile.verifiedAt ? `${certStatusText} · ${formatDate(profile.verifiedAt, locale)}` : certStatusText,
+    },
+  ];
+
+  const experienceLine =
+    profile.experienceYears > 0
+      ? ar
+        ? `${profile.experienceYears} سنوات خبرة ميدانية`
+        : en
+          ? `${profile.experienceYears} years of experience`
+          : `${profile.experienceYears} ans d’expérience`
+      : null;
+
   return (
-    <div className="anei-avs-profile">
-      <div className="container max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
-        {/* Subtle Breadcrumb Navigation */}
-        <nav className="anei-avs-breadcrumb" aria-label={ar ? "مسار التنقل" : "Fil d’Ariane"}>
-          <Link href={`/${locale}`} className="hover:text-[#1B3A5C] transition-colors">
-            {ar ? "الرئيسية" : "Accueil"}
-          </Link>
-          <span className="text-slate-300">/</span>
-          <Link href={`/${locale}/avs`} className="hover:text-[#1B3A5C] transition-colors">
-            {ar ? "دليل المرافقين (AVS)" : "Annuaire AVS"}
-          </Link>
-          <span className="text-slate-300">/</span>
-          <span className="text-slate-700 font-semibold">{displayName}</span>
-        </nav>
-
-        {/* Profile Hero Header Card */}
-        <header className="anei-avs-profile-header">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-            <div className="flex min-w-0 items-start sm:items-center gap-4 sm:gap-6">
-              <span className="anei-avs-avatar anei-avs-profile-avatar" aria-hidden="true">{initials}</span>
-
-              {/* Identity Details */}
-              <div className="min-w-0 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="text-2xl sm:text-3xl font-bold font-editorial-serif text-[#1B3A5C] tracking-tight">
-                    <bdi>{displayName}</bdi>
-                  </h1>
-                  {isCertified && (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 shadow-2xs">
-                      <Icon name="award" size={13} className="text-emerald-600" />
-                      <span>{ar ? "معتمد رسمياً من الأكاديمية" : "Certifié ANEI — Validé par l'Académie"}</span>
-                    </span>
-                  )}
-                  {profile.uniqueIdentifier && (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-bold bg-[#1B3A5C] text-white shadow-2xs" dir="ltr">
-                      <Icon name="shield" size={12} className="text-amber-300" />
-                      <span>ID : {profile.uniqueIdentifier}</span>
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-sm sm:text-base font-semibold text-slate-700">{specialty}</p>
-
-                <PractitionerCredentialsBadges
-                  locale={locale}
-                  practitionerStatus={practitionerStatus}
-                  completedTracks={completedTracks}
-                />
-
-                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 pt-0.5">
-                  <span className="flex items-center gap-1.5 font-medium text-slate-700">
-                    <Icon name="map" size={14} className="text-slate-400" />
-                    <span>{city} ({governorate})</span>
-                  </span>
-                  {(profile.reviewCount ?? 0) > 0 && profile.rating > 0 && (
-                    <span className="flex items-center gap-1 font-semibold text-slate-700">
-                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-600 shrink-0" aria-hidden="true" />
-                      <bdi>{(profile.rating / 10).toFixed(1)}</bdi>
-                      <span>({profile.reviewCount} {ar ? "تقييم" : "avis"})</span>
-                    </span>
-                  )}
-                  {profile.experienceYears > 0 && <span>{profile.experienceYears} {ar ? "سنوات خبرة ميدانية" : "ans d’expérience"}</span>}
-                </div>
-              </div>
-            </div>
-            <a className="anei-avs-primary anei-avs-booking-link" href="#avs-rendezvous">
-              <Icon name="calendar" size={18} aria-hidden="true" />
-              {ar ? "عرض المواعيد" : "Voir les créneaux"}
-            </a>
-          </div>
-        </header>
-
-        {/* Two-Column Layout: Left Dossier (7 cols) + Right Sticky Booking (5 cols) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* LEFT: Unified Professional Dossier */}
-          <div className="lg:col-span-7 min-w-0 space-y-6">
-            <div className="bg-white rounded-2xl border border-[#E3E8EF] shadow-xs divide-y divide-[#E3E8EF] overflow-hidden">
-              {/* 0. Official Academy Accreditation & Proof Card */}
-              {(isCertified || profile.uniqueIdentifier) && (
-                <section className="p-6 sm:p-7 bg-gradient-to-br from-emerald-50/70 via-white to-blue-50/40 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs flex-none">
-                        <Icon name="shield" size={18} />
-                      </span>
-                      <div>
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
-                          {ar ? "الاعتماد المهني" : "Accréditation professionnelle"}
-                        </span>
-                        <h2 className="text-base font-bold font-editorial-serif text-[#1B3A5C]">
-                          {ar ? "المؤهلات والشهادات" : "Qualifications et certifications"}
-                        </h2>
-                      </div>
-                    </div>
-                    {profile.uniqueIdentifier && (
-                      <span className="px-3 py-1.5 rounded-xl bg-white border border-emerald-200 text-xs font-mono font-bold text-[#1B3A5C] shadow-2xs" dir="ltr">
-                        {profile.uniqueIdentifier}
-                      </span>
-                    )}
-                  </div>
-
-                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {education && (
-                      <div className="p-3 rounded-lg bg-white border border-slate-200">
-                        <dt className="text-xs text-slate-700">{ar ? "المستوى والتأهيل" : "Niveau académique et diplôme"}</dt>
-                        <dd className="text-sm font-bold">{education}</dd>
-                      </div>
-                    )}
-                    <div className="p-3 rounded-lg bg-white border border-slate-200">
-                      <dt className="text-xs text-slate-700">{ar ? "حالة الاعتماد" : "Statut de certification"}</dt>
-                      <dd className="text-sm font-bold">
-                        {status}{profile.verifiedAt && <> · {formatDate(profile.verifiedAt, locale)}</>}
-                      </dd>
-                    </div>
-                  </dl>
-
-                  {certProof?.certifications && certProof.certifications.length > 0 && (
-                    <div className="pt-2 space-y-2">
-                      <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
-                        {ar ? "المسارات التكوينية المصادق عليها :" : "Formations certifiantes validées :"}
-                      </span>
-                      <div className="space-y-1.5">
-                        {certProof.certifications.map((cert) => (
-                          <div
-                            key={cert.id}
-                            className="p-2.5 rounded-xl bg-white border border-slate-200/80 flex items-center justify-between gap-3 text-xs"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <Icon name="award" size={14} className="text-amber-500 flex-none" />
-                              <span className="font-semibold text-slate-800 truncate">
-                                {ar ? cert.courseTitleAr : cert.courseTitleFr}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2 flex-none">
-                              <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 font-bold text-[11px]">
-                                {cert.scorePercent}%
-                              </span>
-                              <span className="font-mono text-[10px] text-slate-400 hidden sm:inline" title={cert.certificateHash}>
-                                #{cert.certificateHash.slice(0, 10)}…
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="pt-2 flex items-center justify-end">
-                    <Link
-                      href={`/${locale}/certificats/${profile.uniqueIdentifier || profile.id}`}
-                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1B3A5C] hover:text-[#082D55] transition-colors underline underline-offset-4"
-                    >
-                      <Icon name="check" size={13} />
-                      <span>{ar ? "عرض الإثبات الرقمي للشهادة الرسمية" : "Vérifier le certificat officiel en ligne"}</span>
-                    </Link>
-                  </div>
-                </section>
-              )}
-
-              {/* 1. Bio & Educational Approach */}
-              {bio?.trim() && <section className="p-6 sm:p-7 space-y-3">
-                <h2 className="text-lg font-bold font-editorial-serif text-[#1B3A5C] tracking-tight">
-                  {ar ? "نبذة عن المرافق والنهج البيداغوجي" : "Présentation & Démarche d'accompagnement"}
-                </h2>
-                <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line max-w-prose">
-                  {bio}
-                </p>
-              </section>}
-
-              {/* 2. Needs & Specializations */}
-              <section className="p-6 sm:p-7 space-y-3.5">
-                <h2 className="text-lg font-bold font-editorial-serif text-[#1B3A5C] tracking-tight">
-                  {ar ? "مجالات التدخل والاضطرابات المشمولة" : "Besoins pris en charge & Spécialisations"}
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {localizedDomains.map((dom) => (
-                    <div
-                      key={dom}
-                      className="p-3 rounded-xl bg-[#F4F7FA] border border-[#E3E8EF] flex items-center gap-2.5 text-xs font-semibold text-slate-800"
-                    >
-                      <Icon name="check" size={14} className="text-[#3A8DB5] flex-none" />
-                      <span>{dom}</span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
-              {/* 3. Pedagogical Methods & Tools */}
-              <section className="p-6 sm:p-7 space-y-3.5">
-                <h2 className="text-lg font-bold font-editorial-serif text-[#1B3A5C] tracking-tight">
-                  {ar ? "الأساليب والأدوات المعتمدة" : "Méthodes et outils pédagogiques"}
-                </h2>
-                <div className="flex flex-wrap gap-2">
-                  {localizedMethods.map((method) => (
-                    <span
-                      key={method}
-                      className="px-3.5 py-1.5 rounded-lg border border-[#E3E8EF] bg-white text-slate-700 text-xs font-medium"
-                    >
-                      {method}
-                    </span>
-                  ))}
-                </div>
-              </section>
-
-              {/* 4. Schools & Geographic Radius */}
-              <section className="p-6 sm:p-7 space-y-3">
-                <h2 className="text-lg font-bold font-editorial-serif text-[#1B3A5C] tracking-tight">
-                  {ar ? "المؤسسات التعليمية ونطاق التنقل" : "Établissements scolaires & Rayon d'action"}
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                  {profile.coveredSchoolsOrZones || schoolsCovered || (ar ? "المؤسسات التعليمية العمومية والخاصة بالمنطقة." : "Établissements primaires et collèges de la zone.")}
-                </p>
-                {address && (
-                  <div className="pt-1 text-xs text-slate-500 flex items-center gap-1.5">
-                    <Icon name="map" size={14} className="text-slate-400" />
-                    <span>{address}</span>
-                  </div>
-                )}
-              </section>
-            </div>
-
-            {/* 5. Institutional Reassurance & Ethical Charter */}
-            <div className="bg-[#F4F7FA] border border-[#E3E8EF] rounded-2xl p-6 sm:p-7 space-y-2.5 shadow-2xs">
-              <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-[#B8925A] font-bold">
-                <Icon name="shield" size={15} />
-                <span>{ar ? "ضمانات منصة ANEI" : "Garanties d'accompagnement ANEI"}</span>
-              </div>
-              <h3 className="text-base font-bold font-editorial-serif text-[#1B3A5C]">
-                {ar ? "مرافقة تربوية منظمة ومحمية قانونياً" : "Un cadre d'inclusion structuré et transparent"}
-              </h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                {ar
-                  ? "يُرسل طلب الموعد إلى المرافق. يمكنك متابعة الرد في مساحتك."
-                  : "La demande de rendez-vous est transmise à l’accompagnant. Vous pouvez suivre sa réponse dans votre espace."}
-              </p>
-            </div>
-          </div>
-
-          {/* RIGHT: Sticky Booking Experience */}
-          <div className="lg:col-span-5 min-w-0">
-            <AvsProfileBookingSection
-              locale={locale}
-              freeSlots={freeSlots}
-              nextAvailableSlot={nextAvailableSlot}
-              avs={{
-                id: profile.id,
-                name: displayName,
-                specialty,
-                city,
-                governorate,
-                hourlyRateTnd,
-                initials,
-                domains: localizedDomains,
-                phone: profile.showPhonePublicly ? profile.contactPhone || profile.phone : null,
-                availability: ar ? profile.availabilityAr : profile.availabilityFr,
-                availabilityStatusLabel: isAvsActive ? profile.availabilityStatusLabel : "UNAVAILABLE",
-                acceptedModalities: profile.acceptedModalities,
-                availableLocationsText: profile.availableLocationsText,
-                weeklySchedule: profile.weeklySchedule as Record<string, { enabled: boolean; slots: string[] }>,
-              }}
-            />
-          </div>
-        </div>
-      </div>
-    </div>
+    <PractitionerProfileView
+      locale={locale}
+      breadcrumbs={[
+        { label: ar ? "الرئيسية" : en ? "Home" : "Accueil", href: `/${locale}` },
+        { label: ar ? "دليل المرافقين (AVS)" : en ? "AVS Directory" : "Annuaire AVS", href: `/${locale}/avs` },
+        { label: displayName },
+      ]}
+      header={{
+        name: displayName,
+        initials,
+        image: profile.image,
+        disciplineLabel: specialty,
+        isCertified,
+        certifiedLabel: ar ? "مرافق معتمد ANEI" : en ? "Certified AVS ANEI" : "Certifié ANEI",
+        uniqueIdentifier: profile.uniqueIdentifier,
+        cityLine: formatCityGovernorate(city, governorate),
+        metaLine: experienceLine,
+        rating: profile.rating,
+        reviewCount: profile.reviewCount,
+        practitionerStatus,
+        completedTracks,
+        contactBandTitle: ar ? "معلومات الاتصال المباشر" : en ? "Direct contact" : "Contact direct",
+        contactPhone: profile.showPhonePublicly ? profile.contactPhone || profile.phone : null,
+        whatsappPhone: profile.showPhonePublicly ? profile.whatsappPhone : null,
+      }}
+      sections={{
+        about: {
+          title: ar ? "نبذة عن المرافق والنهج البيداغوجي" : en ? "About & Approach" : "Présentation & Démarche",
+          body: bio,
+        },
+        whatTheyHelpWith: {
+          title: ar ? "مجالات التدخل والاضطرابات المشمولة" : en ? "Needs supported" : "Besoins pris en charge",
+          items: localizedDomains,
+        },
+        methodsAndQualifications: {
+          title: ar ? "الأساليب والأدوات والمؤهلات" : en ? "Methods & Qualifications" : "Méthodes & Qualifications",
+          credentials,
+          tags: localizedMethods,
+          certifications: certProof?.certifications?.map((c) => ({
+            id: c.id,
+            title: ar ? c.courseTitleAr : c.courseTitleFr,
+            scorePercent: c.scorePercent,
+            hash: c.certificateHash,
+          })),
+          verifyCertHref:
+            certProof?.isCertified || profile.uniqueIdentifier
+              ? `/${locale}/certificats/${profile.uniqueIdentifier || profile.id}`
+              : null,
+          verifyCertLabel: ar ? "عرض الإثبات الرقمي للشهادة الرسمية" : "Vérifier le certificat officiel en ligne",
+        },
+        whereTheyWork: {
+          title: ar ? "المؤسسات التعليمية ونطاق التنقل" : en ? "Schools & Coverage area" : "Lieu d’intervention & Rayon d’action",
+          zoneText:
+            profile.coveredSchoolsOrZones ||
+            schoolsCovered ||
+            (ar ? "المؤسسات التعليمية العمومية والخاصة بالمنطقة." : "Établissements primaires et collèges de la zone."),
+          address,
+          modalitiesText: profile.availableLocationsText,
+        },
+        pricing: {
+          title: ar ? "التسعير وآلية حجز الموعد" : en ? "Rates & Request flow" : "Tarifs & Modalités de demande",
+          badgeLabel: ar ? "طلب موعد مباشر" : "Demande de rendez-vous",
+          items: [
+            {
+              label: ar ? "تعريفة الحصة / الساعة التقديرية" : en ? "Indicative session rate" : "Tarif indicatif de la séance",
+              priceText: formatAccessiblePrice(hourlyRateMillimes, locale),
+              note: ar
+                ? "يُرسل طلب الموعد إلى المرافق المدرسي لمتابعته من مساحتك دون خصم إلكتروني."
+                : en
+                  ? "Appointment requests are sent directly to the AVS practitioner with no online payment required."
+                  : "La demande de rendez-vous est transmise directement à l’accompagnant sans prélèvement en ligne.",
+            },
+          ],
+        },
+      }}
+      bookingProps={{
+        locale,
+        freeSlots,
+        nextAvailableSlot,
+        linkedChildren,
+        initialSelection: {
+          mode: query.mode,
+          date: query.date,
+          slot: query.slot,
+          book: query.book,
+        },
+        avs: {
+          id: profile.id,
+          name: displayName,
+          specialty,
+          city,
+          governorate,
+          hourlyRateTnd,
+          initials,
+          domains: localizedDomains,
+          phone: profile.showPhonePublicly ? profile.contactPhone || profile.phone : null,
+          availability: ar ? profile.availabilityAr : profile.availabilityFr,
+          availabilityStatusLabel: isAvsActive ? profile.availabilityStatusLabel : "UNAVAILABLE",
+          acceptedModalities: profile.acceptedModalities,
+          availableLocationsText: profile.availableLocationsText,
+          weeklySchedule: profile.weeklySchedule as Record<string, { enabled: boolean; slots: string[] }>,
+        },
+      }}
+    />
   );
 }

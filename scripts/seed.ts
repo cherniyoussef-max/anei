@@ -27,6 +27,7 @@ import {
   parentStudentLink,
   partnerEstablishments,
   personaMembership,
+  practitionerAvailabilityRule,
   purchases,
   resources,
   specialistProfile,
@@ -41,6 +42,11 @@ import {
   webinarRegistrations,
   webinars,
 } from "../src/server/db/schema";
+import {
+  TUNIS_TIMEZONE,
+  rulesToLegacyWeeklySchedule,
+  type AvailabilityRuleRecord,
+} from "../src/server/practitioners/availability-math";
 
 if (process.env.NODE_ENV === "production") {
   throw new Error("Refusing demo seed in production. Use scripts/create-super-admin.ts for initial privileged access.");
@@ -154,21 +160,135 @@ async function main(){
     const [row]=await db.insert(webinars).values(values).onConflictDoUpdate({target:webinars.slug,set:values}).returning();webinarRows.push(row);
   }
 
+  // [TEST DATA ONLY - guarded above against NODE_ENV=production]
+  // Provision additional test practitioner accounts (3 bookable + 1 no-slot for AVS and Specialists)
+  const testAvsUsers = new Map<string, string>();
+  const avsTestAccounts = [
+    { name: "Salma Karray", email: "avs@anei.local", userId: avsUser.id, phone: "+21620000003" },
+    { name: "Mohamed Ali Jebali", email: "avs.mohamed@anei.test.local", phone: "+21620000101" },
+    { name: "Rim Ben Amor", email: "avs.rim@anei.test.local", phone: "+21620000102" },
+    { name: "Aymen Chaabane", email: "avs.aymen@anei.test.local", phone: "+21620000103" },
+  ];
+  for (const acc of avsTestAccounts) {
+    let uid = acc.userId;
+    if (!uid) {
+      const created = await upsertUser({
+        name: acc.name,
+        email: acc.email,
+        password: "DemoAvs!2026Tunisie",
+        role: "USER",
+        profileType: "avs",
+        isPreviewAccount: true,
+        phone: acc.phone,
+      });
+      uid = created.id;
+      await db.insert(userProfile).values({
+        userId: uid,
+        firstName: acc.name.split(" ")[0] ?? acc.name,
+        lastName: acc.name.split(" ").slice(1).join(" ") || "Test",
+        phoneNumber: acc.phone,
+        requestedPersona: "AVS",
+        birthYear: 1991,
+        country: "Tunisie",
+        governorate: "Tunis",
+        city: "Tunis",
+        preferredLocale: "fr",
+        educationLevel: "Formation professionnelle",
+        institutionName: "ANEI",
+        onboardingCompletedAt: profileNow,
+        termsAcceptedAt: profileNow,
+        privacyAcceptedAt: profileNow,
+        updatedAt: profileNow,
+      }).onConflictDoUpdate({ target: userProfile.userId, set: { onboardingCompletedAt: profileNow, updatedAt: profileNow } });
+      await db.insert(personaMembership).values({
+        userId: uid,
+        persona: "AVS",
+        status: "ACTIVE",
+        isPrimary: true,
+      }).onConflictDoUpdate({
+        target: [personaMembership.userId, personaMembership.persona],
+        set: { status: "ACTIVE", isPrimary: true },
+      });
+    }
+    testAvsUsers.set(acc.name, uid);
+  }
+
+  async function syncTestAvailabilityRules(
+    profileId: string,
+    rules: AvailabilityRuleRecord[],
+    availabilityStatusLabel: "IMMEDIATE_FULL_TIME" | "UNAVAILABLE",
+  ) {
+    await db
+      .delete(practitionerAvailabilityRule)
+      .where(eq(practitionerAvailabilityRule.practitionerProfileId, profileId));
+    if (rules.length > 0) {
+      await db.insert(practitionerAvailabilityRule).values(
+        rules.map((r) => ({
+          practitionerProfileId: profileId,
+          weekday: r.weekday,
+          startMinute: r.startMinute,
+          endMinute: r.endMinute,
+          slotMinutes: r.slotMinutes,
+          modality: r.modality,
+          timezone: TUNIS_TIMEZONE,
+          active: true,
+        })),
+      );
+    }
+    const weeklySchedule = rulesToLegacyWeeklySchedule(rules, availabilityStatusLabel);
+    await db
+      .update(avsProfiles)
+      .set({ weeklySchedule, availabilityStatusLabel })
+      .where(eq(avsProfiles.id, profileId));
+  }
+
+  const buildStandardRules = (slotMinutes: number, modalities: Array<"IN_PERSON" | "ONLINE">): AvailabilityRuleRecord[] => {
+    const rules: AvailabilityRuleRecord[] = [];
+    for (const weekday of [1, 2, 3, 4, 5, 6]) {
+      if (modalities.includes("IN_PERSON")) {
+        rules.push({
+          weekday,
+          startMinute: 9 * 60,
+          endMinute: 9 * 60 + slotMinutes * 3,
+          slotMinutes,
+          modality: "IN_PERSON",
+          active: true,
+        });
+      }
+      if (modalities.includes("ONLINE")) {
+        rules.push({
+          weekday,
+          startMinute: 14 * 60,
+          endMinute: 14 * 60 + slotMinutes * 3,
+          slotMinutes,
+          modality: "ONLINE",
+          active: true,
+        });
+      }
+    }
+    return rules;
+  };
+
   let salmaProfileId: string | null = null;
-  for(const item of avsSeed){
+  const bookableAvsNames = new Set(["Salma Karray", "Mohamed Ali Jebali", "Rim Ben Amor"]);
+  for (const item of avsSeed) {
     const slug = item.slug ?? item.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const isUnavailableAvs = item.name === "Aymen Chaabane";
+    const isBookableAvs = bookableAvsNames.has(item.name);
     const values = {
       displayName: item.name,
       slug,
-      userId: item.name === "Salma Karray" ? avsUser.id : null,
+      userId: testAvsUsers.get(item.name) ?? null,
       cityFr: item.city.fr,
       cityAr: item.city.ar,
       governorateFr: item.governorate?.fr ?? "Tunis",
       governorateAr: item.governorate?.ar ?? "تونس",
       specialtyFr: item.specialty.fr,
       specialtyAr: item.specialty.ar,
-      availabilityFr: item.availability.fr,
-      availabilityAr: item.availability.ar,
+      availabilityFr: isUnavailableAvs ? "Indisponible actuellement" : item.availability.fr,
+      availabilityAr: isUnavailableAvs ? "غير متاح حاليًا" : item.availability.ar,
+      availabilityStatusLabel: isUnavailableAvs ? "UNAVAILABLE" : "IMMEDIATE_FULL_TIME",
+      acceptedModalities: "BOTH",
       interventionDomains: item.interventionDomains ?? ["Accompagnement scolaire général"],
       pedagogicalMethods: item.pedagogicalMethods ?? ["Guidance personnalisée"],
       schoolsCoveredFr: item.schoolsCovered?.fr ?? "Écoles primaires et collèges partenaires",
@@ -184,6 +304,7 @@ async function main(){
       bioFr: item.bio?.fr ?? "Professionnel certifié formé aux pratiques d’accompagnement inclusif.",
       bioAr: item.bio?.ar ?? "مختص مكوّن في ممارسات المرافقة الدامجة والتربية المختصة.",
       certified: item.certified,
+      verificationStatus: item.certified ? "CERTIFIED_ACTIVE" : "PENDING_TRAINING",
       visible: true,
       updatedAt: new Date(),
     };
@@ -196,15 +317,22 @@ async function main(){
       const [updated] = await db.update(avsProfiles).set(values).where(eq(avsProfiles.id, found.id)).returning();
       profId = updated.id;
     }
+    if (isBookableAvs) {
+      await syncTestAvailabilityRules(profId, buildStandardRules(60, ["IN_PERSON", "ONLINE"]), "IMMEDIATE_FULL_TIME");
+    } else if (isUnavailableAvs) {
+      await syncTestAvailabilityRules(profId, [], "UNAVAILABLE");
+    }
     if (item.name === "Salma Karray") salmaProfileId = profId;
   }
 
-  // Seed verified specialists in avsProfiles with directoryType = "SPECIALIST"
+  // [TEST DATA ONLY] Seed 3 bookable specialists (across disciplines, governorates, in-person & online) + 1 no-slot specialist
   const specialistSeed = [
     {
       displayName: "Dr. Amina Trabelsi",
+      emailAccount: "specialist@anei.local",
+      existingUserId: specialistUser.id,
       slug: "dr-amina-trabelsi",
-      category: "orthophoniste",
+      category: "ORTHOPHONISTE",
       cityFr: "Tunis (El Menzah)",
       cityAr: "تونس (المنزه)",
       governorateFr: "Tunis",
@@ -220,18 +348,23 @@ async function main(){
       consultationDurationMinutes: 45,
       phone: "+216 71 840 200",
       email: "contact@anei.tn",
-      availabilityFr: "Lundi au Vendredi · Sur rendez-vous",
-      availabilityAr: "الإثنين إلى الجمعة · بموعد مسبق",
+      availabilityFr: "Lundi au Samedi · Sur rendez-vous",
+      availabilityAr: "الإثنين إلى السبت · بموعد مسبق",
+      availabilityStatusLabel: "IMMEDIATE_FULL_TIME" as const,
+      acceptedModalities: "BOTH" as const,
+      ruleModalities: ["IN_PERSON", "ONLINE"] as Array<"IN_PERSON" | "ONLINE">,
       bioFr: "Orthophoniste clinicienne agréée spécialisée dans l'évaluation et la rééducation des troubles du neurodéveloppement chez l'enfant scolarisé.",
       bioAr: "أخصائية تقويم نطق معتمدة ومختصة في التشخيص وإعادة التأهيل لاضطرابات النمو العصبي لدى الأطفال المتمدرسين.",
       certified: true,
+      verificationStatus: "CERTIFIED_ACTIVE",
       visible: true,
       directoryType: "SPECIALIST",
     },
     {
       displayName: "Dr. Karim Mansour",
+      emailAccount: "specialist.karim@anei.test.local",
       slug: "dr-karim-mansour",
-      category: "psychologue",
+      category: "PSYCHOLOGUE",
       cityFr: "Sousse (Sahloul)",
       cityAr: "سوسة (سهلول)",
       governorateFr: "Sousse",
@@ -247,18 +380,23 @@ async function main(){
       consultationDurationMinutes: 50,
       phone: "+216 73 360 250",
       email: "sahel@anei.tn",
-      availabilityFr: "Mardi, Jeudi, Samedi matin",
-      availabilityAr: "الثلاثاء، الخميس، السبت صباحاً",
+      availabilityFr: "Lundi au Samedi · Cabinet & Visio",
+      availabilityAr: "الإثنين إلى السبت · بالعيادة وعن بعد",
+      availabilityStatusLabel: "IMMEDIATE_FULL_TIME" as const,
+      acceptedModalities: "BOTH" as const,
+      ruleModalities: ["IN_PERSON", "ONLINE"] as Array<"IN_PERSON" | "ONLINE">,
       bioFr: "Neuropsychologue clinicien agréé, expert en bilans psychométriques et guidance parentale pour enfants avec TDAH et TSA.",
       bioAr: "أخصائي نفسي عصبي معتمد، خبير في التقييمات المعرفية والإرشاد الوالدي لأطفال التوحد وفرط الحركة.",
       certified: true,
+      verificationStatus: "CERTIFIED_ACTIVE",
       visible: true,
       directoryType: "SPECIALIST",
     },
     {
       displayName: "Sonia Gharbi",
+      emailAccount: "specialist.sonia@anei.test.local",
       slug: "sonia-gharbi",
-      category: "psychomotricien",
+      category: "PSYCHOMOTRICIEN",
       cityFr: "Sfax (Nouvelle Médina)",
       cityAr: "صفاقس (المدينة الجديدة)",
       governorateFr: "Sfax",
@@ -274,11 +412,47 @@ async function main(){
       consultationDurationMinutes: 45,
       phone: "+216 74 420 350",
       email: "sud@anei.tn",
-      availabilityFr: "Lundi au Vendredi",
-      availabilityAr: "الإثنين إلى الجمعة",
+      availabilityFr: "Lundi au Samedi · En cabinet",
+      availabilityAr: "الإثنين إلى السبت · بالعيادة",
+      availabilityStatusLabel: "IMMEDIATE_FULL_TIME" as const,
+      acceptedModalities: "IN_PERSON_ONLY" as const,
+      ruleModalities: ["IN_PERSON"] as Array<"IN_PERSON" | "ONLINE">,
       bioFr: "Psychomotricienne diplômée d'État accompagnant les élèves dans la maîtrise du schéma corporel, de l'écriture et de l'organisation spatio-temporelle.",
       bioAr: "أخصائية علاج حركي نفسي حاصلة على شهادة وطنية ترافق التلاميذ في التحكم الحركي، مهارات الكتابة والتنظيم المكاني.",
       certified: true,
+      verificationStatus: "CERTIFIED_ACTIVE",
+      visible: true,
+      directoryType: "SPECIALIST",
+    },
+    {
+      displayName: "Dr. Mehdi Jaziri",
+      emailAccount: "specialist.mehdi@anei.test.local",
+      slug: "dr-mehdi-jaziri",
+      category: "PEDOPSYCHIATRE",
+      cityFr: "Nabeul (Hammamet)",
+      cityAr: "نابل (الحمامات)",
+      governorateFr: "Nabeul",
+      governorateAr: "نابل",
+      specialtyFr: "Diagnostic et suivi des troubles neurodéveloppementaux",
+      specialtyAr: "تشخيص ومتابعة اضطرابات النمو العصبي لدى الأطفال",
+      workplaceName: "Cabinet Médical Cap Bon",
+      workplaceAddress: "Avenue Habib Bourguiba, Nabeul",
+      universityDegree: "Doctorat en Médecine · Spécialité Pédopsychiatrie",
+      licenseOrOrderNumber: "ORD-TN-2019-112",
+      inPersonPriceMillimes: 70000,
+      onlineVisioPriceMillimes: 60000,
+      consultationDurationMinutes: 45,
+      phone: "+216 72 280 120",
+      email: "capbon@anei.tn",
+      availabilityFr: "Indisponible actuellement",
+      availabilityAr: "غير متاح حاليًا",
+      availabilityStatusLabel: "UNAVAILABLE" as const,
+      acceptedModalities: "BOTH" as const,
+      ruleModalities: [] as Array<"IN_PERSON" | "ONLINE">,
+      bioFr: "Pédopsychiatre dédié à l'évaluation diagnostique globale et à la coordination des parcours de soins inclusifs.",
+      bioAr: "طبيب نفسي للأطفال مختص في التقييم التشخيصي الشامل وتنسيق مسارات الرعاية الدامجة.",
+      certified: true,
+      verificationStatus: "CERTIFIED_ACTIVE",
       visible: true,
       directoryType: "SPECIALIST",
     },
@@ -286,10 +460,56 @@ async function main(){
 
   let aminaProfileId: string | null = null;
   for (const item of specialistSeed) {
-    const [found] = await db.select().from(avsProfiles).where(eq(avsProfiles.displayName, item.displayName)).limit(1);
+    let uid = item.existingUserId;
+    if (!uid) {
+      const created = await upsertUser({
+        name: item.displayName,
+        email: item.emailAccount,
+        password: "DemoSpec!!2026Tunisie",
+        role: "USER",
+        profileType: "specialist",
+        isPreviewAccount: true,
+        phone: item.phone,
+      });
+      uid = created.id;
+      const cleanParts = item.displayName.replace(/^Dr\.\s*/i, "").split(" ");
+      await db.insert(userProfile).values({
+        userId: uid,
+        firstName: cleanParts[0] ?? item.displayName,
+        lastName: cleanParts.slice(1).join(" ") || "Test",
+        phoneNumber: item.phone,
+        requestedPersona: "SPECIALIST",
+        birthYear: 1986,
+        country: "Tunisie",
+        governorate: item.governorateFr,
+        city: item.cityFr,
+        preferredLocale: "fr",
+        educationLevel: item.universityDegree,
+        institutionName: item.workplaceName,
+        onboardingCompletedAt: profileNow,
+        termsAcceptedAt: profileNow,
+        privacyAcceptedAt: profileNow,
+        updatedAt: profileNow,
+      }).onConflictDoUpdate({ target: userProfile.userId, set: { onboardingCompletedAt: profileNow, updatedAt: profileNow } });
+      await db.insert(personaMembership).values({
+        userId: uid,
+        persona: "SPECIALIST",
+        status: "ACTIVE",
+        isPrimary: true,
+      }).onConflictDoUpdate({
+        target: [personaMembership.userId, personaMembership.persona],
+        set: { status: "ACTIVE", isPrimary: true },
+      });
+    }
+
+    const { existingUserId: _existingUserId, emailAccount: _emailAccount, ruleModalities, ...profileFields } = item;
+    void _existingUserId;
+    void _emailAccount;
+
+    const [found] = await db.select().from(avsProfiles).where(eq(avsProfiles.slug, item.slug)).limit(1);
     const specValues = {
-      ...item,
-      userId: item.displayName === "Dr. Amina Trabelsi" ? specialistUser.id : null,
+      ...profileFields,
+      userId: uid,
       rating: 50,
       reviewCount: 0,
       addressFr: `${item.cityFr}, Tunisie`,
@@ -304,6 +524,10 @@ async function main(){
       const [updated] = await db.update(avsProfiles).set(specValues).where(eq(avsProfiles.id, found.id)).returning();
       profId = updated.id;
     }
+    const rules = ruleModalities.length > 0
+      ? buildStandardRules(item.consultationDurationMinutes, ruleModalities)
+      : [];
+    await syncTestAvailabilityRules(profId, rules, item.availabilityStatusLabel);
     if (item.displayName === "Dr. Amina Trabelsi") aminaProfileId = profId;
   }
 

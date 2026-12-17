@@ -36,7 +36,7 @@ export function formatTunisianPhone(phone: string): string {
 }
 
 /**
- * Returns localized currency or "Gratuit" / "مجاني" if value is 0.
+ * Returns localized currency ("50 DT" in FR, Arabic dinars in AR) or "Gratuit" / "مجاني" if value is 0.
  */
 export function formatAccessiblePrice(millimes: number, locale: Locale): string {
   if (!millimes || millimes === 0) {
@@ -45,12 +45,20 @@ export function formatAccessiblePrice(millimes: number, locale: Locale): string 
     return "Gratuit";
   }
 
-  return new Intl.NumberFormat(locale === "ar" ? "ar-TN" : locale === "fr" ? "fr-FR" : "en-TN", {
-    style: "currency",
-    currency: "TND",
+  const amount = millimes / 1000;
+  if (locale === "ar") {
+    const formatted = new Intl.NumberFormat("ar-TN", {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 3,
+    }).format(amount);
+    return `${formatted} د.ت`;
+  }
+
+  const formatted = new Intl.NumberFormat(locale === "fr" ? "fr-FR" : "en-TN", {
     minimumFractionDigits: 0,
     maximumFractionDigits: 3,
-  }).format(millimes / 1000);
+  }).format(amount);
+  return `${formatted} DT`;
 }
 
 const LEADING_NAME_TITLES = new Set([
@@ -78,24 +86,76 @@ const LEADING_NAME_TITLES = new Set([
 
 const DOTTED_TITLE_PREFIX_RE = /^(?:dr|dre|pr|prof|m|mme|mlle|mr|mrs|ms|د|أ)\.(?=\p{L})/iu;
 
+function extractNameTokens(name: string | null | undefined): string[] {
+  const trimmed = (name ?? "").trim();
+  if (!trimmed) return [];
+
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  const result: string[] = [];
+  let skippingTitles = true;
+
+  for (const rawToken of tokens) {
+    if (skippingTitles) {
+      const token = rawToken.replace(DOTTED_TITLE_PREFIX_RE, "");
+      const normalized = token.replace(/[.:،,]+$/g, "").toLowerCase();
+      if (!normalized || LEADING_NAME_TITLES.has(normalized)) {
+        continue;
+      }
+      skippingTitles = false;
+      result.push(token);
+    } else {
+      result.push(rawToken);
+    }
+  }
+
+  return result;
+}
+
 /**
  * Extracts a person's first given name while skipping leading academic or civil titles (FR/EN/AR).
  * Falls back to `fallback` when empty or when only titles are present.
  */
 export function getFirstName(name: string | null | undefined, fallback = "ANEI"): string {
-  const trimmed = (name ?? "").trim();
-  if (!trimmed) return fallback;
-
-  const tokens = trimmed.split(/\s+/).filter(Boolean);
-  for (const rawToken of tokens) {
-    const token = rawToken.replace(DOTTED_TITLE_PREFIX_RE, "");
-    const normalized = token.replace(/[.:،,]+$/g, "").toLowerCase();
-    if (!normalized || LEADING_NAME_TITLES.has(normalized)) {
-      continue;
-    }
-    return token;
-  }
-
-  return fallback;
+  const tokens = extractNameTokens(name);
+  return tokens[0] ?? fallback;
 }
+
+/**
+ * Computes two-character initials while skipping leading academic or civil titles (FR/EN/AR).
+ * E.g. "Dr. Amina Trabelsi" -> "AT", "Mohamed Ali Jebali" -> "MJ".
+ */
+export function getInitials(
+  name: string | null | undefined,
+  locale: Locale = "fr",
+  fallback = "AN",
+): string {
+  const tokens = extractNameTokens(name);
+  if (tokens.length === 0) return fallback;
+  const intlLocale = locale === "ar" ? "ar-TN" : locale === "en" ? "en" : "fr";
+  if (tokens.length === 1) {
+    return Array.from(tokens[0]).slice(0, 2).join("").toLocaleUpperCase(intlLocale);
+  }
+  const firstChar = Array.from(tokens[0])[0] ?? "";
+  const lastChar = Array.from(tokens[tokens.length - 1])[0] ?? "";
+  return `${firstChar}${lastChar}`.toLocaleUpperCase(intlLocale) || fallback;
+}
+
+/**
+ * Formats a city + governorate display line without duplicating the governorate name
+ * when it already appears in the city label (e.g. "Tunis (El Menzah)" + "Tunis").
+ */
+export function formatCityGovernorate(
+  city: string | null | undefined,
+  governorate?: string | null,
+): string {
+  const cleanCity = (city ?? "").trim();
+  const cleanGov = (governorate ?? "").trim();
+  if (!cleanCity) return cleanGov;
+  if (!cleanGov) return cleanCity;
+  if (cleanCity.toLowerCase().includes(cleanGov.toLowerCase())) {
+    return cleanCity;
+  }
+  return `${cleanCity} (${cleanGov})`;
+}
+
 

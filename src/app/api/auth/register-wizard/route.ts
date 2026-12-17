@@ -18,6 +18,7 @@ import { consumeRateLimit } from "@/server/security/rate-limit";
 import { getRequestId } from "@/server/auth/request-id";
 import { recordAuthEvent } from "@/server/auth/events";
 import { env } from "@/server/env";
+import { safeAppRedirect } from "@/lib/security/safe-redirect";
 import type { LegacyProfileType } from "@/modules/personas/domain/permissions";
 
 export const dynamic = "force-dynamic";
@@ -75,6 +76,7 @@ export const registerWizardSchema = z.object({
   password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
   locale: z.enum(["fr", "ar"]).default("fr"),
   referredByCode: z.string().trim().max(32).optional(),
+  next: z.string().trim().max(500).optional(),
 });
 
 export async function POST(request: Request) {
@@ -502,10 +504,13 @@ export async function POST(request: Request) {
     },
   });
 
-  // 5. Intelligent redirect determination - Each category has its own dedicated dashboard
+  // 5. Intelligent redirect determination - Each category has its own dedicated dashboard, or safe `next` return path
+  const safeNext = data.next ? safeAppRedirect(data.next, data.locale, "") : "";
   let redirectUrl = `/${data.locale}/dashboard`;
   if (env.AUTH_REQUIRE_EMAIL_VERIFICATION && !signUpRes.user.emailVerified) {
-    redirectUrl = `/${data.locale}/verify-email?email=${encodeURIComponent(data.email)}`;
+    redirectUrl = `/${data.locale}/verify-email?email=${encodeURIComponent(data.email)}${safeNext ? `&next=${encodeURIComponent(safeNext)}` : ""}`;
+  } else if (safeNext) {
+    redirectUrl = safeNext;
   } else if (isParent) {
     redirectUrl = `/${data.locale}/parent`;
   } else if (isTeacher) {

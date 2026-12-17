@@ -98,29 +98,33 @@ test("specialist request persists with accurate payment state and rejects a dupl
       await page.goto(`/fr/specialistes/${slug}`);
       const widget = page.locator(".specialist-booking-widget");
       if (online) {
-        await widget.getByRole("button", { name: "En ligne (Visioconférence)" }).click();
+        await widget.getByRole("button", { name: /En ligne \(Visioconférence\)/ }).click();
         await widget.locator(".anei-avs-time-options button").last().click();
       }
-      await widget.getByRole("button", { name: "Prendre ce rendez-vous" }).click();
+      await widget.getByRole("button", { name: /Prendre ce rendez-vous/ }).click();
       const dialog = page.getByRole("dialog");
-      await expect(dialog.getByRole("heading", { name: "Vérifiez le créneau choisi" })).toBeVisible();
-      await dialog.getByRole("button", { name: /Suivant/ }).click();
+      await expect(dialog.getByTestId("booking-step-child")).toBeVisible();
       await dialog.locator("#avs-booking-child-name").fill("Élève exemple");
       await dialog.locator("#avs-booking-child-needs").fill("Demande locale de test pour une consultation.");
-      await dialog.getByRole("button", { name: "Vérifier la demande" }).click();
+      await dialog.getByTestId("booking-next-btn").click();
+      await expect(dialog.getByTestId("booking-step-pay")).toBeVisible();
       await dialog.locator("#avs-booking-parent-phone").fill("+216 00000000");
-      await expect(dialog.getByText(online ? "Frais de plateforme (15%)" : "Paiement au cabinet", { exact: true })).toBeVisible();
+      await expect(dialog.getByText("Frais de plateforme (15%)", { exact: true })).toBeVisible();
 
-      const response = page.waitForResponse(res => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST");
-      await dialog.locator('button[type="submit"]').click();
-      const result = await response;
+      const bookingRespPromise = page.waitForResponse(res => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST");
+      const paymentRespPromise = page.waitForResponse(res => res.url().endsWith("/api/payments/create") && res.request().method() === "POST");
+      await dialog.getByTestId("booking-pay-submit").click();
+      const result = await bookingRespPromise;
       expect(result.status()).toBe(201);
       if (!online) inPersonPayload = result.request().postDataJSON();
       const booking = (await result.json()).booking;
       bookedIds.push(booking.id);
-      expect(booking.paymentStatus).toBe(online ? "PENDING_PAYMENT" : "PAY_ON_SITE");
+      expect(booking.paymentStatus).toBe("PENDING_PAYMENT");
       expect(booking.escrow).toBeNull();
-      await expect(dialog.getByRole("heading", { name: "Votre demande de rendez-vous a été envoyée" })).toBeVisible();
+      const paymentResp = await paymentRespPromise;
+      if (paymentResp.ok()) {
+        await page.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 15_000 });
+      }
     }
 
     const duplicate = await page.request.post("/api/avs/bookings", { headers: { origin }, data: inPersonPayload! });
@@ -136,7 +140,7 @@ test("specialist request persists with accurate payment state and rejects a dupl
     expect((await avsRequest.json()).booking.paymentStatus).toBe("PAY_ON_SITE");
 
     const practitioner = await browser.newPage({ baseURL });
-    const [onSiteId, onlineId] = bookedIds;
+    const [inPersonId, onlineId] = bookedIds;
     try {
       await signInAssured(practitioner, db, origin, practitionerEmail, password);
       await practitioner.goto("/fr/specialist/consultations");
@@ -147,7 +151,11 @@ test("specialist request persists with accurate payment state and rejects a dupl
 
       const rejected = await practitioner.request.patch(`/api/practitioner/bookings/${onlineId}`, { headers: { origin }, data: { action: "CONFIRM" } });
       expect(rejected.status()).toBe(409);
-      const confirm = () => practitioner.request.patch(`/api/practitioner/bookings/${onSiteId}`, { headers: { origin }, data: { action: "CONFIRM" } });
+      const rejectedInPerson = await practitioner.request.patch(`/api/practitioner/bookings/${inPersonId}`, { headers: { origin }, data: { action: "CONFIRM" } });
+      expect(rejectedInPerson.status()).toBe(409);
+
+      await db.query(`UPDATE avs_booking_requests SET payment_status='HELD_IN_ESCROW', escrow_status='HELD_IN_ESCROW' WHERE id=$1`, [inPersonId]);
+      const confirm = () => practitioner.request.patch(`/api/practitioner/bookings/${inPersonId}`, { headers: { origin }, data: { action: "CONFIRM" } });
       expect((await confirm()).status()).toBe(200);
       expect((await confirm()).status()).toBe(200);
       await page.goto("/fr/parent");
@@ -163,13 +171,16 @@ test("specialist request persists with accurate payment state and rejects a dupl
 
     const rows = await db.query(
       `SELECT payment_status, platform_fee_millimes, amount_millimes, paid_at, live_session_id
-       FROM avs_booking_requests WHERE avs_profile_id=$1 ORDER BY platform_fee_millimes`, [id],
+       FROM avs_booking_requests WHERE avs_profile_id=$1 ORDER BY platform_fee_millimes DESC`, [id],
     );
     expect(rows.rows).toEqual([
-      { payment_status: "PAY_ON_SITE", platform_fee_millimes: 0, amount_millimes: 42500, paid_at: null, live_session_id: null },
+      { payment_status: "HELD_IN_ESCROW", platform_fee_millimes: 6375, amount_millimes: 48875, paid_at: null, live_session_id: null },
       { payment_status: "PENDING_PAYMENT", platform_fee_millimes: 5775, amount_millimes: 44275, paid_at: null, live_session_id: null },
     ]);
   } finally {
+    await db.query("DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE user_id=$1)", [parentId]);
+    await db.query("DELETE FROM orders WHERE user_id=$1", [parentId]);
+    await db.query("DELETE FROM avs_booking_requests WHERE avs_profile_id=ANY($1)", [[id, avsId]]);
     await db.query("DELETE FROM avs_profiles WHERE id=ANY($1)", [[id, avsId]]);
     await db.query('DELETE FROM "user" WHERE id=ANY($1)', [[parentId, practitionerId]]);
     await db.end();

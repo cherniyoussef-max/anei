@@ -1,0 +1,287 @@
+/* Shared ANEI practitioner profile & booking surface tokens (aligned with Agent 22 round 5 tokens) */
+.anei-practitioner-page {
+  --pp-bg: #faf7f2;
+  --pp-surface: #ffffff;
+  --pp-surface-soft: #f6f2ea;
+  --pp-surface-tint: #f1f5fa;
+  --pp-navy: #082d55;
+  --pp-navy-hover: #061f3d;
+  --pp-gold: #c9913f;
+  --pp-gold-soft: #fbf4e6;
+  --pp-gold-border: #ead6b8;
+  --pp-ink: #0b172a;
+  --pp-ink-secondary: #34465a;
+  --pp-ink-muted: #556377;
+  --pp-border: #e5dfd3;
+  --pp-border-strong: #c8d0dc;
+  --pp-focus: #2c6bed;
+  --pp-success: #14765a;
+  --pp-success-bg: #eaf6f1;
+  --pp-success-border: #b9e2d2;
+  --pp-radius-control: 12px;
+  --pp-radius-card: 20px;
+  --pp-shadow-card: 0 4px 20px rgba(8, 45, 85, 0.05);
+  --pp-shadow-sheet: 0 -10px 30px rgba(8, 45, 85, 0.12);
+
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+  min-height: 100vh;
+}
+
+.anei-practitioner-card {
+  background: var(--pp-surface);
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-card);
+  box-shadow: var(--pp-shadow-card);
+}
+
+.anei-practitioner-avatar {
+  width: 76px;
+  height: 76px;
+  border-radius: 16px;
+  background: var(--pp-surface-tint);
+  color: var(--pp-navy);
+  border: 1px solid var(--pp-border-strong);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 1.45rem;
+  flex: none;
+  overflow: hidden;
+}
+
+.anei-practitioner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.anei-practitioner-chip-discipline {
+  background: var(--pp-gold-soft);
+  color: #7a4f12;
+  border: 1px solid var(--pp-gold-border);
+}
+
+.anei-practitioner-chip-certified {
+  background: var(--pp-success-bg);
+  color: #0e5c45;
+  border: 1px solid var(--pp-success-border);
+}
+
+.anei-practitioner-chip-id {
+  background: var(--pp-navy);
+  color: #ffffff;
+}
+
+.anei-practitioner-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 12px 20px;
+  border: 1px solid var(--pp-navy);
+  border-radius: var(--pp-radius-control);
+  background: var(--pp-navy);
+  color: #ffffff;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 160ms ease, transform 140ms ease;
+}
+
+.anei-practitioner-btn-primary:hover:not(:disabled) {
+  background: var(--pp-navy-hover);
+}
+
+.anei-practitioner-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.anei-practitioner-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid var(--pp-navy);
+  border-radius: var(--pp-radius-control);
+  background: #ffffff;
+  color: var(--pp-navy);
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+
+.anei-practitioner-btn-secondary:hover:not(:disabled) {
+  background: var(--pp-surface-tint);
+}
+
+.anei-practitioner-btn-primary:focus-visible,
+.anei-practitioner-btn-secondary:focus-visible,
+.anei-practitioner-booking-card button:focus-visible,
+.anei-practitioner-booking-card summary:focus-visible,
+.anei-practitioner-sheet button:focus-visible,
+.anei-practitioner-sheet input:focus-visible,
+.anei-practitioner-sheet select:focus-visible,
+.anei-practitioner-sheet textarea:focus-visible {
+  outline: 2px solid var(--pp-focus);
+  outline-offset: 2px;
+}
+
+/* Booking card */
+.anei-practitioner-booking-card {
+  container-type: inline-size;
+  background: var(--pp-surface);
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-card);
+  box-shadow: var(--pp-shadow-card);
+  padding: clamp(1.125rem, 2.4vw, 1.5rem);
+  display: grid;
+  gap: 1.125rem;
+  min-inline-size: 0;
+}
+
+.anei-practitioner-booking-card fieldset {
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.anei-practitioner-booking-card legend {
+  margin-block-end: 0.55rem;
+  font-weight: 700;
+  font-size: 0.875rem;
+  color: var(--pp-ink);
+}
+
+.anei-booking-choice-btn {
+  display: grid;
+  place-items: center;
+  gap: 0.2rem;
+  min-block-size: 48px;
+  padding: 0.5rem 0.65rem;
+  color: var(--pp-ink);
+  background: #ffffff;
+  border: 1px solid var(--pp-border-strong);
+  border-radius: var(--pp-radius-control);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.anei-booking-choice-btn:hover:not(:disabled):not([aria-pressed="true"]) {
+  border-color: var(--pp-navy);
+  background: var(--pp-surface-tint);
+}
+
+.anei-booking-choice-btn[aria-pressed="true"] {
+  background: var(--pp-navy);
+  color: #ffffff;
+  border-color: var(--pp-navy);
+}
+
+.anei-booking-choice-btn:disabled {
+  background: var(--pp-surface-soft);
+  color: var(--pp-ink-muted);
+  border-color: var(--pp-border);
+  cursor: not-allowed;
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+
+.anei-booking-dates-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+@container (min-width: 420px) {
+  .anei-booking-dates-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+}
+
+.anei-booking-times-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+/* Mobile sticky booking bar */
+.anei-mobile-booking-bar {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: 40;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  border-block-start: 1px solid var(--pp-border);
+  box-shadow: var(--pp-shadow-sheet);
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Modal / Full-screen mobile sheet */
+.anei-practitioner-dialog {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.anei-practitioner-dialog::backdrop {
+  background: rgba(8, 25, 48, 0.62);
+}
+
+@media (min-width: 768px) {
+  .anei-practitioner-dialog {
+    width: min(calc(100% - 2rem), 42rem);
+    height: auto;
+    max-height: 90dvh;
+    margin: auto;
+  }
+}
+
+.anei-practitioner-sheet {
+  width: 100%;
+  height: 100dvh;
+  background: #ffffff;
+  color: var(--pp-ink);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 0;
+}
+
+@media (min-width: 768px) {
+  .anei-practitioner-sheet {
+    height: auto;
+    max-height: 90dvh;
+    border-radius: var(--pp-radius-card);
+    border: 1px solid var(--pp-border);
+    box-shadow: 0 24px 60px rgba(8, 29, 54, 0.24);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anei-practitioner-btn-primary,
+  .anei-practitioner-btn-secondary,
+  .anei-booking-choice-btn {
+    transition: none;
+  }
+}

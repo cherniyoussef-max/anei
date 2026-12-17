@@ -1,20 +1,23 @@
-import { hasActivePersona } from "@/server/queries/personas";
-import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import Link from "next/link";
-import "../../avs/avs.css";
-import "../specialistes.css";
-import { getSpecialistExample } from "@/lib/specialist-examples";
-import { isLocale } from "@/lib/i18n";
+import { notFound } from "next/navigation";
+import { hasActivePersona } from "@/server/queries/personas";
+import { getSession } from "@/server/auth/session";
+import { getLinkedStudentsForParent } from "@/server/queries/relationships";
 import { getSpecialistByIdOrSlug } from "@/server/queries/catalog";
-import { Icon } from "@/components/ui/Icon";
-import { SpecialistProfileBookingSection } from "@/components/interactive/SpecialistProfileBookingSection";
-import { getSpecialistCategoryMeta } from "@/lib/specialist-categories";
 import { computeFreeSlots } from "@/server/practitioners/profile";
 import { addDaysIso, getTunisNowParts } from "@/server/practitioners/availability-math";
 import { getPractitionerPublicStatus } from "@/server/practitioner-applications/public";
 import { listCompletedTracks } from "@/server/tracks/public";
-import { PractitionerCredentialsBadges } from "@/components/practitioners/PractitionerCredentialsBadges";
+import { isLocale } from "@/lib/i18n";
+import { formatAccessiblePrice, formatCityGovernorate, getInitials } from "@/lib/formatters";
+import { getSpecialistCategoryMeta } from "@/lib/specialist-categories";
+import { getSpecialistExample } from "@/lib/specialist-examples";
+import { localizeDomain, localizeMethod } from "@/lib/arabic-locale";
+import { PractitionerProfileView } from "@/components/practitioners/PractitionerProfileView";
+import { SpecialistProfileBookingSection } from "@/components/interactive/SpecialistProfileBookingSection";
+import "../../avs/avs.css";
+import "../specialistes.css";
 
 export const dynamic = "force-dynamic";
 
@@ -25,10 +28,12 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale, slug } = await params;
   const example = getSpecialistExample(slug);
-  if (example) return {
-    title: example.title[isLocale(locale) ? locale : "fr"],
-    robots: { index: false, follow: true },
-  };
+  if (example) {
+    return {
+      title: example.title[isLocale(locale) ? locale : "fr"],
+      robots: { index: false, follow: true },
+    };
+  }
   const profile = await getSpecialistByIdOrSlug(slug);
   if (!profile) return { title: "Spécialiste introuvable | ANEI" };
 
@@ -45,12 +50,15 @@ export async function generateMetadata({
 
 export default async function SpecialistDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string; slug: string }>;
+  searchParams: Promise<{ mode?: string; date?: string; slot?: string; book?: string }>;
 }) {
-  const { locale, slug } = await params;
+  const [{ locale, slug }, query] = await Promise.all([params, searchParams]);
   if (!isLocale(locale)) notFound();
   const ar = locale === "ar";
+  const en = locale === "en";
 
   const example = getSpecialistExample(slug);
   if (example) {
@@ -59,7 +67,9 @@ export default async function SpecialistDetailPage({
     return (
       <div className="anei-avs-profile">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <Link className="anei-specialist-back" href={`/${locale}/specialistes`}>{ar ? "العودة إلى دليل الاختصاصات" : "Retour à l’annuaire"}</Link>
+          <Link className="anei-specialist-back" href={`/${locale}/specialistes`}>
+            {ar ? "العودة إلى دليل الاختصاصات" : "Retour à l’annuaire"}
+          </Link>
           <div className="anei-specialist-profile-layout">
             <header className="anei-avs-profile-header">
               <span className="anei-specialist-type">{ar ? "مثال خيالي" : "Exemple fictif"}</span>
@@ -83,29 +93,31 @@ export default async function SpecialistDetailPage({
       </div>
     );
   }
+
   const profile = await getSpecialistByIdOrSlug(slug);
   if (!profile) notFound();
 
   const catMeta = getSpecialistCategoryMeta(profile.category);
-  const specialtyLabel = ar ? catMeta.labelAr : catMeta.labelFr;
+  const disciplineLabel = ar ? catMeta.labelAr : catMeta.labelFr;
   const bio = ar ? profile.bioAr || catMeta.descriptionAr : profile.bioFr || catMeta.descriptionFr;
-  const inPersonMillimes = profile.inPersonPriceMillimes || profile.hourlyRateMillimes || 40000;
-  const inPersonTnd = inPersonMillimes / 1000;
-  const onlineMillimes = profile.onlineVisioPriceMillimes || profile.hourlyRateMillimes || 35000;
-  const onlineTnd = onlineMillimes / 1000;
-  const initials = (profile.displayName || "")
-    .trim()
-    .split(/\s+/)
-    .map((n) => n[0] || "")
-    .slice(0, 2)
-    .join("")
-    .toUpperCase() || "SP";
+  const inPersonMillimes = profile.inPersonPriceMillimes || profile.hourlyRateMillimes || catMeta.defaultInPersonPriceMillimes;
+  const onlineMillimes = profile.onlineVisioPriceMillimes || profile.hourlyRateMillimes || catMeta.defaultOnlinePriceMillimes;
+  const durationMinutes = profile.consultationDurationMinutes || catMeta.defaultDurationMinutes || 45;
+  const initials = getInitials(profile.displayName, locale, "SP");
 
-  const [isSpecialistActive, practitionerStatus, completedTracks] = await Promise.all([
+  const [isSpecialistActive, practitionerStatus, completedTracks, session] = await Promise.all([
     profile.userId ? hasActivePersona(profile.userId, "SPECIALIST") : Promise.resolve(false),
     profile.userId ? getPractitionerPublicStatus(profile.userId) : Promise.resolve(null),
     profile.userId ? listCompletedTracks(profile.userId) : Promise.resolve([]),
+    getSession(),
   ]);
+
+  const linkedChildrenRows = session?.user ? await getLinkedStudentsForParent(session.user.id) : [];
+  const linkedChildren = linkedChildrenRows.map(({ student }) => ({
+    id: student.id,
+    name: student.name,
+  }));
+
   const { dateIso: tunisToday } = getTunisNowParts();
   const freeSlots =
     isSpecialistActive && profile.availabilityStatusLabel !== "UNAVAILABLE"
@@ -113,238 +125,155 @@ export default async function SpecialistDetailPage({
       : [];
   const nextAvailableSlot = freeSlots[0] ?? null;
 
+  const isCertified = profile.certified && profile.verificationStatus === "CERTIFIED_ACTIVE";
+  const cityLine = ar
+    ? formatCityGovernorate(profile.cityAr, profile.governorateAr)
+    : formatCityGovernorate(profile.cityFr, profile.governorateFr);
+  const durationLine = ar
+    ? `${durationMinutes} دقيقة / جلسة`
+    : en
+      ? `${durationMinutes} min / session`
+      : `${durationMinutes} min / séance`;
+
+  const helpItems = [
+    ...(profile.interventionDomains ?? []),
+    ...(profile.subSpecialties ?? []),
+  ].map((item) => localizeDomain(item, locale));
+
+  const methodTags = (profile.pedagogicalMethods ?? []).map((m) => localizeMethod(m, locale));
+  const credentials = [
+    {
+      label: ar ? "الشهادة الجامعية" : en ? "University degree" : "Diplôme universitaire",
+      value: profile.universityDegree || profile.qualification || (ar ? "ممارس معتمد" : "Praticien diplômé"),
+    },
+    ...(profile.licenseOrOrderNumber
+      ? [
+          {
+            label: ar ? "رقم التسجيل بالعمادة / الاعتماد" : en ? "License number" : "N° Ordre / Agrément",
+            value: profile.licenseOrOrderNumber,
+            mono: true,
+          },
+        ]
+      : []),
+  ];
+
+  const modalities = profile.acceptedModalities || "BOTH";
+  const pricingItems: Array<{ label: string; priceText: string; note: string }> = [];
+  if (modalities !== "ONLINE_ONLY") {
+    pricingItems.push({
+      label: ar ? "استشارة حضورية (بالعيادة)" : en ? "In-person consultation" : "Au cabinet (Présentiel)",
+      priceText: formatAccessiblePrice(inPersonMillimes, locale),
+      note: ar
+        ? "دفع إلكتروني آمن عبر ClicToPay عند تأكيد الحجز."
+        : en
+          ? "Secure online payment via ClicToPay at booking."
+          : "Règlement sécurisé en ligne via ClicToPay lors de la réservation.",
+    });
+  }
+  if (modalities !== "IN_PERSON_ONLY") {
+    pricingItems.push({
+      label: ar ? "استشارة مرئية (عن بعد)" : en ? "Online consultation" : "Téléconsultation (Visio)",
+      priceText: formatAccessiblePrice(onlineMillimes, locale),
+      note: ar
+        ? "جلسة مرئية عن بعد · دفع إلكتروني آمن عبر ClicToPay."
+        : en
+          ? "Video session · secure online payment via ClicToPay."
+          : "Séance en visioconférence · règlement sécurisé en ligne via ClicToPay.",
+    });
+  }
+
   return (
-    <div className="min-h-screen bg-[#FDFDFC] pb-16" dir={ar ? "rtl" : "ltr"}>
-      {/* Top Breadcrumb & Back Link */}
-      <div className="bg-[#082D55] text-slate-200 py-6 border-b border-blue-900/50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-300">
-            <Link href={`/${locale}`} className="hover:text-white transition-colors">
-              {ar ? "الرئيسية" : "Accueil"}
-            </Link>
-            <span className="text-slate-500">/</span>
-            <Link href={`/${locale}/specialistes`} className="hover:text-white transition-colors">
-              {ar ? "دليل الأخصائيين" : "Spécialistes"}
-            </Link>
-            <span className="text-slate-500">/</span>
-            <span className="text-white font-semibold truncate max-w-xs">{profile.displayName}</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Main Info Column */}
-          <div className="lg:col-span-7 space-y-6">
-            {/* Practitioner Header Card */}
-            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 sm:p-8 space-y-6">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
-                <div className="w-20 h-20 rounded-2xl bg-[#082D55]/10 text-[#082D55] font-bold text-2xl flex items-center justify-center shrink-0 border border-[#082D55]/20 overflow-hidden shadow-inner">
-                  {profile.image ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={profile.image}
-                      alt={profile.displayName}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span>{initials}</span>
-                  )}
-                </div>
-
-                <div className="space-y-1.5 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="px-3 py-1 rounded-full bg-blue-50 text-[#082D55] text-xs font-bold border border-blue-100">
-                      {specialtyLabel}
-                    </span>
-                    {profile.certified && profile.verificationStatus === "CERTIFIED_ACTIVE" && (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200">
-                        <Icon name="check" size={13} className="text-emerald-600" />
-                        <span>{ar ? "أخصائي معتمد ANEI" : "Praticien Agréé ANEI"}</span>
-                      </span>
-                    )}
-                  </div>
-
-                  <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 leading-tight">
-                    {profile.displayName}
-                  </h1>
-
-                  <PractitionerCredentialsBadges
-                    locale={locale}
-                    practitionerStatus={practitionerStatus}
-                    completedTracks={completedTracks}
-                  />
-
-                  <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-slate-600 pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <Icon name="map" size={15} className="text-slate-400" />
-                      <span>
-                        {ar
-                          ? `${profile.cityAr} (${profile.governorateAr})`
-                          : `${profile.cityFr} (${profile.governorateFr})`}
-                      </span>
-                    </div>
-                    {profile.consultationDurationMinutes && (
-                      <div className="flex items-center gap-1.5">
-                        <Icon name="clock" size={15} className="text-slate-400" />
-                        <span>{profile.consultationDurationMinutes} min / séance</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Direct Verification & Contact Band */}
-              {profile.showPhonePublicly && (profile.contactPhone || profile.whatsappPhone) && (
-                <div className="bg-slate-50/80 rounded-2xl p-4 border border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-xs text-slate-700">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    <span className="font-semibold">
-                      {ar ? "معلومات الاتصال بالعيادة" : "Contact du cabinet"}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {profile.contactPhone && (
-                      <a
-                        href={`tel:${profile.contactPhone}`}
-                        className="py-2 px-3.5 bg-white hover:bg-slate-100 text-slate-800 text-xs font-bold rounded-xl border border-slate-200 shadow-2xs flex items-center gap-2 transition-all"
-                      >
-                        <Icon name="phone" size={14} className="text-emerald-600" />
-                        <span>{profile.contactPhone}</span>
-                      </a>
-                    )}
-                    {profile.whatsappPhone && (
-                      <a
-                        href={`https://wa.me/${profile.whatsappPhone.replace(/[^0-9]/g, "")}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="py-2 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-2xs flex items-center gap-2 transition-all"
-                      >
-                        <Icon name="messenger" size={14} />
-                        <span>WhatsApp</span>
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Academic & Practice Details */}
-            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 sm:p-8 space-y-6">
-              <h2 className="text-lg font-bold text-slate-900 border-b border-slate-100 pb-3">
-                {ar ? "المؤهلات ومقر الممارسة المهنية" : "Qualifications & Lieu d'exercice"}
-              </h2>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm">
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    {ar ? "الشهادة الجامعية والكلية" : "Diplôme universitaire"}
-                  </span>
-                  <div className="font-semibold text-slate-800">
-                    {profile.universityDegree || (ar ? "غير مذكور" : "Non renseigné")}
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    {ar ? "رقم التسجيل بالعمادة / الاعتماد" : "N° Ordre / Agrément professionnel"}
-                  </span>
-                  <div className="font-mono font-semibold text-slate-800">
-                    {profile.licenseOrOrderNumber || (ar ? "غير مذكور" : "Non renseigné")}
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-1 sm:col-span-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    {ar ? "عنوان ومقر العيادة" : "Cabinet & Adresse physique"}
-                  </span>
-                  <div className="font-semibold text-slate-800">
-                    {profile.workplaceName ? `${profile.workplaceName} — ` : ""}
-                    {profile.workplaceAddress ||
-                      (ar
-                        ? `${profile.cityAr}، ${profile.governorateAr}، تونس`
-                        : `${profile.cityFr}, ${profile.governorateFr}, Tunisie`)}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Presentation Bio */}
-            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 sm:p-8 space-y-4">
-              <h2 className="text-lg font-bold text-slate-900 border-b border-slate-100 pb-3">
-                {ar ? "النهج العلاجي والتأهيلي" : "Présentation & Approche clinique"}
-              </h2>
-              <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed whitespace-pre-line">
-                {bio}
-              </p>
-            </div>
-
-            {/* Financial Transparency Box */}
-            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 sm:p-8 space-y-4">
-              <h2 className="text-lg font-bold text-slate-900 border-b border-slate-100 pb-3 flex items-center justify-between">
-                <span>{ar ? "الشفافية المالية والتسعير" : "Tarification & Modalités financières"}</span>
-                <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
-                  {ar ? "ميثاق الشفافية ANEI" : "Charte Transparence ANEI"}
-                </span>
-              </h2>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-200/60 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-emerald-950 text-sm">
-                      {ar ? "استشارة حضورية (بالعيادة)" : "Au cabinet (Présentiel)"}
-                    </span>
-                    <span className="text-base font-bold text-emerald-900">{inPersonTnd} DT</span>
-                  </div>
-                  <p className="text-xs text-emerald-800 leading-relaxed">
-                    {ar
-                      ? "الدفع مباشرة عند المقابلة بالعيادة. لا تطبق المنصة أي اقتطاع أو عمولة (0% عمولة ANEI)."
-                      : "Paiement direct sur place au cabinet. Zéro commission retenue par ANEI (0% frais plateforme)."}
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-blue-50/50 border border-blue-200/60 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-[#082D55] text-sm">
-                      {ar ? "استشارة مرئية (عن بعد)" : "Téléconsultation (Visio)"}
-                    </span>
-                    <span className="text-base font-bold text-[#082D55]">{onlineTnd} DT</span>
-                  </div>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    {ar
-                      ? "يمكن إرسال طلب استشارة مرئية. لا يُخصم مبلغ عند إرسال الطلب."
-                      : "Vous pouvez envoyer une demande de téléconsultation. Aucun montant n’est prélevé lors de l’envoi."}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Booking Widget Column */}
-          <div className="lg:col-span-5 min-w-0">
-            <SpecialistProfileBookingSection
-              locale={locale}
-              freeSlots={freeSlots}
-              nextAvailableSlot={nextAvailableSlot}
-              specialist={{ inPersonMillimes, onlineMillimes, durationMinutes: profile.consultationDurationMinutes || 45 }}
-              avs={{
-                id: profile.id,
-                name: profile.displayName,
-                specialty: specialtyLabel,
-                city: ar ? profile.cityAr : profile.cityFr,
-                governorate: ar ? profile.governorateAr : profile.governorateFr,
-                initials,
-                phone: profile.showPhonePublicly ? profile.contactPhone : null,
-                availabilityStatusLabel: isSpecialistActive ? profile.availabilityStatusLabel : "UNAVAILABLE",
-                acceptedModalities: profile.acceptedModalities,
-                availableLocationsText: profile.availableLocationsText,
-                weeklySchedule: profile.weeklySchedule as Record<string, { enabled: boolean; slots: string[] }>,
-              }}
-            />
-          </div>
-        </div>
-      </div>
-    </div>
+    <PractitionerProfileView
+      locale={locale}
+      breadcrumbs={[
+        { label: ar ? "الرئيسية" : en ? "Home" : "Accueil", href: `/${locale}` },
+        { label: ar ? "دليل الأخصائيين" : en ? "Specialists" : "Spécialistes", href: `/${locale}/specialistes` },
+        { label: profile.displayName },
+      ]}
+      header={{
+        name: profile.displayName,
+        initials,
+        image: profile.image,
+        disciplineLabel,
+        isCertified,
+        certifiedLabel: ar ? "أخصائي معتمد ANEI" : en ? "ANEI Certified" : "Praticien Agréé ANEI",
+        cityLine,
+        metaLine: durationLine,
+        rating: profile.rating,
+        reviewCount: profile.reviewCount,
+        practitionerStatus,
+        completedTracks,
+        contactBandTitle: ar ? "معلومات الاتصال بالعيادة" : en ? "Practice contact" : "Contact du cabinet",
+        contactPhone: profile.showPhonePublicly ? profile.contactPhone : null,
+        whatsappPhone: profile.showPhonePublicly ? profile.whatsappPhone : null,
+      }}
+      sections={{
+        about: {
+          title: ar ? "نبذة عن الأخصائي والنهج العلاجي" : en ? "About & Clinical approach" : "Présentation & Approche",
+          body: bio,
+        },
+        whatTheyHelpWith: {
+          title: ar ? "مجالات التدخل والاحتياجات المشمولة" : en ? "Areas of support" : "Ce que le praticien accompagne",
+          summary: ar ? profile.specialtyAr : profile.specialtyFr,
+          items: Array.from(new Set(helpItems)),
+        },
+        methodsAndQualifications: {
+          title: ar ? "المؤهلات والأساليب المعتمدة" : en ? "Qualifications & Methods" : "Méthodes & Qualifications",
+          credentials,
+          tags: Array.from(new Set(methodTags)),
+        },
+        whereTheyWork: {
+          title: ar ? "مقر الممارسة وصيغ الاستشارة" : en ? "Practice location" : "Lieu d’exercice",
+          placeName: profile.workplaceName,
+          address:
+            profile.workplaceAddress ||
+            (ar ? `${profile.cityAr}، ${profile.governorateAr}، تونس` : `${profile.cityFr}, ${profile.governorateFr}, Tunisie`),
+          zoneText: profile.availableLocationsText,
+          modalitiesText:
+            modalities === "ONLINE_ONLY"
+              ? ar
+                ? "استشارات عن بعد فقط"
+                : "Téléconsultation uniquement"
+              : modalities === "IN_PERSON_ONLY"
+                ? ar
+                  ? "استشارات حضورية بالعيادة فقط"
+                  : "Consultations au cabinet uniquement"
+                : ar
+                  ? "استشارات حضورية بالعيادة وعن بعد"
+                  : "Consultations au cabinet et en ligne",
+        },
+        pricing: {
+          title: ar ? "التسعير والدفع الإلكتروني" : en ? "Fees & Online payment" : "Tarifs & Paiement en ligne",
+          badgeLabel: ar ? "دفع مؤمّن عبر ClicToPay" : "Paiement sécurisé ClicToPay",
+          items: pricingItems,
+        },
+      }}
+      bookingProps={{
+        locale,
+        freeSlots,
+        nextAvailableSlot,
+        linkedChildren,
+        initialSelection: {
+          mode: query.mode,
+          date: query.date,
+          slot: query.slot,
+          book: query.book,
+        },
+        specialist: { inPersonMillimes, onlineMillimes, durationMinutes },
+        avs: {
+          id: profile.id,
+          name: profile.displayName,
+          specialty: disciplineLabel,
+          city: ar ? profile.cityAr : profile.cityFr,
+          governorate: ar ? profile.governorateAr : profile.governorateFr,
+          initials,
+          phone: profile.showPhonePublicly ? profile.contactPhone : null,
+          availabilityStatusLabel: isSpecialistActive ? profile.availabilityStatusLabel : "UNAVAILABLE",
+          acceptedModalities: profile.acceptedModalities,
+          availableLocationsText: profile.availableLocationsText,
+          weeklySchedule: profile.weeklySchedule as Record<string, { enabled: boolean; slots: string[] }>,
+        },
+      }}
+    />
   );
 }

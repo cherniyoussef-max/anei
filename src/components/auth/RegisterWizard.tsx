@@ -691,6 +691,7 @@ export function RegisterWizard({
       locale,
       password,
       referredByCode: search.get("ref")?.trim() || undefined,
+      next: safeAppRedirect(search.get("next"), locale, "") || undefined,
       // Category specifics
       ...(profileType === "STUDENT"
         ? {

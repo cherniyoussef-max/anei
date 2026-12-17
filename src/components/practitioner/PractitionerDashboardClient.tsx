@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { formatAccessiblePrice } from "@/lib/formatters";
 import type { Locale } from "@/types";
 
 export interface PractitionerBookingItem {
@@ -459,7 +460,7 @@ export function PractitionerDashboardClient({
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                             <Icon name="map" size={11} />
-                            <span>{ar ? "حضوري بالعيادة (0% عمولة)" : "Au Cabinet (Présentiel · 0%)"}</span>
+                            <span>{ar ? "حضوري بالعيادة" : "Au Cabinet (Présentiel)"}</span>
                           </span>
                         )}
 
@@ -528,12 +529,12 @@ export function PractitionerDashboardClient({
                       <div className="text-end">
                         <div className="text-xs text-slate-500">
                           {booking.paymentMode === "PAY_ON_SITE"
-                            ? ar ? "الدفع مباشر على عين المكان" : "Paiement direct sur place"
+                            ? ar ? "طلب مباشر (AVS)" : "Demande directe (AVS)"
                             : paymentPending ? ar ? "الدفع قيد الانتظار" : "Paiement en attente"
-                              : ar ? "دفع عبر المنصة" : "Paiement via la plateforme"}
+                              : ar ? "مدفوع عبر ClicToPay" : "Payé via la plateforme"}
                         </div>
                         <div className="text-base font-bold text-slate-900">
-                          {Math.round((booking.netPractitionerPayoutMillimes || booking.amountMillimes) / 1000)} DT net
+                          {formatAccessiblePrice(booking.netPractitionerPayoutMillimes || booking.amountMillimes, locale)}
                         </div>
                       </div>
 

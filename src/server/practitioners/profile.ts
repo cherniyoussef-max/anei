@@ -431,7 +431,7 @@ export async function listPublicPractitioners(input: ListPublicPractitionersInpu
   }
 
   const where = and(...filters)!;
-  const [[{ value: total }], items] = await Promise.all([
+  const [[{ value: total }], rawItems] = await Promise.all([
     db.select({ value: count() }).from(practitionerProfiles).where(where),
     db
       .select(publicPractitionerProjection)
@@ -441,6 +441,113 @@ export async function listPublicPractitioners(input: ListPublicPractitionersInpu
       .limit(safeSize)
       .offset(offset),
   ]);
+
+  const { dateIso: todayIso } = getTunisNowParts();
+  const windowFrom = addDaysIso(todayIso, 1);
+  const windowTo = addDaysIso(todayIso, 14);
+  const candidateItems = rawItems.filter((item) => item.userId && item.availabilityStatusLabel !== "UNAVAILABLE");
+  const candidateProfileIds = candidateItems.map((item) => item.id);
+  const candidateUserIds = Array.from(new Set(candidateItems.map((item) => item.userId!)));
+
+  const activePersonaSet = new Set<string>();
+  const rulesByProfile = new Map<string, AvailabilityRuleRecord[]>();
+  const exceptionsByProfile = new Map<string, PractitionerAvailabilityExceptionRow[]>();
+  const bookingsByProfile = new Map<string, Array<{ requestedDate: string; requestedTimeSlot: string; status: string }>>();
+
+  if (candidateProfileIds.length > 0 && candidateUserIds.length > 0) {
+    const [memberships, rules, exceptions, bookings] = await Promise.all([
+      db
+        .select({ userId: personaMembership.userId, persona: personaMembership.persona })
+        .from(personaMembership)
+        .where(and(inArray(personaMembership.userId, candidateUserIds), eq(personaMembership.status, "ACTIVE"))),
+      db
+        .select()
+        .from(practitionerAvailabilityRule)
+        .where(inArray(practitionerAvailabilityRule.practitionerProfileId, candidateProfileIds)),
+      db
+        .select()
+        .from(practitionerAvailabilityException)
+        .where(
+          and(
+            inArray(practitionerAvailabilityException.practitionerProfileId, candidateProfileIds),
+            lte(practitionerAvailabilityException.startDate, windowTo),
+            gte(practitionerAvailabilityException.endDate, windowFrom),
+          ),
+        ),
+      db
+        .select({
+          avsProfileId: avsBookingRequests.avsProfileId,
+          requestedDate: avsBookingRequests.requestedDate,
+          requestedTimeSlot: avsBookingRequests.requestedTimeSlot,
+          status: avsBookingRequests.status,
+        })
+        .from(avsBookingRequests)
+        .where(
+          and(
+            inArray(avsBookingRequests.avsProfileId, candidateProfileIds),
+            gte(avsBookingRequests.requestedDate, windowFrom),
+            lte(avsBookingRequests.requestedDate, windowTo),
+            inArray(avsBookingRequests.status, [...BLOCKING_BOOKING_STATUSES]),
+          ),
+        ),
+    ]);
+
+    for (const m of memberships) activePersonaSet.add(`${m.userId}:${m.persona}`);
+    for (const r of rules) {
+      const list = rulesByProfile.get(r.practitionerProfileId) ?? [];
+      list.push(dbRuleToRecord(r));
+      rulesByProfile.set(r.practitionerProfileId, list);
+    }
+    for (const e of exceptions) {
+      const list = exceptionsByProfile.get(e.practitionerProfileId) ?? [];
+      list.push(e);
+      exceptionsByProfile.set(e.practitionerProfileId, list);
+    }
+    for (const b of bookings) {
+      const list = bookingsByProfile.get(b.avsProfileId) ?? [];
+      list.push(b);
+      bookingsByProfile.set(b.avsProfileId, list);
+    }
+  }
+
+  const items = rawItems.map((item) => {
+    const requiredPersona = item.directoryType === "SPECIALIST" ? "SPECIALIST" : "AVS";
+    if (!item.userId || item.availabilityStatusLabel === "UNAVAILABLE" || !activePersonaSet.has(`${item.userId}:${requiredPersona}`)) {
+      return { ...item, hasBookableSlots: false };
+    }
+    const defaultSlotMinutes =
+      item.directoryType === "SPECIALIST" ? item.consultationDurationMinutes || 45 : 60;
+    const itemRules = rulesByProfile.get(item.id) ?? [];
+    const effectiveRules: AvailabilityRuleRecord[] =
+      itemRules.length > 0
+        ? itemRules
+        : legacyWeeklyScheduleToRules(
+            item.weeklySchedule as LegacyWeeklySchedule,
+            item.acceptedModalities,
+            defaultSlotMinutes,
+          ).map((r) => ({ ...r, active: true }));
+    const free = computeFreeSlotsFromData({
+      from: windowFrom,
+      to: windowTo,
+      rules: effectiveRules,
+      exceptions: (exceptionsByProfile.get(item.id) ?? []).map((e) => ({
+        id: e.id,
+        startDate: e.startDate,
+        endDate: e.endDate,
+        allDay: e.allDay,
+        startMinute: e.startMinute,
+        endMinute: e.endMinute,
+        reason: e.reason as "HOLIDAY" | "UNAVAILABLE" | "EXTRA",
+        modality: (e.modality as PractitionerModality | null) ?? null,
+        labelFr: e.labelFr,
+        labelAr: e.labelAr,
+      })),
+      bookings: bookingsByProfile.get(item.id) ?? [],
+      availabilityStatusLabel: item.availabilityStatusLabel,
+      defaultSlotMinutes,
+    });
+    return { ...item, hasBookableSlots: free.length > 0 };
+  });
 
   return {
     items,
