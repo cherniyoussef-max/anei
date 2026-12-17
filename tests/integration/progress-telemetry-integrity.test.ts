@@ -93,6 +93,7 @@ test("progress telemetry: frequency-invariant cumulative budget, short videos, p
       assert.equal(seekRes.lessonCompleted, false);
 
       // 3. Request burst invariance: 60 rapid calls in ~100ms after "play" cannot inflate budget
+      const burstStart = Date.now();
       await updateLessonProgress({
         userId,
         lessonId: longVideo240sId,
@@ -100,7 +101,6 @@ test("progress telemetry: frequency-invariant cumulative budget, short videos, p
         playbackDeltaSeconds: 0,
         event: "play",
       });
-      const burstStart = Date.now();
       let burstLast = seekRes;
       for (let i = 1; i <= 60; i++) {
         burstLast = await updateLessonProgress({

@@ -12,7 +12,8 @@ const url = process.env.TEST_DATABASE_URL ?? (process.env.NODE_ENV !== "producti
 if (!url) throw new Error("A test database URL is required");
 process.env.TEST_DATABASE_URL = url;
 
-const MCP_URL = "http://localhost:3000/api/mcp";
+const TRUSTED_ORIGIN = new URL(process.env.APP_URL || "http://localhost:3000").origin;
+const MCP_URL = `${TRUSTED_ORIGIN}/api/mcp`;
 const SERVICE_ALLOWED_TOOL_COUNT = 7;
 
 function uuid() {
@@ -302,10 +303,10 @@ test("MCP: browser session can still create appointment proposal", { skip: !url 
     setMcpSessionResolver(async () => ({ user: { id: userId, locale: "fr" } }));
     resetMcpServer();
 
-    const { response, sessionId } = await mcpInitialize(null, { Origin: "http://localhost:3000" });
+    const { response, sessionId } = await mcpInitialize(null, { Origin: TRUSTED_ORIGIN });
     assert.equal(response.status, 200);
 
-    const list = await mcpToolsList(sessionId, { Origin: "http://localhost:3000" });
+    const list = await mcpToolsList(sessionId, { Origin: TRUSTED_ORIGIN });
     const listBody = (await readJson(list.response)) as { result: { tools: Array<{ name: string }> } };
     const names = listBody.result.tools.map((tool) => tool.name);
     assert.ok(names.includes("create_appointment"));
@@ -320,7 +321,7 @@ test("MCP: browser session can still create appointment proposal", { skip: !url 
         startAt: "2030-01-01T09:00:00.000Z",
         endAt: "2030-01-01T10:00:00.000Z",
       },
-      { Origin: "http://localhost:3000" },
+      { Origin: TRUSTED_ORIGIN },
     );
     const body = (await readJson(call.response)) as { result: { isError?: boolean; content: Array<{ text: string }> } };
     assert.equal(body.result.isError ?? false, false, body.result.content?.[0]?.text);
@@ -346,9 +347,9 @@ test("MCP: user session can read own enrollments", { skip: !url }, async () => {
     setMcpSessionResolver(async () => ({ user: { id: userId, locale: "fr" } }));
     resetMcpServer();
 
-    const { response, sessionId } = await mcpInitialize(null, { Origin: "http://localhost:3000" });
+    const { response, sessionId } = await mcpInitialize(null, { Origin: TRUSTED_ORIGIN });
     assert.equal(response.status, 200);
-    const call = await mcpToolsCall(sessionId, "get_my_enrollments", {}, { Origin: "http://localhost:3000" });
+    const call = await mcpToolsCall(sessionId, "get_my_enrollments", {}, { Origin: TRUSTED_ORIGIN });
     const body = (await readJson(call.response)) as { result: { isError?: boolean; content: Array<{ text: string }> } };
     const parsed = JSON.parse(body.result.content[0].text) as { enrollments: Array<{ courseId: string }> };
     assert.equal(parsed.enrollments.length, 1);
@@ -364,11 +365,11 @@ test("MCP: every exposed tool authorizes at execution time for the caller", { sk
     setMcpSessionResolver(async () => ({ user: { id: userId, locale: "fr" } }));
     resetMcpServer();
 
-    const { response, sessionId } = await mcpInitialize(null, { Origin: "http://localhost:3000" });
+    const { response, sessionId } = await mcpInitialize(null, { Origin: TRUSTED_ORIGIN });
     assert.equal(response.status, 200);
     // get_student_progress on an unrelated user must be denied (no relationship).
     const stranger = await seedUser(client, "USER");
-    const call = await mcpToolsCall(sessionId, "get_student_progress", { userId: stranger }, { Origin: "http://localhost:3000" });
+    const call = await mcpToolsCall(sessionId, "get_student_progress", { userId: stranger }, { Origin: TRUSTED_ORIGIN });
     const body = (await readJson(call.response)) as { result: { isError: boolean; content: Array<{ text: string }> } };
     assert.equal(body.result.isError, true);
   });

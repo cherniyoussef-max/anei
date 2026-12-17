@@ -32,11 +32,16 @@ async function assureCurrentTestSession(page: import("@playwright/test").Page) {
 }
 
 async function login(page: import("@playwright/test").Page, email: string, password: string) {
-  await page.goto("/fr/login");
+  await page.goto("/fr/connexion");
   const form = page.locator(".auth-form");
+  await expect(form).toHaveAttribute("data-ready", "true", { timeout: 20_000 });
   await form.locator('input[type="email"]').fill(email);
   await form.locator('input[type="password"]').fill(password);
-  await form.locator('button[type="submit"]').click();
+  const [signInResponse] = await Promise.all([
+    page.waitForResponse((res) => res.url().includes("/api/auth/sign-in/email") && res.request().method() === "POST"),
+    form.locator('button[type="submit"]').click(),
+  ]);
+  expect(signInResponse.status(), `Sign-in failed for ${email}: ${await signInResponse.text()}`).toBe(200);
   await expect
     .poll(
       async () => {
@@ -89,22 +94,29 @@ test.describe("CodeQL security remediation browser flows", () => {
     lessonsUrl.searchParams.set("section", "lessons");
     await page.goto(lessonsUrl.toString());
 
-    const createPanel = page.locator(".admin-editor-create-panel");
-    await expect(createPanel).toBeVisible();
-    await createPanel.locator("summary").first().click();
+    const lessonEditorHref = await page
+      .locator(`a[href^="${editorHref}/lessons/"]`)
+      .first()
+      .getAttribute("href");
+    expect(lessonEditorHref).toBeTruthy();
+    const lessonStudioUrl = new URL(lessonEditorHref!.split("#")[0]!, page.url());
+    await page.goto(lessonStudioUrl.toString());
+
+    const uploaderForm = page.locator("form.admin-course-form").first();
+    await expect(uploaderForm).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
     // 1. Direct URL tab: safe relative media path works; javascript: payload never sets DOM src
-    await createPanel.getByRole("button", { name: "URL vidéo directe" }).click();
-    const directUrlInput = createPanel.locator('input[placeholder="/demo/video.mp4"]');
+    await uploaderForm.getByRole("button", { name: "Lien vidéo" }).click();
+    const directUrlInput = uploaderForm.locator('input[placeholder="/demo/video.mp4"]');
     await directUrlInput.fill("/demo/video.mp4");
-    await expect(createPanel.locator('input[name="videoUrl"]')).toHaveValue("/demo/video.mp4");
+    await expect(uploaderForm.locator('input[name="videoUrl"]')).toHaveValue("/demo/video.mp4");
 
     await directUrlInput.fill("javascript:alert(1)");
-    expect(await createPanel.locator('video[src^="javascript:"]').count()).toBe(0);
+    expect(await uploaderForm.locator('video[src^="javascript:"]').count()).toBe(0);
 
     // 2. Spoofed upload endpoint from server response is blocked fail-closed without calling attacker host
-    await createPanel.getByRole("button", { name: "Téléverser un fichier" }).click();
+    await uploaderForm.getByRole("button", { name: "Fichier vidéo" }).click();
     await page.route("**/api/admin/media/video/upload-url", (route) =>
       route.fulfill({
         status: 201,
@@ -118,14 +130,19 @@ test.describe("CodeQL security remediation browser flows", () => {
       }),
     );
 
-    const fileInput = createPanel.locator('input[type="file"][accept*="video/mp4"]');
+    const replaceVideoButton = uploaderForm.getByRole("button", { name: "Remplacer la vidéo" });
+    if (await replaceVideoButton.isVisible().catch(() => false)) {
+      await replaceVideoButton.click();
+    }
+
+    const fileInput = uploaderForm.locator('input[type="file"][accept*="video/mp4"]');
     await fileInput.setInputFiles({
       name: "demo.mp4",
       mimeType: "video/mp4",
       buffer: Buffer.from("00000018ftypmp42", "utf8"),
     });
 
-    await expect(createPanel.getByText(/Impossible d'initialiser la session/)).toBeVisible({ timeout: 15_000 });
+    await expect(uploaderForm.getByText(/L’adresse de téléversement est invalide\./)).toBeVisible({ timeout: 15_000 });
     expect(attackerUploadRequested).toBe(false);
     expect(dialogTriggered).toBe(false);
 
@@ -133,14 +150,13 @@ test.describe("CodeQL security remediation browser flows", () => {
 
     // Mobile AR RTL verification (375px)
     await page.setViewportSize({ width: 375, height: 812 });
-    const arLessonsUrl = new URL(lessonsUrl.toString());
-    arLessonsUrl.pathname = arLessonsUrl.pathname.replace("/fr/", "/ar/");
-    await page.goto(arLessonsUrl.toString());
+    const arLessonUrl = new URL(lessonStudioUrl.toString());
+    arLessonUrl.pathname = arLessonUrl.pathname.replace("/fr/", "/ar/");
+    await page.goto(arLessonUrl.toString());
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-    const arCreatePanel = page.locator(".admin-editor-create-panel");
-    await expect(arCreatePanel).toBeVisible();
-    await arCreatePanel.locator("summary").first().click();
-    await expect(arCreatePanel.locator('input[name="videoUrl"]')).toBeAttached();
+    const arUploaderForm = page.locator("form.admin-course-form").first();
+    await expect(arUploaderForm).toBeVisible();
+    await expect(arUploaderForm.locator('input[name="videoUrl"]')).toBeAttached();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "admin-uploader-ar-mobile.png"), fullPage: false });
   });

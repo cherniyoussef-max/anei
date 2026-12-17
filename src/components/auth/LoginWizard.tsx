@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useState, useSyncExternalStore } from "react";
 import type { Locale } from "@/types";
 import { authClient } from "@/lib/auth-client";
 import { googleAuthErrorMessage } from "@/lib/auth-errors";
@@ -22,6 +22,8 @@ import {
   CheckCircle2,
 } from "lucide-react";
 
+const emptySubscribe = () => () => {};
+
 export function LoginWizard({
   locale,
   googleConfigured,
@@ -33,6 +35,11 @@ export function LoginWizard({
   const search = useSearchParams();
   const ar = locale === "ar";
 
+  const hydrated = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
   const [step, setStep] = useState<1 | 2>(1);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -236,7 +243,11 @@ export function LoginWizard({
             </>
           )}
 
-          <form onSubmit={handleCredentialsSubmit} className="auth-form space-y-5">
+          <form
+            onSubmit={handleCredentialsSubmit}
+            data-ready={hydrated ? "true" : "false"}
+            className="auth-form space-y-5"
+          >
             <div>
               <label htmlFor="login-email-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                 {ar ? "البريد الإلكتروني" : "Email"}

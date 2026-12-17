@@ -74,6 +74,10 @@ test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted D
     ],
   );
   await client.query(
+    `insert into admin_staff_role (user_id, role) values ($1, 'SUPPORT') on conflict do nothing`,
+    [adminId],
+  );
+  await client.query(
     `insert into user_onboarding_analytics (id, user_id, category, city, governorate, acquisition_source, created_at, updated_at)
      values
        ($1, $2, 'LEARNER', 'Tunis', 'Tunis', 'DIRECT', now(), now()),
@@ -118,7 +122,7 @@ test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted D
 
     // 1. /fr/admin desktop
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/fr/admin", { waitUntil: "networkidle" });
+    await page.goto("/fr/admin", { waitUntil: "load" });
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.locator('[role="status"]')).toContainText("PostgreSQL");
     await expect(page.locator(".admin-kpi-grid")).toBeVisible();
@@ -130,7 +134,7 @@ test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted D
     }
 
     // 2. /ar/admin RTL desktop
-    await page.goto("/ar/admin", { waitUntil: "networkidle" });
+    await page.goto("/ar/admin", { waitUntil: "load" });
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.locator("body")).toContainText("Tunis");
@@ -142,7 +146,7 @@ test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted D
 
     // 3. /fr/admin mobile 375px
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto("/fr/admin", { waitUntil: "networkidle" });
+    await page.goto("/fr/admin", { waitUntil: "load" });
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await assertNoHorizontalOverflow(page);
     const firstCardBox = await page.locator(".admin-dashboard-grid a").first().boundingBox();
@@ -154,7 +158,7 @@ test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted D
 
     // 4. /fr/admin/learning displays real 4 persisted cards including certificates (no 0::int placeholder)
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/fr/admin/learning", { waitUntil: "networkidle" });
+    await page.goto("/fr/admin/learning", { waitUntil: "load" });
     await expect(page.getByRole("heading", { level: 1, name: "Apprentissage" })).toBeVisible();
     await expect(page.locator(".admin-kpi-grid article")).toHaveCount(4);
     await expect(page.locator(".admin-kpi-grid")).toContainText("Certificats délivrés");
@@ -165,11 +169,12 @@ test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted D
 
     // 5. /ar/admin/learning RTL mobile check
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto("/ar/admin/learning", { waitUntil: "networkidle" });
+    await page.goto("/ar/admin/learning", { waitUntil: "load" });
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await expect(page.locator(".admin-kpi-grid article")).toHaveCount(4);
     await assertNoHorizontalOverflow(page);
   } finally {
+    await client.query(`delete from admin_staff_role where user_id = $1`, [adminId]);
     await client.query(`delete from auth_session_assurance where user_id = $1`, [adminId]);
     await client.query(`delete from session where user_id = $1`, [adminId]);
     await client.query(`delete from user_onboarding_analytics where id = any($1)`, [[onboardingTunisId, onboardingMissingId]]);

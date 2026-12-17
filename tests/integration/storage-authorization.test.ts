@@ -21,6 +21,8 @@ process.env.STORAGE_BUCKET = "anei-test-bucket";
 process.env.STORAGE_REGION = "us-east-1";
 process.env.STORAGE_ACCESS_KEY_ID = "test-access-key-id";
 process.env.STORAGE_SECRET_ACCESS_KEY = "test-secret-access-key";
+delete process.env.STORAGE_ENDPOINT;
+process.env.STORAGE_FORCE_PATH_STYLE = "false";
 
 import test from "node:test";
 import assert from "node:assert/strict";

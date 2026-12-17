@@ -42,6 +42,7 @@ async function createSignedInUser(auth: typeof import("../../src/server/auth").a
   assert.equal(signUpResponse.status, 200, await signUpResponse.clone().text());
   const { rows } = await client.query('select id from "user" where email = $1', [email]);
   const userId = rows[0].id as string;
+  await client.query('update "user" set email_verified = true where id = $1', [userId]);
   return { userId, email, password };
 }
 

@@ -304,6 +304,7 @@ test("enrolled learner grades published multi-answer practice through the course
       await selector.selectOption({ label: "360p" });
       await expect.poll(() => video.evaluate(element => element instanceof HTMLVideoElement ? element.videoHeight : 0)).toBe(360);
     }
+    await page.getByRole("tab", { name: /Quiz/ }).click();
     await expect(page.getByText("Quels repères proposer ?")).toBeVisible();
     await expect(page.getByText("La routine rend la transition prévisible.")).toHaveCount(0);
     await expect(page.getByText("Brouillon privé")).toHaveCount(0);
