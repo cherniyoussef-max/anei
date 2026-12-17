@@ -2343,6 +2343,13 @@ html[data-lesson-fullscreen="true"] .lesson-stage-shell[data-active-stage="video
   background: transparent;
   cursor: pointer;
 }
+@media (max-width: 899px), (pointer: coarse) {
+  .lesson-timeline-marker {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    padding: 12px;
+  }
+}
 .lesson-timeline-marker::before {
   content: "";
   display: block;

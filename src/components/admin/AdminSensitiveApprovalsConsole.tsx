@@ -573,8 +573,8 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
       {/* Governance policy & organization selector */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-start gap-3 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-1 basis-[280px] items-start gap-3 min-w-0">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#2559D6]/20 bg-[#2559D6]/10 text-[#2559D6]">
               <ShieldCheck className="h-5 w-5" />
             </div>
@@ -592,8 +592,8 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
             </div>
           </div>
 
-          <div className="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:items-end md:w-auto">
-            <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:min-w-[230px] sm:max-w-[360px]">
+          <div className="flex w-full max-w-full min-w-0 flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-end">
+            <div className="flex w-full max-w-full min-w-0 flex-col gap-1 sm:w-[230px]">
               <label htmlFor="approvals-org-select" className="text-xs font-semibold text-slate-700">
                 {ar ? "المؤسسة" : "Organisation"}
               </label>

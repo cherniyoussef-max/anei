@@ -75,14 +75,14 @@ export default async function AdminCertificatesPage({
         subtitle={ar ? "البحث برمز الشهادة، اسم المتعلم، أو البريد" : "Vérifiez un certificat par son code unique ou par apprenant"}
         bodyClassName="p-4"
       >
-        <form className="flex items-center gap-3" method="get" role="search">
+        <form className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 min-w-0" method="get" role="search">
           <input
             name="q"
             defaultValue={q}
             placeholder={ar ? "رمز الشهادة (مثال: ANEI-...) أو اسم المتعلم..." : "Code (ex: ANEI-...), nom ou email de l'apprenant..."}
-            className="flex-1 h-9 px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[#0056D2]"
+            className="w-full sm:flex-1 min-w-0 h-11 sm:h-9 px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[#0056D2]"
           />
-          <button type="submit" className="admin-primary-button h-9">
+          <button type="submit" className="admin-primary-button h-11 sm:h-9 w-full sm:w-auto shrink-0">
             {ar ? "بحث" : "Rechercher"}
           </button>
         </form>
@@ -134,7 +134,7 @@ export default async function AdminCertificatesPage({
                     <div className="flex items-center gap-2">
                       <Link
                         className="admin-row-link"
-                        href={`/${locale}/certificats/verify/${row.code}`}
+                        href={`/${locale}/verifier/${row.code}`}
                         target="_blank"
                       >
                         {ar ? "تحقق علني" : "Vérifier"}
