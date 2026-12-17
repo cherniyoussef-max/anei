@@ -1,0 +1,198 @@
+import "dotenv/config";
+import { randomUUID } from "node:crypto";
+import { Client } from "pg";
+import { expect, test } from "@playwright/test";
+import {
+  createIsolatedUser,
+  getTestDbUrl,
+  signInWithIsolatedUser,
+  verifyIsolatedRunDatabaseOwnership,
+} from "../fixtures/isolated-auth";
+import {
+  assertNoHorizontalOverflow,
+  attachRuntimeErrorTracker,
+  saveJourneyShot,
+} from "./helpers";
+
+test.describe("Journey 03: Parent add child -> find specialist -> book slot -> pay (fake ClicToPay) -> both sides listed -> cancellation status", () => {
+  test.beforeEach(({ baseURL }) => {
+    const dbUrl = process.env.TEST_DATABASE_URL;
+    const isLocal = (val?: string) =>
+      Boolean(val && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(val).hostname));
+    test.skip(
+      !isLocal(baseURL) || !isLocal(dbUrl) || process.env.ANEI_E2E_ENABLE_CLICTOPAY !== "true",
+      "Requires local app with ENABLE_CLICTOPAY=true, fake ClicToPay, and disposable E2E DB.",
+    );
+  });
+
+  for (const scenario of [
+    { locale: "fr" as const, width: 1440, height: 900, childFirst: "Yassine", childLast: "Mansouri", phone: "+21622000111" },
+    { locale: "ar" as const, width: 375, height: 812, childFirst: "أمين", childLast: "بن سالم", phone: "+21622000222" },
+  ]) {
+    test(`${scenario.locale.toUpperCase()} ${scenario.width}: parent adds child, books specialist slot, pays via fake ClicToPay, verifies both dashboards & cancellation gap`, async ({
+      browser,
+      baseURL,
+    }, testInfo) => {
+      test.skip(testInfo.project.name === "mobile-chromium", "Runs explicit 1440px FR and 375px AR viewports.");
+      test.setTimeout(180_000);
+
+      const ar = scenario.locale === "ar";
+      const db = new Client({ connectionString: getTestDbUrl() });
+      await db.connect();
+
+      const specialist = await createIsolatedUser({
+        templateEmail: "specialist@anei.local",
+        prefix: `j03-spec-${scenario.locale}`,
+        name: ar ? "د. مريم العيادي" : "Dr. Meriem Ayadi",
+        personaOverride: { persona: "SPECIALIST", status: "ACTIVE" },
+      });
+      const parent = await createIsolatedUser({
+        templateEmail: "parent@anei.local",
+        prefix: `j03-parent-${scenario.locale}`,
+        personaOverride: { persona: "PARENT", status: "ACTIVE" },
+      });
+
+      const profileId = randomUUID();
+      const profileSlug = `j03-spec-${scenario.locale}-${profileId.slice(0, 8)}`;
+
+      try {
+        await verifyIsolatedRunDatabaseOwnership(db);
+        await db.query(
+          `INSERT INTO avs_profiles
+            (id, slug, user_id, display_name, city_fr, city_ar, specialty_fr, specialty_ar,
+             availability_fr, availability_ar, directory_type, category,
+             in_person_price_millimes, online_visio_price_millimes, certified, visible, verification_status, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,'Tunis','تونس','Orthophonie','تقويم النطق',
+                   'Sur rendez-vous','بموعد','SPECIALIST','ORTHOPHONISTE',40000,36000,true,true,'CERTIFIED_ACTIVE',now(),now())`,
+          [profileId, profileSlug, specialist.userId, specialist.name],
+        );
+
+        const parentCtx = await browser.newContext({ baseURL, viewport: { width: scenario.width, height: scenario.height } });
+        const parentPage = await parentCtx.newPage();
+        const tracker = attachRuntimeErrorTracker(parentPage);
+        let bookingId = "";
+
+        try {
+          await signInWithIsolatedUser(parentPage, parent, "DemoParent!!2026", { locale: scenario.locale });
+
+          // 1. Add a child on /{locale}/parent/enfants
+          await parentPage.goto(`/${scenario.locale}/parent/enfants`);
+          await expect(parentPage.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
+          await assertNoHorizontalOverflow(parentPage, `parent-children-${scenario.locale}-${scenario.width}`);
+
+          await parentPage.getByRole("button", { name: ar ? "إضافة طفل" : "Ajouter un enfant" }).first().click();
+          const childDialog = parentPage.getByRole("dialog");
+          await expect(childDialog).toBeVisible();
+          await childDialog.locator("#child-first-name").fill(scenario.childFirst);
+          await childDialog.locator("#child-last-name").fill(scenario.childLast);
+
+          const addChildPromise = parentPage.waitForResponse(
+            (res) => res.url().endsWith("/api/parent/children") && res.request().method() === "POST",
+          );
+          await childDialog.locator('button[type="submit"]').click();
+          const addChildRes = await addChildPromise;
+          expect(addChildRes.status()).toBe(201);
+          await expect(childDialog).toBeHidden({ timeout: 10_000 });
+          await expect(parentPage.locator("main")).toContainText(scenario.childFirst);
+          await saveJourneyShot(parentPage, `j03-child-added-${scenario.locale}-${scenario.width}.png`);
+
+          const linkDb = await db.query<{ status: string }>(
+            `SELECT psl.status
+             FROM parent_student_link psl
+             JOIN "user" u ON u.id = psl.student_user_id
+             WHERE psl.parent_user_id = $1 AND u.name ILIKE $2
+             LIMIT 1`,
+            [parent.userId, `%${scenario.childFirst}%`],
+          );
+          expect(linkDb.rows[0]?.status).toBe("ACTIVE");
+
+          // 2. Find specialist in directory & open profile
+          await parentPage.goto(`/${scenario.locale}/specialistes?category=ORTHOPHONISTE&certified=true`);
+          await expect(parentPage.getByRole("heading", { name: specialist.name })).toBeVisible({ timeout: 15_000 });
+          await assertNoHorizontalOverflow(parentPage, `specialists-dir-${scenario.locale}-${scenario.width}`);
+          await parentPage.goto(`/${scenario.locale}/specialistes/${profileSlug}`);
+
+          // 3. Book an online slot
+          const widget = parentPage.locator(".specialist-booking-widget");
+          await widget.getByRole("button", { name: ar ? /عن بعد/ : "En ligne (Visioconférence)" }).click();
+          await widget.locator(".anei-avs-time-options button").last().click();
+          await widget.getByRole("button", { name: ar ? "متابعة الحجز" : "Prendre ce rendez-vous" }).click();
+
+          const bookingDialog = parentPage.getByRole("dialog");
+          await bookingDialog.getByRole("button", { name: ar ? /التالي/ : /Suivant/ }).click();
+          await bookingDialog.locator("#avs-booking-child-name").fill(scenario.childFirst);
+          await bookingDialog.locator("#avs-booking-child-needs").fill(
+            ar ? "حصة متابعة في تقويم النطق عن بعد." : "Séance de suivi orthophonique en ligne.",
+          );
+          await bookingDialog.getByRole("button", { name: ar ? "مراجعة الطلب" : "Vérifier la demande" }).click();
+          await bookingDialog.locator("#avs-booking-parent-phone").fill(scenario.phone);
+
+          const bookingRespPromise = parentPage.waitForResponse(
+            (res) => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST",
+          );
+          await bookingDialog.locator('button[type="submit"]').click();
+          const bookingResp = await bookingRespPromise;
+          expect(bookingResp.status()).toBe(201);
+          bookingId = ((await bookingResp.json()) as { booking: { id: string } }).booking.id;
+
+          // 4. Pay via fake ClicToPay
+          const payBtn = bookingDialog.getByRole("button", { name: ar ? /الدفع عبر ClicToPay/ : /Payer via ClicToPay/ });
+          await expect(payBtn).toBeVisible();
+          await payBtn.click();
+          await parentPage.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
+          await parentPage.getByTestId("fake-clictopay-pay").click();
+          await parentPage.waitForURL(new RegExp(`/${scenario.locale}/paiement/succes\\?order=`), { timeout: 20_000 });
+          await expect(
+            parentPage.getByRole("heading", { name: ar ? "تم تأكيد دفع الموعد" : "Paiement du rendez-vous confirmé" }),
+          ).toBeVisible();
+
+          const paidRow = await db.query<{ payment_status: string; escrow_status: string }>(
+            `SELECT payment_status, escrow_status FROM avs_booking_requests WHERE id = $1`,
+            [bookingId],
+          );
+          expect(paidRow.rows[0]?.payment_status).toBe("HELD_IN_ESCROW");
+          expect(paidRow.rows[0]?.escrow_status).toBe("HELD_IN_ESCROW");
+
+          // 5a. Appointment listed on Parent's /mes-rendez-vous
+          await parentPage.goto(`/${scenario.locale}/mes-rendez-vous`);
+          await expect(parentPage.getByText(ar ? "مدفوع ومؤمّن" : "Payé · fonds sécurisés").first()).toBeVisible();
+          await expect(parentPage.locator("main")).toContainText(scenario.childFirst);
+          await assertNoHorizontalOverflow(parentPage, `parent-appointments-${scenario.locale}-${scenario.width}`);
+          await saveJourneyShot(parentPage, `j03-parent-appointments-${scenario.locale}-${scenario.width}.png`);
+
+          // 6. Cancellation within/after 24h check (as implemented today: not built yet for parent self-service)
+          const parentCancelBtnCount = await parentPage
+            .getByRole("button", { name: ar ? /إلغاء الموعد/ : /Annuler le rendez-vous/ })
+            .count();
+          expect(parentCancelBtnCount).toBe(0);
+
+          // 5b. Appointment listed on Specialist's consultations dashboard
+          const specCtx = await browser.newContext({ baseURL, viewport: { width: scenario.width, height: scenario.height } });
+          const specPage = await specCtx.newPage();
+          try {
+            await signInWithIsolatedUser(specPage, specialist, "DemoSpec!!2026Tunisie", { locale: scenario.locale });
+            await specPage.goto(`/${scenario.locale}/specialist/consultations`);
+            await expect(specPage.locator("main")).toContainText(scenario.childFirst);
+            await assertNoHorizontalOverflow(specPage, `specialist-consultations-${scenario.locale}-${scenario.width}`);
+            await saveJourneyShot(specPage, `j03-specialist-consultations-${scenario.locale}-${scenario.width}.png`);
+          } finally {
+            await specCtx.close();
+          }
+
+          expect(tracker.getErrors()).toEqual([]);
+        } finally {
+          await parentCtx.close();
+        }
+      } finally {
+        await db.query(`DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE user_id = $1)`, [parent.userId]).catch(() => undefined);
+        await db.query(`DELETE FROM orders WHERE user_id = $1`, [parent.userId]).catch(() => undefined);
+        await db.query(`DELETE FROM avs_booking_requests WHERE avs_profile_id = $1`, [profileId]).catch(() => undefined);
+        await db.query(`DELETE FROM avs_profiles WHERE id = $1`, [profileId]).catch(() => undefined);
+        await db.query(`DELETE FROM parent_student_link WHERE parent_user_id = $1`, [parent.userId]).catch(() => undefined);
+        await parent.cleanup();
+        await specialist.cleanup();
+        await db.end();
+      }
+    });
+  }
+});
