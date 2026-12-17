@@ -58,6 +58,68 @@ test("buildClicToPayRegisterParams rejects non-integer or non-positive amounts",
   }
 });
 
+test("computeBookingSessionTimeoutSecs clamps between 60s and 1200s and buildClicToPayRegisterParams passes it only when set", async () => {
+  const {
+    buildClicToPayRegisterParams,
+    computeBookingSessionTimeoutSecs,
+  } = await import("../../src/server/payments/clictopay");
+
+  const now = new Date("2026-06-01T10:00:00.000Z");
+
+  // Unset or invalid hold returns undefined (course/resource unchanged)
+  assert.equal(computeBookingSessionTimeoutSecs(null, now), undefined);
+  assert.equal(computeBookingSessionTimeoutSecs(undefined, now), undefined);
+
+  // 12 minutes remaining -> 720s
+  assert.equal(
+    computeBookingSessionTimeoutSecs(new Date(now.getTime() + 12 * 60 * 1000), now),
+    720,
+  );
+
+  // More than 20 minutes remaining -> clamped to 1200s
+  assert.equal(
+    computeBookingSessionTimeoutSecs(new Date(now.getTime() + 30 * 60 * 1000), now),
+    1200,
+  );
+
+  // Less than 60s remaining -> floored at 60s
+  assert.equal(
+    computeBookingSessionTimeoutSecs(new Date(now.getTime() + 15 * 1000), now),
+    60,
+  );
+
+  const bookingParams = buildClicToPayRegisterParams(
+    {
+      orderId: "22222222-2222-4222-8222-222222222222",
+      amountMillimes: 57500,
+      currency: "TND",
+      customerName: "Parent",
+      customerEmail: "parent@example.test",
+      locale: "fr",
+      description: "Consultation - Dr. Test",
+      sessionTimeoutSecs: computeBookingSessionTimeoutSecs(new Date(now.getTime() + 8 * 60 * 1000), now),
+    },
+    { userName: "u1", password: "p1" },
+    "http://localhost:3224",
+  );
+  assert.equal(bookingParams.get("sessionTimeoutSecs"), "480");
+
+  const courseParams = buildClicToPayRegisterParams(
+    {
+      orderId: "33333333-3333-4333-8333-333333333333",
+      amountMillimes: 30000,
+      currency: "TND",
+      customerName: "Learner",
+      customerEmail: "learner@example.test",
+      locale: "fr",
+      description: "Formation",
+    },
+    { userName: "u1", password: "p1" },
+    "http://localhost:3224",
+  );
+  assert.equal(courseParams.get("sessionTimeoutSecs"), null);
+});
+
 test("sanitizeClicToPayRaw strips PAN, cardholder, and credential fields", async () => {
   const { sanitizeClicToPayRaw } = await import("../../src/server/payments/clictopay");
   const sanitized = sanitizeClicToPayRaw({

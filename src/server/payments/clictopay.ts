@@ -94,6 +94,24 @@ function getCredentials() {
   };
 }
 
+export const CLICTOPAY_MIN_SESSION_TIMEOUT_SECS = 60;
+export const CLICTOPAY_MAX_SESSION_TIMEOUT_SECS = 1200;
+
+export function computeBookingSessionTimeoutSecs(
+  holdExpiresAt: Date | string | null | undefined,
+  now: Date = new Date(),
+): number | undefined {
+  if (!holdExpiresAt) return undefined;
+  const expiresMs =
+    holdExpiresAt instanceof Date ? holdExpiresAt.getTime() : new Date(holdExpiresAt).getTime();
+  if (!Number.isFinite(expiresMs)) return undefined;
+  const remainingSecs = Math.ceil((expiresMs - now.getTime()) / 1000);
+  return Math.min(
+    CLICTOPAY_MAX_SESSION_TIMEOUT_SECS,
+    Math.max(CLICTOPAY_MIN_SESSION_TIMEOUT_SECS, remainingSecs),
+  );
+}
+
 export function buildClicToPayRegisterParams(
   request: CheckoutRequest,
   credentials: { userName: string; password: string },
@@ -109,7 +127,7 @@ export function buildClicToPayRegisterParams(
 
   const description = (request.description ?? `ANEI Order ${request.orderId.slice(0, 8)}`).slice(0, 255);
 
-  return new URLSearchParams({
+  const params = new URLSearchParams({
     userName: credentials.userName,
     password: credentials.password,
     orderNumber: request.orderId,
@@ -120,6 +138,15 @@ export function buildClicToPayRegisterParams(
     language: request.locale,
     description,
   });
+
+  if (typeof request.sessionTimeoutSecs === "number") {
+    if (!Number.isSafeInteger(request.sessionTimeoutSecs) || request.sessionTimeoutSecs <= 0) {
+      throw new Error("INVALID_SESSION_TIMEOUT");
+    }
+    params.set("sessionTimeoutSecs", String(request.sessionTimeoutSecs));
+  }
+
+  return params;
 }
 
 function parseFiniteInt(value: unknown): number | undefined {

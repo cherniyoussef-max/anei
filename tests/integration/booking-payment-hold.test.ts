@@ -370,3 +370,135 @@ test("Payment confirmed after hold expiry re-attaches when free, or queues refun
     }
   });
 });
+
+test("Concurrent late payment confirmation and same-day booking insert serialize cleanly without deadlock", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    process.env.TEST_DATABASE_URL = url;
+    await ensureFakeServer();
+    const { db } = await import("../../src/server/db");
+    const { avsBookingRequests } = await import("../../src/server/db/schema");
+    const { expireBookingHoldsTx } = await import("../../src/server/practitioners/booking-holds");
+    const { BLOCKING_BOOKING_STATUSES } = await import("../../src/server/practitioners/availability-math");
+    const { createOrderCheckout, verifyAndApplyByOrderId } = await import("../../src/server/services/checkout");
+    const { and, eq, inArray, sql } = await import("drizzle-orm");
+
+    const { practitionerUserId, profileId, parentAId, parentBId } = await seedSpecialistAndParents(client);
+
+    try {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const targetDate = nextWeekdayIso(10);
+        const slotPrefix = `${String(9 + attempt).padStart(2, "0")}:00`;
+        const slotLabel = `${slotPrefix} (45m)`;
+        const bookingAId = crypto.randomUUID();
+        const bookingBId = crypto.randomUUID();
+
+        await client.query(
+          `insert into avs_booking_requests
+            (id, avs_profile_id, parent_user_id, parent_name, parent_email, parent_phone, child_name, need_description,
+             requested_date, requested_time_slot, meeting_type, status, hold_expires_at,
+             amount_millimes, platform_fee_millimes, avs_payout_millimes, payment_mode, platform_commission_percent,
+             net_practitioner_payout_millimes, escrow_status, payment_status, payment_method, created_at, updated_at)
+           values
+            ($1, $2, $3, 'Parent A', 'a@example.test', '+21620000001', 'Child Race A', 'Need Race A',
+             $4, $5, 'IN_PERSON', 'AWAITING_PAYMENT', now() + interval '20 minutes',
+             57500, 7500, 50000, 'PLATFORM_ESCROW', 15, 50000, 'NOT_APPLICABLE', 'PENDING_PAYMENT', 'AWAITING_PROVIDER', now(), now())`,
+          [bookingAId, profileId, parentAId, targetDate, slotLabel],
+        );
+
+        const checkoutA = await createOrderCheckout({
+          userId: parentAId,
+          userName: "Parent A",
+          userEmail: "a@example.test",
+          itemType: "booking",
+          itemId: bookingAId,
+          provider: "clictopay",
+          idempotencyKey: `race-a-${bookingAId}`,
+          locale: "fr",
+        });
+
+        // Hold expires while Parent A finishes paying at ClicToPay.
+        await client.query(
+          `update avs_booking_requests set hold_expires_at = now() - interval '1 minute' where id = $1`,
+          [bookingAId],
+        );
+        await submitFakeHostedDecision(checkoutA.payment!.checkoutUrl!, "pay");
+
+        // Race late payment confirmation against concurrent booking attempt on the exact same practitioner and date.
+        const [verifyOutcome, bookingOutcome] = await Promise.all([
+          verifyAndApplyByOrderId(checkoutA.order.id),
+          db.transaction(async (tx) => {
+            const now = new Date();
+            await tx.execute(
+              sql`select pg_advisory_xact_lock(hashtextextended(${`booking:${profileId}:${targetDate}`}, 0))`,
+            );
+            await expireBookingHoldsTx(tx, { now, avsProfileId: profileId, requestedDate: targetDate });
+            const [existing] = await tx
+              .select({ id: avsBookingRequests.id })
+              .from(avsBookingRequests)
+              .where(
+                and(
+                  eq(avsBookingRequests.avsProfileId, profileId),
+                  eq(avsBookingRequests.requestedDate, targetDate),
+                  sql`left(${avsBookingRequests.requestedTimeSlot}, 5) = ${slotPrefix}`,
+                  inArray(avsBookingRequests.status, [...BLOCKING_BOOKING_STATUSES]),
+                ),
+              )
+              .limit(1);
+            if (existing) return "conflict" as const;
+
+            await tx.insert(avsBookingRequests).values({
+              id: bookingBId,
+              avsProfileId: profileId,
+              parentUserId: parentBId,
+              parentName: "Parent B",
+              parentEmail: "b@example.test",
+              parentPhone: "+21620000002",
+              childName: "Child Race B",
+              needDescription: "Need Race B",
+              requestedDate: targetDate,
+              requestedTimeSlot: slotLabel,
+              meetingType: "IN_PERSON",
+              status: "AWAITING_PAYMENT",
+              holdExpiresAt: new Date(now.getTime() + 20 * 60_000),
+              amountMillimes: 57500,
+              platformFeeMillimes: 7500,
+              avsPayoutMillimes: 50000,
+              paymentMode: "PLATFORM_ESCROW",
+              platformCommissionPercent: 15,
+              netPractitionerPayoutMillimes: 50000,
+              escrowStatus: "NOT_APPLICABLE",
+              paymentStatus: "PENDING_PAYMENT",
+              paymentMethod: "AWAITING_PROVIDER",
+            });
+            return "booked" as const;
+          }),
+        ]);
+
+        assert.equal(verifyOutcome.result.status, "paid");
+        assert.ok(bookingOutcome === "booked" || bookingOutcome === "conflict");
+
+        if (bookingOutcome === "booked") {
+          // Parent B claimed the freed slot first -> Parent A stays CANCELLED and gets a pending refund row.
+          const refund = await client.query(
+            `select status, reason from payment_refunds where order_id = $1`,
+            [checkoutA.order.id],
+          );
+          assert.equal(refund.rowCount, 1);
+          assert.equal(refund.rows[0]?.status, "pending");
+          assert.equal(refund.rows[0]?.reason, "BOOKING_HOLD_EXPIRED_SLOT_TAKEN");
+        } else {
+          // Parent A re-attached first -> HELD_IN_ESCROW, Parent B saw conflict cleanly.
+          const rowA = await client.query(
+            `select status, payment_status from avs_booking_requests where id = $1`,
+            [bookingAId],
+          );
+          assert.equal(rowA.rows[0]?.status, "AWAITING_PRACTITIONER_CONFIRMATION");
+          assert.equal(rowA.rows[0]?.payment_status, "HELD_IN_ESCROW");
+        }
+      }
+    } finally {
+      await cleanupFixture(client, profileId, [practitionerUserId, parentAId, parentBId]);
+    }
+  });
+});
+

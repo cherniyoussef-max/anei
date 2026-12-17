@@ -16,6 +16,10 @@ import {
 } from "@/server/db/schema";
 import { getPaymentGateway } from "@/server/payments";
 import {
+  CLICTOPAY_MAX_SESSION_TIMEOUT_SECS,
+  computeBookingSessionTimeoutSecs,
+} from "@/server/payments/clictopay";
+import {
   PaymentProviderTimeoutError,
   type PaymentProvider,
   type VerificationResult,
@@ -60,7 +64,16 @@ export async function hasEntitlement(userId: string, type: OrderItemType, itemId
   return Boolean(booking);
 }
 
-export async function resolveSellableItem(type: OrderItemType, itemId: string, userId?: string) {
+export async function resolveSellableItem(
+  type: OrderItemType,
+  itemId: string,
+  userId?: string,
+): Promise<{
+  id: string;
+  label: string;
+  amountMillimes: number;
+  holdExpiresAt?: Date | null;
+} | null> {
   if (type === "course") {
     const [item] = await db
       .select()
@@ -86,6 +99,7 @@ export async function resolveSellableItem(type: OrderItemType, itemId: string, u
     .select({
       id: avsBookingRequests.id,
       amountMillimes: avsBookingRequests.amountMillimes,
+      holdExpiresAt: avsBookingRequests.holdExpiresAt,
       displayName: avsProfiles.displayName,
     })
     .from(avsBookingRequests)
@@ -113,6 +127,7 @@ export async function resolveSellableItem(type: OrderItemType, itemId: string, u
         id: booking.id,
         label: `Consultation - ${booking.displayName}`,
         amountMillimes: booking.amountMillimes,
+        holdExpiresAt: booking.holdExpiresAt,
       }
     : null;
 }
@@ -147,12 +162,39 @@ async function grantPaidOrderTx(tx: Transaction, order: OrderRow, externalPaymen
     granted = inserted.length > 0;
   } else if (order.itemType === "booking") {
     const now = new Date();
+    // 1) Read practitioner + date without taking a row lock first so our lock order matches
+    // POST /api/avs/bookings (advisory lock -> row lock) and prevents cross-tx deadlocks.
+    const [bookingKey] = await tx
+      .select({
+        id: avsBookingRequests.id,
+        avsProfileId: avsBookingRequests.avsProfileId,
+        requestedDate: avsBookingRequests.requestedDate,
+      })
+      .from(avsBookingRequests)
+      .where(
+        and(
+          eq(avsBookingRequests.id, order.itemId),
+          eq(avsBookingRequests.parentUserId, order.userId),
+        ),
+      )
+      .limit(1);
+
+    if (!bookingKey) {
+      return false;
+    }
+
+    // 2) Acquire the same per-(practitioner, date) advisory lock as booking creation.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`booking:${bookingKey.avsProfileId}:${bookingKey.requestedDate}`}, 0))`,
+    );
+
+    // 3) Lock the booking row FOR UPDATE inside the advisory lock and re-check eligibility.
     const [lockedBooking] = await tx
       .select()
       .from(avsBookingRequests)
       .where(
         and(
-          eq(avsBookingRequests.id, order.itemId),
+          eq(avsBookingRequests.id, bookingKey.id),
           eq(avsBookingRequests.parentUserId, order.userId),
         ),
       )
@@ -162,10 +204,6 @@ async function grantPaidOrderTx(tx: Transaction, order: OrderRow, externalPaymen
     if (!lockedBooking || lockedBooking.paymentStatus !== "PENDING_PAYMENT") {
       return false;
     }
-
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`booking:${lockedBooking.avsProfileId}:${lockedBooking.requestedDate}`}, 0))`,
-    );
 
     // Expire any other overdue holds for this practitioner/date before checking slot contention.
     await expireBookingHoldsTx(tx, {
@@ -458,6 +496,10 @@ export async function createOrderCheckout(input: {
     .returning();
 
   try {
+    const sessionTimeoutSecs =
+      input.itemType === "booking"
+        ? (computeBookingSessionTimeoutSecs(item.holdExpiresAt) ?? CLICTOPAY_MAX_SESSION_TIMEOUT_SECS)
+        : undefined;
     const checkout = await gateway.createCheckout({
       orderId: order.id,
       amountMillimes: order.amountMillimes,
@@ -466,6 +508,7 @@ export async function createOrderCheckout(input: {
       customerEmail: input.userEmail,
       locale: input.locale,
       description: item.label,
+      sessionTimeoutSecs,
     });
     const [payment] = await db
       .insert(payments)

@@ -144,7 +144,10 @@ test("specialist request persists with accurate payment state and rejects a dupl
     try {
       await signInAssured(practitioner, db, origin, practitionerEmail, password);
       await practitioner.goto("/fr/specialist/consultations");
-      await expect(practitioner.getByRole("link", { name: "Nouvelle demande de rendez-vous" })).toHaveCount(2);
+      // Specialists are notified only once a booking hold is paid, and unpaid holds cannot be confirmed.
+      await expect(practitioner.getByRole("link", { name: /Nouvelle demande de rendez-vous/ })).toHaveCount(0);
+      await expect(practitioner.getByText("En attente de confirmation")).toHaveCount(0);
+      await expect(practitioner.getByRole("button", { name: "Confirmer ce rendez-vous" })).toHaveCount(0);
 
       await practitioner.goto("/fr/avs/espace");
       await expect(practitioner.getByRole("link", { name: "Nouvelle demande de rendez-vous" })).toHaveCount(1);
@@ -154,7 +157,26 @@ test("specialist request persists with accurate payment state and rejects a dupl
       const rejectedInPerson = await practitioner.request.patch(`/api/practitioner/bookings/${inPersonId}`, { headers: { origin }, data: { action: "CONFIRM" } });
       expect(rejectedInPerson.status()).toBe(409);
 
-      await db.query(`UPDATE avs_booking_requests SET payment_status='HELD_IN_ESCROW', escrow_status='HELD_IN_ESCROW' WHERE id=$1`, [inPersonId]);
+      // Complete payment for inPersonId via the active checkout provider (ClicToPay or mock).
+      const payCreateResp = await page.request.post("/api/payments/create", {
+        headers: { origin },
+        data: { itemType: "booking", itemId: inPersonId, locale: "fr" },
+      });
+      expect(payCreateResp.status()).toBe(200);
+      const { checkoutUrl } = (await payCreateResp.json()) as { checkoutUrl: string };
+      await page.goto(checkoutUrl);
+      if (/\/payment\/merchants\/clictopay\/pay/.test(page.url())) {
+        await page.getByTestId("fake-clictopay-pay").click();
+      } else {
+        await page.getByRole("button", { name: "Confirmer le paiement simulé" }).click();
+      }
+      await page.waitForURL(/\/fr\/paiement\/succes\?order=/, { timeout: 20_000 });
+      await expect(page.getByRole("heading", { name: "Paiement du rendez-vous confirmé" })).toBeVisible();
+
+      await practitioner.goto("/fr/specialist/consultations");
+      await expect(practitioner.getByRole("link", { name: "Nouvelle demande de rendez-vous payée" })).toHaveCount(1);
+      await expect(practitioner.getByRole("button", { name: "Confirmer ce rendez-vous" })).toHaveCount(1);
+
       const confirm = () => practitioner.request.patch(`/api/practitioner/bookings/${inPersonId}`, { headers: { origin }, data: { action: "CONFIRM" } });
       expect((await confirm()).status()).toBe(200);
       expect((await confirm()).status()).toBe(200);
@@ -170,12 +192,12 @@ test("specialist request persists with accurate payment state and rejects a dupl
     }
 
     const rows = await db.query(
-      `SELECT payment_status, platform_fee_millimes, amount_millimes, paid_at, live_session_id
+      `SELECT payment_status, platform_fee_millimes, amount_millimes, live_session_id, paid_at
        FROM avs_booking_requests WHERE avs_profile_id=$1 ORDER BY platform_fee_millimes DESC`, [id],
     );
-    expect(rows.rows).toEqual([
-      { payment_status: "HELD_IN_ESCROW", platform_fee_millimes: 6375, amount_millimes: 48875, paid_at: null, live_session_id: null },
-      { payment_status: "PENDING_PAYMENT", platform_fee_millimes: 5775, amount_millimes: 44275, paid_at: null, live_session_id: null },
+    expect(rows.rows.map((r) => ({ ...r, paid_at: r.paid_at !== null }))).toEqual([
+      { payment_status: "HELD_IN_ESCROW", platform_fee_millimes: 6375, amount_millimes: 48875, live_session_id: null, paid_at: true },
+      { payment_status: "PENDING_PAYMENT", platform_fee_millimes: 5775, amount_millimes: 44275, live_session_id: null, paid_at: false },
     ]);
   } finally {
     await db.query("DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE user_id=$1)", [parentId]);

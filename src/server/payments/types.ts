@@ -8,6 +8,7 @@ export type CheckoutRequest = {
   customerEmail: string;
   locale: "fr" | "ar" | "en";
   description?: string;
+  sessionTimeoutSecs?: number;
   existingExternalPaymentId?: string | null;
   existingCheckoutUrl?: string | null;
 };

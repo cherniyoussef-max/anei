@@ -10,6 +10,7 @@ type FakeOrder = {
   failUrl: string;
   language: string;
   description: string;
+  sessionTimeoutSecs?: number;
   orderStatus: number;
   actionCode: number;
   refundedAmount: number;
@@ -78,12 +79,20 @@ export function createFakeClicToPayHandler(publicOriginResolver: () => string) {
       const failUrl = params.get("failUrl")?.trim() || returnUrl;
       const language = params.get("language")?.trim() || "fr";
       const description = params.get("description")?.trim() || "ANEI Order";
+      const timeoutRaw = params.get("sessionTimeoutSecs")?.trim();
+      const sessionTimeoutSecs = timeoutRaw ? Number(timeoutRaw) : undefined;
 
       if (!userName || !password) {
         json(res, 200, { errorCode: "5", errorMessage: "Access denied" });
         return;
       }
-      if (!orderNumber || !returnUrl || !Number.isSafeInteger(amount) || amount <= 0) {
+      if (
+        !orderNumber ||
+        !returnUrl ||
+        !Number.isSafeInteger(amount) ||
+        amount <= 0 ||
+        (sessionTimeoutSecs !== undefined && (!Number.isSafeInteger(sessionTimeoutSecs) || sessionTimeoutSecs <= 0))
+      ) {
         json(res, 200, { errorCode: "4", errorMessage: "Invalid parameters" });
         return;
       }
@@ -112,6 +121,7 @@ export function createFakeClicToPayHandler(publicOriginResolver: () => string) {
         failUrl: failUrl ?? returnUrl,
         language,
         description,
+        sessionTimeoutSecs,
         orderStatus: 0,
         actionCode: 0,
         refundedAmount: 0,
