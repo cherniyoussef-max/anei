@@ -365,7 +365,7 @@ export function AdminShell({
               <Link
                 href={`${base}/system`}
                 aria-label={ar ? "المساعد الذكي" : en ? "AI Assistant" : "Assistant IA"}
-                className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-700 hover:text-[#0056D2] px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors"
+                className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 items-center justify-center gap-1.5 text-[13px] font-medium text-slate-700 hover:text-[#0056D2] px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors"
               >
                 <Sparkles className="h-3.5 w-3.5 text-[#0056D2]" />
                 <span className="hidden sm:inline">{ar ? "المساعد الذكي" : en ? "AI Assistant" : "Assistant IA"}</span>
@@ -375,7 +375,7 @@ export function AdminShell({
             {/* Platform Exit */}
             <Link
               href={`/${locale}`}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 hover:text-[#0A192F] px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors"
+              className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 items-center justify-center gap-1.5 text-[13px] font-medium text-slate-600 hover:text-[#0A192F] px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors"
               aria-label={ar ? "العودة إلى المنصة" : en ? "Back to platform" : "Retour à la plateforme"}
             >
               <Globe className="h-3.5 w-3.5" />

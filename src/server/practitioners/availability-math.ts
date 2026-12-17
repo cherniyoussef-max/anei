@@ -25,6 +25,15 @@ export const BLOCKING_BOOKING_STATUSES = [
   "CONFIRMED",
 ] as const;
 
+export const PRACTITIONER_PENDING_BOOKING_STATUSES = [
+  "AWAITING_PRACTITIONER_CONFIRMATION",
+  "PENDING",
+] as const;
+
+export function isPractitionerPendingBookingStatus(status: string): boolean {
+  return (PRACTITIONER_PENDING_BOOKING_STATUSES as readonly string[]).includes(status);
+}
+
 export function isBookingBlockingSlot(
   booking: { status: string; holdExpiresAt?: Date | string | null },
   now: Date = new Date(),

@@ -148,7 +148,11 @@ export function LearnerAvsBookingsSection({
                           : "Paiement au cabinet"}
                     </span>
                   )}
-                  {b.paymentReference && <span className="font-mono text-xs font-semibold text-slate-500">Réf. {b.paymentReference}</span>}
+                  {b.paymentReference && (
+                    <span className="font-mono text-xs font-semibold text-slate-500">
+                      {ar ? "مرجع" : "Réf."} <bdi dir="ltr">{b.paymentReference}</bdi>
+                    </span>
+                  )}
                 </div>
 
                 {/* RDV STATUS */}

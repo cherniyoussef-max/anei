@@ -14,6 +14,7 @@ import {
   Settings,
 } from "lucide-react";
 import type { Locale } from "@/types";
+import { localizeNotificationHref, localizeNotificationTitle } from "@/lib/notification-i18n";
 
 type NotificationItem = {
   id: string;
@@ -252,7 +253,7 @@ export function CareNotificationCenter({
                             : "font-bold text-[#0F172A]"
                         }`}
                       >
-                        {item.title}
+                        {localizeNotificationTitle(item.type, item.title, locale)}
                       </h4>
                       {!item.read && (
                         <button
@@ -270,7 +271,7 @@ export function CareNotificationCenter({
                     </p>
                     {item.href && (
                       <Link
-                        href={item.href}
+                        href={localizeNotificationHref(item.href, locale) ?? item.href}
                         onClick={() => {
                           if (!item.read) handleMarkAsRead(item.id);
                           setIsOpen(false);

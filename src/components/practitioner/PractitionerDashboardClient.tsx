@@ -9,6 +9,7 @@ import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { formatAccessiblePrice } from "@/lib/formatters";
+import { isPractitionerPendingBookingStatus } from "@/server/practitioners/availability-math";
 import type { Locale } from "@/types";
 
 export interface PractitionerBookingItem {
@@ -152,9 +153,7 @@ export function PractitionerDashboardClient({
 
   const pendingPayment = bookings.filter(booking => booking.paymentStatus === "PENDING_PAYMENT" && booking.status !== "DECLINED").length;
 
-  const pendingBookings = bookings.filter(
-    (b) => b.status === "AWAITING_PRACTITIONER_CONFIRMATION" || b.status === "PENDING"
-  );
+  const pendingBookings = bookings.filter((b) => isPractitionerPendingBookingStatus(b.status));
 
   async function handleBookingAction(bookingId: string, action: "CONFIRM" | "DECLINE" | "COMPLETE") {
     setBookingError("");
@@ -436,8 +435,7 @@ export function PractitionerDashboardClient({
                 const isCancelled = booking.status === "CANCELLED";
                 const isAwaitingPayment = booking.status === "AWAITING_PAYMENT";
                 const isConfirmed = booking.status === "CONFIRMED";
-                const isPending =
-                  booking.status === "AWAITING_PRACTITIONER_CONFIRMATION" || booking.status === "PENDING";
+                const isPending = isPractitionerPendingBookingStatus(booking.status);
                 const isLoading = actionLoadingId === booking.id;
                 const paymentPending = booking.paymentStatus === "PENDING_PAYMENT";
 

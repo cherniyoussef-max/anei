@@ -357,26 +357,14 @@ export function AdminLiveManager({
       </div>
 
       {/* Tabs */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #E2E8F0", marginBottom: "1.25rem" }}>
-        <div style={{ display: "flex", gap: "0.5rem" }}>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#E2E8F0] pb-3 mb-5">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setActiveTab("LIVE_NOW")}
-            style={{
-              padding: "0.625rem 1rem",
-              fontWeight: 600,
-              fontSize: "0.875rem",
-              borderBottom: activeTab === "LIVE_NOW" ? "3px solid #DC2626" : "3px solid transparent",
-              color: activeTab === "LIVE_NOW" ? "#DC2626" : "#64748B",
-              background: "none",
-              borderTop: "none",
-              borderLeft: "none",
-              borderRight: "none",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "0.5rem",
-            }}
+            className={`inline-flex items-center gap-2 px-3 py-2 text-xs sm:text-sm font-semibold border-b-[3px] transition-colors cursor-pointer bg-transparent ${
+              activeTab === "LIVE_NOW" ? "border-[#DC2626] text-[#DC2626]" : "border-transparent text-[#64748B]"
+            }`}
           >
             <span style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#DC2626", display: "inline-block" }} />
             <span>{ar ? "جلسات جارية الآن" : "En direct maintenant"}</span>
@@ -388,21 +376,9 @@ export function AdminLiveManager({
           <button
             type="button"
             onClick={() => setActiveTab("SCHEDULED")}
-            style={{
-              padding: "0.625rem 1rem",
-              fontWeight: 600,
-              fontSize: "0.875rem",
-              borderBottom: activeTab === "SCHEDULED" ? "3px solid #0056D2" : "3px solid transparent",
-              color: activeTab === "SCHEDULED" ? "#0056D2" : "#64748B",
-              background: "none",
-              borderTop: "none",
-              borderLeft: "none",
-              borderRight: "none",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "0.5rem",
-            }}
+            className={`inline-flex items-center gap-2 px-3 py-2 text-xs sm:text-sm font-semibold border-b-[3px] transition-colors cursor-pointer bg-transparent ${
+              activeTab === "SCHEDULED" ? "border-[#0056D2] text-[#0056D2]" : "border-transparent text-[#64748B]"
+            }`}
           >
             <span>{ar ? "جلسات مبرمجة" : "Programmés"}</span>
             <span style={{ fontSize: "0.75rem", backgroundColor: "#E0F2FE", color: "#0056D2", padding: "2px 6px", borderRadius: 10 }}>
@@ -413,21 +389,9 @@ export function AdminLiveManager({
           <button
             type="button"
             onClick={() => setActiveTab("ENDED")}
-            style={{
-              padding: "0.625rem 1rem",
-              fontWeight: 600,
-              fontSize: "0.875rem",
-              borderBottom: activeTab === "ENDED" ? "3px solid #64748B" : "3px solid transparent",
-              color: activeTab === "ENDED" ? "#1E293B" : "#64748B",
-              background: "none",
-              borderTop: "none",
-              borderLeft: "none",
-              borderRight: "none",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "0.5rem",
-            }}
+            className={`inline-flex items-center gap-2 px-3 py-2 text-xs sm:text-sm font-semibold border-b-[3px] transition-colors cursor-pointer bg-transparent ${
+              activeTab === "ENDED" ? "border-[#64748B] text-[#1E293B]" : "border-transparent text-[#64748B]"
+            }`}
           >
             <span>{ar ? "جلسات منتهية" : "Terminés"}</span>
             <span style={{ fontSize: "0.75rem", backgroundColor: "#F1F5F9", color: "#64748B", padding: "2px 6px", borderRadius: 10 }}>
@@ -436,14 +400,13 @@ export function AdminLiveManager({
           </button>
         </div>
 
-        <div>
+        <div className="w-full sm:w-[220px] min-w-0">
           <input
             type="text"
-            className="form-input"
+            className="form-input w-full min-w-0 text-[13px] px-2.5 py-1.5"
             placeholder={ar ? "بحث بالعنوان..." : "Rechercher par titre..."}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{ width: "220px", fontSize: "0.8125rem", padding: "0.375rem 0.625rem" }}
           />
         </div>
       </div>
@@ -473,7 +436,7 @@ export function AdminLiveManager({
                 gap: "1rem",
               }}
             >
-              <div style={{ flex: "1 1 350px", minWidth: "280px" }}>
+              <div style={{ flex: "1 1 260px", minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.375rem" }}>
                   {item.status === "LIVE_NOW" ? (
                     <span

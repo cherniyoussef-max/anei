@@ -54,14 +54,14 @@ export function WebinarRegisterButton({
 
   if (hasReplay || replayUrl) {
     return (
-      <Link
+      <a
         className="btn btn-secondary"
         href={`/api/webinars/${webinarId}/join`}
         style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}
       >
         <Icon name="play" size={16} />
         {ar ? "مشاهدة الإعادة" : en ? "Watch replay" : "Voir le replay"}
-      </Link>
+      </a>
     );
   }
 

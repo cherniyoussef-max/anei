@@ -295,7 +295,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
   }
 
   return (
-    <form className="admin-course-form" onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <form className="admin-course-form min-w-0 w-full" onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       {/* HEADER: READINESS SCORE & CONTROLS */}
       <div
         style={{
@@ -327,7 +327,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
             </strong>
           </div>
 
-          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <button
               type="button"
               onClick={() => setShowLivePreview(!showLivePreview)}
@@ -452,14 +452,14 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
       )}
 
       {/* SECTION 1: IDENTIFICATION & TYPOLOGY */}
-      <fieldset style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 16, background: "#f8fafc" }}>
+      <fieldset className="min-w-0 w-full" style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 16, background: "#f8fafc" }}>
         <legend style={{ fontSize: 13, fontWeight: 700, padding: "0 8px", color: "#1e293b" }}>
           {ar ? "١. نوع الوثيقة والمعرف الرقمي" : "1. Typologie documentaire & Identifiant"}
         </legend>
 
         <div className="field-row">
-          <label style={{ flex: 1.5 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <label className="min-w-0">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
               <span>Slug (Identifiant URL unique)</span>
               <button
                 type="button"
@@ -490,7 +490,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
             />
           </label>
 
-          <label style={{ flex: 2 }}>
+          <label className="min-w-0">
             <span>{ar ? "نوع الوثيقة أو المورد" : "Type de document"}</span>
             <input
               name="type"
@@ -523,6 +523,9 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
                   border: type === p.fr ? "1px solid #0284c7" : "1px solid #cbd5e1",
                   cursor: "pointer",
                   transition: "all 0.15s ease",
+                  maxWidth: "100%",
+                  whiteSpace: "normal",
+                  textAlign: "start",
                 }}
               >
                 {ar ? p.ar : p.fr}
@@ -533,13 +536,13 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
       </fieldset>
 
       {/* SECTION 2: BILINGUAL TITLES & DESCRIPTIONS */}
-      <fieldset style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 16, background: "#fff" }}>
+      <fieldset className="min-w-0 w-full" style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 16, background: "#fff" }}>
         <legend style={{ fontSize: 13, fontWeight: 700, padding: "0 8px", color: "#1e293b" }}>
           {ar ? "٢. العناوين والوصف البيداغوجي المزدوج" : "2. Titres & Descriptifs bilingues"}
         </legend>
 
         <div className="field-row">
-          <label>
+          <label className="min-w-0">
             <span>Titre en français (FR)</span>
             <input
               name="titleFr"
@@ -549,7 +552,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
               onChange={(e) => handleTitleFrChange(e.target.value)}
             />
           </label>
-          <label>
+          <label className="min-w-0">
             <span>العنوان بالعربية (AR)</span>
             <input
               name="titleAr"
@@ -563,7 +566,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
         </div>
 
         <div className="field-row" style={{ marginTop: 10 }}>
-          <label>
+          <label className="min-w-0">
             <span>Description détaillée & Modalités d&apos;utilisation (FR)</span>
             <textarea
               name="descriptionFr"
@@ -574,7 +577,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
               onChange={(e) => setDescriptionFr(e.target.value)}
             />
           </label>
-          <label>
+          <label className="min-w-0">
             <span>الوصف المفصل ودليل الاستخدام (AR)</span>
             <textarea
               name="descriptionAr"
@@ -590,13 +593,13 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
       </fieldset>
 
       {/* SECTION 3: TARGET AUDIENCE & PRESETS */}
-      <fieldset style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 16, background: "#f8fafc" }}>
+      <fieldset className="min-w-0 w-full" style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 16, background: "#f8fafc" }}>
         <legend style={{ fontSize: 13, fontWeight: 700, padding: "0 8px", color: "#1e293b" }}>
           {ar ? "٣. الفئة المستهدفة والمستوى" : "3. Public cible & Niveau d'expertise"}
         </legend>
 
         <div className="field-row">
-          <label>
+          <label className="min-w-0">
             <span>{ar ? "الفئة المستهدفة (FR)" : "Public visé (FR)"}</span>
             <input
               name="audienceFr"
@@ -605,7 +608,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
               onChange={(e) => setAudienceFr(e.target.value)}
             />
           </label>
-          <label>
+          <label className="min-w-0">
             <span>{ar ? "الفئة المستهدفة (AR)" : "Public visé (AR)"}</span>
             <input
               name="audienceAr"
@@ -637,6 +640,9 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
                   color: audienceFr === p.fr ? "#fff" : "#334155",
                   border: audienceFr === p.fr ? "1px solid #00796B" : "1px solid #cbd5e1",
                   cursor: "pointer",
+                  maxWidth: "100%",
+                  whiteSpace: "normal",
+                  textAlign: "start",
                 }}
               >
                 {ar ? p.ar : p.fr}
@@ -646,7 +652,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
         </div>
 
         <div className="field-row" style={{ marginTop: 12 }}>
-          <label>
+          <label className="min-w-0">
             <span>{ar ? "مستوى الصعوبة" : "Niveau de difficulté"}</span>
             <select name="level" value={level} onChange={(e) => setLevel(e.target.value)}>
               <option value="beginner">{ar ? "مبتدئ (تحسيس ومفاهيم أولية)" : "Débutant (Sensibilisation & Repères)"}</option>
@@ -658,12 +664,12 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
       </fieldset>
 
       {/* SECTION 4: FILE UPLOADS */}
-      <fieldset style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 16, background: "#fff" }}>
+      <fieldset className="min-w-0 w-full" style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 16, background: "#fff" }}>
         <legend style={{ fontSize: 13, fontWeight: 700, padding: "0 8px", color: "#1e293b" }}>
           {ar ? "٤. الملفات والمستندات القابلة للتحميل" : "4. Fichiers & Livrables téléchargeables"}
         </legend>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))", gap: 14 }}>
           <AdminObjectUpload
             locale={locale}
             name="downloadObjectKey"
@@ -684,7 +690,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
       </fieldset>
 
       {/* SECTION 5: PRICING & PUBLICATION */}
-      <fieldset style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 16, background: "#f8fafc" }}>
+      <fieldset className="min-w-0 w-full" style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 16, background: "#f8fafc" }}>
         <legend style={{ fontSize: 13, fontWeight: 700, padding: "0 8px", color: "#1e293b" }}>
           {ar ? "٥. التسعير والنشر" : "5. Tarification & Publication"}
         </legend>
@@ -724,7 +730,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
         </div>
 
         {!isFree && (
-          <div style={{ marginBottom: 12, display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ marginBottom: 12, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
             <label style={{ maxWidth: 220 }}>
               <span>{ar ? "السعر بالدينار التونسي (TND)" : "Prix en Dinars Tunisiens (TND)"}</span>
               <input

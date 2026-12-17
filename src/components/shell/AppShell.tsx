@@ -233,14 +233,14 @@ export function AppShell({
                   : `Mode Prévisualisation Support (Lecture seule) : Vous naviguez sur le compte de ${user.name} (${user.email}). Actions sensibles bloquées.`}
               </span>
             </div>
-            <Link
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- API route redirect must not use Next Link prefetching */}
+            <a
               href="/api/admin/impersonate/exit"
-              prefetch={false}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-[#78350F] px-3 py-1 font-semibold text-white transition-opacity hover:opacity-90"
             >
               <span>{ar ? "إنهاء المعاينة والعودة للإدارة" : "Quitter la session support"}</span>
               <Icon name="arrow" directional size={14} />
-            </Link>
+            </a>
           </aside>
         ) : null}
 
@@ -308,7 +308,7 @@ export function AppShell({
                         ? "Collapse sidebar"
                         : "Réduire la barre latérale"
                   }
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[#68758A] transition-[background-color,color,transform] duration-150 hover:bg-[#F1F4F8] hover:text-[#0B172A] active:scale-[0.95] motion-reduce:transition-none"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-[#68758A] transition-[background-color,color,transform] duration-150 hover:bg-[#F1F4F8] hover:text-[#0B172A] active:scale-[0.95] motion-reduce:transition-none"
                 >
                   <PanelLeftClose size={18} strokeWidth={1.75} className="rtl:-scale-x-100" aria-hidden="true" />
                 </button>
@@ -335,7 +335,7 @@ export function AppShell({
                         ? "Expand sidebar"
                         : "Développer la barre latérale"
                   }
-                  className="grid h-10 w-10 place-items-center rounded-lg text-[#475569] transition-[background-color,color,transform] duration-150 hover:bg-[#F1F4F8] hover:text-[#2559D6] active:scale-[0.95] motion-reduce:transition-none"
+                  className="grid h-11 w-11 place-items-center rounded-lg text-[#475569] transition-[background-color,color,transform] duration-150 hover:bg-[#F1F4F8] hover:text-[#2559D6] active:scale-[0.95] motion-reduce:transition-none"
                 >
                   <PanelLeftOpen size={18} strokeWidth={1.75} className="rtl:-scale-x-100" aria-hidden="true" />
                 </button>
@@ -362,7 +362,7 @@ export function AppShell({
                       aria-current={active ? "page" : undefined}
                       aria-label={collapsed ? label : undefined}
                       title={collapsed ? label : undefined}
-                      className={`flex min-h-[42px] items-center rounded-lg border-s-[3px] transition-[background-color,color,border-color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none ${
+                      className={`flex min-h-[44px] items-center rounded-lg border-s-[3px] transition-[background-color,color,border-color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none ${
                         collapsed ? "justify-center px-0" : "gap-3 px-3"
                       } ${
                         active

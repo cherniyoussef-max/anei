@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Bell, ArrowRight } from "lucide-react";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { formatDate, isLocale } from "@/lib/i18n";
+import { localizeNotificationHref, localizeNotificationTitle } from "@/lib/notification-i18n";
 import { requireUser } from "@/server/auth/session";
 import { getLearnerNotifications } from "@/server/queries/account";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
@@ -31,24 +32,27 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
       />
       {rows.length ? (
         <div className="learner-notification-list">
-          {rows.map((row) => (
-            <article className={row.read ? undefined : "is-unread"} key={row.id}>
-              <span aria-hidden="true">
-                <Bell size={19} strokeWidth={1.75} />
-              </span>
-              <div>
-                <h2>{row.title}</h2>
-                <p>{row.body}</p>
-                <small>{formatDate(row.createdAt, locale)}</small>
-              </div>
-              {row.href ? (
-                <Link href={row.href}>
-                  <span>{ar ? "فتح" : "Ouvrir"}</span>
-                  <DirectionalIcon icon={ArrowRight} size={16} strokeWidth={1.75} />
-                </Link>
-              ) : null}
-            </article>
-          ))}
+          {rows.map((row) => {
+            const localizedHref = localizeNotificationHref(row.href, locale);
+            return (
+              <article className={row.read ? undefined : "is-unread"} key={row.id}>
+                <span aria-hidden="true">
+                  <Bell size={19} strokeWidth={1.75} />
+                </span>
+                <div>
+                  <h2>{localizeNotificationTitle(row.type, row.title, locale)}</h2>
+                  <p>{row.body}</p>
+                  <small>{formatDate(row.createdAt, locale)}</small>
+                </div>
+                {localizedHref ? (
+                  <Link href={localizedHref}>
+                    <span>{ar ? "فتح" : "Ouvrir"}</span>
+                    <DirectionalIcon icon={ArrowRight} size={16} strokeWidth={1.75} />
+                  </Link>
+                ) : null}
+              </article>
+            );
+          })}
         </div>
       ) : (
         <LearnerEmptyState

@@ -51,15 +51,15 @@ export default async function AdminResourcesPage({
         title={ar ? "قائمة الموارد" : "Catalogue des ressources"}
         subtitle={ar ? `${data.total} مورد متاح` : `${data.total} ressource(s) au total`}
         headerActions={
-          <form className="flex items-center gap-2" method="get" role="search">
+          <form className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto min-w-0" method="get" role="search">
             <input
               name="q"
               aria-label={ar ? "البحث في الموارد" : "Rechercher une ressource"}
               defaultValue={q}
               placeholder={ar ? "العنوان أو المعرف..." : "Titre ou référence..."}
-              className="h-8 px-2.5 rounded border border-slate-200 text-xs focus:outline-none focus:border-[#0056D2]"
+              className="h-9 flex-1 min-w-0 w-full sm:w-auto px-2.5 rounded border border-slate-200 text-xs focus:outline-none focus:border-[#0056D2]"
             />
-            <button className="admin-primary-button h-8 px-2.5 text-xs">{ar ? "بحث" : "Filtrer"}</button>
+            <button className="admin-primary-button h-9 px-3 text-xs shrink-0 w-full sm:w-auto">{ar ? "بحث" : "Filtrer"}</button>
           </form>
         }
         bodyClassName="p-0"
