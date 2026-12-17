@@ -128,18 +128,18 @@ export default async function SitemapPage({
         }
       />
 
-      <section className="section py-16 bg-[#F7FAFC]">
+      <section className="section py-12 sm:py-16 bg-[var(--surface-page-warm)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {sections.map((section, idx) => {
               const IconComp = section.icon;
               return (
                 <div
                   key={idx}
-                  className="bg-white p-6 rounded-2xl border border-[#dde9f8] shadow-xs flex flex-col"
+                  className="anei-public-card bg-white p-6 rounded-[20px] border border-[var(--border-warm)] shadow-[var(--shadow-card-soft)] flex flex-col"
                 >
-                  <div className="flex items-center gap-3 mb-4 pb-3 border-b border-slate-100">
-                    <div className="w-9 h-9 rounded-xl bg-[#eef4fc] text-[#0b1f4b] grid place-items-center shrink-0">
+                  <div className="flex items-center gap-3 mb-4 pb-3 border-b border-[var(--border-warm)]">
+                    <div className="w-9 h-9 rounded-[12px] bg-[var(--surface-page-warm)] text-[#0b1f4b] grid place-items-center shrink-0">
                       <IconComp size={18} />
                     </div>
                     <h2 className="font-bold text-[#0b1f4b] text-base leading-snug">

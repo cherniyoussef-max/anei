@@ -8,6 +8,8 @@ import { formatDate, isLocale } from "@/lib/i18n";
 import { newsPhoto } from "@/lib/news-editorial";
 import { getPublishedNews } from "@/server/queries/news";
 import { publicDataOr } from "@/server/queries/public-fallback";
+import { PageHero } from "@/components/ui/PageHero";
+import { EmptyState } from "@/components/ui/EmptyState";
 import "./news-page.css";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +45,12 @@ export default async function NewsPage({ params, searchParams }: {
   const base = `/${locale}/actualites`;
   const posts = await publicDataOr(`news-${selected}`, () => getPublishedNews(selected), []);
   const [lead, ...remaining] = posts;
+
+  const breadcrumbs = [
+    { label: t("Accueil", "الرئيسية", "Home"), href: `/${locale}` },
+    { label: t("Actualités", "الأخبار", "News") },
+  ];
+
   const article = (post: typeof posts[number], featured = false) => (
     <article key={post.id} className={featured ? "anei-news-lead" : "anei-news-card"}>
       <Link href={`${base}/${post.slug}`} className="anei-news-story">
@@ -56,41 +64,93 @@ export default async function NewsPage({ params, searchParams }: {
           />
         </div>
         <div className="anei-news-copy">
-          {featured && selected === "ALL" ? <span className="anei-news-kicker">{lead.isFeatured ? t("À la une", "في الصدارة", "Featured") : t("Dernière publication", "أحدث منشور", "Latest article")}</span> : null}
+          {featured && selected === "ALL" ? (
+            <span className="anei-news-kicker">
+              {lead.isFeatured ? t("À la une", "في الصدارة", "Featured") : t("Dernière publication", "أحدث منشور", "Latest article")}
+            </span>
+          ) : null}
           <div className="anei-news-meta">
             <span>{ar ? post.tagAr : post.tagFr}</span>
-            <time dateTime={(post.publishedAt ?? post.createdAt).toISOString()}>{formatDate(post.publishedAt ?? post.createdAt, locale)}</time>
+            <time dateTime={(post.publishedAt ?? post.createdAt).toISOString()}>
+              {formatDate(post.publishedAt ?? post.createdAt, locale)}
+            </time>
           </div>
           {featured ? <h2>{ar ? post.titleAr : post.titleFr}</h2> : <h3>{ar ? post.titleAr : post.titleFr}</h3>}
           <p>{ar ? post.excerptAr : post.excerptFr}</p>
-          <span className="anei-news-action">{t("Lire l’article", "قراءة المقال", "Read article")} <DirectionalIcon icon={ArrowRight} size={17} /></span>
+          <span className="anei-news-action">
+            {t("Lire l’article", "قراءة المقال", "Read article")} <DirectionalIcon icon={ArrowRight} size={17} />
+          </span>
         </div>
       </Link>
     </article>
   );
 
   return (
-    <div className="anei-news">
-      <div className="anei-news-wrap">
-        <header className="anei-news-masthead">
-          <nav aria-label={t("Fil d’Ariane", "مسار التنقل", "Breadcrumb")}><Link href={`/${locale}`}>{t("Accueil", "الرئيسية", "Home")}</Link><span aria-hidden="true"> / </span><span aria-current="page">{t("Actualités", "الأخبار", "News")}</span></nav>
-          <h1>{t("Actualités de l’Académie", "أخبار الأكاديمية", "Academy news")}</h1>
-          <p>{t("Formations, ressources pédagogiques et informations de l’Académie ANEI.", "الدورات والموارد التربوية والمستجدات من أكاديمية ANEI.", "Courses, teaching resources and updates from ANEI.")}</p>
-        </header>
-        <nav className="anei-news-filter" aria-label={t("Catégories d’actualités", "فئات الأخبار", "News categories")}>
-          {categories.map(([id, fr, arabic, english]) => (
-            <Link key={id} href={id === "ALL" ? base : `${base}?category=${id}`} aria-current={selected === id ? "page" : undefined}>{t(fr, arabic, english)}</Link>
-          ))}
+    <div className="anei-news min-h-screen">
+      <PageHero
+        breadcrumbLabel={t("Fil d’Ariane", "مسار التنقل", "Breadcrumb")}
+        breadcrumbs={breadcrumbs}
+        eyebrow={t("Publications & terrain", "منشورات ومستجدات", "Academy updates")}
+        title={t("Actualités de l’Académie", "أخبار الأكاديمية", "Academy news")}
+        description={t(
+          "Formations, ressources pédagogiques et informations de l’Académie ANEI.",
+          "الدورات والموارد التربوية والمستجدات من أكاديمية ANEI.",
+          "Courses, teaching resources and updates from ANEI.",
+        )}
+      />
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-8">
+        <nav
+          className="anei-news-filter flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none"
+          aria-label={t("Catégories d’actualités", "فئات الأخبار", "News categories")}
+        >
+          {categories.map(([id, fr, arabic, english]) => {
+            const active = selected === id;
+            return (
+              <Link
+                key={id}
+                href={id === "ALL" ? base : `${base}?category=${id}`}
+                aria-current={active ? "page" : undefined}
+                className={`anei-chip inline-flex items-center justify-center min-h-[44px] px-4 rounded-full text-sm font-semibold whitespace-nowrap border transition-colors ${
+                  active
+                    ? "bg-[var(--brand-navy)] border-[var(--brand-navy)] text-white"
+                    : "bg-white border-[var(--border-warm)] text-[var(--brand-navy)] hover:border-[var(--brand-navy)]"
+                }`}
+              >
+                {t(fr, arabic, english)}
+              </Link>
+            );
+          })}
         </nav>
+
         {lead && selected === "ALL" ? article(lead, true) : null}
+
         {(selected === "ALL" ? remaining.length : posts.length) > 0 && (
-          <section className="anei-news-archive" aria-labelledby="anei-news-archive-title">
-            <h2 id="anei-news-archive-title">{selected === "ALL" ? t("Autres publications", "منشورات أخرى", "More articles") : t("Publications de cette catégorie", "منشورات هذه الفئة", "Articles in this category")}</h2>
-            <div className="anei-news-grid">{(selected === "ALL" ? remaining : posts).map((post) => article(post))}</div>
+          <section className="anei-news-archive space-y-5" aria-labelledby="anei-news-archive-title">
+            <h2 id="anei-news-archive-title" className="text-xl sm:text-2xl font-bold text-[var(--brand-navy)] m-0">
+              {selected === "ALL"
+                ? t("Autres publications", "منشورات أخرى", "More articles")
+                : t("Publications de cette catégorie", "منشورات هذه الفئة", "Articles in this category")}
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {(selected === "ALL" ? remaining : posts).map((post) => article(post))}
+            </div>
           </section>
         )}
-        {!lead && <div className="anei-news-empty"><Newspaper aria-hidden="true" /><h2>{t("Aucune publication pour le moment", "لا توجد منشورات حاليًا", "No articles yet")}</h2>{selected !== "ALL" && <Link href={base}>{t("Voir toutes les actualités", "عرض كل الأخبار", "See all news")}</Link>}</div>}
 
+        {!lead && (
+          <EmptyState
+            locale={locale}
+            icon={Newspaper}
+            title={t("Aucune publication pour le moment", "لا توجد منشورات حاليًا", "No articles yet")}
+            description={t(
+              "Les prochaines actualités de l’Académie apparaîtront ici dès leur publication.",
+              "ستظهر الأخبار والمقالات الجديدة هنا فور نشرها.",
+              "New Academy articles and updates will appear here soon.",
+            )}
+            action={selected !== "ALL" ? { label: t("Voir toutes les actualités", "عرض كل الأخبار", "See all news"), href: base } : undefined}
+          />
+        )}
       </div>
     </div>
   );

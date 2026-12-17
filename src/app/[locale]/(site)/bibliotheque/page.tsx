@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
-import Image from "next/image";
-import Link from "next/link";
 import "./library.css";
+import { PageHero } from "@/components/ui/PageHero";
 import { ResourceCatalog, type CatalogResource } from "@/components/commerce/ResourceCatalog";
 import { searchPublishedResources, type ResourceSearchInput } from "@/server/queries/catalog";
 import { getPaymentCapabilities } from "@/server/payments";
@@ -85,30 +84,28 @@ export default async function LibraryPage({ params, searchParams }: { params: Pr
     };
   });
   const library = ar ? "المكتبة البيداغوجية" : en ? "Resource library" : "Bibliothèque pédagogique";
+  const breadcrumbs = [
+    { label: ar ? "الرئيسية" : en ? "Home" : "Accueil", href: `/${locale}` },
+    { label: library },
+  ];
 
   return (
-    <div className="anei-library">
-      <header className="anei-library-header">
-        <div className="anei-library-shell anei-library-intro">
-          <div>
-            <nav className="anei-library-breadcrumb" aria-label={ar ? "مسار التنقل" : en ? "Breadcrumb" : "Fil d’Ariane"}>
-              <Link href={`/${locale}`}>{ar ? "الرئيسية" : en ? "Home" : "Accueil"}</Link>
-              <span aria-hidden="true">/</span>
-              <span aria-current="page">{library}</span>
-            </nav>
-            <h1>{library}</h1>
-            <p>{ar
-              ? "أدلة وشبكات تقييم وأدوات عمل لمرافقة التلاميذ وتكييف الممارسات داخل القسم."
-              : en
-                ? "Practical guides, assessment rubrics and tools for inclusive classrooms."
-                : "Guides pratiques, grilles d’évaluation et outils pour accompagner les élèves et adapter les pratiques en classe."}</p>
-          </div>
-          <div className="anei-library-photo">
-            <Image src="/media/home-photography/library.webp" alt="" fill sizes="(min-width: 75rem) 390px, (min-width: 48rem) 33vw, 100vw" />
-          </div>
-        </div>
-      </header>
-      <div className="anei-library-shell anei-library-body">
+    <div className="anei-library min-h-screen">
+      <PageHero
+        breadcrumbLabel={ar ? "مسار التنقل" : en ? "Breadcrumb" : "Fil d’Ariane"}
+        breadcrumbs={breadcrumbs}
+        eyebrow={ar ? "موارد وأدلة عملية" : en ? "Practical resources" : "Ressources & guides pratiques"}
+        title={library}
+        description={
+          ar
+            ? "أدلة وشبكات تقييم وأدوات عمل لمرافقة التلاميذ وتكييف الممارسات داخل القسم."
+            : en
+              ? "Practical guides, assessment rubrics and tools for inclusive classrooms."
+              : "Guides pratiques, grilles d’évaluation et outils pour accompagner les élèves et adapter les pratiques en classe."
+        }
+      />
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
         <ResourceCatalog
           locale={locale}
           resources={items}

@@ -3,55 +3,67 @@ import { expect, test } from "@playwright/test";
 for (const locale of ["fr", "ar"] as const) {
   const ar = locale === "ar";
 
-  test(`specialist examples, filters, and simulation [${locale}]`, async ({ page }) => {
+  test(`specialist directory instant chips, filters, no fake examples [${locale}]`, async ({ page }) => {
     const directory = `/${locale}/specialistes`;
-    await page.goto(directory);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(directory, { waitUntil: "load" });
     await expect(page.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
-    const cards = page.locator(".anei-specialist-example");
-    await expect(cards).toHaveCount(4);
-    const hrefs = await cards.locator("a").evaluateAll(links => links.map(link => link.getAttribute("href")));
 
-    await page.locator("#specialist-search").fill(ar ? "التخاطب" : "orthophonie");
-    await page.locator("#specialist-search").press("Enter");
-    await expect(cards).toHaveCount(1);
-    await page.goto(directory);
-    const filterToggle = page.locator(".anei-avs-filters summary");
-    await expect(filterToggle).toBeVisible();
-    await filterToggle.press("Enter");
-    await expect(page.locator("#specialist-region")).toBeVisible();
-    await page.locator("#specialist-region").selectOption("Sfax");
-    await page.locator("#specialist-mode").selectOption("ONLINE_VISIO");
-    await page.getByRole("button", { name: ar ? "تطبيق الفلاتر" : "Appliquer les filtres" }).click();
-    await expect(page).toHaveURL(/governorate=Sfax/);
+    // Fake "Exemples de consultations" section is removed
+    await expect(page.locator(".anei-specialist-example")).toHaveCount(0);
+
+    // No second search input on the list page, no Apply filters button
+    await expect(page.locator("main input[type='search']")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: ar ? "تطبيق الفلاتر" : "Appliquer les filtres" })).toHaveCount(0);
+
+    // Published specialist cards are visible
+    const cards = page.locator(".anei-avs-card");
+    await expect(cards.first()).toBeVisible();
+    const firstHref = await cards.first().locator("a.anei-avs-card-link").getAttribute("href");
+    expect(firstHref).toBeTruthy();
+
+    // Only one way to filter by discipline (chips); clicking a chip updates URL instantly
+    const disciplineNav = page.getByRole("navigation", { name: ar ? "التخصصات" : "Disciplines" });
+    await expect(disciplineNav).toBeVisible();
+    await expect(page.locator("#specialist-desktop-category")).toHaveCount(0);
+    const orthoChip = disciplineNav.locator("a").nth(1);
+    await orthoChip.click();
+    await expect(page).toHaveURL(/category=/);
+
+    // Reset via "Toutes" / "الكل" chip
+    await disciplineNav.locator("a").first().click();
+    await expect(page).not.toHaveURL(/category=/);
+
+    // Instant governorate & mode selects update URL immediately
+    const regionSelect = page.locator("#specialist-desktop-region");
+    await expect(regionSelect).toBeVisible();
+    await regionSelect.selectOption({ index: 1 });
+    await expect(page).toHaveURL(/governorate=/);
+
+    const modeSelect = page.locator("#specialist-desktop-mode");
+    await modeSelect.selectOption("ONLINE_VISIO");
     await expect(page).toHaveURL(/mode=ONLINE_VISIO/);
-    await expect(cards).toHaveCount(1);
-    await page.goto(directory);
-    await page.locator(".anei-avs-filters summary").click();
-    await page.locator('input[name="certified"]').check();
-    await page.getByRole("button", { name: ar ? "تطبيق الفلاتر" : "Appliquer les filtres" }).click();
-    await expect(cards).toHaveCount(0);
 
-    const bookingRequests: string[] = [];
-    page.on("request", (request) => {
-      if (request.method() === "POST" && request.url().includes("/api/avs/bookings")) bookingRequests.push(request.url());
-    });
-    for (const href of hrefs) {
-      await page.goto(href!);
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      const booking = page.locator(".specialist-booking-widget");
-      const online = booking.getByRole("button", { name: ar ? "عن بعد (فيديو)" : "En ligne (Visioconférence)" });
-      if (href?.endsWith("psychomotricite")) await expect(online).toHaveCount(0);
-      else await online.click();
-      const day = booking.locator(".anei-avs-date-options button:enabled").nth(1);
-      await day.click();
-      await expect(day).toHaveAttribute("aria-pressed", "true");
-      const time = booking.locator(".anei-avs-time-options button").last();
-      await time.click();
-      await expect(booking.locator(".anei-avs-selected-slot")).toContainText(await time.innerText());
-      await booking.getByRole("button", { name: ar ? "إكمال التجربة" : "Terminer la simulation" }).click();
-      await expect(booking.getByRole("status")).toContainText(ar ? "اكتملت التجربة" : "Simulation terminée");
-      await expect(page.getByRole("dialog")).toHaveCount(0);
-    }
-    expect(bookingRequests).toEqual([]);
+    // Certified checkbox updates URL immediately
+    await page.locator('main input[type="checkbox"]').check();
+    await expect(page).toHaveURL(/certified=true/);
+
+    // Reset link clears all filters
+    await page.getByRole("link", { name: ar ? "إعادة الضبط" : "Réinitialiser", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/${locale}/specialistes$`));
+
+    // Phone 375px: extra filters open in bottom sheet
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.getByRole("button", { name: ar ? "تصفية" : "Filtres" }).click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator("#specialist-mobile-region")).toBeVisible();
+    await expect(sheet.locator("#specialist-mobile-mode")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+
+    // Navigating to a real published specialist profile works
+    await page.goto(firstHref!, { waitUntil: "load" });
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   });
 }

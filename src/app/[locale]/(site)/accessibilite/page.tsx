@@ -55,10 +55,10 @@ export default async function AccessibilityPage({
         }
       />
 
-      <section className="section py-16 bg-[#F7FAFC]">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+      <section className="section py-12 sm:py-16 bg-[var(--surface-page-warm)]">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
           {/* 1. État de conformité */}
-          <div className="bg-white p-8 sm:p-10 rounded-2xl border border-[#dde9f8] shadow-xs">
+          <div className="anei-public-card bg-white p-8 sm:p-10 rounded-[20px] border border-[var(--border-warm)] shadow-[var(--shadow-card-soft)]">
             <div className="flex items-center gap-3 mb-4">
               <ShieldCheck className="w-6 h-6 text-[#8C651E]" />
               <h2 className="text-xl sm:text-2xl font-bold font-sans text-[#0b1f4b]">
@@ -127,7 +127,7 @@ export default async function AccessibilityPage({
           </div>
 
           {/* 2. Assistance & Signalement */}
-          <div className="bg-white p-8 sm:p-10 rounded-2xl border border-[#dde9f8] shadow-xs">
+          <div className="anei-public-card bg-white p-8 sm:p-10 rounded-[20px] border border-[var(--border-warm)] shadow-[var(--shadow-card-soft)]">
             <div className="flex items-center gap-3 mb-4">
               <HeartHandshake className="w-6 h-6 text-[#8C651E]" />
               <h2 className="text-xl sm:text-2xl font-bold font-sans text-[#0b1f4b]">

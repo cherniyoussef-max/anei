@@ -113,7 +113,7 @@ export function ContactForm({ locale }: { locale: Locale }) {
         <div className="anei-contact-identity">{renderField("name")}{renderField("email")}</div>
         {renderField("subject")}
         {renderField("message")}
-        <button className="prototype-primary" type="submit">
+        <button className="btn btn-primary btn-cta prototype-primary" type="submit">
           {sending ? t("Enregistrement…", "جارٍ التسجيل…", "Submitting…") : t("Envoyer le message", "إرسال الرسالة", "Send message")}
           <Icon name="arrow" directional size={17} />
         </button>

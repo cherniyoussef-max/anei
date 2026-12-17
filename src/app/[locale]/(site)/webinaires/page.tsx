@@ -93,8 +93,12 @@ export default async function WebinarsPage({
       />
 
       {/* Category Filter Pills */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-2">
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none" role="tablist" aria-label="Catégories de webinaires">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-2">
+        <div
+          className="flex items-center gap-2 overflow-x-auto sm:overflow-visible sm:flex-wrap pb-1 scrollbar-none"
+          role="tablist"
+          aria-label={ar ? "فئات الندوات" : "Catégories de webinaires"}
+        >
           {WEBINAR_CATEGORIES.map((cat) => {
             const isActive = activeCategory === cat.id;
             const href = cat.id === "ALL" ? `/${locale}/webinaires` : `/${locale}/webinaires?category=${cat.id}`;
@@ -102,10 +106,11 @@ export default async function WebinarsPage({
               <Link
                 key={cat.id}
                 href={href}
-                className={`inline-flex items-center px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all whitespace-nowrap no-underline ${
+                aria-current={isActive ? "page" : undefined}
+                className={`anei-chip inline-flex items-center justify-center min-h-[44px] px-4 rounded-full text-sm font-semibold whitespace-nowrap border transition-colors no-underline ${
                   isActive
-                    ? "bg-[#142B47] text-white shadow-xs"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-900"
+                    ? "bg-[var(--brand-navy)] border-[var(--brand-navy)] text-white"
+                    : "bg-white border-[var(--border-warm)] text-[var(--brand-navy)] hover:border-[var(--brand-navy)]"
                 }`}
               >
                 {ar ? cat.labelAr : cat.labelFr}
@@ -115,7 +120,7 @@ export default async function WebinarsPage({
         </div>
       </div>
 
-      <section className="section webinars-premium">
+      <section className="section webinars-premium !py-8 sm:!py-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 webinar-page-grid">
           <div className="webinar-list-large">
             {pushedLives.map((live) => (

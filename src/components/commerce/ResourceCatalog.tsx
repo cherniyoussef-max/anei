@@ -2,8 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import type { Locale } from "@/types";
 import type { PaymentProvider } from "@/server/payments/types";
 import { formatMillimes } from "@/lib/i18n";
@@ -11,6 +11,7 @@ import { Icon } from "@/components/ui/Icon";
 import { CheckoutButton } from "@/components/commerce/CheckoutButton";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { FilterBottomSheet } from "@/components/ui/FilterBottomSheet";
 
 export type CatalogResource = {
   id: string;
@@ -43,13 +44,15 @@ function ResourceCover({ src }: { src?: string | null }) {
 
   return (
     <div className="anei-library-cover" aria-hidden="true">
-      <div className="anei-library-cover-fallback"><Icon name="book" size={36} /></div>
+      <div className="anei-library-cover-fallback">
+        <Icon name="book" size={36} />
+      </div>
       {src && !failed && (
         <Image
           src={src}
           alt=""
           fill
-          sizes="(min-width: 48rem) 180px, 152px"
+          sizes="(min-width: 48rem) 160px, 140px"
           unoptimized={!src.startsWith("/")}
           onError={() => setFailed(true)}
         />
@@ -77,146 +80,242 @@ export function ResourceCatalog({
   totalPages: number;
   total: number;
 }) {
+  const router = useRouter();
   const ar = locale === "ar";
   const en = locale === "en";
-  const activeFilters = Number(Boolean(filters.type)) + Number(Boolean(filters.price));
-  const hasFilters = Boolean(filters.q || activeFilters || (filters.sort && filters.sort !== "relevance"));
-  const formId = "anei-library-search-form";
-  const resultLabel = ar ? `الموارد (${total})` : en
-    ? `${total} resource${total === 1 ? "" : "s"}`
-    : `${total} ressource${total === 1 ? "" : "s"}`;
+  const basePath = `/${locale}/bibliotheque`;
+  const activeExtraCount = Number(Boolean(filters.price));
+  const hasFilters = Boolean(
+    filters.q || filters.type || filters.price || (filters.sort && filters.sort !== "relevance"),
+  );
+  const resultLabel = ar
+    ? `الموارد (${total})`
+    : en
+      ? `${total} resource${total === 1 ? "" : "s"}`
+      : `${total} ressource${total === 1 ? "" : "s"}`;
+
+  function buildUrl(patch: Partial<typeof filters>) {
+    const merged = { ...filters, ...patch };
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(merged)) {
+      if (value) params.set(key, value);
+    }
+    const qs = params.toString();
+    return qs ? `${basePath}?${qs}` : basePath;
+  }
+
+  function applyFilter(patch: Partial<typeof filters>) {
+    router.push(buildUrl(patch), { scroll: false });
+  }
+
+  const priceField = (idPrefix: string) => (
+    <div className="flex flex-col gap-1.5 min-w-0">
+      <label htmlFor={`${idPrefix}-price`} className="text-xs font-bold text-[var(--brand-navy)] md:sr-only">
+        {ar ? "السعر" : en ? "Price" : "Tarif"}
+      </label>
+      <select
+        id={`${idPrefix}-price`}
+        value={filters.price ?? ""}
+        onChange={(e) => applyFilter({ price: e.target.value || undefined })}
+        aria-label={ar ? "السعر" : en ? "Price" : "Tarif"}
+        className="min-h-[44px] px-3 rounded-[12px] border border-[var(--border-control)] bg-white text-sm font-medium text-[var(--brand-navy)]"
+      >
+        <option value="">{ar ? "كل الأسعار" : en ? "All prices" : "Tous les tarifs"}</option>
+        <option value="free">{ar ? "مجاني" : en ? "Free" : "Gratuit"}</option>
+        <option value="paid">{ar ? "مدفوع" : en ? "Paid" : "Payant"}</option>
+      </select>
+    </div>
+  );
 
   return (
-    <>
-      <form id={formId} className="anei-library-search" method="get" role="search" aria-label={ar ? "البحث في المكتبة" : en ? "Search the library" : "Rechercher dans la bibliothèque"}>
-        <label className="sr-only" htmlFor="resource-search">
-          {ar ? "ابحث في المكتبة" : en ? "Search the library" : "Rechercher une ressource"}
-        </label>
-        <Icon name="search" size={21} aria-hidden="true" />
-        <input
-          id="resource-search"
-          name="q"
-          type="search"
-          maxLength={100}
-          defaultValue={filters.q}
-          autoComplete="off"
-          placeholder={ar ? "كلمة مفتاحية أو موضوع" : en ? "Keyword or topic…" : "Mot-clé ou sujet…"}
-        />
-        <button type="submit" className="anei-library-primary">
-          {ar ? "بحث" : en ? "Search" : "Rechercher"}
-        </button>
-      </form>
-
-      <section aria-labelledby="anei-library-results">
-        <div className="anei-library-results-heading">
-          <div className="anei-library-results-label">
-            <h2 id="anei-library-results">{resultLabel}</h2>
-            {filters.q && <p>{ar ? "نتائج البحث عن" : en ? "Results for" : "Résultats pour"} <bdi>«{filters.q}»</bdi></p>}
-          </div>
-          <div className="anei-library-controls">
-            <details className="anei-library-filter-disclosure" onKeyDown={(event) => {
-              const details = event.currentTarget;
-              if (event.key === "Escape" && details.open) {
-                details.open = false;
-                details.querySelector("summary")?.focus();
-              }
-            }}>
-              <summary>
-                <SlidersHorizontal size={17} aria-hidden="true" />
-                {ar ? "تصفية" : en ? "Filters" : "Filtres"}
-                {activeFilters > 0 && <span className="anei-library-filter-count">{activeFilters}</span>}
-              </summary>
-              <div className="anei-library-filter-panel">
-                <div>
-                  <label htmlFor="resource-filter-type">{ar ? "نوع المورد" : en ? "Resource type" : "Type de ressource"}</label>
-                  <select id="resource-filter-type" name="type" form={formId} defaultValue={filters.type ?? ""}>
-                    <option value="">{ar ? "كل الموارد" : en ? "All types" : "Tous les types"}</option>
-                    {types.map((item) => <option key={item} value={item}>{TYPE_LABEL[item]?.[locale] ?? item}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="resource-filter-price">{ar ? "السعر" : en ? "Price" : "Prix"}</label>
-                  <select id="resource-filter-price" name="price" form={formId} defaultValue={filters.price ?? ""}>
-                    <option value="">{ar ? "كل الأسعار" : en ? "All prices" : "Tous les prix"}</option>
-                    <option value="free">{ar ? "مجاني" : en ? "Free" : "Gratuit"}</option>
-                    <option value="paid">{ar ? "مدفوع" : en ? "Paid" : "Payant"}</option>
-                  </select>
-                </div>
-                <button type="submit" className="anei-library-primary" form={formId}>
-                  {ar ? "تطبيق الفلاتر" : en ? "Apply filters" : "Appliquer les filtres"}
-                </button>
-              </div>
-            </details>
-            <div className="anei-library-sort">
-              <label className="sr-only" htmlFor="resource-filter-sort">{ar ? "الترتيب" : en ? "Sort by" : "Trier par"}</label>
-              <select
-                id="resource-filter-sort"
-                name="sort"
-                form={formId}
-                defaultValue={filters.sort ?? "relevance"}
-                onChange={(event) => event.target.form?.requestSubmit()}
-              >
-                <option value="relevance">{ar ? "الأكثر صلة" : en ? "Most relevant" : "Pertinence"}</option>
-                <option value="newest">{ar ? "الأحدث" : en ? "Newest" : "Plus récents"}</option>
-                <option value="price-asc">{ar ? "السعر تصاعديًا" : en ? "Price: low to high" : "Prix croissant"}</option>
-                <option value="price-desc">{ar ? "السعر تنازليًا" : en ? "Price: high to low" : "Prix décroissant"}</option>
-              </select>
-              <ChevronDown size={16} aria-hidden="true" />
-            </div>
-          </div>
-          {hasFilters && (
-            <Link className="anei-library-reset" href={`/${locale}/bibliotheque`}>
-              <Icon name="close" size={16} aria-hidden="true" />
-              {ar ? "إعادة ضبط البحث والفلاتر" : en ? "Clear search and filters" : "Réinitialiser la recherche et les filtres"}
+    <div className="space-y-6">
+      {/* Instant Resource Type Filter Chips */}
+      <nav
+        className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none"
+        aria-label={ar ? "أنواع الموارد" : en ? "Resource types" : "Types de ressources"}
+      >
+        <Link
+          href={buildUrl({ type: undefined })}
+          scroll={false}
+          aria-current={!filters.type ? "true" : undefined}
+          className={`anei-chip inline-flex items-center justify-center min-h-[44px] px-4 rounded-full text-sm font-semibold whitespace-nowrap border transition-colors ${
+            !filters.type
+              ? "bg-[var(--brand-navy)] border-[var(--brand-navy)] text-white"
+              : "bg-white border-[var(--border-warm)] text-[var(--brand-navy)] hover:border-[var(--brand-navy)]"
+          }`}
+        >
+          {ar ? "الكل" : en ? "All" : "Toutes"}
+        </Link>
+        {types.map((item) => {
+          const isCurrent = filters.type === item;
+          return (
+            <Link
+              key={item}
+              href={buildUrl({ type: isCurrent ? undefined : item })}
+              scroll={false}
+              aria-current={isCurrent ? "true" : undefined}
+              className={`anei-chip inline-flex items-center justify-center min-h-[44px] px-4 rounded-full text-sm font-semibold whitespace-nowrap border transition-colors ${
+                isCurrent
+                  ? "bg-[var(--brand-navy)] border-[var(--brand-navy)] text-white"
+                  : "bg-white border-[var(--border-warm)] text-[var(--brand-navy)] hover:border-[var(--brand-navy)]"
+              }`}
+            >
+              {TYPE_LABEL[item]?.[locale] ?? item}
             </Link>
-          )}
+          );
+        })}
+      </nav>
+
+      {/* Results Header + Instant Price Filter & Sort */}
+      <section aria-labelledby="anei-library-results" className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-warm)]">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="anei-library-results" role="status" className="text-base sm:text-lg font-bold text-[var(--brand-navy)] m-0">
+              {resultLabel}
+            </h2>
+            {filters.q ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[var(--border-warm)] px-3 py-1 text-xs font-semibold text-[var(--brand-navy)]">
+                <bdi>« {filters.q} »</bdi>
+              </span>
+            ) : null}
+            {hasFilters ? (
+              <Link
+                href={basePath}
+                className="anei-text-link text-sm font-semibold text-[var(--brand-navy)] underline underline-offset-4 min-h-[44px] inline-flex items-center"
+              >
+                {ar ? "إعادة الضبط" : en ? "Reset" : "Réinitialiser"}
+              </Link>
+            ) : null}
+          </div>
+
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="hidden md:flex items-center gap-2.5">
+              {priceField("resource-desktop")}
+            </div>
+
+            <div className="md:hidden">
+              <FilterBottomSheet
+                locale={locale}
+                activeCount={activeExtraCount}
+                resetHref={basePath}
+                title={ar ? "تصفية الموارد" : en ? "Filter resources" : "Filtrer les ressources"}
+              >
+                {priceField("resource-mobile")}
+              </FilterBottomSheet>
+            </div>
+
+            <label className="sr-only" htmlFor="resource-filter-sort">
+              {ar ? "الترتيب" : en ? "Sort by" : "Trier par"}
+            </label>
+            <select
+              id="resource-filter-sort"
+              value={filters.sort ?? "relevance"}
+              onChange={(e) => applyFilter({ sort: e.target.value === "relevance" ? undefined : e.target.value })}
+              aria-label={ar ? "الترتيب" : en ? "Sort by" : "Trier par"}
+              className="min-h-[44px] px-3 rounded-[12px] border border-[var(--border-control)] bg-white text-sm font-semibold text-[var(--brand-navy)]"
+            >
+              <option value="relevance">{ar ? "الأكثر صلة" : en ? "Most relevant" : "Pertinence"}</option>
+              <option value="newest">{ar ? "الأحدث" : en ? "Newest" : "Plus récents"}</option>
+              <option value="price-asc">{ar ? "السعر تصاعديًا" : en ? "Price: low to high" : "Prix croissant"}</option>
+              <option value="price-desc">{ar ? "السعر تنازليًا" : en ? "Price: high to low" : "Prix décroissant"}</option>
+            </select>
+          </div>
         </div>
 
         {resources.length ? (
-          <div className="anei-library-list">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {resources.map((resource) => {
               const typeLabel = TYPE_LABEL[resource.type]?.[locale] ?? resource.type;
               const levelLabel = LEVEL_LABEL[resource.level]?.[locale] ?? resource.level;
               const isFree = resource.priceMillimes === 0;
               return (
-                <article className="anei-library-item" key={resource.id}>
+                <article
+                  className="anei-library-item flex flex-col sm:flex-row gap-5 p-6 bg-white border border-[var(--border-warm)] rounded-[20px]"
+                  key={resource.id}
+                >
                   <ResourceCover key={resource.coverImageUrl} src={resource.coverImageUrl} />
-                  <div className="anei-library-item-content">
-                    <div className="anei-library-item-meta">
-                      <span>{typeLabel}</span>
-                      {levelLabel && <span>{levelLabel}</span>}
-                      <span className="anei-library-price">{formatMillimes(resource.priceMillimes, locale)}</span>
+                  <div className="anei-library-item-content flex-1 flex flex-col min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                      <span className="uppercase tracking-[0.08em] rtl:tracking-normal text-[var(--brand-gold-accent)]">
+                        {typeLabel}
+                      </span>
+                      {levelLabel && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-[var(--surface-page-warm)] border border-[var(--border-warm)] text-[var(--text-secondary-warm)]">
+                          {levelLabel}
+                        </span>
+                      )}
+                      <span className="ms-auto text-sm font-bold text-[var(--brand-navy)]">
+                        {formatMillimes(resource.priceMillimes, locale)}
+                      </span>
                     </div>
-                    <h3>{resource.title}</h3>
-                    <p className="anei-library-description">{resource.description}</p>
+
+                    <h3 className="text-xl font-bold text-[var(--brand-navy)] mt-2.5 mb-2 leading-snug">
+                      {resource.title}
+                    </h3>
+                    <p className="text-sm text-[var(--text-secondary-warm)] m-0 leading-relaxed">
+                      {resource.description}
+                    </p>
+
                     {resource.audience && (
-                      <dl className="anei-library-audience">
-                        <dt>{ar ? "موجّه إلى" : en ? "Audience" : "Public"}</dt>
-                        <dd>{resource.audience}</dd>
+                      <dl className="flex flex-wrap gap-x-2 gap-y-0.5 mt-3 text-xs text-[var(--text-muted-warm)]">
+                        <dt className="font-bold text-[var(--brand-navy)]">
+                          {ar ? "موجّه إلى:" : en ? "Audience:" : "Public :"}
+                        </dt>
+                        <dd className="m-0">{resource.audience}</dd>
                       </dl>
                     )}
-                    <div className="anei-library-actions">
+
+                    <div className="anei-library-actions mt-auto pt-4 flex flex-wrap items-center gap-2.5">
                       {isFree ? (
                         <>
                           {resource.downloadUrl ? (
-                            <a className="anei-library-primary" href={resource.downloadUrl} download target="_blank" rel="noopener noreferrer">
-                              <Icon name="download" size={18} aria-hidden="true" />
-                              {resource.previewUrl
-                                ? ar ? "تحميل PDF" : en ? "Download PDF" : "Télécharger le PDF"
-                                : ar ? "تحميل المورد" : en ? "Download resource" : "Télécharger la ressource"}
+                            <a
+                              className="anei-library-primary btn btn-primary inline-flex items-center justify-center gap-2 min-h-[44px]"
+                              href={resource.downloadUrl}
+                              download
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <Icon name="download" size={17} aria-hidden="true" />
+                              <span>
+                                {resource.previewUrl
+                                  ? ar
+                                    ? "تحميل PDF"
+                                    : en
+                                      ? "Download PDF"
+                                      : "Télécharger le PDF"
+                                  : ar
+                                    ? "تحميل المورد"
+                                    : en
+                                      ? "Download resource"
+                                      : "Télécharger"}
+                              </span>
                             </a>
                           ) : (
-                            <p className="anei-library-description">{ar ? "الملف غير متاح حاليًا." : en ? "File currently unavailable." : "Fichier actuellement indisponible."}</p>
+                            <p className="text-sm text-[var(--text-muted-warm)] m-0">
+                              {ar ? "الملف غير متاح حاليًا." : en ? "File currently unavailable." : "Fichier actuellement indisponible."}
+                            </p>
                           )}
                           {resource.previewUrl && (
-                            <a className="anei-library-secondary" href={resource.previewUrl} target="_blank" rel="noopener noreferrer">
-                              <Icon name="eye" size={18} aria-hidden="true" />
-                              {ar ? "اقرأ على الإنترنت" : en ? "Read online" : "Lire en ligne"}
+                            <a
+                              className="anei-library-secondary btn btn-secondary inline-flex items-center justify-center gap-2 min-h-[44px]"
+                              href={resource.previewUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <Icon name="eye" size={17} aria-hidden="true" />
+                              <span>{ar ? "اقرأ على الإنترنت" : en ? "Read online" : "Lire en ligne"}</span>
                             </a>
                           )}
                         </>
                       ) : (
-                        <CheckoutButton itemType="resource" itemId={resource.id} locale={locale} capabilities={capabilities} label={ar ? "شراء المورد" : en ? "Purchase resource" : "Acheter la ressource"} />
+                        <CheckoutButton
+                          itemType="resource"
+                          itemId={resource.id}
+                          locale={locale}
+                          capabilities={capabilities}
+                          label={ar ? "شراء المورد" : en ? "Purchase resource" : "Acheter la ressource"}
+                        />
                       )}
                     </div>
                   </div>
@@ -229,19 +328,26 @@ export function ResourceCatalog({
             locale={locale}
             icon="book"
             title={ar ? "لا توجد موارد مطابقة" : en ? "No matching resources" : "Aucune ressource trouvée"}
-            description={ar
-              ? "جرّب كلمة أخرى أو أعد ضبط الفلاتر."
-              : en
-                ? "Try a different search or clear the filters."
-                : "Essayez un autre mot-clé ou effacez les filtres."}
-            action={hasFilters ? {
-              label: ar ? "عرض كل الموارد" : en ? "View all resources" : "Afficher toutes les ressources",
-              href: `/${locale}/bibliotheque`,
-            } : undefined}
+            description={
+              ar
+                ? "جرّب كلمة أخرى أو أعد ضبط الفلاتر."
+                : en
+                  ? "Try a different search or clear the filters."
+                  : "Essayez un autre filtre ou réinitialisez votre sélection."
+            }
+            action={
+              hasFilters
+                ? {
+                    label: ar ? "عرض كل الموارد" : en ? "View all resources" : "Afficher toutes les ressources",
+                    href: basePath,
+                  }
+                : undefined
+            }
           />
         )}
       </section>
-      <Pagination locale={locale} basePath={`/${locale}/bibliotheque`} page={page} totalPages={totalPages} params={filters} />
-    </>
+
+      <Pagination locale={locale} basePath={basePath} page={page} totalPages={totalPages} params={filters} />
+    </div>
   );
 }

@@ -1,9 +1,13 @@
+"use client";
+
 import Link from "next/link";
-import { Award, ChevronDown, Clock3, MapPin, Search, SlidersHorizontal } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Award, Clock3, MapPin } from "lucide-react";
 import type { Locale } from "@/types";
 import { Icon } from "@/components/ui/Icon";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { FilterBottomSheet } from "@/components/ui/FilterBottomSheet";
 
 export type AvsDirectoryProfile = {
   id: string;
@@ -38,12 +42,25 @@ export type AvsFilterProps = {
 };
 
 export function AvsFilter({
-  locale, profiles, governorates, specialties, filters, page, totalPages, total,
+  locale,
+  profiles,
+  governorates,
+  filters,
+  page,
+  totalPages,
+  total,
 }: AvsFilterProps) {
+  const router = useRouter();
   const ar = locale === "ar";
   const en = locale === "en";
   const basePath = `/${locale}/avs`;
-  const filterCount = Object.values(filters).filter(Boolean).length - Number(Boolean(filters.q));
+
+  const extraFilterCount =
+    Number(Boolean(filters.governorate)) + Number(filters.certified === "true");
+  const hasAnyFilter = Boolean(
+    filters.q || filters.city || filters.specialty || filters.availability || extraFilterCount,
+  );
+
   const popularSpecialties = [
     { key: "TSA", label: ar ? "طيف التوحد (TSA)" : en ? "Autism (TSA)" : "Autisme (TSA)" },
     { key: "DYS", label: ar ? "اضطرابات التعلم (DYS)" : en ? "Learning differences (DYS)" : "Troubles DYS" },
@@ -53,92 +70,220 @@ export function AvsFilter({
     { key: "Sensoriel", label: ar ? "اضطرابات حسية" : en ? "Sensory needs" : "Besoins sensoriels" },
   ];
 
-  function specialtyHref(key: string) {
+  function buildUrl(patch: Record<string, string | undefined>) {
+    const merged: Record<string, string | undefined> = { ...filters, ...patch };
     const query = new URLSearchParams();
-    Object.entries(filters).forEach(([name, value]) => {
-      if (name !== "specialty" && value) query.set(name, value);
-    });
-    if (filters.specialty !== key) query.set("specialty", key);
+    for (const [key, value] of Object.entries(merged)) {
+      if (value) query.set(key, value);
+    }
     return query.size ? `${basePath}?${query}` : basePath;
   }
 
+  function applyFilter(patch: Record<string, string | undefined>) {
+    router.push(buildUrl(patch), { scroll: false });
+  }
+
+  const extraFilterFields = (idPrefix: string) => (
+    <>
+      <div className="flex flex-col gap-1.5 min-w-0">
+        <label htmlFor={`${idPrefix}-gov`} className="text-xs font-bold text-[var(--brand-navy)] md:sr-only">
+          {ar ? "الولاية" : en ? "Governorate" : "Gouvernorat"}
+        </label>
+        <select
+          id={`${idPrefix}-gov`}
+          value={filters.governorate ?? ""}
+          onChange={(e) => applyFilter({ governorate: e.target.value || undefined })}
+          aria-label={ar ? "الولاية" : en ? "Governorate" : "Gouvernorat"}
+          className="min-h-[44px] px-3 rounded-[12px] border border-[var(--border-control)] bg-white text-sm font-medium text-[var(--brand-navy)]"
+        >
+          <option value="">{ar ? "كل الولايات" : en ? "All Tunisia" : "Tous les gouvernorats"}</option>
+          {governorates.map((item) => {
+            const val = ar ? item.ar : item.fr;
+            return (
+              <option value={val} key={item.fr}>
+                {val}
+              </option>
+            );
+          })}
+        </select>
+      </div>
+
+      <label className="inline-flex items-center gap-2 min-h-[44px] px-3.5 rounded-[12px] border border-[var(--border-control)] bg-white text-sm font-medium text-[var(--brand-navy)] cursor-pointer select-none">
+        <input
+          key={`${idPrefix}-cert-${filters.certified ?? "all"}`}
+          type="checkbox"
+          defaultChecked={filters.certified === "true"}
+          onChange={(e) => applyFilter({ certified: e.target.checked ? "true" : undefined })}
+          className="h-4 w-4 accent-[var(--brand-navy)]"
+        />
+        <span>{ar ? "المعتمدون من ANEI فقط" : en ? "ANEI certified only" : "Certifiés ANEI uniquement"}</span>
+      </label>
+    </>
+  );
+
   return (
-    <div className="anei-avs-directory">
-      <form method="get" role="search" className="anei-avs-search" aria-label={ar ? "البحث في دليل المرافقين" : en ? "Search the AVS directory" : "Rechercher dans l’annuaire AVS"}>
-        {filters.city && <input type="hidden" name="city" value={filters.city} />}
-        {filters.availability && <input type="hidden" name="availability" value={filters.availability} />}
-        <div className="anei-avs-search-field">
-          <label className="sr-only" htmlFor="avs-search-input">{ar ? "الاسم أو الاختصاص" : en ? "Name or specialty" : "Nom ou spécialité"}</label>
-          <Search size={20} aria-hidden="true" />
-          <input key={filters.q ?? ""} id="avs-search-input" name="q" type="search" maxLength={100} defaultValue={filters.q} placeholder={ar ? "الاسم أو الاختصاص…" : en ? "Name or specialty…" : "Nom ou spécialité…"} />
-          <button className="anei-avs-primary" type="submit">{ar ? "بحث" : en ? "Search" : "Rechercher"}</button>
-        </div>
-        <details className="anei-avs-filters" key={JSON.stringify(filters)}>
-          <summary>
-            <SlidersHorizontal size={18} aria-hidden="true" />
-            {ar ? "خيارات التصفية" : en ? "Filters" : "Filtres"}
-            {filterCount > 0 && <span className="anei-avs-filter-count">{filterCount}</span>}
-            <ChevronDown size={16} aria-hidden="true" />
-          </summary>
-          <div className="anei-avs-filter-panel">
-            <div>
-              <label htmlFor="avs-specialty-select">{ar ? "الاختصاص" : en ? "Specialty" : "Spécialité"}</label>
-              <select id="avs-specialty-select" name="specialty" defaultValue={filters.specialty ?? ""}>
-                <option value="">{ar ? "كل الاختصاصات" : en ? "All specialties" : "Toutes les spécialités"}</option>
-                {popularSpecialties.map(({ key, label }) => <option value={key} key={key}>{label}</option>)}
-                {specialties.map((item) => <option value={ar ? item.ar : item.fr} key={item.fr}>{ar ? item.ar : item.fr}</option>)}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="avs-gov-select">{ar ? "الولاية" : en ? "Governorate" : "Gouvernorat"}</label>
-              <select id="avs-gov-select" name="governorate" defaultValue={filters.governorate ?? ""}>
-                <option value="">{ar ? "كامل الجمهورية" : en ? "All Tunisia" : "Toute la Tunisie"}</option>
-                {governorates.map((item) => <option value={ar ? item.ar : item.fr} key={item.fr}>{ar ? item.ar : item.fr}</option>)}
-              </select>
-            </div>
-            <label className="anei-avs-certified-filter">
-              <input type="checkbox" name="certified" value="true" defaultChecked={filters.certified === "true"} />
-              {ar ? "المعتمدون من ANEI فقط" : en ? "ANEI certified only" : "Certifiés ANEI uniquement"}
-            </label>
-            <button className="anei-avs-primary" type="submit">{ar ? "تطبيق الفلاتر" : en ? "Apply filters" : "Appliquer les filtres"}</button>
-          </div>
-        </details>
-      </form>
-      <nav className="anei-avs-topics" aria-label={ar ? "اختصاصات شائعة" : en ? "Popular specialties" : "Besoins fréquents"}>
-        {popularSpecialties.slice(0, 5).map(({ key, label }) => (
-          <Link key={key} href={specialtyHref(key)} aria-current={filters.specialty === key ? "true" : undefined}>{label}</Link>
-        ))}
+    <div className="anei-avs-directory space-y-6">
+      {/* Instant Specialty Filter Chips */}
+      <nav
+        className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none"
+        aria-label={ar ? "اختصاصات شائعة" : en ? "Popular specialties" : "Besoins fréquents"}
+      >
+        <Link
+          href={buildUrl({ specialty: undefined })}
+          scroll={false}
+          aria-current={!filters.specialty ? "true" : undefined}
+          className={`anei-chip inline-flex items-center justify-center min-h-[44px] px-4 rounded-full text-sm font-semibold whitespace-nowrap border transition-colors ${
+            !filters.specialty
+              ? "bg-[var(--brand-navy)] border-[var(--brand-navy)] text-white"
+              : "bg-white border-[var(--border-warm)] text-[var(--brand-navy)] hover:border-[var(--brand-navy)]"
+          }`}
+        >
+          {ar ? "الكل" : en ? "All" : "Tous"}
+        </Link>
+        {popularSpecialties.map(({ key, label }) => {
+          const isCurrent = filters.specialty === key;
+          return (
+            <Link
+              key={key}
+              href={buildUrl({ specialty: isCurrent ? undefined : key })}
+              scroll={false}
+              aria-current={isCurrent ? "true" : undefined}
+              className={`anei-chip inline-flex items-center justify-center min-h-[44px] px-4 rounded-full text-sm font-semibold whitespace-nowrap border transition-colors ${
+                isCurrent
+                  ? "bg-[var(--brand-navy)] border-[var(--brand-navy)] text-white"
+                  : "bg-white border-[var(--border-warm)] text-[var(--brand-navy)] hover:border-[var(--brand-navy)]"
+              }`}
+            >
+              {label}
+            </Link>
+          );
+        })}
       </nav>
 
-      <section aria-labelledby="anei-avs-results">
-        <div className="anei-avs-results">
-          <h2 id="anei-avs-results">{ar ? `ملفات المرافقين المدرسيين (${total})` : en ? `${total} AVS profile${total === 1 ? "" : "s"}` : `${total} profil${total === 1 ? "" : "s"} d’accompagnants (AVS)`}</h2>
-          {(filters.q || filterCount > 0) && <Link href={basePath}>{ar ? "إعادة الضبط" : en ? "Clear search" : "Réinitialiser"}</Link>}
+      {/* Results Header + Extra Filters (inline on laptop / bottom sheet on phone) */}
+      <section aria-labelledby="anei-avs-results" className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-warm)]">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="anei-avs-results" role="status" className="text-base sm:text-lg font-bold text-[var(--brand-navy)] m-0">
+              {ar
+                ? `ملفات المرافقين المدرسيين (${total})`
+                : en
+                  ? `${total} AVS profile${total === 1 ? "" : "s"}`
+                  : `${total} profil${total === 1 ? "" : "s"} d’accompagnants (AVS)`}
+            </h2>
+            {filters.q ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[var(--border-warm)] px-3 py-1 text-xs font-semibold text-[var(--brand-navy)]">
+                <bdi>« {filters.q} »</bdi>
+              </span>
+            ) : null}
+            {hasAnyFilter ? (
+              <Link
+                href={basePath}
+                className="anei-text-link text-sm font-semibold text-[var(--brand-navy)] underline underline-offset-4 min-h-[44px] inline-flex items-center"
+              >
+                {ar ? "إعادة الضبط" : en ? "Reset" : "Réinitialiser"}
+              </Link>
+            ) : null}
+          </div>
+
+          <div className="hidden md:flex items-center gap-2.5 flex-wrap">
+            {extraFilterFields("avs-desktop")}
+          </div>
+
+          <div className="md:hidden">
+            <FilterBottomSheet
+              locale={locale}
+              activeCount={extraFilterCount}
+              resetHref={basePath}
+              title={ar ? "تصفية المرافقين" : en ? "Filter AVS profiles" : "Filtrer les accompagnants"}
+            >
+              {extraFilterFields("avs-mobile")}
+            </FilterBottomSheet>
+          </div>
         </div>
+
         {profiles.length > 0 ? (
-          <div className="anei-avs-cards">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {profiles.map((profile) => {
               const href = `${basePath}/${profile.slug || profile.id}`;
               const domains = [...new Set(profile.interventionDomains ?? [])].slice(0, 3);
               return (
-                <article className="avs-card anei-avs-card" key={profile.id}>
-                  <div className="anei-avs-card-identity">
-                    <span className="anei-avs-avatar" aria-hidden="true">{profile.initials}</span>
-                    <div>
-                      <h3><Link className="avs-card-name" href={href}><bdi>{profile.name}</bdi></Link></h3>
-                      <p>{profile.specialty}</p>
+                <article
+                  className="avs-card anei-avs-card flex flex-col items-start gap-3.5 p-6 bg-white border border-[var(--border-warm)] rounded-[20px]"
+                  key={profile.id}
+                >
+                  <div className="flex items-start gap-3.5 min-w-0 w-full">
+                    <span
+                      className="grid place-items-center w-12 h-12 rounded-[14px] bg-[var(--brand-navy)] text-white font-bold text-sm shrink-0"
+                      aria-hidden="true"
+                    >
+                      {profile.initials}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-lg font-bold text-[var(--brand-navy)] m-0 leading-snug">
+                        <Link className="avs-card-name hover:underline underline-offset-4" href={href}>
+                          <bdi>{profile.name}</bdi>
+                        </Link>
+                      </h3>
+                      <p className="text-sm text-[var(--text-secondary-warm)] m-0 mt-0.5 line-clamp-2">
+                        {profile.specialty}
+                      </p>
                     </div>
                   </div>
-                  <div className="anei-avs-card-meta">
-                    {profile.city && <span><MapPin size={16} aria-hidden="true" />{profile.city}</span>}
-                    {profile.availability && <span><Clock3 size={16} aria-hidden="true" />{profile.availability}</span>}
-                    {(profile.experienceYears ?? 0) > 0 && <span>{profile.experienceYears} {ar ? "سنوات خبرة" : en ? "years of experience" : "ans d’expérience"}</span>}
-                    {profile.certified && <span className="anei-avs-cert"><Award size={16} aria-hidden="true" />{ar ? "معتمد ANEI" : en ? "ANEI certified" : "Certifié ANEI"}</span>}
+
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-[var(--text-muted-warm)]">
+                    {profile.city && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPin size={15} aria-hidden="true" />
+                        {profile.city}
+                      </span>
+                    )}
+                    {profile.availability && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock3 size={15} aria-hidden="true" />
+                        {profile.availability}
+                      </span>
+                    )}
+                    {(profile.experienceYears ?? 0) > 0 && (
+                      <span>
+                        {profile.experienceYears}{" "}
+                        {ar ? "سنوات خبرة" : en ? "years of experience" : "ans d’expérience"}
+                      </span>
+                    )}
+                    {profile.certified && (
+                      <span className="inline-flex items-center gap-1 text-[#14634a] font-semibold">
+                        <Award size={15} aria-hidden="true" />
+                        {ar ? "معتمد ANEI" : en ? "ANEI certified" : "Certifié ANEI"}
+                      </span>
+                    )}
                   </div>
-                  {domains.length > 0 && <ul className="anei-avs-domains">{domains.map((domain) => <li key={domain}>{domain}</li>)}</ul>}
-                  {profile.bio && <p className="anei-avs-bio">{profile.bio}</p>}
-                  <Link href={href} className="anei-avs-card-link">
-                    {ar ? "عرض الملف وحجز موعد" : en ? "View profile and book" : "Consulter le profil & réserver"}
+
+                  {domains.length > 0 && (
+                    <ul className="flex flex-wrap gap-1.5 p-0 m-0 list-none">
+                      {domains.map((domain) => (
+                        <li
+                          key={domain}
+                          className="px-2.5 py-1 rounded-full bg-[var(--surface-page-warm)] border border-[var(--border-warm)] text-xs font-medium text-[var(--text-secondary-warm)]"
+                        >
+                          {domain}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {profile.bio && (
+                    <p className="text-sm text-[var(--text-secondary-warm)] m-0 line-clamp-3 leading-relaxed">
+                      {profile.bio}
+                    </p>
+                  )}
+
+                  <Link
+                    href={href}
+                    className="anei-avs-card-link btn btn-secondary mt-auto w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px]"
+                  >
+                    <span>
+                      {ar ? "عرض الملف وحجز موعد" : en ? "View profile and book" : "Consulter le profil & réserver"}
+                    </span>
                     <Icon name="arrow" directional size={16} />
                   </Link>
                 </article>
@@ -150,11 +295,25 @@ export function AvsFilter({
             locale={locale}
             icon="search"
             title={ar ? "لا توجد ملفات مطابقة" : en ? "No matching profiles" : "Aucun accompagnant ne correspond à ces critères"}
-            description={ar ? "جرّب كلمة أخرى أو وسّع نطاق البحث." : en ? "Try another keyword or broaden your search." : "Essayez un autre mot-clé ou élargissez votre recherche."}
-            action={filters.q || filterCount ? { href: basePath, label: ar ? "عرض كل المرافقين" : en ? "View all AVS profiles" : "Voir tous les accompagnants" } : undefined}
+            description={
+              ar
+                ? "جرّب كلمة أخرى أو وسّع نطاق البحث."
+                : en
+                  ? "Try another keyword or broaden your search."
+                  : "Essayez un autre filtre ou réinitialisez votre sélection."
+            }
+            action={
+              hasAnyFilter
+                ? {
+                    href: basePath,
+                    label: ar ? "عرض كل المرافقين" : en ? "View all AVS profiles" : "Voir tous les accompagnants",
+                  }
+                : undefined
+            }
           />
         )}
       </section>
+
       <Pagination locale={locale} basePath={basePath} page={page} totalPages={totalPages} params={filters} />
     </div>
   );

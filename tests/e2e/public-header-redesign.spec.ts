@@ -119,19 +119,29 @@ test.describe("Public Header Redesign — French & Arabic RTL", () => {
       expect(tabletMenuBox!.x + tabletMenuBox!.width).toBeLessThanOrEqual(768);
       await header.screenshot({ path: await headerScreenshotPath(testInfo, `public-header-${locale}-768`) });
 
-      // Check 375px mobile width + interactive expandable search + drawer + screenshot
+      // Check 375px mobile width: one compact row (logo, search icon, lang, menu), Connexion/S'inscrire inside menu
       await page.setViewportSize({ width: 375, height: 812 });
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await expect(brand).toBeVisible();
-      await expect(loginLink).toBeVisible();
-      await expect(registerLink).toBeVisible();
+      await expect(loginLink).toBeHidden();
+      await expect(registerLink).toBeHidden();
       await expect(langSwitch).toBeVisible();
+      const phoneHeaderBox = await header.boundingBox();
+      expect(phoneHeaderBox).not.toBeNull();
+      expect(phoneHeaderBox!.height).toBeLessThanOrEqual(72);
       await header.screenshot({ path: await headerScreenshotPath(testInfo, `public-header-${locale}-375`) });
       await page.screenshot({ path: await headerScreenshotPath(testInfo, `public-page-above-fold-${locale}-375`) });
 
-      // Expand mobile search via search button and submit query
+      // Expand full-screen mobile search via search button and submit query
       const searchToggle = header.locator(".navbar-search-btn");
       await searchToggle.click();
+      const searchDialog = header.locator("#header-mobile-search");
+      await expect(searchDialog).toBeVisible();
+      await expect(searchDialog).toHaveAttribute("role", "dialog");
+      const searchDialogBox = await searchDialog.boundingBox();
+      expect(searchDialogBox).not.toBeNull();
+      expect(searchDialogBox!.width).toBeGreaterThanOrEqual(370);
+      expect(searchDialogBox!.height).toBeGreaterThanOrEqual(700);
       const mobileInput = header.locator("#header-mobile-search-input");
       await expect(mobileInput).toBeFocused();
       await mobileInput.fill("TSA");
@@ -139,7 +149,7 @@ test.describe("Public Header Redesign — French & Arabic RTL", () => {
       await expect(page).toHaveURL(new RegExp(`/${locale}/recherche\\?q=TSA$`));
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-      // Mobile drawer opens, shows search + links + عربي/Français + auth, closes cleanly on Escape
+      // Mobile drawer opens, shows search + links + عربي/Français + auth (Connexion & S'inscrire), closes cleanly on Escape
       const menuBtn = header.locator('.mobile-menu-wrap button[aria-controls="public-mobile-menu"]');
       await menuBtn.click();
       const dialog = page.getByRole("dialog");
@@ -147,6 +157,14 @@ test.describe("Public Header Redesign — French & Arabic RTL", () => {
       await expect(dialog.locator("#mobile-drawer-search")).toBeVisible();
       await expect(dialog.getByRole("link", { name: ar ? "عن الأكاديمية" : "À propos", exact: true })).toHaveCount(0);
       await expect(dialog.locator('a[href="tel:+21671840100"]')).toBeVisible();
+      await expect(dialog.getByRole("link", { name: ar ? "تسجيل الدخول" : "Connexion", exact: true })).toHaveAttribute(
+        "href",
+        `/${locale}/connexion`,
+      );
+      await expect(dialog.getByRole("link", { name: ar ? "إنشاء حساب مجاني" : "S’inscrire gratuitement", exact: true })).toHaveAttribute(
+        "href",
+        `/${locale}/inscription`,
+      );
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
       await expect(menuBtn).toBeFocused();

@@ -95,10 +95,16 @@ export default async function SpecialistesPage({
     certified: item.certified && item.verificationStatus === "CERTIFIED_ACTIVE",
   }));
 
+  const breadcrumbs = [
+    { label: ar ? "الرئيسية" : locale === "en" ? "Home" : "Accueil", href: `/${locale}` },
+    { label: ar ? "الأخصائيون" : locale === "en" ? "Specialists" : "Spécialistes" },
+  ];
+
   return (
     <div className="min-h-screen">
       <PageHero
         breadcrumbLabel={ar ? "مسار التنقل" : "Fil d’Ariane"}
+        breadcrumbs={breadcrumbs}
         eyebrow={ar ? "الشبكة الوطنية للأخصائيين" : "Réseau National des Praticiens"}
         title={
           ar
@@ -107,8 +113,8 @@ export default async function SpecialistesPage({
         }
         description={
           ar
-            ? "ابحث حسب الاختصاص أو الولاية، وتعرّف على خطوات حجز موعد في العيادة أو عن بعد."
-            : "Filtrez par discipline, gouvernorat ou format de consultation. Explorez des exemples pour découvrir la prise de rendez-vous."
+            ? "ابحث حسب الاختصاص أو الولاية، واحجز موعد استشارة في العيادة أو عن بعد."
+            : "Filtrez par discipline, gouvernorat ou format de consultation pour trouver un praticien vérifié."
         }
       />
 

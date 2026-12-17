@@ -5,7 +5,8 @@ test.describe("AVS Directory and Booking Platform (FR & AR)", () => {
     const isAr = locale === "ar";
 
     test(`verifies AVS directory listing, filtering, and cards [${locale}]`, async ({ page }) => {
-      const response = await page.goto(`/${locale}/avs`);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const response = await page.goto(`/${locale}/avs`, { waitUntil: "load" });
       expect(response?.status()).toBe(200);
 
       // Verify HTML language and direction
@@ -13,20 +14,17 @@ test.describe("AVS Directory and Booking Platform (FR & AR)", () => {
       await expect(html).toHaveAttribute("dir", isAr ? "rtl" : "ltr");
       await expect(html).toHaveAttribute("lang", locale);
 
-      // Search & Filter controls
-      const searchInput = page.locator("#avs-search-input");
-      await expect(searchInput).toBeVisible();
+      // Single search in header only (no second search box on /avs)
+      await expect(page.locator("main input[type='search']")).toHaveCount(0);
+      await expect(page.locator("header #header-site-search")).toBeVisible();
 
-      await page.locator(".anei-avs-filters summary").click();
-
-      const specialtySelect = page.locator("#avs-specialty-select");
-      await expect(specialtySelect).toBeVisible();
-
-      const governorateSelect = page.locator("#avs-gov-select");
+      // Instant filter controls on desktop
+      const governorateSelect = page.locator("#avs-desktop-gov");
       await expect(governorateSelect).toBeVisible();
 
-      // Quick filter specialty pills
-      const filterPills = page.locator(".anei-avs-topics a");
+      // Quick instant filter specialty chips
+      const topicsNav = page.getByRole("navigation", { name: isAr ? "اختصاصات شائعة" : "Besoins fréquents" });
+      const filterPills = topicsNav.locator("a");
       await expect(filterPills.first()).toBeVisible();
 
       // Verify AVS cards
@@ -39,13 +37,9 @@ test.describe("AVS Directory and Booking Platform (FR & AR)", () => {
       await expect(firstCard.locator(".avs-card-name")).toBeVisible();
       await expect(firstCard.locator('a[href*="/avs/"]').first()).toBeVisible();
 
-      // Test Search filtering
-      const searchTarget = isAr ? "سلمى" : "Salma";
-      await searchInput.fill(searchTarget);
-      await searchInput.press("Enter");
-      await expect(page).toHaveURL(/q=/);
-      const filteredCards = page.locator(".avs-card");
-      await expect(filteredCards.first().locator(".avs-card-name")).toContainText(searchTarget);
+      // Clicking a specialty chip updates URL immediately
+      await filterPills.nth(1).click();
+      await expect(page).toHaveURL(/specialty=/);
     });
 
     test(`verifies AVS detailed profile page and pedagogical sections [${locale}]`, async ({ page }) => {

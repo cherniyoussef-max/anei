@@ -3,25 +3,34 @@ import { expect, test } from "@playwright/test";
 for (const locale of ["fr", "ar"] as const) {
   const ar = locale === "ar";
 
-  test(`directory search, filtering and profile navigation [${locale}]`, async ({ page }) => {
-    await page.goto(`/${locale}/avs`);
+  test(`directory instant filtering, bottom sheet and profile navigation [${locale}]`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/${locale}/avs`, { waitUntil: "load" });
     await expect(page.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
-    const search = page.locator("#avs-search-input");
-    await expect(search).toBeVisible();
-    const filters = page.locator(".anei-avs-filters");
-    await expect(filters.locator("select").first()).toBeHidden();
-    await expect(filters.locator("summary")).toBeVisible();
-    await filters.locator("summary").press("Enter");
-    await filters.locator('input[type="checkbox"]').check();
-    await filters.getByRole("button", { name: ar ? "تطبيق الفلاتر" : "Appliquer les filtres" }).click();
-    await expect(page).toHaveURL(/certified=true/);
-    await expect(page.locator(".anei-avs-filter-count")).toHaveText("1");
+    await expect(page.locator("main input[type='search']")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: ar ? "تطبيق الفلاتر" : "Appliquer les filtres" })).toHaveCount(0);
 
-    await search.fill("anei-no-matching-profile-795");
-    await search.press("Enter");
-    await expect(page.locator(".anei-avs-card")).toHaveCount(0);
+    // Instant certified checkbox updates URL right away
+    await page.locator('main input[type="checkbox"]').check();
     await expect(page).toHaveURL(/certified=true/);
+
+    // Instant chip click updates URL
+    const topicsNav = page.getByRole("navigation", { name: ar ? "اختصاصات شائعة" : "Besoins fréquents" });
+    await topicsNav.locator("a").nth(1).click();
+    await expect(page).toHaveURL(/specialty=/);
+    await expect(page).toHaveURL(/certified=true/);
+
     await page.getByRole("link", { name: ar ? "إعادة الضبط" : "Réinitialiser", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/${locale}/avs$`));
+
+    // Phone bottom sheet check
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.getByRole("button", { name: ar ? "تصفية" : "Filtres" }).click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator("#avs-mobile-gov")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
 
     const profile = page.locator(".anei-avs-card").first();
     await expect(profile).toBeVisible();

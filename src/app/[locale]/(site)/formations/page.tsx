@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
+import { PageHero } from "@/components/ui/PageHero";
 import { CourseFilter, type CatalogCourse } from "@/components/interactive/CourseFilter";
 import { searchPublishedCourses, type CourseSearchInput } from "@/server/queries/catalog";
 import { getEnrollmentProgressForCourses } from "@/server/queries/account";
@@ -83,17 +84,33 @@ export default async function CoursesPage({ params, searchParams }: { params: Pr
     featured: course.featured,
     enrollment: enrollment ? { progressPercent: enrollment.progressPercent, completed: enrollment.status === "completed" } : null,
   }); });
+
+  const breadcrumbs = [
+    { label: ar ? "الرئيسية" : en ? "Home" : "Accueil", href: `/${locale}` },
+    { label: ar ? "كتالوج التكوين" : en ? "Course catalog" : "Formations" },
+  ];
+
   return (
-    <CourseFilter
-      locale={locale}
-      courses={items}
-      categories={data.categories}
-      filters={filters}
-      page={data.page}
-      totalPages={data.totalPages}
-      total={data.total}
-      heading={ar ? "طوّر مهارات تصنع فرقًا في التربية الدامجة" : en ? "Build skills that make inclusion work" : "Développez des compétences qui transforment l’inclusion"}
-      description={ar ? "مسارات تكوينية بالفيديو، مع موارد عملية وشهادات من الأكاديمية." : en ? "Video courses, practical resources and ANEI certificates." : "Des parcours en vidéo, avec fiches pratiques et certificat ANEI."}
-    />
+    <div className="min-h-screen">
+      <PageHero
+        breadcrumbLabel={ar ? "مسار التنقل" : en ? "Breadcrumb" : "Fil d’Ariane"}
+        breadcrumbs={breadcrumbs}
+        eyebrow={ar ? "مسارات تكوينية" : en ? "Certificate courses" : "Catalogue certifiant"}
+        title={ar ? "طوّر مهارات تصنع فرقًا في التربية الدامجة" : en ? "Build skills that make inclusion work" : "Développez des compétences qui transforment l’inclusion"}
+        description={ar ? "مسارات تكوينية بالفيديو، مع موارد عملية وشهادات من الأكاديمية." : en ? "Video courses, practical resources and ANEI certificates." : "Des parcours en vidéo, avec fiches pratiques et certificat ANEI."}
+      />
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
+        <CourseFilter
+          locale={locale}
+          courses={items}
+          categories={data.categories}
+          filters={filters}
+          page={data.page}
+          totalPages={data.totalPages}
+          total={data.total}
+        />
+      </div>
+    </div>
   );
 }
