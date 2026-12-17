@@ -9,6 +9,8 @@ import path from "node:path";
  */
 const SERIAL_ONLY_FILES = new Set([
   "tests/integration/admin-analytics-integrity.test.ts",
+  // Counts every SUPER_ADMIN in the database for the last-super-admin guard.
+  "tests/integration/admin-staff-roles.test.ts",
   "tests/integration/ai-core.test.ts",
   "tests/integration/contact-cron.test.ts",
   "tests/integration/family-link-verified-policy.test.ts",
