@@ -23,10 +23,13 @@ env:
   DATABASE_URL: postgresql://ci_user:ci_password@127.0.0.1:5432/anei_ci
   TEST_DATABASE_URL: postgresql://ci_user:ci_password@127.0.0.1:5432/anei_ci
   REDIS_URL: redis://127.0.0.1:6379
-  ENABLE_FLOUCI: "true"
-  FLOUCI_PUBLIC_KEY: ci-public-placeholder
-  FLOUCI_PRIVATE_KEY: ci-private-placeholder
-  PAYMENT_DEFAULT_PROVIDER: flouci
+  # Flouci was removed (src/server/env.ts throws on PAYMENT_DEFAULT_PROVIDER=flouci); CI mirrors production: ClicToPay.
+  ENABLE_CLICTOPAY: "true"
+  CLICTOPAY_USERNAME: ci-merchant-placeholder
+  CLICTOPAY_PASSWORD: ci-merchant-password-placeholder
+  CLICTOPAY_BASE_URL: https://clictopay-ci.example/payment/rest
+  CLICTOPAY_RETURN_BASE_URL: https://anei-ci.example
+  PAYMENT_DEFAULT_PROVIDER: clictopay
   PAYMENT_ALLOW_MOCK: "false"
   STORAGE_PROVIDER: s3-compatible
   STORAGE_BUCKET: ci-private-bucket
