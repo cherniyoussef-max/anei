@@ -91,7 +91,7 @@ export function PendingRefundsSection({
       )}
 
       <div className="admin-table-scroll bg-white rounded-lg border border-slate-200">
-        <table className="admin-data-table">
+        <table className="admin-data-table w-full">
           <thead>
             <tr>
               <th>{ar ? "المرجع" : "Réf."}</th>
@@ -99,42 +99,59 @@ export function PendingRefundsSection({
               <th>{ar ? "الطلب / الموعد" : "Objet"}</th>
               <th>{ar ? "المبلغ" : "Montant"}</th>
               <th>{ar ? "السبب / الحالة" : "Motif & statut"}</th>
-              <th><span className="sr-only">{ar ? "إجراء" : "Action"}</span></th>
+              <th className="text-end"><span className="sr-only">{ar ? "إجراء" : "Action"}</span></th>
             </tr>
           </thead>
           <tbody>
             {items.map((item) => (
               <tr key={item.id} data-testid={`pending-refund-row-${item.id}`}>
-                <td>
+                <td className="whitespace-nowrap">
                   <span className="mono text-xs bg-slate-100 px-2 py-0.5 rounded">#{item.id.slice(0, 8)}</span>
                   <div className="text-[11px] text-slate-500 mt-0.5">{formatDate(item.created_at, locale)}</div>
                 </td>
-                <td>
-                  <strong className="text-sm text-slate-900">{item.user_name ?? "—"}</strong>
-                  {item.user_email ? <small className="block text-xs text-slate-500">{item.user_email}</small> : null}
+                <td className="max-w-[180px]">
+                  <strong className="block truncate text-sm text-slate-900" title={item.user_name ?? undefined}>
+                    {item.user_name ?? "—"}
+                  </strong>
+                  {item.user_email ? (
+                    <small className="block truncate text-xs text-slate-500" title={item.user_email}>
+                      {item.user_email}
+                    </small>
+                  ) : null}
                 </td>
-                <td className="text-xs text-slate-700">{item.item_label ?? item.order_id}</td>
-                <td className="font-bold text-slate-900">{formatMillimes(item.amount_millimes, locale)}</td>
-                <td>
-                  <span className="inline-block rounded-full bg-amber-100 text-amber-900 px-2 py-0.5 text-[11px] font-bold">
-                    {item.status}
+                <td className="max-w-[175px] text-xs text-slate-700">
+                  <span className="block truncate" title={item.item_label ?? item.order_id ?? item.booking_id ?? undefined}>
+                    {item.item_label ?? item.order_id ?? item.booking_id ?? "—"}
                   </span>
-                  <div className="text-[11px] text-slate-500 mt-0.5">{item.reason}</div>
                 </td>
-                <td>
+                <td className="whitespace-nowrap font-bold text-slate-900">{formatMillimes(item.amount_millimes, locale)}</td>
+                <td className="max-w-[210px]">
+                  <span className="inline-block whitespace-nowrap rounded-full bg-amber-100 text-amber-900 px-2 py-0.5 text-[11px] font-bold">
+                    {item.status === "refund_pending_no_row"
+                      ? ar
+                        ? "بانتظار إنشاء الاسترداد"
+                        : "À initier (REFUND_PENDING)"
+                      : item.status}
+                  </span>
+                  <div className="truncate text-[11px] text-slate-500 mt-0.5" title={item.reason}>
+                    {item.reason}
+                  </div>
+                </td>
+                <td className="whitespace-nowrap text-end">
                   {canReconcile ? (
                     <button
                       type="button"
                       data-testid={`retry-refund-${item.id}`}
                       disabled={retryingId === item.id}
+                      aria-label={ar ? "إعادة محاولة الاسترداد" : "Relancer le remboursement"}
                       onClick={() => handleRetry(item.id)}
-                      className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg bg-[#082D55] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0B3C72] disabled:opacity-50"
+                      className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg bg-[#082D55] px-3 py-2 text-xs font-bold text-white whitespace-nowrap hover:bg-[#0B3C72] disabled:opacity-50"
                     >
                       <RotateCcw size={13} />
                       <span>
                         {retryingId === item.id
                           ? ar ? "جارٍ المحاولة…" : "Relance…"
-                          : ar ? "إعادة محاولة الاسترداد" : "Relancer le remboursement"}
+                          : ar ? "إعادة المحاولة" : "Relancer"}
                       </span>
                     </button>
                   ) : null}

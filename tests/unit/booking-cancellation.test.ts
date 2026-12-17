@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { computeCancellationOutcome } from "../../src/server/practitioners/booking-cancellation";
@@ -217,4 +219,40 @@ test("localizeNotificationTitle translates booking_paid and cancellation titles 
     localizeNotificationTitle("booking_cancelled_practitioner", "Rendez-vous annulé par le praticien", "ar"),
     "تم إلغاء الموعد من طرف الممارس",
   );
+});
+
+test("lockPractitionerDay in booking-holds.ts is the only place issuing the booking advisory lock SQL", () => {
+  const srcRoot = path.resolve(process.cwd(), "src");
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx)$/.test(entry.name)) files.push(full);
+    }
+  };
+  walk(srcRoot);
+
+  const lockSqlMatches: string[] = [];
+  for (const file of files) {
+    const content = fs.readFileSync(file, "utf8");
+    const rel = path.relative(srcRoot, file);
+    if (content.includes("pg_advisory_xact_lock") && content.includes("booking:")) {
+      lockSqlMatches.push(rel);
+    }
+  }
+  assert.deepEqual(lockSqlMatches, ["server/practitioners/booking-holds.ts"]);
+
+  const holdersPath = path.join(srcRoot, "server/practitioners/booking-holds.ts");
+  const holdersText = fs.readFileSync(holdersPath, "utf8");
+  assert.match(holdersText, /export async function lockPractitionerDay\(/);
+  assert.match(holdersText, /hashtextextended\(/);
+
+  // Confirm all four booking mutation sites call lockPractitionerDay
+  const bookingCreate = fs.readFileSync(path.join(srcRoot, "app/api/avs/bookings/route.ts"), "utf8");
+  const checkout = fs.readFileSync(path.join(srcRoot, "server/services/checkout.ts"), "utf8");
+  const cancellation = fs.readFileSync(path.join(srcRoot, "server/practitioners/booking-cancellation.ts"), "utf8");
+  assert.match(bookingCreate, /lockPractitionerDay\(/);
+  assert.match(checkout, /lockPractitionerDay\(/);
+  assert.equal((cancellation.match(/lockPractitionerDay\(/g) ?? []).length >= 2, true);
 });

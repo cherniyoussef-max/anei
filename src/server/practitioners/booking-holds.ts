@@ -1,4 +1,4 @@
-import { and, eq, inArray, lte, ne, type SQL } from "drizzle-orm";
+import { and, eq, inArray, lte, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/server/db";
 import { avsBookingRequests, orders, payments } from "@/server/db/schema";
 
@@ -9,6 +9,19 @@ export type BookingHoldDbTx = Parameters<Parameters<typeof db.transaction>[0]>[0
 
 export function computeBookingHoldExpiry(now: Date = new Date()): Date {
   return new Date(now.getTime() + BOOKING_PAYMENT_HOLD_MS);
+}
+
+/**
+ * Serializes booking creation, paid-order attachment, cancellation, and no-show
+ * mutations for the same practitioner profile and calendar date.
+ */
+export async function lockPractitionerDay(
+  tx: BookingHoldDbTx,
+  avsProfileId: string,
+  requestedDate: string,
+): Promise<void> {
+  const lockKey = `booking:${avsProfileId}:${requestedDate}`;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
 }
 
 /**

@@ -928,4 +928,157 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       await db.end();
     }
   });
+
+  test("FR 1440 admin console shows 3-in-30-days practitioner flag and retries REFUND_PENDING booking without refund row", async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(150_000);
+    const db = new Client({ connectionString: getTestDbUrl() });
+    await db.connect();
+
+    const admin = await createIsolatedUser({
+      templateEmail: "admin@anei.local",
+      prefix: "cxl-admin",
+    });
+    const parent = await createIsolatedUser({
+      templateEmail: "parent@anei.local",
+      prefix: "cxl-adm-parent",
+    });
+    const createdBookingIds: string[] = [];
+    const shotDir = "/home/youssef/Desktop/anei-agents/briefs/reports/25-cancellation";
+
+    try {
+      await verifyIsolatedRunDatabaseOwnership(db);
+
+      const profileRes = await db.query<{ id: string }>(
+        `SELECT id FROM avs_profiles WHERE slug = 'dr-amina-trabelsi' LIMIT 1`,
+      );
+      const profileId = profileRes.rows[0]!.id;
+
+      // 1) Create a real paid booking through ClicToPay so fake ClicToPay can refund it when admin clicks Retry
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await signInWithIsolatedUser(page, parent, "DemoParent!!2026", { locale: "fr" });
+      await page.goto("/fr/specialistes/dr-amina-trabelsi");
+
+      const widget = page.locator(".avs-booking-widget");
+      const lastDayIdx = (await widget.locator(".anei-avs-date-options button:enabled").count()) - 1;
+      await widget.locator(".anei-avs-date-options button:enabled").nth(lastDayIdx).click();
+      await widget.locator(".anei-avs-time-options button").last().click();
+      await widget.getByTestId("booking-desktop-cta").click();
+
+      const dialog = page.getByRole("dialog");
+      await dialog.locator("#avs-booking-child-name").fill("AdminRetryKid");
+      await dialog.locator("#avs-booking-child-needs").fill("Test admin pending refund retry.");
+      await dialog.getByTestId("booking-next-btn").click();
+      await dialog.locator("#avs-booking-parent-phone").fill("+21622777888");
+
+      const bookingRespPromise = page.waitForResponse(
+        (res) => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST",
+      );
+      await dialog.getByTestId("booking-pay-submit").click();
+      const { booking } = (await (await bookingRespPromise).json()) as { booking: { id: string } };
+      createdBookingIds.push(booking.id);
+
+      await page.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
+      await page.locator('button[name="action"][value="pay"]').click();
+      await page.waitForURL(/\/fr\/paiement\/succes/, { timeout: 20_000 });
+
+      // Simulate crash state: booking is CANCELLED + REFUND_PENDING with NO payment_refunds row yet,
+      // plus 3 recent PRACTITIONER cancellations in the past 30 days on Dr. Amina's profile.
+      await db.query(
+        `UPDATE avs_booking_requests
+         SET status = 'CANCELLED',
+             payment_status = 'REFUND_PENDING',
+             escrow_status = 'NOT_APPLICABLE',
+             cancellation_reason = 'PRACTITIONER',
+             cancelled_by_role = 'PRACTITIONER',
+             cancelled_at = now(),
+             refund_amount_millimes = amount_millimes,
+             practitioner_kept_millimes = 0,
+             platform_kept_millimes = 0,
+             updated_at = now()
+         WHERE id = $1`,
+        [booking.id],
+      );
+
+      for (let i = 0; i < 2; i += 1) {
+        const syntheticId = randomUUID();
+        createdBookingIds.push(syntheticId);
+        await db.query(
+          `INSERT INTO avs_booking_requests
+            (id, avs_profile_id, parent_user_id, parent_name, parent_email, parent_phone, child_name, need_description,
+             requested_date, requested_time_slot, meeting_type, status, amount_millimes, platform_fee_millimes,
+             avs_payout_millimes, payment_mode, platform_commission_percent, net_practitioner_payout_millimes,
+             escrow_status, payment_status, payment_method, cancellation_reason, cancelled_at, cancelled_by_role,
+             refund_amount_millimes, practitioner_kept_millimes, platform_kept_millimes, created_at, updated_at)
+           VALUES
+            ($1, $2, $3, 'Parent Hist', $4, '+21622000100', 'Hist Kid', 'Need',
+             (current_date + ($5::int * interval '1 day'))::date, '09:00 (45m)', 'IN_PERSON', 'CANCELLED',
+             0, 0, 0, 'PAY_ON_SITE', 0, 0, 'NOT_APPLICABLE', 'PAY_ON_SITE', 'PAY_ON_SITE',
+             'PRACTITIONER', now() - interval '2 days', 'PRACTITIONER', NULL, NULL, NULL, now(), now())`,
+          [syntheticId, profileId, parent.userId, parent.email, 20 + i],
+        );
+      }
+
+      // 2) Admin signs in at 1440x900 and verifies 3-in-30-days badge + pending refunds retry
+      const adminCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const adminPage = await adminCtx.newPage();
+      try {
+        await signInWithIsolatedUser(adminPage, admin, "DemoAdmin!!2026", { locale: "fr" });
+
+        await adminPage.goto("/fr/admin/avs");
+        const flagBadge = adminPage.getByTestId(`practitioner-cancel-flag-${profileId}`);
+        await expect(flagBadge).toBeVisible();
+        await expect(flagBadge).toContainText(/Alerte : 3 annulations \/ 30j/);
+        await expect.poll(() => adminPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
+        await adminPage.screenshot({ path: `${shotDir}/fr-1440-admin-3-in-30-flag.png` });
+
+        await adminPage.goto("/fr/admin/payments");
+        const pendingSection = adminPage.getByTestId("admin-pending-refunds-section");
+        await expect(pendingSection).toBeVisible();
+        const orphanRow = adminPage.getByTestId(`pending-refund-row-${booking.id}`);
+        await expect(orphanRow).toBeVisible();
+        await expect(orphanRow).toContainText(/À initier \(REFUND_PENDING\)/);
+        await expect.poll(() => adminPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
+        await adminPage.screenshot({ path: `${shotDir}/fr-1440-admin-pending-refunds.png` });
+
+        const retryPromise = adminPage.waitForResponse(
+          (res) => res.url().includes(`/api/admin/payments/refunds/${booking.id}/retry`) && res.request().method() === "POST",
+        );
+        await adminPage.getByTestId(`retry-refund-${booking.id}`).click();
+        expect((await retryPromise).status()).toBe(200);
+        await expect(pendingSection).toContainText("Remboursement exécuté avec succès");
+
+        const refundDb = await db.query<{ status: string }>(
+          `SELECT status FROM payment_refunds WHERE order_id IN (SELECT id FROM orders WHERE item_type = 'booking' AND item_id = $1)`,
+          [booking.id],
+        );
+        expect(refundDb.rows).toHaveLength(1);
+        expect(refundDb.rows[0]?.status).toBe("succeeded");
+      } finally {
+        await adminCtx.close();
+      }
+    } finally {
+      if (createdBookingIds.length > 0) {
+        await db.query(
+          `DELETE FROM outbox_event WHERE aggregate_type = 'booking' AND aggregate_id = ANY($1)`,
+          [createdBookingIds],
+        );
+        await db.query(
+          `DELETE FROM payment_refunds WHERE order_id IN (SELECT id FROM orders WHERE item_type = 'booking' AND item_id = ANY($1))`,
+          [createdBookingIds],
+        );
+        await db.query(
+          `DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE item_type = 'booking' AND item_id = ANY($1))`,
+          [createdBookingIds],
+        );
+        await db.query(`DELETE FROM orders WHERE item_type = 'booking' AND item_id = ANY($1)`, [createdBookingIds]);
+        await db.query(`DELETE FROM avs_booking_requests WHERE id = ANY($1)`, [createdBookingIds]);
+      }
+      await parent.cleanup();
+      await admin.cleanup();
+      await db.end();
+    }
+  });
 });

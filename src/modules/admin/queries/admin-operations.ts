@@ -354,8 +354,9 @@ export async function getAdminPaymentsList(params: {
 
 export type AdminPendingRefundItem = {
   id: string;
-  payment_id: string;
-  order_id: string;
+  payment_id: string | null;
+  order_id: string | null;
+  booking_id: string | null;
   provider: string;
   amount_millimes: number;
   reason: string;
@@ -371,26 +372,69 @@ export type AdminPendingRefundItem = {
 export async function getPendingRefundsAdmin(limit = 50): Promise<AdminPendingRefundItem[]> {
   const safeLimit = Math.min(200, Math.max(1, limit));
   const res = await db.execute<AdminPendingRefundItem>(sql`
-    select
-      pr.id,
-      pr.payment_id,
-      pr.order_id,
-      pr.provider,
-      pr.amount_millimes,
-      pr.reason,
-      pr.status,
-      pr.created_at,
-      o.item_label,
-      o.item_type,
-      o.item_id,
-      u.name as user_name,
-      u.email as user_email
-    from payment_refunds pr
-    join orders o on o.id = pr.order_id
-    join "user" u on u.id = o.user_id
-    where pr.status in ('pending', 'failed')
-    order by pr.created_at desc
-    limit ${safeLimit}
+    SELECT * FROM (
+      SELECT
+        pr.id,
+        pr.payment_id::text AS payment_id,
+        pr.order_id::text AS order_id,
+        CASE WHEN o.item_type = 'booking' THEN o.item_id ELSE NULL END AS booking_id,
+        pr.provider,
+        pr.amount_millimes,
+        pr.reason,
+        pr.status,
+        pr.created_at,
+        o.item_label,
+        o.item_type,
+        o.item_id,
+        u.name AS user_name,
+        u.email AS user_email
+      FROM payment_refunds pr
+      JOIN orders o ON o.id = pr.order_id
+      JOIN "user" u ON u.id = o.user_id
+      WHERE pr.status IN ('pending', 'failed')
+
+      UNION ALL
+
+      SELECT
+        b.id AS id,
+        p.id::text AS payment_id,
+        o.id::text AS order_id,
+        b.id AS booking_id,
+        coalesce(p.provider, lower(b.payment_method)) AS provider,
+        b.refund_amount_millimes AS amount_millimes,
+        'BOOKING_' || coalesce(b.cancellation_reason, 'CANCELLED') AS reason,
+        'refund_pending_no_row' AS status,
+        coalesce(b.cancelled_at, b.updated_at) AS created_at,
+        coalesce(o.item_label, 'Consultation · ' || b.child_name) AS item_label,
+        'booking' AS item_type,
+        b.id AS item_id,
+        coalesce(u.name, b.parent_name) AS user_name,
+        coalesce(u.email, b.parent_email) AS user_email
+      FROM avs_booking_requests b
+      LEFT JOIN orders o
+        ON o.item_type = 'booking'
+       AND o.item_id = b.id
+      LEFT JOIN LATERAL (
+        SELECT id, provider
+        FROM payments
+        WHERE order_id = o.id
+          AND status IN ('paid', 'partially_refunded')
+        ORDER BY created_at DESC
+        LIMIT 1
+      ) p ON TRUE
+      LEFT JOIN "user" u ON u.id = b.parent_user_id
+      WHERE b.payment_status = 'REFUND_PENDING'
+        AND b.refund_amount_millimes > 0
+        AND NOT EXISTS (
+          SELECT 1
+          FROM orders o2
+          JOIN payment_refunds pr2 ON pr2.order_id = o2.id
+          WHERE o2.item_type = 'booking'
+            AND o2.item_id = b.id
+        )
+    ) combined
+    ORDER BY created_at DESC
+    LIMIT ${safeLimit}
   `);
   return res.rows;
 }

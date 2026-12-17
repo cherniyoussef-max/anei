@@ -516,3 +516,153 @@ test("Practitioner 3-in-30-days flag counts only PRACTITIONER cancellations and 
     }
   });
 });
+
+test("reconcileBookingRefunds recovers when refundPayment fails before writing payment_refunds row and does nothing on second run", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    const {
+      cancelBooking,
+      reconcileBookingRefunds,
+    } = await import("../../src/server/practitioners/booking-cancellation");
+    const { clictopayGateway } = await import("../../src/server/payments/clictopay");
+    const { practitionerUserId, adminUserId, profileId, parentId } = await seedFixture(client);
+
+    const origIsConfigured = clictopayGateway.isConfigured;
+    try {
+      const targetDate = nextWeekdayIso(12);
+      const { bookingId, orderId } = await createPaidBooking(client, {
+        profileId,
+        parentId,
+        requestedDate: targetDate,
+        slotText: "09:00 (45m)",
+        confirmed: true,
+      });
+
+      // Simulate provider misconfiguration/error BEFORE payment_refunds row is inserted
+      clictopayGateway.isConfigured = () => false;
+
+      const cancelRes = await cancelBooking({
+        bookingId,
+        actorId: parentId,
+        actorRole: "FAMILY",
+      });
+      assert.equal(cancelRes.kind, "ok");
+      if (cancelRes.kind !== "ok") return;
+      assert.equal(cancelRes.refundStatus, "pending");
+
+      const rowsAfterCancel = await client.query<{ id: string }>(
+        `select id from payment_refunds where order_id = $1`,
+        [orderId],
+      );
+      assert.equal(rowsAfterCancel.rows.length, 0, "No payment_refunds row should exist when gateway.isConfigured throws");
+
+      // Restore provider and run reconcileBookingRefunds
+      clictopayGateway.isConfigured = origIsConfigured;
+
+      const firstReconcile = await reconcileBookingRefunds({ bookingId });
+      assert.equal(firstReconcile.checkedCount, 1);
+      assert.equal(firstReconcile.succeededCount, 1);
+      assert.equal(firstReconcile.failedCount, 0);
+
+      const refundRows = await client.query<{ status: string; amount_millimes: number }>(
+        `select status, amount_millimes from payment_refunds where order_id = $1`,
+        [orderId],
+      );
+      assert.equal(refundRows.rows.length, 1);
+      assert.equal(refundRows.rows[0]?.status, "succeeded");
+      assert.equal(refundRows.rows[0]?.amount_millimes, 100_000);
+
+      const bookingRow = await client.query<{ payment_status: string; escrow_status: string }>(
+        `select payment_status, escrow_status from avs_booking_requests where id = $1`,
+        [bookingId],
+      );
+      assert.equal(bookingRow.rows[0]?.payment_status, "REFUNDED_TO_PARENT");
+      assert.equal(bookingRow.rows[0]?.escrow_status, "REFUNDED");
+
+      // Second reconcile does nothing
+      const secondReconcile = await reconcileBookingRefunds({ bookingId });
+      assert.equal(secondReconcile.checkedCount, 0);
+      assert.equal(secondReconcile.succeededCount, 0);
+    } finally {
+      clictopayGateway.isConfigured = origIsConfigured;
+      await cleanupFixture(client, profileId, [practitionerUserId, parentId, adminUserId]);
+    }
+  });
+});
+
+test("reconcileBookingRefunds automatically sends BOOKING_CANCELLED_BEFORE_PAYMENT_VERIFY queued refunds", { skip: !url }, async () => {
+  await withClient(async (client) => {
+    const {
+      cancelBooking,
+      reconcileBookingRefunds,
+    } = await import("../../src/server/practitioners/booking-cancellation");
+    const { createOrderCheckout, verifyAndApplyByOrderId } = await import("../../src/server/services/checkout");
+    const { practitionerUserId, adminUserId, profileId, parentId } = await seedFixture(client);
+
+    try {
+      const targetDate = nextWeekdayIso(14);
+      const bookingId = crypto.randomUUID();
+      await client.query(
+        `insert into avs_booking_requests
+          (id, avs_profile_id, parent_user_id, parent_name, parent_email, parent_phone, child_name, need_description,
+           requested_date, requested_time_slot, meeting_type, status, hold_expires_at,
+           amount_millimes, platform_fee_millimes, avs_payout_millimes, payment_mode, platform_commission_percent,
+           net_practitioner_payout_millimes, escrow_status, payment_status, payment_method, created_at, updated_at)
+         values
+          ($1, $2, $3, 'Parent PreVerify', $4, '+21620000019', 'Child PreVerify', 'Need',
+           $5, '10:00 (45m)', 'IN_PERSON', 'AWAITING_PAYMENT', now() + interval '20 minutes',
+           100000, 15000, 85000, 'PLATFORM_ESCROW', 15, 85000, 'NOT_APPLICABLE', 'PENDING_PAYMENT', 'AWAITING_PROVIDER', now(), now())`,
+        [bookingId, profileId, parentId, `cancel-parent-${parentId}@example.test`, targetDate],
+      );
+
+      const checkout = await createOrderCheckout({
+        userId: parentId,
+        userName: "Parent PreVerify",
+        userEmail: `cancel-parent-${parentId}@example.test`,
+        itemType: "booking",
+        itemId: bookingId,
+        provider: "clictopay",
+        idempotencyKey: `cancel-preverify-${bookingId}`,
+        locale: "fr",
+      });
+
+      // Pay on hosted ClicToPay, cancel booking BEFORE verifyAndApplyByOrderId runs, then verify arrives
+      await submitFakeHostedDecision(checkout.payment!.checkoutUrl!, "pay");
+      const cancelRes = await cancelBooking({ bookingId, actorId: parentId, actorRole: "FAMILY" });
+      assert.equal(cancelRes.kind, "ok");
+
+      // Prevent verifyAndApplyByOrderId from cancelling the order early by ensuring order stays pending until verify runs
+      // Cancel on AWAITING_PAYMENT cancelled order? Check: if order was cancelled, ClicToPay verification still finds paid if order wasn't cancelled;
+      // simulate ClicToPay callback verifying a paid order right after booking cancel (race / concurrent order fetch)
+      await client.query(`update orders set status = 'pending' where id = $1`, [checkout.order.id]);
+      await client.query(`update payments set status = 'pending' where order_id = $1`, [checkout.order.id]);
+
+      await verifyAndApplyByOrderId(checkout.order.id);
+
+      const queuedRows = await client.query<{ status: string; reason: string; idempotency_key: string | null }>(
+        `select status, reason, idempotency_key from payment_refunds where order_id = $1`,
+        [checkout.order.id],
+      );
+      assert.equal(queuedRows.rows.length, 1);
+      assert.equal(queuedRows.rows[0]?.status, "pending");
+      assert.equal(queuedRows.rows[0]?.reason, "BOOKING_CANCELLED_BEFORE_PAYMENT_VERIFY");
+      assert.equal(queuedRows.rows[0]?.idempotency_key, `booking-cancel:${bookingId}`);
+
+      const reconcileRes = await reconcileBookingRefunds();
+      assert.equal(reconcileRes.succeededCount, 1);
+      assert.equal(reconcileRes.results.some((r) => r.bookingId === bookingId && r.status === "succeeded"), true);
+
+      const finalRefundRows = await client.query<{ status: string; amount_millimes: number }>(
+        `select status, amount_millimes from payment_refunds where order_id = $1`,
+        [checkout.order.id],
+      );
+      assert.equal(finalRefundRows.rows.length, 1);
+      assert.equal(finalRefundRows.rows[0]?.status, "succeeded");
+      assert.equal(finalRefundRows.rows[0]?.amount_millimes, 100_000);
+
+      const secondRes = await reconcileBookingRefunds({ bookingId });
+      assert.equal(secondRes.checkedCount, 0);
+    } finally {
+      await cleanupFixture(client, profileId, [practitionerUserId, parentId, adminUserId]);
+    }
+  });
+});

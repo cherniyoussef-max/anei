@@ -6,6 +6,7 @@ import { N8NAutomationClient, setN8NClient } from "../src/server/automation/cont
 import { reconcileStaleAutomationExecutions } from "../src/server/automation/executions";
 import { cleanupR2AbandonedAndStaleAssets } from "../src/server/media/cloudflare-stream";
 import { expireBookingHolds } from "../src/server/practitioners/booking-holds";
+import { reconcileBookingRefunds } from "../src/server/practitioners/booking-cancellation";
 
 /**
  * Phase 9 outbox worker — a separate process from the Next.js web server.
@@ -88,6 +89,12 @@ async function main() {
           if (holds.expiredBookingsCount > 0 || holds.cancelledOrdersCount > 0) {
             console.log(
               `[booking-hold-watchdog] expiredBookings=${holds.expiredBookingsCount} cancelledOrders=${holds.cancelledOrdersCount}`,
+            );
+          }
+          const refundSweep = await reconcileBookingRefunds({ now: new Date(cycleStartedAt) });
+          if (refundSweep.checkedCount > 0) {
+            console.log(
+              `[booking-refund-watchdog] checked=${refundSweep.checkedCount} succeeded=${refundSweep.succeededCount} pending=${refundSweep.pendingCount} failed=${refundSweep.failedCount}`,
             );
           }
         } catch (err) {

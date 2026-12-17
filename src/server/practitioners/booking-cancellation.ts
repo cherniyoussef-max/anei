@@ -16,6 +16,7 @@ import {
   getTunisNowParts,
   parseHHMMToMinutes,
 } from "@/server/practitioners/availability-math";
+import { lockPractitionerDay } from "@/server/practitioners/booking-holds";
 import { enqueueOutboxEvent } from "@/server/queue/outbox";
 import { runOutboxCycle } from "@/server/queue/worker-engine";
 import { refundPayment } from "@/server/services/checkout";
@@ -400,8 +401,7 @@ export async function cancelBooking(input: {
   // Acquire the same advisory lock key BEFORE locking avs_booking_requests FOR UPDATE
   // as POST /api/avs/bookings and grantPaidOrderTx. Never touch orders/payments inside this TX.
   const txOutcome = await db.transaction(async (tx) => {
-    const lockKey = `booking:${lookup.avsProfileId}:${String(lookup.requestedDate)}`;
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+    await lockPractitionerDay(tx, lookup.avsProfileId, String(lookup.requestedDate));
 
     const [booking] = await tx
       .select()
@@ -787,7 +787,23 @@ export async function markBookingNoShow(input: {
   const now = input.now ?? new Date();
   const trimmedNotes = input.notes?.trim() || null;
 
+  const [lookup] = await db
+    .select({
+      id: avsBookingRequests.id,
+      avsProfileId: avsBookingRequests.avsProfileId,
+      requestedDate: avsBookingRequests.requestedDate,
+    })
+    .from(avsBookingRequests)
+    .where(eq(avsBookingRequests.id, input.bookingId))
+    .limit(1);
+
+  if (!lookup) {
+    return { kind: "missing" };
+  }
+
   const result = await db.transaction(async (tx) => {
+    await lockPractitionerDay(tx, lookup.avsProfileId, String(lookup.requestedDate));
+
     const [booking] = await tx
       .select()
       .from(avsBookingRequests)
@@ -960,4 +976,186 @@ export async function getPractitionerCancellationCounts30Days(
     counts[row.avsProfileId] = row.count;
   }
   return counts;
+}
+
+export type ReconcileBookingRefundsResult = {
+  checkedCount: number;
+  succeededCount: number;
+  pendingCount: number;
+  failedCount: number;
+  results: Array<{
+    bookingId: string;
+    refundId?: string;
+    status: "succeeded" | "pending" | "failed";
+    error?: string;
+  }>;
+};
+
+type ReconcileCandidateRow = {
+  booking_id: string;
+  parent_user_id: string | null;
+  cancelled_by_user_id: string | null;
+  cancellation_reason: string | null;
+  refund_amount_millimes: number;
+  order_id: string;
+  order_user_id: string;
+  payment_id: string;
+  refund_row_id: string | null;
+  refund_row_status: string | null;
+  refund_row_reason: string | null;
+};
+
+/**
+ * Finds cancelled bookings with `refund_amount_millimes > 0` whose refund has not
+ * succeeded (no `payment_refunds` row yet, or an un-attempted before-verify row,
+ * or a stale `pending` row older than `staleMinutes`), and sends/retries them
+ * via `refundPayment` under the idempotency key `booking-cancel:<bookingId>`.
+ */
+export async function reconcileBookingRefunds(options?: {
+  bookingId?: string;
+  actorUserId?: string;
+  staleMinutes?: number;
+  includeFreshPending?: boolean;
+  limit?: number;
+  now?: Date;
+}): Promise<ReconcileBookingRefundsResult> {
+  if (await isPreviewModeActive()) {
+    return { checkedCount: 0, succeededCount: 0, pendingCount: 0, failedCount: 0, results: [] };
+  }
+
+  const now = options?.now ?? new Date();
+  const staleMinutes = Math.max(1, options?.staleMinutes ?? 10);
+  const staleCutoff = new Date(now.getTime() - staleMinutes * 60_000);
+  const includeFreshPending = Boolean(options?.includeFreshPending);
+  const allowFailedRetry = Boolean(options?.includeFreshPending || options?.bookingId);
+  const limit = Math.min(100, Math.max(1, options?.limit ?? 25));
+
+  const bookingFilter = options?.bookingId
+    ? sql`AND b.id = ${options.bookingId}`
+    : sql``;
+
+  const queryRes = await db.execute<ReconcileCandidateRow>(sql`
+    SELECT DISTINCT ON (b.id)
+      b.id AS booking_id,
+      b.parent_user_id,
+      b.cancelled_by_user_id,
+      b.cancellation_reason,
+      b.refund_amount_millimes,
+      o.id AS order_id,
+      o.user_id AS order_user_id,
+      p.id AS payment_id,
+      pr.id AS refund_row_id,
+      pr.status AS refund_row_status,
+      pr.reason AS refund_row_reason
+    FROM avs_booking_requests b
+    JOIN orders o
+      ON o.item_type = 'booking'
+     AND o.item_id = b.id
+    JOIN payments p
+      ON p.order_id = o.id
+     AND p.status IN ('paid', 'partially_refunded')
+    LEFT JOIN payment_refunds pr
+      ON pr.order_id = o.id
+    WHERE b.status = 'CANCELLED'
+      AND b.refund_amount_millimes > 0
+      ${bookingFilter}
+      AND NOT EXISTS (
+        SELECT 1
+        FROM payment_refunds pr_ok
+        WHERE pr_ok.order_id = o.id
+          AND pr_ok.status = 'succeeded'
+      )
+      AND (
+        pr.id IS NULL
+        OR (
+          pr.status = 'pending'
+          AND (
+            ${includeFreshPending}
+            OR pr.reason = 'BOOKING_CANCELLED_BEFORE_PAYMENT_VERIFY'
+            OR pr.created_at <= ${staleCutoff}
+          )
+        )
+        OR (
+          pr.status = 'failed'
+          AND ${allowFailedRetry}
+        )
+      )
+    ORDER BY b.id, p.created_at DESC, pr.created_at DESC NULLS LAST
+    LIMIT ${limit}
+  `);
+
+  const summary: ReconcileBookingRefundsResult = {
+    checkedCount: queryRes.rows.length,
+    succeededCount: 0,
+    pendingCount: 0,
+    failedCount: 0,
+    results: [],
+  };
+
+  for (const row of queryRes.rows) {
+    try {
+      const refundResult = await refundPayment({
+        paymentId: row.payment_id,
+        actorUserId: options?.actorUserId ?? row.cancelled_by_user_id ?? row.order_user_id,
+        amountMillimes: row.refund_amount_millimes,
+        reason: row.refund_row_reason ?? `BOOKING_${row.cancellation_reason ?? "CANCELLED"}`,
+        idempotencyKey: `booking-cancel:${row.booking_id}`,
+        keepPendingOnFailure: true,
+        skipNotification: true,
+        allowRetryPending: true,
+      });
+
+      if (refundResult.status === "pending") {
+        summary.pendingCount += 1;
+        summary.results.push({
+          bookingId: row.booking_id,
+          refundId: refundResult.refundId,
+          status: "pending",
+        });
+      } else {
+        summary.succeededCount += 1;
+        summary.results.push({
+          bookingId: row.booking_id,
+          refundId: refundResult.refundId,
+          status: "succeeded",
+        });
+
+        if (row.parent_user_id) {
+          const [famUser] = await db
+            .select({ locale: user.locale })
+            .from(user)
+            .where(eq(user.id, row.parent_user_id))
+            .limit(1);
+          const famLocale = famUser?.locale === "ar" ? "ar" : "fr";
+          const amountLabel = formatAccessiblePrice(row.refund_amount_millimes, famLocale);
+
+          await db.insert(notifications).values({
+            userId: row.parent_user_id,
+            type: "booking_refund",
+            title: famLocale === "ar" ? "تم استرداد المبلغ" : "Remboursement effectué",
+            body:
+              famLocale === "ar"
+                ? `تم تنفيذ استرداد بمبلغ ${amountLabel} بنجاح.`
+                : `Un remboursement de ${amountLabel} a été effectué.`,
+            href: `/${famLocale}/mes-rendez-vous`,
+          });
+        }
+      }
+    } catch (err) {
+      summary.failedCount += 1;
+      const msg = err instanceof Error ? err.message.slice(0, 200) : "RECONCILE_FAILED";
+      logger.warn("booking.reconcile_refund_failed", {
+        bookingId: row.booking_id,
+        error: msg,
+      });
+      summary.results.push({
+        bookingId: row.booking_id,
+        refundId: row.refund_row_id ?? undefined,
+        status: "failed",
+        error: msg,
+      });
+    }
+  }
+
+  return summary;
 }

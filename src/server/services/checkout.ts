@@ -27,7 +27,7 @@ import {
 import { isPreviewModeActive } from "@/server/auth/impersonation";
 import { logger } from "@/server/security/logger";
 import { BLOCKING_BOOKING_STATUSES } from "@/server/practitioners/availability-math";
-import { expireBookingHolds, expireBookingHoldsTx } from "@/server/practitioners/booking-holds";
+import { expireBookingHolds, expireBookingHoldsTx, lockPractitionerDay } from "@/server/practitioners/booking-holds";
 
 export type OrderItemType = "course" | "resource" | "booking";
 type OrderRow = typeof orders.$inferSelect;
@@ -184,9 +184,7 @@ async function grantPaidOrderTx(tx: Transaction, order: OrderRow, externalPaymen
     }
 
     // 2) Acquire the same per-(practitioner, date) advisory lock as booking creation.
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`booking:${bookingKey.avsProfileId}:${bookingKey.requestedDate}`}, 0))`,
-    );
+    await lockPractitionerDay(tx, bookingKey.avsProfileId, String(bookingKey.requestedDate));
 
     // 3) Lock the booking row FOR UPDATE inside the advisory lock and re-check eligibility.
     const [lockedBooking] = await tx
@@ -931,6 +929,7 @@ export async function refundPayment(input: {
   idempotencyKey?: string;
   keepPendingOnFailure?: boolean;
   skipNotification?: boolean;
+  allowRetryPending?: boolean;
 }): Promise<RefundPaymentResult> {
   if (await isPreviewModeActive()) throw new Error("PREVIEW_READ_ONLY");
 
@@ -945,6 +944,9 @@ export async function refundPayment(input: {
       .limit(1);
     if (!lockedPayment) throw new Error("PAYMENT_NOT_FOUND");
     if (lockedPayment.provider === "flouci") throw new Error("HISTORIC_PROVIDER_UNSUPPORTED");
+
+    let existingPendingRow: typeof paymentRefunds.$inferSelect | undefined;
+    let existingFailedRow: typeof paymentRefunds.$inferSelect | undefined;
 
     if (input.idempotencyKey) {
       const [existingByKey] = await tx
@@ -971,17 +973,29 @@ export async function refundPayment(input: {
           };
         }
         if (existingByKey.status === "pending") {
-          return {
-            earlyReturn: {
-              paymentId: lockedPayment.id,
-              orderId: existingByKey.orderId,
-              refundId: existingByKey.id,
-              status: "pending" as const,
-              pendingVerification: true,
-              refundedMillimes: existingByKey.amountMillimes,
-              totalRefundedMillimes: lockedPayment.refundedMillimes,
-            },
-          };
+          const startedAtRaw =
+            existingByKey.raw && typeof existingByKey.raw.reconcileStartedAt === "string"
+              ? Date.parse(existingByKey.raw.reconcileStartedAt)
+              : NaN;
+          const isActivelyReconciling =
+            Number.isFinite(startedAtRaw) && Date.now() - startedAtRaw < 120_000;
+
+          if (!input.allowRetryPending || isActivelyReconciling) {
+            return {
+              earlyReturn: {
+                paymentId: lockedPayment.id,
+                orderId: existingByKey.orderId,
+                refundId: existingByKey.id,
+                status: "pending" as const,
+                pendingVerification: true,
+                refundedMillimes: existingByKey.amountMillimes,
+                totalRefundedMillimes: lockedPayment.refundedMillimes,
+              },
+            };
+          }
+          existingPendingRow = existingByKey;
+        } else if (existingByKey.status === "failed") {
+          existingFailedRow = existingByKey;
         }
       }
     }
@@ -995,40 +1009,59 @@ export async function refundPayment(input: {
     const gateway = getPaymentGateway(lockedPayment.provider as PaymentProvider);
     if (!gateway.isConfigured()) throw new Error("PAYMENT_PROVIDER_NOT_CONFIGURED");
 
+    const excludeRefundId = existingPendingRow?.id;
     const [pendingAgg] = await tx
       .select({
         pendingMillimes: sql<number>`coalesce(sum(${paymentRefunds.amountMillimes}), 0)::int`,
       })
       .from(paymentRefunds)
-      .where(and(eq(paymentRefunds.paymentId, lockedPayment.id), eq(paymentRefunds.status, "pending")));
+      .where(
+        excludeRefundId
+          ? and(
+              eq(paymentRefunds.paymentId, lockedPayment.id),
+              eq(paymentRefunds.status, "pending"),
+              ne(paymentRefunds.id, excludeRefundId),
+            )
+          : and(eq(paymentRefunds.paymentId, lockedPayment.id), eq(paymentRefunds.status, "pending")),
+      );
 
     const pendingMillimes = pendingAgg?.pendingMillimes ?? 0;
     const remaining = lockedPayment.amountMillimes - lockedPayment.refundedMillimes - pendingMillimes;
-    const refundAmount = input.amountMillimes ?? remaining;
+    const refundAmount = existingPendingRow?.amountMillimes ?? input.amountMillimes ?? remaining;
     if (!Number.isSafeInteger(refundAmount) || refundAmount <= 0 || refundAmount > remaining) {
       throw new Error("INVALID_REFUND_AMOUNT");
     }
 
     let refundRow: typeof paymentRefunds.$inferSelect | undefined;
-    if (input.idempotencyKey) {
-      const [failedExisting] = await tx
-        .select()
-        .from(paymentRefunds)
-        .where(eq(paymentRefunds.idempotencyKey, input.idempotencyKey))
-        .limit(1);
-      if (failedExisting && failedExisting.status === "failed") {
-        const [updated] = await tx
-          .update(paymentRefunds)
-          .set({
-            status: "pending",
-            amountMillimes: refundAmount,
-            reason: input.reason,
-            actorUserId: input.actorUserId,
-          })
-          .where(eq(paymentRefunds.id, failedExisting.id))
-          .returning();
-        refundRow = updated;
-      }
+    if (existingPendingRow) {
+      const [updated] = await tx
+        .update(paymentRefunds)
+        .set({
+          actorUserId: input.actorUserId,
+          raw: {
+            ...(existingPendingRow.raw ?? {}),
+            reconcileStartedAt: new Date().toISOString(),
+          },
+        })
+        .where(eq(paymentRefunds.id, existingPendingRow.id))
+        .returning();
+      refundRow = updated;
+    } else if (existingFailedRow) {
+      const [updated] = await tx
+        .update(paymentRefunds)
+        .set({
+          status: "pending",
+          amountMillimes: refundAmount,
+          reason: input.reason,
+          actorUserId: input.actorUserId,
+          raw: {
+            ...(existingFailedRow.raw ?? {}),
+            reconcileStartedAt: new Date().toISOString(),
+          },
+        })
+        .where(eq(paymentRefunds.id, existingFailedRow.id))
+        .returning();
+      refundRow = updated;
     }
 
     if (!refundRow) {

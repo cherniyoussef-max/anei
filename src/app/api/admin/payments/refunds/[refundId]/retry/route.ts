@@ -1,9 +1,13 @@
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { adminMutationRateLimit, getAdminSessionFor } from "@/server/auth/admin";
 import { rejectIfPreviewReadOnly } from "@/server/auth/api-session";
 import { isImpersonationActive } from "@/server/auth/impersonation";
+import { db } from "@/server/db";
+import { avsBookingRequests, orders, paymentRefunds } from "@/server/db/schema";
+import { reconcileBookingRefunds } from "@/server/practitioners/booking-cancellation";
 import { isTrustedMutation } from "@/server/security/origin";
 import { retryPendingRefund } from "@/server/services/checkout";
 
@@ -35,13 +39,84 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
   }
 
   try {
-    const result = await retryPendingRefund({
-      refundId: parsedId.data,
+    const [existingRefund] = await db
+      .select({
+        id: paymentRefunds.id,
+        itemType: orders.itemType,
+        itemId: orders.itemId,
+      })
+      .from(paymentRefunds)
+      .innerJoin(orders, eq(orders.id, paymentRefunds.orderId))
+      .where(eq(paymentRefunds.id, parsedId.data))
+      .limit(1);
+
+    if (existingRefund) {
+      if (existingRefund.itemType === "booking") {
+        const reconciled = await reconcileBookingRefunds({
+          bookingId: existingRefund.itemId,
+          actorUserId: session.user.id,
+          includeFreshPending: true,
+        });
+        const entry = reconciled.results[0];
+        if (!entry) {
+          return NextResponse.json({ error: "REFUND_NOT_RETRYABLE" }, { status: 409 });
+        }
+        if (entry.status === "failed") {
+          return NextResponse.json({ error: entry.error ?? "REFUND_RETRY_FAILED" }, { status: 502 });
+        }
+        return NextResponse.json(
+          {
+            ok: entry.status === "succeeded",
+            pendingVerification: entry.status === "pending",
+            refund: entry,
+          },
+          { status: entry.status === "pending" ? 202 : 200 },
+        );
+      }
+
+      const result = await retryPendingRefund({
+        refundId: parsedId.data,
+        actorUserId: session.user.id,
+      });
+      return NextResponse.json(
+        { ok: !result.pendingVerification, pendingVerification: result.pendingVerification, refund: result },
+        { status: result.pendingVerification ? 202 : 200 },
+      );
+    }
+
+    // Also allow retrying a REFUND_PENDING booking that had no payment_refunds row yet.
+    const [bookingRow] = await db
+      .select({ id: avsBookingRequests.id, paymentStatus: avsBookingRequests.paymentStatus })
+      .from(avsBookingRequests)
+      .where(eq(avsBookingRequests.id, parsedId.data))
+      .limit(1);
+
+    if (!bookingRow) {
+      return NextResponse.json({ error: "REFUND_NOT_FOUND" }, { status: 404 });
+    }
+    if (bookingRow.paymentStatus !== "REFUND_PENDING") {
+      return NextResponse.json({ error: "REFUND_NOT_RETRYABLE" }, { status: 409 });
+    }
+
+    const reconciled = await reconcileBookingRefunds({
+      bookingId: bookingRow.id,
       actorUserId: session.user.id,
+      includeFreshPending: true,
     });
+    const entry = reconciled.results[0];
+    if (!entry) {
+      return NextResponse.json({ error: "PAYMENT_NOT_FOUND" }, { status: 404 });
+    }
+    if (entry.status === "failed") {
+      return NextResponse.json({ error: entry.error ?? "REFUND_RETRY_FAILED" }, { status: 502 });
+    }
     return NextResponse.json(
-      { ok: !result.pendingVerification, pendingVerification: result.pendingVerification, refund: result },
-      { status: result.pendingVerification ? 202 : 200 },
+      {
+        ok: entry.status === "succeeded",
+        pendingVerification: entry.status === "pending",
+        refund: entry,
+      },
+      { status: entry.status === "pending" ? 202 : 200 },
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : "REFUND_RETRY_FAILED";

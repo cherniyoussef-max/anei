@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { expireBookingHolds } from "@/server/practitioners/booking-holds";
+import { reconcileBookingRefunds } from "@/server/practitioners/booking-cancellation";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -18,11 +19,13 @@ export async function GET(request: Request) {
   }
 
   const summary = await expireBookingHolds();
+  const refundReconcile = await reconcileBookingRefunds();
 
   return NextResponse.json(
     {
       ok: true,
       ...summary,
+      refundReconcile,
     },
     { status: 200, headers: { "Cache-Control": "no-store" } },
   );

@@ -16,7 +16,11 @@ import {
   getPractitionerProfile,
 } from "@/server/practitioners/profile";
 import { BLOCKING_BOOKING_STATUSES, getTunisNowParts } from "@/server/practitioners/availability-math";
-import { computeBookingHoldExpiry, expireBookingHoldsTx } from "@/server/practitioners/booking-holds";
+import {
+  computeBookingHoldExpiry,
+  expireBookingHoldsTx,
+  lockPractitionerDay,
+} from "@/server/practitioners/booking-holds";
 import {
   computeBookingAmounts,
   getBookingCommissionPercent,
@@ -159,7 +163,7 @@ export async function POST(request: Request) {
         .where(and(eq(personaMembership.userId, practitionerId), eq(personaMembership.persona, persona))).for("share");
       if (membership?.status !== "ACTIVE") return "unavailable" as const;
       // Serialize across legacy duration strings for the same practitioner and day.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`booking:${profile.id}:${requestedDate}`}, 0))`);
+      await lockPractitionerDay(tx, profile.id, requestedDate);
       // Expire overdue payment holds inside the same advisory lock before checking conflicts or inserting.
       await expireBookingHoldsTx(tx, {
         now,
