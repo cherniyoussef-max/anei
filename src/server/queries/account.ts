@@ -112,7 +112,7 @@ export async function getUnreadNotificationCount(userId: string) {
 }
 
 export async function getLearnerNotifications(userId: string, limit = 30) {
-  return db.select({ id: notifications.id, title: notifications.title, body: notifications.body, href: notifications.href, read: notifications.read, createdAt: notifications.createdAt }).from(notifications).where(eq(notifications.userId, userId)).orderBy(desc(notifications.createdAt)).limit(Math.min(50, Math.max(1, limit)));
+  return db.select({ id: notifications.id, type: notifications.type, title: notifications.title, body: notifications.body, href: notifications.href, read: notifications.read, createdAt: notifications.createdAt }).from(notifications).where(eq(notifications.userId, userId)).orderBy(desc(notifications.createdAt)).limit(Math.min(50, Math.max(1, limit)));
 }
 
 export async function getLearnerAppointments(userId: string, history = false, limit = 20) {
