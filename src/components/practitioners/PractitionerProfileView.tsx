@@ -65,6 +65,7 @@ export type PractitionerProfileViewProps = {
     pricing: {
       title: string;
       badgeLabel?: string | null;
+      cancellationNotice?: string | null;
       items: Array<{
         label: string;
         priceText: string;
@@ -371,6 +372,18 @@ export function PractitionerProfileView({
                   </div>
                 ))}
               </div>
+
+              {sections.pricing.cancellationNotice && (
+                <p className="text-xs text-[#34465A] pt-2 border-t border-[#E5DFD3] leading-relaxed">
+                  {sections.pricing.cancellationNotice}{" "}
+                  <Link
+                    href={`/${locale}/conditions#annulation`}
+                    className="font-semibold text-[#2559D6] underline underline-offset-2"
+                  >
+                    {ar ? "سياسة الإلغاء الكاملة" : locale === "en" ? "Full cancellation policy" : "Voir la politique complète"}
+                  </Link>
+                </p>
+              )}
             </section>
           </div>
 

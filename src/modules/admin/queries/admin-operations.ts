@@ -352,3 +352,46 @@ export async function getAdminPaymentsList(params: {
   };
 }
 
+export type AdminPendingRefundItem = {
+  id: string;
+  payment_id: string;
+  order_id: string;
+  provider: string;
+  amount_millimes: number;
+  reason: string;
+  status: string;
+  created_at: Date | string;
+  item_label: string | null;
+  item_type: string | null;
+  item_id: string | null;
+  user_name: string | null;
+  user_email: string | null;
+};
+
+export async function getPendingRefundsAdmin(limit = 50): Promise<AdminPendingRefundItem[]> {
+  const safeLimit = Math.min(200, Math.max(1, limit));
+  const res = await db.execute<AdminPendingRefundItem>(sql`
+    select
+      pr.id,
+      pr.payment_id,
+      pr.order_id,
+      pr.provider,
+      pr.amount_millimes,
+      pr.reason,
+      pr.status,
+      pr.created_at,
+      o.item_label,
+      o.item_type,
+      o.item_id,
+      u.name as user_name,
+      u.email as user_email
+    from payment_refunds pr
+    join orders o on o.id = pr.order_id
+    join "user" u on u.id = o.user_id
+    where pr.status in ('pending', 'failed')
+    order by pr.created_at desc
+    limit ${safeLimit}
+  `);
+  return res.rows;
+}
+

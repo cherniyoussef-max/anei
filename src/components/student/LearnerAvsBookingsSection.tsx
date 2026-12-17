@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -12,6 +13,7 @@ import {
   ExternalLink,
   ShieldCheck,
   X,
+  AlertTriangle,
 } from "lucide-react";
 import type { Locale } from "@/types";
 import type { getLearnerAvsBookings } from "@/server/queries/account";
@@ -19,6 +21,29 @@ import { formatAccessiblePrice, getInitials } from "@/lib/formatters";
 import { EmptyState } from "@/components/ui/EmptyState";
 
 export type LearnerAvsBookingItem = Awaited<ReturnType<typeof getLearnerAvsBookings>>[number];
+
+type CancelPreviewData = {
+  bookingId: string;
+  practitionerName: string;
+  requestedDate: string;
+  requestedTimeSlot: string;
+  amountMillimes: number;
+  outcome:
+    | {
+        allowed: true;
+        isFreeCancellation: boolean;
+        isPaid: boolean;
+        isUnpaidHold: boolean;
+        isPayOnSite: boolean;
+        refundAmountMillimes: number | null;
+        practitionerKeptMillimes: number | null;
+        cancellationReason: string;
+      }
+    | {
+        allowed: false;
+        code: string;
+      };
+};
 
 export function LearnerAvsBookingsSection({
   locale,
@@ -28,9 +53,73 @@ export function LearnerAvsBookingsSection({
   bookings: LearnerAvsBookingItem[];
 }) {
   const ar = locale === "ar";
+  const router = useRouter();
   const [selectedBookingForHelp, setSelectedBookingForHelp] = useState<LearnerAvsBookingItem | null>(null);
   const [payingBookingId, setPayingBookingId] = useState<string | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<LearnerAvsBookingItem | null>(null);
+  const [cancelPreview, setCancelPreview] = useState<CancelPreviewData | null>(null);
+  const [cancelLoadingPreview, setCancelLoadingPreview] = useState(false);
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+
+  async function openCancelDialog(booking: LearnerAvsBookingItem) {
+    setCancelTarget(booking);
+    setCancelPreview(null);
+    setCancelError(null);
+    setCancelReason("");
+    setCancelLoadingPreview(true);
+    try {
+      const response = await fetch(`/api/avs/bookings/${encodeURIComponent(booking.id)}/cancel-preview`);
+      const body = (await response.json().catch(() => ({}))) as { preview?: CancelPreviewData; error?: string };
+      if (!response.ok || !body.preview) {
+        setCancelError(
+          ar ? "تعذر حساب شروط الإلغاء حالياً." : "Impossible de calculer les conditions d'annulation.",
+        );
+      } else {
+        setCancelPreview(body.preview);
+      }
+    } catch {
+      setCancelError(ar ? "خطأ في الاتصال بالخادم." : "Erreur de connexion au serveur.");
+    } finally {
+      setCancelLoadingPreview(false);
+    }
+  }
+
+  async function handleConfirmCancel() {
+    if (!cancelTarget) return;
+    setCancelSubmitting(true);
+    setCancelError(null);
+    try {
+      const response = await fetch(`/api/avs/bookings/${encodeURIComponent(cancelTarget.id)}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(cancelReason.trim() ? { reason: cancelReason.trim() } : {}),
+      });
+      const body = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!response.ok || !body.ok) {
+        setCancelError(
+          body.error === "AFTER_START_NOT_ALLOWED"
+            ? ar
+              ? "لا يمكن إلغاء موعد مؤكد بعد وقت بدايته."
+              : "L'annulation n'est plus possible après l'heure de début."
+            : ar
+              ? "تعذر تنفيذ الإلغاء. يرجى المحاولة مجدداً."
+              : "L'annulation a échoué. Veuillez réessayer.",
+        );
+        setCancelSubmitting(false);
+        return;
+      }
+      setCancelTarget(null);
+      setCancelPreview(null);
+      setCancelSubmitting(false);
+      router.refresh();
+    } catch {
+      setCancelError(ar ? "خطأ في الاتصال بالخادم." : "Erreur de connexion au serveur.");
+      setCancelSubmitting(false);
+    }
+  }
 
   async function handlePayBooking(bookingId: string) {
     setPayingBookingId(bookingId);
@@ -101,13 +190,29 @@ export function LearnerAvsBookingsSection({
       <div className="space-y-4">
         {bookings.map((b) => {
           const payStatus = b.paymentStatus;
-          const isPaidEscrow = payStatus === "HELD_IN_ESCROW" || payStatus === "RELEASED_TO_AVS";
+          const isPaidEscrow =
+            payStatus === "HELD_IN_ESCROW" ||
+            payStatus === "RELEASED_TO_AVS" ||
+            payStatus === "RELEASED_TO_PRACTITIONER" ||
+            payStatus === "PAID";
           const isRefunded = payStatus === "REFUNDED_TO_PARENT";
+          const isPartialRefund = payStatus === "PARTIALLY_REFUNDED";
           const isRefundPending = payStatus === "REFUND_PENDING";
           const isExpiredTimeout = b.status === "CANCELLED" && b.cancellationReason === "PAYMENT_TIMEOUT";
+          const isNoShow = b.status === "COMPLETED" && b.cancellationReason === "NO_SHOW";
+          const isCancelledByPractitioner = b.status === "CANCELLED" && b.cancelledByRole === "PRACTITIONER";
           const isAwaitingPayment = b.status === "AWAITING_PAYMENT";
           const canPayOnline =
             payStatus === "PENDING_PAYMENT" && b.status !== "DECLINED" && b.status !== "CANCELLED";
+          const canCancel =
+            b.status === "AWAITING_PAYMENT" ||
+            b.status === "AWAITING_PRACTITIONER_CONFIRMATION" ||
+            b.status === "PENDING" ||
+            b.status === "CONFIRMED";
+          const refundText =
+            b.refundAmountMillimes !== null && b.refundAmountMillimes > 0
+              ? formatAccessiblePrice(b.refundAmountMillimes, locale)
+              : null;
 
           return (
             <article
@@ -126,12 +231,20 @@ export function LearnerAvsBookingsSection({
                   )}
                   {isRefundPending && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-                      {ar ? "جارٍ استرداد المبلغ" : "Remboursement en cours"}
+                      {ar
+                        ? `جارٍ استرداد المبلغ${refundText ? ` (${refundText})` : ""}`
+                        : `Remboursement en cours${refundText ? ` (${refundText})` : ""}`}
                     </span>
                   )}
-                  {isRefunded && (
+                  {(isRefunded || isPartialRefund) && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-                      {ar ? "تم الاسترداد" : "Remboursé"}
+                      {isPartialRefund
+                        ? ar
+                          ? `استرداد جزئي${refundText ? ` (${refundText})` : ""}`
+                          : `Remboursement partiel${refundText ? ` (${refundText})` : ""}`
+                        : ar
+                          ? `تم الاسترداد${refundText ? ` (${refundText})` : ""}`
+                          : `Remboursé${refundText ? ` (${refundText})` : ""}`}
                     </span>
                   )}
                   {payStatus === "PENDING_PAYMENT" && !isExpiredTimeout && (
@@ -161,7 +274,7 @@ export function LearnerAvsBookingsSection({
                     className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
                       b.status === "CONFIRMED"
                         ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
-                        : b.status === "DECLINED" || isExpiredTimeout || b.status === "CANCELLED"
+                        : b.status === "DECLINED" || isExpiredTimeout || b.status === "CANCELLED" || isNoShow
                         ? "bg-rose-100 text-rose-900 border border-rose-300"
                         : b.status === "COMPLETED"
                         ? "bg-blue-100 text-blue-900 border border-blue-300"
@@ -174,10 +287,14 @@ export function LearnerAvsBookingsSection({
                       ? ar ? "قيد انتظار تأكيد المرافق" : "En attente de confirmation"
                       : b.status === "CONFIRMED"
                       ? ar ? "موعد مؤكد" : "Rendez-vous confirmé"
+                      : isNoShow
+                      ? ar ? "تم تسجيل الغياب" : "Absence signalée (no-show)"
                       : b.status === "COMPLETED"
                       ? ar ? "جلسة مكتملة" : "Séance complétée"
                       : isExpiredTimeout
                       ? ar ? "منتهي الصلاحية، غير مدفوع" : "Expiré, non payé"
+                      : isCancelledByPractitioner
+                      ? ar ? "ملغى من طرف المختص" : "Annulé par le praticien"
                       : ar ? "موعد ملغى" : "Rendez-vous annulé"}
                   </span>
                 </div>
@@ -320,13 +437,30 @@ export function LearnerAvsBookingsSection({
                   <button
                     type="button"
                     onClick={() => setSelectedBookingForHelp(b)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#082D55] bg-[#082D55]/5 px-3.5 py-1.5 text-xs font-bold text-[#082D55] hover:bg-[#082D55] hover:text-white transition shadow-2xs"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#082D55] bg-[#082D55]/5 px-3.5 py-2 text-xs font-bold text-[#082D55] hover:bg-[#082D55] hover:text-white transition shadow-2xs"
                   >
                     <HelpCircle size={14} />
                     <span>{ar ? "مساعدة / دعم ANEI" : "Besoin d'aide / Support ANEI"}</span>
                   </button>
+
+                  {canCancel && (
+                    <button
+                      type="button"
+                      data-testid={`learner-booking-cancel-${b.id}`}
+                      onClick={() => openCancelDialog(b)}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-800 hover:bg-rose-600 hover:text-white transition shadow-2xs"
+                    >
+                      <X size={14} />
+                      <span>{ar ? "إلغاء الموعد" : "Annuler le rendez-vous"}</span>
+                    </button>
+                  )}
                 </div>
               </div>
+              {b.status === "CANCELLED" && b.practitionerNotes && (
+                <div className="mt-3 rounded-2xl border border-rose-200 bg-rose-50/70 px-4 py-2.5 text-xs text-rose-900">
+                  <strong>{ar ? "سبب الإلغاء:" : "Motif d'annulation :"}</strong> {b.practitionerNotes}
+                </div>
+              )}
             </article>
           );
         })}
@@ -406,6 +540,151 @@ export function LearnerAvsBookingsSection({
               >
                 {ar ? "إغلاق" : "Fermer"}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CANCEL BOOKING PREVIEW MODAL */}
+      {cancelTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="learner-cancel-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+        >
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full border border-slate-200 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700 border border-rose-200">
+                  <AlertTriangle size={20} />
+                </div>
+                <div>
+                  <h3 id="learner-cancel-modal-title" className="font-bold text-base text-[#0B172A]">
+                    {ar ? "تأكيد إلغاء الموعد" : "Confirmer l'annulation du rendez-vous"}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {cancelTarget.avsName} · <bdi dir="ltr">{cancelTarget.requestedDate} · {cancelTarget.requestedTimeSlot}</bdi>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition"
+                aria-label={ar ? "إغلاق" : "Fermer"}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {cancelLoadingPreview ? (
+              <div className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
+                {ar ? "جارٍ احتساب تفاصيل الاسترداد…" : "Calcul des conditions d'annulation…"}
+              </div>
+            ) : cancelPreview && cancelPreview.outcome.allowed ? (
+              <div className="space-y-4">
+                <div
+                  data-testid="cancel-preview-summary"
+                  className={`rounded-2xl border p-4 text-sm space-y-1.5 ${
+                    cancelPreview.outcome.isFreeCancellation
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+                      : "bg-amber-50 border-amber-200 text-amber-950"
+                  }`}
+                >
+                  {cancelPreview.outcome.isUnpaidHold ? (
+                    <p className="font-semibold m-0">
+                      {ar
+                        ? "طلب غير مدفوع: سيتم تحرير الموعد دون أي اقتطاع."
+                        : "Demande non payée : le créneau sera libéré sans aucun prélèvement."}
+                    </p>
+                  ) : cancelPreview.outcome.isPayOnSite ? (
+                    <p className="font-semibold m-0">
+                      {ar
+                        ? "إلغاء مجاني (دفع عند الجلسة — لم يتم خصم أي مبلغ إلكترونياً)."
+                        : "Annulation sans frais (aucun prélèvement en ligne n'a été effectué)."}
+                    </p>
+                  ) : cancelPreview.outcome.isFreeCancellation ? (
+                    <>
+                      <p className="font-bold m-0">
+                        {ar ? "إلغاء مجاني (استرداد 100٪)" : "Annulation gratuite (remboursement à 100 %)"}
+                      </p>
+                      <p className="text-xs m-0">
+                        {ar
+                          ? `سيتم استرداد ${formatAccessiblePrice(cancelPreview.outcome.refundAmountMillimes ?? 0, locale)} تلقائياً.`
+                          : `Vous serez remboursé(e) de ${formatAccessiblePrice(cancelPreview.outcome.refundAmountMillimes ?? 0, locale)} automatiquement.`}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-bold m-0">
+                        {ar
+                          ? "إلغاء متأخر (أقل من 24 ساعة قبل الموعد المؤكد)"
+                          : "Annulation tardive (moins de 24h avant le rendez-vous confirmé)"}
+                      </p>
+                      <p className="text-xs m-0">
+                        {ar
+                          ? `سيتم استرداد ${formatAccessiblePrice(cancelPreview.outcome.refundAmountMillimes ?? 0, locale)} فقط (50٪) والاحتفاظ بـ 50٪ لتعويض الموعد.`
+                          : `Remboursement de ${formatAccessiblePrice(cancelPreview.outcome.refundAmountMillimes ?? 0, locale)} (50 %) ; 50 % restent conservés.`}
+                      </p>
+                    </>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="learner-cancel-reason" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    {ar ? "سبب الإلغاء (اختياري)" : "Motif d'annulation (optionnel)"}
+                  </label>
+                  <textarea
+                    id="learner-cancel-reason"
+                    rows={2}
+                    maxLength={500}
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    placeholder={ar ? "مثال: تغيير في الجدول…" : "Ex. : empêchement imprévu…"}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#2559D6] focus:outline-none"
+                  />
+                </div>
+              </div>
+            ) : cancelPreview && !cancelPreview.outcome.allowed ? (
+              <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+                {ar
+                  ? "لا يمكن إلغاء هذا الموعد بعد وقت بدايته المحدد."
+                  : "Ce rendez-vous ne peut plus être annulé après son heure de début."}
+              </div>
+            ) : null}
+
+            {cancelError && (
+              <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 m-0">
+                {cancelError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                className="min-h-[44px] rounded-full border border-slate-300 bg-white px-5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+              >
+                {ar ? "الاحتفاظ بالموعد" : "Conserver le rendez-vous"}
+              </button>
+              {cancelPreview?.outcome.allowed && (
+                <button
+                  type="button"
+                  data-testid="confirm-cancel-booking-btn"
+                  disabled={cancelSubmitting || cancelLoadingPreview}
+                  onClick={handleConfirmCancel}
+                  className="min-h-[44px] rounded-full bg-rose-700 px-5 py-2 text-xs font-bold text-white hover:bg-rose-800 disabled:opacity-50 transition"
+                >
+                  {cancelSubmitting
+                    ? ar
+                      ? "جارٍ الإلغاء…"
+                      : "Annulation en cours…"
+                    : ar
+                      ? "تأكيد الإلغاء"
+                      : "Confirmer l'annulation"}
+                </button>
+              )}
             </div>
           </div>
         </div>

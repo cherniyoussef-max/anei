@@ -56,6 +56,52 @@ export default async function TermsPage({ params }: { params: Promise<{ locale: 
                     : "Les ressources protégées ne doivent pas être redistribuées sans autorisation. Les certificats dépendent des règles d’achèvement définies par l’Académie."}
               </p>
             </div>
+            <div id="annulation" className="scroll-mt-24 pt-2 border-t border-[var(--border-warm)]">
+              <h2 className="text-xl font-bold text-[var(--brand-navy)] mb-3">
+                {ar
+                  ? "سياسة إلغاء المواعيد والاسترداد المالي"
+                  : en
+                    ? "Appointment cancellation and refund policy"
+                    : "Politique d’annulation des rendez-vous et remboursement"}
+              </h2>
+              <ul className="space-y-2.5 text-sm sm:text-base text-[var(--text-secondary-warm)] leading-relaxed list-disc ps-5">
+                <li>
+                  {ar
+                    ? "الإلغاء المجاني (استرداد 100٪): قبل 24 ساعة على الأقل من موعد البدء (بتوقيت تونس)، أو إذا كان الموعد لا يزال في انتظار تأكيد المختص."
+                    : en
+                      ? "Free cancellation (100% refund): at least 24 hours before the scheduled start time (Tunis time), or while the booking is still awaiting practitioner confirmation."
+                      : "Annulation gratuite (remboursement 100 %) : au moins 24 heures avant l’heure de début (heure de Tunis), ou tant que le rendez-vous est en attente de confirmation par le praticien."}
+                </li>
+                <li>
+                  {ar
+                    ? "الإلغاء المتأخر (< 24 ساعة لموعد مؤكد): يتم استرداد 50٪ من المبلغ للعائلة، والاحتفاظ بـ 50٪ (85٪ للمختص / 15٪ عمولة المنصة)."
+                    : en
+                      ? "Late cancellation (< 24h on a confirmed booking): 50% refunded to the family, 50% retained (85% practitioner / 15% platform fee)."
+                      : "Annulation tardive (< 24h sur un rendez-vous confirmé) : 50 % remboursés à la famille, 50 % conservés (85 % praticien / 15 % commission plateforme)."}
+                </li>
+                <li>
+                  {ar
+                    ? "الإلغاء من طرف المختص أو تعذّر التأكيد: استرداد 100٪ تلقائياً للعائلة."
+                    : en
+                      ? "Practitioner cancellation: 100% automatic refund to the family."
+                      : "Annulation par le praticien : remboursement automatique à 100 % à la famille."}
+                </li>
+                <li>
+                  {ar
+                    ? "الغياب عن الموعد بعد وقت البدء (No-show): لا يتم استرداد المبلغ ويتم الاحتفاظ بمستحقات المختص والمنصة."
+                    : en
+                      ? "No-show after start time: 0% refund; full fee is retained."
+                      : "Absence au rendez-vous après l’heure de début : aucun remboursement (0 %) ; le montant reste acquis."}
+                </li>
+                <li>
+                  {ar
+                    ? "المواعيد المدفوعة عند الجلسة (AVS): يمكن إلغاؤها في أي وقت دون رسوم."
+                    : en
+                      ? "Pay-on-site AVS requests: may be cancelled anytime at no charge."
+                      : "Accompagnements AVS payables sur place : annulables à tout moment sans frais."}
+                </li>
+              </ul>
+            </div>
             <p className="text-xs text-[var(--text-muted-warm)] pt-4 border-t border-[var(--border-warm)] m-0">
               {ar
                 ? "هذه صيغة تشغيلية أولية وتحتاج إلى مراجعة قانونية قبل الإطلاق التجاري."

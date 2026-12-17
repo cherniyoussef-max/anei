@@ -503,4 +503,429 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       await db.end();
     }
   });
+
+  test("FR 1440 family free cancellation (>= 24h) refunds 100%, notifies via Mailpit, and frees slot", async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(150_000);
+    const db = new Client({ connectionString: getTestDbUrl() });
+    await db.connect();
+
+    const parent = await createIsolatedUser({
+      templateEmail: "parent@anei.local",
+      prefix: "cxl-fr-parent",
+    });
+    const createdBookingIds: string[] = [];
+    const shotDir = "/home/youssef/Desktop/anei-agents/briefs/reports/25-cancellation";
+
+    try {
+      await verifyIsolatedRunDatabaseOwnership(db);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await signInWithIsolatedUser(page, parent, "DemoParent!!2026", { locale: "fr" });
+
+      // Check policy line on specialist profile pricing card and /fr/conditions
+      await page.goto("/fr/specialistes/dr-amina-trabelsi");
+      await expect(page.locator("main")).toContainText("Annulation gratuite (100 %)");
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
+
+      const widget = page.locator(".avs-booking-widget");
+      await widget.getByRole("button", { name: /En ligne/i }).click();
+      // Pick the furthest available weekday (>= 24h ahead)
+      const dayButtons = widget.locator(".anei-avs-date-options button:enabled");
+      const lastDayIdx = (await dayButtons.count()) - 1;
+      const pickedDayBtn = dayButtons.nth(lastDayIdx);
+      const pickedDayAria = (await pickedDayBtn.getAttribute("aria-label")) ?? "";
+      await pickedDayBtn.click();
+
+      const timeButtons = widget.locator(".anei-avs-time-options button");
+      const pickedTimeBtn = timeButtons.last();
+      const pickedTime = (await pickedTimeBtn.innerText()).trim();
+      await pickedTimeBtn.click();
+
+      await widget.getByTestId("booking-desktop-cta").click();
+      const dialog = page.getByRole("dialog");
+      await dialog.locator("#avs-booking-child-name").fill("Ines Ben Ali");
+      await dialog.locator("#avs-booking-child-needs").fill("Suivi orthophonique programmé.");
+      await dialog.getByTestId("booking-next-btn").click();
+
+      await expect(dialog.getByTestId("booking-step-pay")).toBeVisible();
+      await expect(dialog.getByTestId("booking-step-pay")).toContainText("Politique d'annulation");
+      await dialog.locator("#avs-booking-parent-phone").fill("+21622111222");
+
+      const bookingRespPromise = page.waitForResponse(
+        (res) => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST",
+      );
+      await dialog.getByTestId("booking-pay-submit").click();
+      const bookingResp = await bookingRespPromise;
+      expect(bookingResp.status()).toBe(201);
+      const { booking } = (await bookingResp.json()) as { booking: { id: string } };
+      createdBookingIds.push(booking.id);
+
+      await page.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
+      await page.locator('button[name="action"][value="pay"]').click();
+      await page.waitForURL(/\/fr\/paiement\/succes/, { timeout: 20_000 });
+
+      // Specialist confirms the booking
+      const specCtx = await browser.newContext();
+      const specPage = await specCtx.newPage();
+      try {
+        await signInWithIsolatedUser(
+          specPage,
+          { email: "specialist@anei.local" },
+          "DemoSpec!!2026Tunisie",
+          { locale: "fr" },
+        );
+        await specPage.goto("/fr/specialist/consultations");
+        const specCard = specPage.getByTestId(`practitioner-booking-${booking.id}`);
+        await expect(specCard).toBeVisible();
+        await specCard.getByRole("button", { name: /Confirmer ce rendez-vous/i }).click();
+        await expect(specCard).toContainText("Confirmé");
+      } finally {
+        await specCtx.close();
+      }
+
+      // Parent cancels free (>= 24h) on /fr/mes-rendez-vous
+      await page.goto("/fr/mes-rendez-vous");
+      const bookingCard = page.getByTestId(`learner-booking-${booking.id}`);
+      await expect(bookingCard).toContainText("Rendez-vous confirmé");
+      await page.getByTestId(`learner-booking-cancel-${booking.id}`).click();
+
+      const previewSummary = page.getByTestId("cancel-preview-summary");
+      await expect(previewSummary).toContainText("Annulation gratuite (remboursement à 100 %)");
+      await page.screenshot({ path: `${shotDir}/fr-1440-cancel-preview.png` });
+
+      await page.locator("#learner-cancel-reason").fill("Empêchement familial imprévu");
+      const cancelPromise = page.waitForResponse(
+        (res) => res.url().includes(`/api/avs/bookings/${booking.id}/cancel`) && res.request().method() === "POST",
+      );
+      await page.getByTestId("confirm-cancel-booking-btn").click();
+      const cancelRes = await cancelPromise;
+      expect(cancelRes.status()).toBe(200);
+
+      await expect(bookingCard).toContainText("Remboursé");
+      await page.screenshot({ path: `${shotDir}/fr-1440-cancelled-rdv.png` });
+
+      // Assert DB state
+      const dbRow = await db.query<{
+        status: string;
+        payment_status: string;
+        cancellation_reason: string;
+        amount_millimes: number;
+        refund_amount_millimes: number;
+        practitioner_kept_millimes: number;
+        platform_kept_millimes: number;
+      }>(
+        `SELECT status, payment_status, cancellation_reason, amount_millimes, refund_amount_millimes,
+                practitioner_kept_millimes, platform_kept_millimes
+         FROM avs_booking_requests WHERE id = $1`,
+        [booking.id],
+      );
+      expect(dbRow.rows[0]?.status).toBe("CANCELLED");
+      expect(dbRow.rows[0]?.payment_status).toBe("REFUNDED_TO_PARENT");
+      expect(dbRow.rows[0]?.cancellation_reason).toBe("FAMILY_FREE");
+      expect(dbRow.rows[0]?.refund_amount_millimes).toBe(dbRow.rows[0]?.amount_millimes);
+      expect(dbRow.rows[0]?.practitioner_kept_millimes).toBe(0);
+      expect(dbRow.rows[0]?.platform_kept_millimes).toBe(0);
+
+      // Assert slot is free again on specialist profile
+      await page.goto("/fr/specialistes/dr-amina-trabelsi");
+      await widget.getByRole("button", { name: /En ligne/i }).click();
+      await widget.getByRole("button", { name: pickedDayAria }).click();
+      await expect(widget.locator(".anei-avs-time-options button", { hasText: pickedTime })).toHaveCount(1);
+
+      // Assert Mailpit received cancellation email for parent
+      const mpRes = await fetch(`${MAILPIT_URL}/api/v1/messages?limit=30`);
+      expect(mpRes.ok).toBe(true);
+      const mpJson = (await mpRes.json()) as {
+        messages?: Array<{ Subject?: string; To?: Array<{ Address?: string }> }>;
+      };
+      const hasCancelEmail = (mpJson.messages ?? []).some(
+        (m) =>
+          (m.To ?? []).some((t) => t.Address?.toLowerCase() === parent.email.toLowerCase()) &&
+          /annulé|Remboursement/i.test(m.Subject ?? ""),
+      );
+      expect(hasCancelEmail).toBe(true);
+    } finally {
+      if (createdBookingIds.length > 0) {
+        await db.query(
+          `DELETE FROM outbox_event WHERE aggregate_type = 'booking' AND aggregate_id = ANY($1)`,
+          [createdBookingIds],
+        );
+        await db.query(
+          `DELETE FROM payment_refunds WHERE order_id IN (SELECT id FROM orders WHERE item_type = 'booking' AND item_id = ANY($1))`,
+          [createdBookingIds],
+        );
+        await db.query(
+          `DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE item_type = 'booking' AND item_id = ANY($1))`,
+          [createdBookingIds],
+        );
+        await db.query(`DELETE FROM orders WHERE item_type = 'booking' AND item_id = ANY($1)`, [createdBookingIds]);
+        await db.query(`DELETE FROM avs_booking_requests WHERE id = ANY($1)`, [createdBookingIds]);
+      }
+      await parent.cleanup();
+      await db.end();
+    }
+  });
+
+  test("AR 375 RTL family late cancellation (< 24h confirmed) -> 50% refund & 85/15 kept split", async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    const db = new Client({ connectionString: getTestDbUrl() });
+    await db.connect();
+
+    const parentAr = await createIsolatedUser({
+      templateEmail: "parent@anei.local",
+      prefix: "cxl-ar-parent",
+    });
+    const createdBookingIds: string[] = [];
+    const shotDir = "/home/youssef/Desktop/anei-agents/briefs/reports/25-cancellation";
+
+    try {
+      await verifyIsolatedRunDatabaseOwnership(db);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await signInWithIsolatedUser(page, parentAr, "DemoParent!!2026", { locale: "ar" });
+
+      // Book and pay via AR 375 sheet on Dr. Karim Mansour
+      await page.goto("/ar/specialistes/dr-karim-mansour");
+      await page.getByTestId("booking-sticky-bar").getByRole("button").click();
+      const sheet = page.getByRole("dialog");
+      await sheet.getByTestId("booking-next-btn").click(); // format
+      await sheet.getByTestId("booking-next-btn").click(); // day
+      await sheet.getByTestId("booking-step-time").getByRole("button").last().click();
+      await sheet.getByTestId("booking-next-btn").click(); // time -> child
+      await sheet.locator("#avs-booking-child-name").fill("يوسف العربي");
+      await sheet.locator("#avs-booking-child-needs").fill("متابعة نفسية تربوية.");
+      await sheet.getByTestId("booking-next-btn").click();
+      await sheet.locator("#avs-booking-parent-phone").fill("+21622333444");
+
+      const bookingRespPromise = page.waitForResponse(
+        (res) => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST",
+      );
+      await sheet.getByTestId("booking-pay-submit").click();
+      const bookingResp = await bookingRespPromise;
+      expect(bookingResp.status()).toBe(201);
+      const { booking } = (await bookingResp.json()) as { booking: { id: string } };
+      createdBookingIds.push(booking.id);
+
+      await page.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
+      await page.locator('button[name="action"][value="pay"]').click();
+      await page.waitForURL(/\/ar\/paiement\/succes/, { timeout: 20_000 });
+
+      // Move slot to 3 hours ahead (Tunis wall clock) & mark CONFIRMED so cancellation is strictly < 24h & before start
+      const nearFuture = new Date(Date.now() + 3 * 3600_000);
+      const tunisDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Tunis" }).format(nearFuture);
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Africa/Tunis",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).formatToParts(nearFuture);
+      const hh = (parts.find((p) => p.type === "hour")?.value ?? "12").padStart(2, "0");
+      const mm = (parts.find((p) => p.type === "minute")?.value ?? "00").padStart(2, "0");
+      await db.query(
+        `UPDATE avs_booking_requests
+         SET status = 'CONFIRMED', requested_date = $1, requested_time_slot = $2, updated_at = now()
+         WHERE id = $3`,
+        [tunisDate, `${hh}:${mm} (45m)`, booking.id],
+      );
+
+      await page.goto("/ar/mes-rendez-vous");
+      await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+
+      await page.getByTestId(`learner-booking-cancel-${booking.id}`).click();
+      const previewSummary = page.getByTestId("cancel-preview-summary");
+      await expect(previewSummary).toContainText("إلغاء متأخر");
+      await expect(previewSummary).toContainText("50٪");
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+      await page.screenshot({ path: `${shotDir}/ar-375-late-cancel-preview.png` });
+
+      const cancelPromise = page.waitForResponse(
+        (res) => res.url().includes(`/api/avs/bookings/${booking.id}/cancel`) && res.request().method() === "POST",
+      );
+      await page.getByTestId("confirm-cancel-booking-btn").click();
+      expect((await cancelPromise).status()).toBe(200);
+
+      const card = page.getByTestId(`learner-booking-${booking.id}`);
+      await expect(card).toContainText("استرداد جزئي");
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+      await page.screenshot({ path: `${shotDir}/ar-375-late-cancelled.png` });
+
+      const dbRow = await db.query<{
+        status: string;
+        payment_status: string;
+        cancellation_reason: string;
+        amount_millimes: number;
+        avs_payout_millimes: number;
+        platform_fee_millimes: number;
+        refund_amount_millimes: number;
+        practitioner_kept_millimes: number;
+        platform_kept_millimes: number;
+      }>(
+        `SELECT status, payment_status, cancellation_reason, amount_millimes, avs_payout_millimes,
+                platform_fee_millimes, refund_amount_millimes, practitioner_kept_millimes, platform_kept_millimes
+         FROM avs_booking_requests WHERE id = $1`,
+        [booking.id],
+      );
+      const r = dbRow.rows[0]!;
+      expect(r.status).toBe("CANCELLED");
+      expect(r.payment_status).toBe("PARTIALLY_REFUNDED");
+      expect(r.cancellation_reason).toBe("FAMILY_LATE");
+      expect(r.practitioner_kept_millimes).toBe(Math.round(r.avs_payout_millimes * 0.5));
+      expect(r.platform_kept_millimes).toBe(Math.round(r.platform_fee_millimes * 0.5));
+      expect(r.refund_amount_millimes).toBe(r.amount_millimes - r.practitioner_kept_millimes - r.platform_kept_millimes);
+    } finally {
+      if (createdBookingIds.length > 0) {
+        await db.query(
+          `DELETE FROM outbox_event WHERE aggregate_type = 'booking' AND aggregate_id = ANY($1)`,
+          [createdBookingIds],
+        );
+        await db.query(
+          `DELETE FROM payment_refunds WHERE order_id IN (SELECT id FROM orders WHERE item_type = 'booking' AND item_id = ANY($1))`,
+          [createdBookingIds],
+        );
+        await db.query(
+          `DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE item_type = 'booking' AND item_id = ANY($1))`,
+          [createdBookingIds],
+        );
+        await db.query(`DELETE FROM orders WHERE item_type = 'booking' AND item_id = ANY($1)`, [createdBookingIds]);
+        await db.query(`DELETE FROM avs_booking_requests WHERE id = ANY($1)`, [createdBookingIds]);
+      }
+      await parentAr.cleanup();
+      await db.end();
+    }
+  });
+
+  test("Practitioner dashboard excludes unpaid holds and practitioner cancel requires reason with 100% refund", async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    const db = new Client({ connectionString: getTestDbUrl() });
+    await db.connect();
+
+    const parent = await createIsolatedUser({
+      templateEmail: "parent@anei.local",
+      prefix: "cxl-prac-parent",
+    });
+    const createdBookingIds: string[] = [];
+    const shotDir = "/home/youssef/Desktop/anei-agents/briefs/reports/25-cancellation";
+
+    try {
+      await verifyIsolatedRunDatabaseOwnership(db);
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      // 1) Parent initiates an unpaid AWAITING_PAYMENT hold (abandons before payment)
+      await signInWithIsolatedUser(page, parent, "DemoParent!!2026", { locale: "fr" });
+      await page.goto("/fr/specialistes/dr-amina-trabelsi");
+      const widget = page.locator(".avs-booking-widget");
+      const firstDayBtn = widget.locator(".anei-avs-date-options button:enabled").first();
+      await firstDayBtn.click();
+      await widget.locator(".anei-avs-time-options button").first().click();
+      await widget.getByTestId("booking-desktop-cta").click();
+      const dialog = page.getByRole("dialog");
+      await dialog.locator("#avs-booking-child-name").fill("UnpaidHoldKid");
+      await dialog.locator("#avs-booking-child-needs").fill("Hold test not paid.");
+      await dialog.getByTestId("booking-next-btn").click();
+      await dialog.locator("#avs-booking-parent-phone").fill("+21622000999");
+
+      const holdResPromise = page.waitForResponse(
+        (res) => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST",
+      );
+      await dialog.getByTestId("booking-pay-submit").click();
+      const holdRes = await holdResPromise;
+      const holdJson = (await holdRes.json()) as { booking: { id: string } };
+      createdBookingIds.push(holdJson.booking.id);
+
+      // 2) Parent creates & pays a second booking on another slot
+      await page.goto("/fr/specialistes/dr-amina-trabelsi");
+      await widget.locator(".anei-avs-date-options button:enabled").nth(1).click();
+      await widget.locator(".anei-avs-time-options button").nth(1).click();
+      await widget.getByTestId("booking-desktop-cta").click();
+      await dialog.locator("#avs-booking-child-name").fill("PaidPracCancelKid");
+      await dialog.locator("#avs-booking-child-needs").fill("Paid booking for practitioner cancel.");
+      await dialog.getByTestId("booking-next-btn").click();
+      await dialog.locator("#avs-booking-parent-phone").fill("+21622000888");
+      const paidResPromise = page.waitForResponse(
+        (res) => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST",
+      );
+      await dialog.getByTestId("booking-pay-submit").click();
+      const paidJson = (await (await paidResPromise).json()) as { booking: { id: string } };
+      createdBookingIds.push(paidJson.booking.id);
+      await page.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
+      await page.locator('button[name="action"][value="pay"]').click();
+      await page.waitForURL(/\/fr\/paiement\/succes/, { timeout: 20_000 });
+
+      // 3) Sign in as Dr. Amina -> verify UnpaidHoldKid is NOT shown, PaidPracCancelKid IS shown, then cancel with reason
+      const specCtx = await page.context().browser()!.newContext();
+      const specPage = await specCtx.newPage();
+      try {
+        await specPage.setViewportSize({ width: 1440, height: 900 });
+        await signInWithIsolatedUser(
+          specPage,
+          { email: "specialist@anei.local" },
+          "DemoSpec!!2026Tunisie",
+          { locale: "fr" },
+        );
+        await specPage.goto("/fr/specialist/consultations");
+        await expect(specPage.locator("main")).not.toContainText("UnpaidHoldKid");
+        await expect(specPage.locator("main")).not.toContainText("Paiement en attente");
+
+        const paidCard = specPage.getByTestId(`practitioner-booking-${paidJson.booking.id}`);
+        await expect(paidCard).toBeVisible();
+        await specPage.getByTestId(`practitioner-cancel-${paidJson.booking.id}`).click();
+        await expect(specPage.getByRole("dialog")).toContainText("100 %");
+        await specPage.screenshot({ path: `${shotDir}/fr-1440-practitioner-cancel-modal.png` });
+
+        await specPage.locator("#prac-cancel-reason").fill("Indisponibilité médicale urgente");
+        const cancelRespPromise = specPage.waitForResponse(
+          (res) => res.url().includes(`/api/practitioner/bookings/${paidJson.booking.id}`) && res.request().method() === "PATCH",
+        );
+        await specPage.getByTestId("confirm-practitioner-cancel-btn").click();
+        expect((await cancelRespPromise).status()).toBe(200);
+        await expect(paidCard).toContainText("Annulé par vous");
+        await expect(paidCard).toContainText("0,000");
+
+        const dbRow = await db.query<{
+          status: string;
+          payment_status: string;
+          cancellation_reason: string;
+          cancelled_by_role: string;
+          refund_amount_millimes: number;
+          amount_millimes: number;
+        }>(
+          `SELECT status, payment_status, cancellation_reason, cancelled_by_role, refund_amount_millimes, amount_millimes
+           FROM avs_booking_requests WHERE id = $1`,
+          [paidJson.booking.id],
+        );
+        expect(dbRow.rows[0]?.status).toBe("CANCELLED");
+        expect(dbRow.rows[0]?.payment_status).toBe("REFUNDED_TO_PARENT");
+        expect(dbRow.rows[0]?.cancellation_reason).toBe("PRACTITIONER");
+        expect(dbRow.rows[0]?.cancelled_by_role).toBe("PRACTITIONER");
+        expect(dbRow.rows[0]?.refund_amount_millimes).toBe(dbRow.rows[0]?.amount_millimes);
+      } finally {
+        await specCtx.close();
+      }
+    } finally {
+      if (createdBookingIds.length > 0) {
+        await db.query(
+          `DELETE FROM outbox_event WHERE aggregate_type = 'booking' AND aggregate_id = ANY($1)`,
+          [createdBookingIds],
+        );
+        await db.query(
+          `DELETE FROM payment_refunds WHERE order_id IN (SELECT id FROM orders WHERE item_type = 'booking' AND item_id = ANY($1))`,
+          [createdBookingIds],
+        );
+        await db.query(
+          `DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE item_type = 'booking' AND item_id = ANY($1))`,
+          [createdBookingIds],
+        );
+        await db.query(`DELETE FROM orders WHERE item_type = 'booking' AND item_id = ANY($1)`, [createdBookingIds]);
+        await db.query(`DELETE FROM avs_booking_requests WHERE id = ANY($1)`, [createdBookingIds]);
+      }
+      await parent.cleanup();
+      await db.end();
+    }
+  });
 });

@@ -1059,12 +1059,16 @@ export const paymentRefunds = pgTable(
     amountMillimes: integer("amount_millimes").notNull(),
     reason: text("reason").notNull(),
     status: text("status").notNull().default("pending"),
+    idempotencyKey: text("idempotency_key"),
     raw: jsonb("raw").$type<Record<string, unknown>>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
   },
   (table) => [
     index("payment_refunds_payment_idx").on(table.paymentId),
     index("payment_refunds_order_idx").on(table.orderId),
+    uniqueIndex("payment_refunds_idempotency_key_unique")
+      .on(table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} is not null`),
     check("payment_refunds_amount_positive", sql`${table.amountMillimes} > 0`),
     check("payment_refunds_provider_check", sql`${table.provider} in ('mock','clictopay')`),
     check("payment_refunds_status_check", sql`${table.status} in ('pending','succeeded','failed')`),
@@ -1394,6 +1398,11 @@ export const avsBookingRequests = pgTable(
     holdExpiresAt: timestamp("hold_expires_at", { withTimezone: true }),
     cancellationReason: text("cancellation_reason"),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelledByUserId: text("cancelled_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    cancelledByRole: text("cancelled_by_role"),
+    refundAmountMillimes: integer("refund_amount_millimes"),
+    practitionerKeptMillimes: integer("practitioner_kept_millimes"),
+    platformKeptMillimes: integer("platform_kept_millimes"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
   },
@@ -1410,6 +1419,7 @@ export const avsBookingRequests = pgTable(
     index("avs_booking_hold_expires_idx")
       .on(table.holdExpiresAt)
       .where(sql`${table.status} = 'AWAITING_PAYMENT'`),
+    index("avs_booking_prac_cancel_idx").on(table.avsProfileId, table.cancelledByRole, table.cancelledAt),
     check(
       "avs_booking_status_check",
       sql`${table.status} in ('AWAITING_PAYMENT', 'AWAITING_PRACTITIONER_CONFIRMATION', 'PENDING', 'CONFIRMED', 'DECLINED', 'COMPLETED', 'CANCELLED')`,
@@ -1429,6 +1439,22 @@ export const avsBookingRequests = pgTable(
     check(
       "avs_booking_escrow_status_check",
       sql`${table.escrowStatus} in ('NOT_APPLICABLE', 'HELD_IN_ESCROW', 'RELEASED_TO_PRACTITIONER', 'REFUNDED')`,
+    ),
+    check(
+      "avs_booking_cancelled_by_role_check",
+      sql`${table.cancelledByRole} is null or ${table.cancelledByRole} in ('FAMILY', 'PRACTITIONER', 'SYSTEM')`,
+    ),
+    check(
+      "avs_booking_cancellation_amounts_nonneg_check",
+      sql`(${table.refundAmountMillimes} is null or ${table.refundAmountMillimes} >= 0) and (${table.practitionerKeptMillimes} is null or ${table.practitionerKeptMillimes} >= 0) and (${table.platformKeptMillimes} is null or ${table.platformKeptMillimes} >= 0)`,
+    ),
+    check(
+      "avs_booking_cancellation_amounts_sum_check",
+      sql`(${table.refundAmountMillimes} is null and ${table.practitionerKeptMillimes} is null and ${table.platformKeptMillimes} is null) or (${table.refundAmountMillimes} is not null and ${table.practitionerKeptMillimes} is not null and ${table.platformKeptMillimes} is not null and ${table.refundAmountMillimes} + ${table.practitionerKeptMillimes} + ${table.platformKeptMillimes} = ${table.amountMillimes})`,
+    ),
+    check(
+      "avs_booking_cancellation_reason_check",
+      sql`${table.cancellationReason} is null or ${table.cancellationReason} in ('PAYMENT_TIMEOUT', 'FAMILY_FREE', 'FAMILY_LATE', 'FAMILY_UNCONFIRMED', 'PRACTITIONER', 'NO_SHOW')`,
     ),
   ],
 );
@@ -2900,7 +2926,7 @@ export const outboxEvent = pgTable(
     index("outbox_event_processing_idx").on(table.status, table.lockedAt),
     index("outbox_event_org_created_idx").on(table.organizationId, table.createdAt),
     check("outbox_event_status_check", sql`${table.status} in ('PENDING','PROCESSING','SUCCEEDED','FAILED')`),
-    check("outbox_event_event_type_check", sql`${table.eventType} in ('WHATSAPP_TEMPLATE_SEND','AUTOMATION_TRIGGER','WHATSAPP_AI_REPLY','BROADCAST_EMAIL_SEND','CONTACT_EMAIL_SEND','CRM_AUTOMATION_EXECUTE','PRACTITIONER_APPLICATION_EMAIL')`),
+    check("outbox_event_event_type_check", sql`${table.eventType} in ('WHATSAPP_TEMPLATE_SEND','AUTOMATION_TRIGGER','WHATSAPP_AI_REPLY','BROADCAST_EMAIL_SEND','CONTACT_EMAIL_SEND','CRM_AUTOMATION_EXECUTE','PRACTITIONER_APPLICATION_EMAIL','BOOKING_CANCELLATION_EMAIL')`),
     check("outbox_event_attempts_nonnegative", sql`${table.attempts} >= 0`),
     check("outbox_event_max_attempts_positive", sql`${table.maxAttempts} > 0`),
     check("outbox_event_payload_version_positive", sql`${table.payloadVersion} > 0`),

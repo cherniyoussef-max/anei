@@ -3,11 +3,12 @@ import { notFound } from "next/navigation";
 import { formatDate, formatMillimes, isLocale } from "@/lib/i18n";
 import { requireAdminPermission } from "@/server/auth/session";
 import { hasAdminPermission } from "@/modules/admin/domain/permissions";
-import { getAdminPaymentsList } from "@/modules/admin/queries/admin-operations";
+import { getAdminPaymentsList, getPendingRefundsAdmin } from "@/modules/admin/queries/admin-operations";
 import { AdminPageHeader } from "@/modules/admin/components/AdminPageHeader";
 import { AdminSectionCard } from "@/modules/admin/components/AdminSectionCard";
 import { AdminFooter } from "@/modules/admin/components/AdminFooter";
 import { AdminPaymentActions } from "@/components/admin/AdminPaymentActions";
+import { PendingRefundsSection } from "@/components/admin/PendingRefundsSection";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +38,10 @@ export default async function AdminPaymentsPage({
   const status = typeof query.status === "string" ? query.status : undefined;
   const page = typeof query.page === "string" ? Number(query.page) : 1;
 
-  const data = await getAdminPaymentsList({ q, status, page, limit: 25 });
+  const [data, pendingRefunds] = await Promise.all([
+    getAdminPaymentsList({ q, status, page, limit: 25 }),
+    getPendingRefundsAdmin(50),
+  ]);
 
   const buildHref = (targetPage: number) => {
     const next = new URLSearchParams();
@@ -71,6 +75,8 @@ export default async function AdminPaymentsPage({
           </div>
         }
       />
+
+      <PendingRefundsSection locale={locale} items={pendingRefunds} canReconcile={canReconcile} />
 
       <section className="admin-kpi-grid" aria-label={ar ? "مؤشرات الدفع" : "Indicateurs monétiques"}>
         <article>

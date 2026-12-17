@@ -39,6 +39,7 @@ export type MailType =
   | "PRACTITIONER_BOOKING_ALERT"
   | "BOOKING_CONFIRMED"
   | "BOOKING_DECLINED"
+  | "BOOKING_CANCELLATION"
   | "PRACTICAL_HOURS_CONFIRMATION"
   | "PRACTITIONER_APPLICATION";
 
@@ -946,4 +947,150 @@ export async function sendPractitionerApplicationNotificationEmail(input: {
     "PRACTITIONER_APPLICATION",
   );
 }
+
+export type BookingCancellationMailInput = {
+  to: string;
+  recipientName: string;
+  recipientRole: "FAMILY" | "PRACTITIONER";
+  kind: "CANCELLED_BY_FAMILY" | "CANCELLED_BY_PRACTITIONER" | "NO_SHOW" | "REFUND_COMPLETED";
+  otherPartyName: string;
+  childName: string;
+  requestedDate: string;
+  requestedTimeSlot: string;
+  directoryType?: string;
+  isPaid: boolean;
+  refundAmountMillimes: number;
+  practitionerKeptMillimes: number;
+  reason?: string | null;
+  paymentStatus: string;
+  locale: Locale;
+};
+
+function formatTndMailAmount(millimes: number, ar: boolean): string {
+  const tnd = (millimes / 1000).toFixed(millimes % 1000 === 0 ? 0 : 2).replace(".", ",");
+  return ar ? `${tnd} د.ت` : `${tnd} DT`;
+}
+
+export async function sendBookingCancellationEmail(input: BookingCancellationMailInput) {
+  const ar = input.locale === "ar";
+  const safeRecipient = escapeHtml(input.recipientName);
+  const safeOther = escapeHtml(input.otherPartyName);
+  const safeChild = escapeHtml(input.childName);
+  const safeReason = input.reason ? escapeHtml(input.reason) : "";
+  const refundStr = formatTndMailAmount(input.refundAmountMillimes, ar);
+  const keptStr = formatTndMailAmount(input.practitionerKeptMillimes, ar);
+  const targetPath =
+    input.recipientRole === "FAMILY"
+      ? `/${input.locale}/mes-rendez-vous`
+      : input.directoryType === "SPECIALIST"
+        ? `/${input.locale}/specialist/consultations`
+        : `/${input.locale}/avs/espace`;
+  const ctaUrl = `${env.APP_URL}${targetPath}`;
+
+  let subject = "";
+  let heading = "";
+  let summary = "";
+
+  if (input.kind === "NO_SHOW") {
+    subject = ar
+      ? `تحديث الموعد: تسجيل غياب — ${input.requestedDate}`
+      : `Mise à jour du rendez-vous : absence signalée — ${input.requestedDate}`;
+    heading = ar ? "تم تسجيل عدم حضور الموعد" : "Absence signalée au rendez-vous";
+    summary = ar
+      ? `سجّل الممارس <strong>${safeOther}</strong> عدم حضور الموعد المبرمج يوم ${input.requestedDate} على الساعة ${input.requestedTimeSlot} للتلميذ(ة) <strong>${safeChild}</strong>. وفق شروط الحجز، لا ينطبق أي استرداد مالي.`
+      : `Le praticien <strong>${safeOther}</strong> a signalé une absence pour le rendez-vous du ${input.requestedDate} à ${input.requestedTimeSlot} (élève : <strong>${safeChild}</strong>). Conformément aux conditions d’annulation, aucun remboursement n’est dû.`;
+  } else if (input.kind === "REFUND_COMPLETED") {
+    subject = ar
+      ? `تم تنفيذ استرداد المبلغ (${refundStr}) — ANEI`
+      : `Remboursement effectué (${refundStr}) — ANEI`;
+    heading = ar ? "تم تنفيذ استرداد مبلغ الموعد" : "Remboursement de votre rendez-vous effectué";
+    summary = ar
+      ? `تم استرداد مبلغ <strong>${refundStr}</strong> إلى وسيلة الدفع الخاصة بكم بخصوص الموعد الملغى يوم ${input.requestedDate} (${input.requestedTimeSlot}) مع <strong>${safeOther}</strong>.`
+      : `Le remboursement de <strong>${refundStr}</strong> a bien été exécuté pour votre rendez-vous annulé du ${input.requestedDate} (${input.requestedTimeSlot}) avec <strong>${safeOther}</strong>.`;
+  } else if (input.kind === "CANCELLED_BY_PRACTITIONER") {
+    subject = ar
+      ? `إلغاء الموعد من طرف الممارس — ${input.requestedDate}`
+      : `Rendez-vous annulé par le praticien — ${input.requestedDate}`;
+    heading = ar ? "تم إلغاء الموعد من طرف الممارس" : "Rendez-vous annulé par le praticien";
+    if (input.recipientRole === "FAMILY") {
+      summary = input.isPaid
+        ? ar
+          ? `ألغى <strong>${safeOther}</strong> الموعد المبرمج يوم ${input.requestedDate} على الساعة ${input.requestedTimeSlot}. سيتم استرداد كامل المبلغ المدفوع (<strong>${refundStr}</strong>).`
+          : `<strong>${safeOther}</strong> a annulé le rendez-vous du ${input.requestedDate} à ${input.requestedTimeSlot}. Vous bénéficiez d’un remboursement intégral de <strong>${refundStr}</strong>.`
+        : ar
+          ? `ألغى المرافق <strong>${safeOther}</strong> طلب الموعد المبرمج يوم ${input.requestedDate} على الساعة ${input.requestedTimeSlot}.`
+          : `L’accompagnant <strong>${safeOther}</strong> a annulé la demande de rendez-vous du ${input.requestedDate} à ${input.requestedTimeSlot}.`;
+    } else {
+      summary = input.isPaid
+        ? ar
+          ? `تم تأكيد إلغاء الموعد يوم ${input.requestedDate} على الساعة ${input.requestedTimeSlot} مع <strong>${safeOther}</strong>. تم إرجاع كامل المبلغ (${refundStr}) للعائلة.`
+          : `Votre annulation du rendez-vous du ${input.requestedDate} à ${input.requestedTimeSlot} avec <strong>${safeOther}</strong> est enregistrée. La famille est remboursée à 100 % (${refundStr}).`
+        : ar
+          ? `تم تسجيل إلغائكم لطلب الموعد يوم ${input.requestedDate} على الساعة ${input.requestedTimeSlot}.`
+          : `Votre annulation de la demande du ${input.requestedDate} à ${input.requestedTimeSlot} est bien enregistrée.`;
+    }
+  } else {
+    subject = ar
+      ? `إلغاء الموعد من طرف الولي — ${input.requestedDate}`
+      : `Rendez-vous annulé par la famille — ${input.requestedDate}`;
+    heading = ar ? "تم إلغاء الموعد من طرف الولي" : "Rendez-vous annulé par la famille";
+    if (input.recipientRole === "FAMILY") {
+      summary = input.isPaid
+        ? input.refundAmountMillimes > 0
+          ? ar
+            ? `تم إلغاء موعدكم يوم ${input.requestedDate} على الساعة ${input.requestedTimeSlot} مع <strong>${safeOther}</strong>. مبلغ الاسترداد: <strong>${refundStr}</strong> (${input.paymentStatus === "REFUND_PENDING" ? "قيد المعالجة" : "تم التنفيذ"}).`
+            : `Votre rendez-vous du ${input.requestedDate} à ${input.requestedTimeSlot} avec <strong>${safeOther}</strong> a été annulé. Montant remboursé : <strong>${refundStr}</strong> (${input.paymentStatus === "REFUND_PENDING" ? "remboursement en cours" : "effectué"}).`
+          : ar
+            ? `تم إلغاء موعدكم يوم ${input.requestedDate} على الساعة ${input.requestedTimeSlot} مع <strong>${safeOther}</strong>.`
+            : `Votre rendez-vous du ${input.requestedDate} à ${input.requestedTimeSlot} avec <strong>${safeOther}</strong> a été annulé.`
+        : ar
+          ? `تم إلغاء طلب الموعد يوم ${input.requestedDate} على الساعة ${input.requestedTimeSlot} مع <strong>${safeOther}</strong> دون أي خصم إلكتروني.`
+          : `Votre demande de rendez-vous du ${input.requestedDate} à ${input.requestedTimeSlot} avec <strong>${safeOther}</strong> a été annulée sans frais.`;
+    } else {
+      summary = input.isPaid
+        ? input.practitionerKeptMillimes > 0
+          ? ar
+            ? `ألغت عائلة <strong>${safeOther}</strong> الموعد المبرمج يوم ${input.requestedDate} على الساعة ${input.requestedTimeSlot} في أقل من 24 ساعة. الحصة المحتفظ بها لكم: <strong>${keptStr}</strong>.`
+            : `La famille <strong>${safeOther}</strong> a annulé tardivement le rendez-vous du ${input.requestedDate} à ${input.requestedTimeSlot}. Part praticien conservée : <strong>${keptStr}</strong>.`
+          : ar
+            ? `ألغت عائلة <strong>${safeOther}</strong> الموعد المبرمج يوم ${input.requestedDate} على الساعة ${input.requestedTimeSlot} ضمن المهلة المجانية.`
+            : `La famille <strong>${safeOther}</strong> a annulé le rendez-vous du ${input.requestedDate} à ${input.requestedTimeSlot} dans le délai d’annulation gratuite.`
+        : ar
+          ? `ألغت عائلة <strong>${safeOther}</strong> طلب الموعد يوم ${input.requestedDate} على الساعة ${input.requestedTimeSlot}.`
+          : `La famille <strong>${safeOther}</strong> a annulé la demande de rendez-vous du ${input.requestedDate} à ${input.requestedTimeSlot}.`;
+    }
+  }
+
+  await sendMail(
+    {
+      to: input.to,
+      subject,
+      text: `${heading}\n\n${ctaUrl}`,
+      html: `<div dir="${ar ? "rtl" : "ltr"}" style="font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#082d55;line-height:1.6;padding:24px;border:1px solid #e2e8f0;border-top:4px solid #2559D6;border-radius:12px;background:#ffffff">
+        <div style="margin-bottom:16px;text-align:${ar ? "right" : "left"}">
+          <img src="${env.APP_URL}/brand/anei-logo-2x-transparent.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
+        </div>
+        <h2 style="color:#082d55;margin:0 0 12px 0;font-size:20px;font-weight:700">${heading}</h2>
+        <p style="font-size:15px;margin:0 0 12px 0">${ar ? `مرحباً <strong>${safeRecipient}</strong>،` : `Bonjour <strong>${safeRecipient}</strong>,`}</p>
+        <p style="font-size:14px;color:#334155;line-height:1.6">${summary}</p>
+        ${
+          safeReason
+            ? `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin:16px 0;font-size:13px;color:#334155">
+                <strong>${ar ? "السبب المذكور :" : "Motif :"}</strong> ${safeReason}
+              </div>`
+            : ""
+        }
+        <div style="text-align:center;margin:24px 0">
+          <a style="display:inline-block;background:#082d55;color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:14px" href="${ctaUrl}">
+            ${ar ? "مراجعة المواعيد ←" : "Consulter mes rendez-vous →"}
+          </a>
+        </div>
+        <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0" />
+        <p style="font-size:12px;color:#94a3b8;margin:0">${ar ? "الأكاديمية الوطنية للتربية الدامجة (ANEI)" : "Académie Nationale de l’Éducation Inclusive (ANEI)"}</p>
+      </div>`,
+    },
+    "BOOKING_CANCELLATION",
+  );
+}
+
 

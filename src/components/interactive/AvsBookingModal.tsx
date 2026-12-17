@@ -1000,6 +1000,21 @@ export function AvsBookingModal({
                       ? "يُرسل طلب الموعد إلى المرافق المدرسي للمتابعة دون خصم إلكتروني."
                       : "Votre demande est transmise à l'accompagnant sans prélèvement en ligne."}
                 </p>
+                {!paysOnSite && (
+                  <p className="text-xs text-[#34465A] pt-2 border-t border-[#E5DFD3] leading-relaxed">
+                    {ar
+                      ? "سياسة الإلغاء: استرداد 100٪ حتى 24 ساعة قبل الموعد (أو قبل التأكيد)؛ استرداد 50٪ في حال الإلغاء قبل أقل من 24 ساعة لموعد مؤكد. "
+                      : "Politique d'annulation : remboursement 100 % jusqu'à 24h avant (ou avant confirmation) ; 50 % remboursés à moins de 24h si confirmé. "}
+                    <a
+                      href={`/${locale}/conditions#annulation`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold text-[#2559D6] underline underline-offset-2"
+                    >
+                      {ar ? "الشروط الكاملة" : "Voir les conditions"}
+                    </a>
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">

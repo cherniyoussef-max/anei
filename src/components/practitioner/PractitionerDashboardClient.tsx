@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarDays, CheckCircle2, Clock, Video, Building2 } from "lucide-react";
+import { CalendarDays, CheckCircle2, Video, Building2, AlertTriangle, X } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
@@ -11,6 +11,25 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { formatAccessiblePrice } from "@/lib/formatters";
 import { isPractitionerPendingBookingStatus } from "@/server/practitioners/availability-math";
 import type { Locale } from "@/types";
+
+function isAfterSlotStartTunis(requestedDate: string, requestedTimeSlot: string): boolean {
+  const match = requestedTimeSlot.match(/(\d{1,2}):(\d{2})/);
+  if (!match) return false;
+  const slotMin = Number(match[1]) * 60 + Number(match[2]);
+  const now = new Date();
+  const dateFmt = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Tunis" }).format(now);
+  if (dateFmt > requestedDate) return true;
+  if (dateFmt < requestedDate) return false;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Tunis",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0) % 24;
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+  return hour * 60 + minute >= slotMin;
+}
 
 export interface PractitionerBookingItem {
   id: string;
@@ -31,6 +50,12 @@ export interface PractitionerBookingItem {
   netPractitionerPayoutMillimes: number;
   status: string;
   practitionerNotes?: string | null;
+  cancellationReason?: string | null;
+  cancelledAt?: Date | string | null;
+  cancelledByRole?: string | null;
+  refundAmountMillimes?: number | null;
+  practitionerKeptMillimes?: number | null;
+  platformKeptMillimes?: number | null;
   createdAt: Date | string;
 }
 
@@ -145,13 +170,15 @@ export function PractitionerDashboardClient({
   const [availabilityMsg, setAvailabilityMsg] = useState("");
   const [bookingError, setBookingError] = useState("");
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [cancelTargetBooking, setCancelTargetBooking] = useState<PractitionerBookingItem | null>(null);
+  const [cancelReasonInput, setCancelReasonInput] = useState("");
+  const [cancelDialogError, setCancelDialogError] = useState("");
+  const [noShowTargetBooking, setNoShowTargetBooking] = useState<PractitionerBookingItem | null>(null);
 
   // Financial Metrics
   const completedBookings = bookings.filter((b) => b.status === "COMPLETED");
   const inPersonCount = bookings.filter((b) => b.meetingType === "IN_PERSON" || b.paymentMode === "PAY_ON_SITE").length;
   const onlineVisioCount = bookings.filter((b) => b.meetingType === "ONLINE" || b.meetingType === "ONLINE_VISIO").length;
-
-  const pendingPayment = bookings.filter(booking => booking.paymentStatus === "PENDING_PAYMENT" && booking.status !== "DECLINED").length;
 
   const pendingBookings = bookings.filter((b) => isPractitionerPendingBookingStatus(b.status));
 
@@ -169,6 +196,83 @@ export function PractitionerDashboardClient({
       setBookings(previous => previous.map(booking => booking.id === bookingId ? { ...booking, status: data.booking.status } : booking));
     } catch {
       setBookingError(ar ? "تعذّر تحديث الموعد. أعد تحميل الصفحة وحاول مجددًا." : "Le rendez-vous n’a pas pu être mis à jour. Actualisez la page et réessayez.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  }
+
+  async function handleConfirmPractitionerCancel() {
+    if (!cancelTargetBooking) return;
+    const reason = cancelReasonInput.trim();
+    if (!reason) {
+      setCancelDialogError(ar ? "يرجى ذكر سبب الإلغاء." : "Veuillez indiquer un motif d'annulation.");
+      return;
+    }
+    setCancelDialogError("");
+    setActionLoadingId(cancelTargetBooking.id);
+    try {
+      const res = await fetch(`/api/practitioner/bookings/${cancelTargetBooking.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "CANCEL", reason }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || "CANCEL_FAILED");
+      setBookings((prev) =>
+        prev.map((item) =>
+          item.id === cancelTargetBooking.id
+            ? {
+                ...item,
+                status: "CANCELLED",
+                paymentStatus: data.booking?.paymentStatus ?? item.paymentStatus,
+                cancellationReason: "PRACTITIONER",
+                cancelledByRole: "PRACTITIONER",
+                practitionerNotes: reason,
+                refundAmountMillimes: data.booking?.refundAmountMillimes ?? item.refundAmountMillimes,
+                practitionerKeptMillimes: 0,
+                platformKeptMillimes: 0,
+                netPractitionerPayoutMillimes: 0,
+              }
+            : item,
+        ),
+      );
+      setCancelTargetBooking(null);
+      setCancelReasonInput("");
+    } catch {
+      setCancelDialogError(ar ? "تعذّر إلغاء الموعد." : "Impossible d'annuler ce rendez-vous.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  }
+
+  async function handleConfirmNoShow() {
+    if (!noShowTargetBooking) return;
+    setBookingError("");
+    setActionLoadingId(noShowTargetBooking.id);
+    try {
+      const res = await fetch(`/api/practitioner/bookings/${noShowTargetBooking.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "NO_SHOW" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || "NO_SHOW_FAILED");
+      setBookings((prev) =>
+        prev.map((item) =>
+          item.id === noShowTargetBooking.id
+            ? {
+                ...item,
+                status: "COMPLETED",
+                cancellationReason: "NO_SHOW",
+                cancelledByRole: "PRACTITIONER",
+                refundAmountMillimes: 0,
+              }
+            : item,
+        ),
+      );
+      setNoShowTargetBooking(null);
+    } catch {
+      setBookingError(ar ? "تعذّر تسجيل الغياب." : "Impossible d'enregistrer l'absence pour ce rendez-vous.");
     } finally {
       setActionLoadingId(null);
     }
@@ -339,12 +443,6 @@ export function PractitionerDashboardClient({
             label: ar ? "الجلسات المكتملة" : "Séances terminées",
             value: completedBookings.length,
           },
-          {
-            key: "pendingPay",
-            icon: Clock,
-            label: ar ? "الدفع قيد الانتظار" : "Paiement en attente",
-            value: pendingPayment,
-          },
         ]}
         emptyHint={{
           text: ar
@@ -428,20 +526,30 @@ export function PractitionerDashboardClient({
             />
           ) : (
             <div className="grid grid-cols-1 gap-4">
-              {bookings.map((booking) => {
+              {bookings.filter((booking) => booking.status !== "AWAITING_PAYMENT").map((booking) => {
                 const isOnline = booking.meetingType === "ONLINE" || booking.meetingType === "ONLINE_VISIO";
                 const isCompleted = booking.status === "COMPLETED";
+                const isNoShow = isCompleted && booking.cancellationReason === "NO_SHOW";
                 const isDeclined = booking.status === "DECLINED";
                 const isCancelled = booking.status === "CANCELLED";
-                const isAwaitingPayment = booking.status === "AWAITING_PAYMENT";
+                const isExpiredTimeout = isCancelled && booking.cancellationReason === "PAYMENT_TIMEOUT";
                 const isConfirmed = booking.status === "CONFIRMED";
                 const isPending = isPractitionerPendingBookingStatus(booking.status);
                 const isLoading = actionLoadingId === booking.id;
                 const paymentPending = booking.paymentStatus === "PENDING_PAYMENT";
+                const isPaidBooking =
+                  booking.paymentMode === "PLATFORM_ESCROW" && booking.amountMillimes > 0 && !paymentPending;
+                const canMarkNoShow =
+                  isConfirmed && isPaidBooking && isAfterSlotStartTunis(booking.requestedDate, booking.requestedTimeSlot);
+                const displayPayoutMillimes =
+                  isCancelled || isNoShow
+                    ? (booking.practitionerKeptMillimes ?? booking.netPractitionerPayoutMillimes ?? booking.amountMillimes)
+                    : (booking.netPractitionerPayoutMillimes ?? booking.amountMillimes);
 
                 return (
                   <div
                     key={booking.id}
+                    data-testid={`practitioner-booking-${booking.id}`}
                     className={`bg-white rounded-2xl border shadow-xs p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-5 transition-all ${
                       isPending ? "border-amber-300 ring-1 ring-amber-200/60" : "border-slate-200/90"
                     }`}
@@ -464,11 +572,7 @@ export function PractitionerDashboardClient({
                           </span>
                         )}
 
-                        {isAwaitingPayment ? (
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                            {ar ? "في انتظار الدفع" : "En attente de paiement"}
-                          </span>
-                        ) : isPending ? (
+                        {isPending ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
                             <span>{ar ? "في انتظار تأكيدكم" : "En attente de confirmation"}</span>
@@ -477,17 +581,27 @@ export function PractitionerDashboardClient({
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-900 border border-blue-200">
                             {ar ? "موعد مؤكد" : "Confirmé"}
                           </span>
+                        ) : isNoShow ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-900 border border-rose-200">
+                            {ar ? "غياب مسجل (No-show)" : "Absence signalée (no-show)"}
+                          </span>
                         ) : isCompleted ? (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-200">
                             {ar ? "منتهية ومصروفة" : "Séance effectuée"}
                           </span>
                         ) : isCancelled ? (
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                            {ar ? "منتهي الصلاحية، غير مدفوع" : "Expiré, non payé"}
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                            {isExpiredTimeout
+                              ? ar ? "منتهي الصلاحية، غير مدفوع" : "Expiré, non payé"
+                              : booking.cancellationReason === "FAMILY_LATE"
+                                ? ar ? "ملغى (< 24 ساعة · مستحق محفوظ)" : "Annulé (< 24h · part conservée)"
+                                : booking.cancelledByRole === "PRACTITIONER"
+                                  ? ar ? "ملغى من طرفكم" : "Annulé par vous"
+                                  : ar ? "ملغى من طرف العائلة" : "Annulé par la famille"}
                           </span>
                         ) : isDeclined ? (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                            {ar ? "ملغاة" : "Annulée"}
+                            {ar ? "مرفوض" : "Refusé"}
                           </span>
                         ) : null}
                       </div>
@@ -530,6 +644,12 @@ export function PractitionerDashboardClient({
                       <p className="text-xs text-slate-600 bg-slate-50/70 p-2.5 rounded-xl border border-slate-100 line-clamp-2">
                         {booking.needDescription}
                       </p>
+                      {isCancelled && booking.practitionerNotes && (
+                        <p className="text-xs text-rose-800 bg-rose-50/70 px-2.5 py-1.5 rounded-lg border border-rose-100">
+                          <strong>{ar ? "السبب : " : "Motif : "}</strong>
+                          {booking.practitionerNotes}
+                        </p>
+                      )}
                     </div>
 
                     {/* Financial details & Action Buttons */}
@@ -538,11 +658,18 @@ export function PractitionerDashboardClient({
                         <div className="text-xs text-slate-500">
                           {booking.paymentMode === "PAY_ON_SITE"
                             ? ar ? "طلب مباشر (AVS)" : "Demande directe (AVS)"
-                            : paymentPending ? ar ? "الدفع قيد الانتظار" : "Paiement en attente"
-                              : ar ? "مدفوع عبر ClicToPay" : "Payé via la plateforme"}
+                            : isCancelled && booking.paymentStatus === "REFUNDED_TO_PARENT"
+                              ? ar ? "تم استرداد المبلغ للعائلة" : "Remboursé à la famille"
+                              : isCancelled && booking.paymentStatus === "PARTIALLY_REFUNDED"
+                                ? ar ? "استرداد 50٪ · مستحق 50٪" : "Remboursé 50 % · Part conservée"
+                                : isCancelled && booking.paymentStatus === "REFUND_PENDING"
+                                  ? ar ? "جارٍ استرداد المبلغ" : "Remboursement en cours"
+                                  : ar ? "مدفوع عبر ClicToPay" : "Payé via la plateforme"}
                         </div>
                         <div className="text-base font-bold text-slate-900">
-                          {formatAccessiblePrice(booking.netPractitionerPayoutMillimes || booking.amountMillimes, locale)}
+                          {isCancelled && displayPayoutMillimes === 0
+                            ? ar ? "0,000 د.ت" : "0,000 TND"
+                            : formatAccessiblePrice(displayPayoutMillimes, locale)}
                         </div>
                       </div>
 
@@ -554,7 +681,7 @@ export function PractitionerDashboardClient({
                               type="button"
                               disabled={isLoading || paymentPending}
                               onClick={() => handleBookingAction(booking.id, "CONFIRM")}
-                              className="py-2 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-all disabled:opacity-50"
+                              className="min-h-[44px] py-2 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-all disabled:opacity-50"
                             >
                               <Icon name="check" size={13} />
                               <span>{ar ? "تأكيد الموعد" : "Confirmer ce rendez-vous"}</span>
@@ -563,10 +690,23 @@ export function PractitionerDashboardClient({
                               type="button"
                               disabled={isLoading}
                               onClick={() => handleBookingAction(booking.id, "DECLINE")}
-                              className="py-2 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-xl transition-all disabled:opacity-50"
+                              className="min-h-[44px] py-2 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-xl transition-all disabled:opacity-50"
                             >
                               <Icon name="close" size={13} />
                               <span>{ar ? "رفض" : "Refuser"}</span>
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`practitioner-cancel-${booking.id}`}
+                              disabled={isLoading}
+                              onClick={() => {
+                                setCancelTargetBooking(booking);
+                                setCancelReasonInput("");
+                                setCancelDialogError("");
+                              }}
+                              className="min-h-[44px] py-2 px-3 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs font-semibold rounded-xl transition-all disabled:opacity-50"
+                            >
+                              <span>{ar ? "إلغاء" : "Annuler"}</span>
                             </button>
                           </>
                         )}
@@ -578,10 +718,34 @@ export function PractitionerDashboardClient({
                               type="button"
                               disabled={isLoading}
                               onClick={() => handleBookingAction(booking.id, "COMPLETE")}
-                              className="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-2xs flex items-center gap-1.5 transition-all disabled:opacity-50"
+                              className="min-h-[44px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-2xs flex items-center gap-1.5 transition-all disabled:opacity-50"
                             >
                               <Icon name="check" size={13} />
                               <span>{ar ? "تأكيد إتمام الحصة" : "Séance effectuée"}</span>
+                            </button>
+                            {canMarkNoShow && (
+                              <button
+                                type="button"
+                                data-testid={`practitioner-noshow-${booking.id}`}
+                                disabled={isLoading}
+                                onClick={() => setNoShowTargetBooking(booking)}
+                                className="min-h-[44px] py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-semibold rounded-xl transition-all disabled:opacity-50"
+                              >
+                                <span>{ar ? "غائب" : "Absent"}</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              data-testid={`practitioner-cancel-${booking.id}`}
+                              disabled={isLoading}
+                              onClick={() => {
+                                setCancelTargetBooking(booking);
+                                setCancelReasonInput("");
+                                setCancelDialogError("");
+                              }}
+                              className="min-h-[44px] py-2 px-3 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs font-semibold rounded-xl transition-all disabled:opacity-50"
+                            >
+                              <span>{ar ? "إلغاء" : "Annuler"}</span>
                             </button>
                           </>
                         )}
@@ -948,6 +1112,130 @@ export function PractitionerDashboardClient({
             </button>
           </div>
         </form>
+      )}
+
+      {cancelTargetBooking && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="prac-cancel-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+        >
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full border border-slate-200 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700 border border-rose-200">
+                  <AlertTriangle size={20} />
+                </div>
+                <div>
+                  <h3 id="prac-cancel-modal-title" className="font-bold text-base text-[#0B172A]">
+                    {ar ? "إلغاء الموعد" : "Annuler ce rendez-vous"}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {cancelTargetBooking.parentName} · <bdi dir="ltr">{cancelTargetBooking.requestedDate} · {cancelTargetBooking.requestedTimeSlot}</bdi>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancelTargetBooking(null)}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                aria-label={ar ? "إغلاق" : "Fermer"}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs sm:text-sm text-amber-950">
+              {ar
+                ? "تنبيه: يؤدي الإلغاء من طرف المختص إلى استرداد 100٪ من المبلغ للعائلة تلقائياً، ويتم إشعارها مباشرة."
+                : "Attention : l'annulation par le praticien déclenche un remboursement intégral (100 %) à la famille et lui notifie ce motif."}
+            </div>
+
+            <div>
+              <label htmlFor="prac-cancel-reason" className="block text-xs font-bold text-slate-700 mb-1.5">
+                {ar ? "سبب الإلغاء (إجباري) *" : "Motif d'annulation (obligatoire) *"}
+              </label>
+              <textarea
+                id="prac-cancel-reason"
+                rows={3}
+                maxLength={500}
+                required
+                value={cancelReasonInput}
+                onChange={(e) => setCancelReasonInput(e.target.value)}
+                placeholder={ar ? "اذكر سبب تعذّر الموعد للعائلة…" : "Indiquez à la famille la raison de l'annulation…"}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#2559D6] focus:outline-none"
+              />
+            </div>
+
+            {cancelDialogError && (
+              <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-800 m-0">
+                {cancelDialogError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setCancelTargetBooking(null)}
+                className="min-h-[44px] rounded-full border border-slate-300 bg-white px-5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {ar ? "رجوع" : "Retour"}
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-practitioner-cancel-btn"
+                disabled={actionLoadingId === cancelTargetBooking.id}
+                onClick={handleConfirmPractitionerCancel}
+                className="min-h-[44px] rounded-full bg-rose-700 px-5 py-2 text-xs font-bold text-white hover:bg-rose-800 disabled:opacity-50"
+              >
+                {actionLoadingId === cancelTargetBooking.id
+                  ? ar ? "جارٍ الإلغاء…" : "Annulation…"
+                  : ar ? "تأكيد الإلغاء" : "Confirmer l'annulation"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {noShowTargetBooking && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="prac-noshow-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+        >
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full border border-slate-200 shadow-2xl space-y-5">
+            <h3 id="prac-noshow-modal-title" className="font-bold text-base text-[#0B172A]">
+              {ar ? "تأكيد غياب العائلة عن الموعد" : "Signaler l'absence du patient"}
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed m-0">
+              {ar
+                ? `هل تؤكد أن العائلة لم تحضر في موعد ${noShowTargetBooking.requestedDate} (${noShowTargetBooking.requestedTimeSlot})؟ سيتم تسجيل الموعد كـ "غائب" دون استرداد المبلغ.`
+                : `Confirmez-vous l'absence au rendez-vous du ${noShowTargetBooking.requestedDate} (${noShowTargetBooking.requestedTimeSlot}) ? Le rendez-vous sera clôturé sans remboursement (0 %).`}
+            </p>
+            <div className="flex flex-wrap justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setNoShowTargetBooking(null)}
+                className="min-h-[44px] rounded-full border border-slate-300 bg-white px-5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {ar ? "إلغاء" : "Annuler"}
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-practitioner-noshow-btn"
+                disabled={actionLoadingId === noShowTargetBooking.id}
+                onClick={handleConfirmNoShow}
+                className="min-h-[44px] rounded-full bg-amber-700 px-5 py-2 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50"
+              >
+                {actionLoadingId === noShowTargetBooking.id
+                  ? ar ? "جارٍ التسجيل…" : "Enregistrement…"
+                  : ar ? "تأكيد الغياب" : "Confirmer l'absence"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

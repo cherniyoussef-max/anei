@@ -19,10 +19,16 @@ export type AvsDashboardManagerProps = {
 export function AvsDashboardManager({ locale, profile: initialProfile, bookings: initialBookings }: AvsDashboardManagerProps) {
   const ar = locale === "ar";
   const [activeTab, setActiveTab] = useState<"bookings" | "calendar" | "profile">("bookings");
-  const [bookings, setBookings] = useState<AvsBookingRequestRow[]>(initialBookings);
+  const [bookings, setBookings] = useState<AvsBookingRequestRow[]>(
+    initialBookings.filter((b) => b.status !== "AWAITING_PAYMENT")
+  );
   const [profile, setProfile] = useState<AvsProfileRow | null>(initialProfile);
   const [bookingError, setBookingError] = useState("");
   const [bookingFilter, setBookingFilter] = useState<"ALL" | "PENDING" | "CONFIRMED" | "DECLINED">("ALL");
+  const [cancelTargetBooking, setCancelTargetBooking] = useState<AvsBookingRequestRow | null>(null);
+  const [cancelReasonInput, setCancelReasonInput] = useState("");
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const [cancelDialogError, setCancelDialogError] = useState("");
 
   // Profile form state
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -78,6 +84,47 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
       setBookings(previous => previous.map(booking => booking.id === bookingId ? { ...booking, status } : booking));
     } catch {
       setBookingError(ar ? "تعذّر تحديث الموعد." : "Le rendez-vous n’a pas pu être mis à jour.");
+    }
+  }
+
+  async function handleConfirmAvsCancel() {
+    if (!cancelTargetBooking) return;
+    const reason = cancelReasonInput.trim();
+    if (!reason) {
+      setCancelDialogError(ar ? "يرجى ذكر سبب الإلغاء." : "Veuillez indiquer un motif d'annulation.");
+      return;
+    }
+    setCancelSubmitting(true);
+    setCancelDialogError("");
+    try {
+      const res = await fetch(`/api/avs/bookings/${cancelTargetBooking.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "CANCELLED", reason }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "CANCEL_FAILED");
+      }
+      setBookings((prev) =>
+        prev.map((item) =>
+          item.id === cancelTargetBooking.id
+            ? {
+                ...item,
+                status: "CANCELLED",
+                cancellationReason: "PRACTITIONER",
+                cancelledByRole: "PRACTITIONER",
+                practitionerNotes: reason,
+              }
+            : item,
+        ),
+      );
+      setCancelTargetBooking(null);
+      setCancelReasonInput("");
+    } catch {
+      setCancelDialogError(ar ? "تعذّر إلغاء الموعد." : "Impossible d'annuler ce rendez-vous.");
+    } finally {
+      setCancelSubmitting(false);
     }
   }
 
@@ -246,6 +293,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
 
   const pendingCount = bookings.filter((b) => isPractitionerPendingBookingStatus(b.status)).length;
   const filteredBookings = bookings.filter((b) => {
+    if (b.status === "AWAITING_PAYMENT") return false;
     if (bookingFilter === "ALL") return true;
     if (bookingFilter === "PENDING") return isPractitionerPendingBookingStatus(b.status);
     return b.status === bookingFilter;
@@ -318,7 +366,6 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
               {filteredBookings.map((b) => {
                 const isPending = isPractitionerPendingBookingStatus(b.status);
                 const isConfirmed = b.status === "CONFIRMED";
-                const isAwaitingPayment = b.status === "AWAITING_PAYMENT";
                 const isCancelled = b.status === "CANCELLED";
                 return (
                   <div
@@ -351,21 +398,21 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                               ? "bg-red-100 text-red-800"
                               : b.status === "COMPLETED"
                               ? "bg-blue-100 text-blue-800"
-                              : isAwaitingPayment || isCancelled
-                              ? "bg-slate-100 text-slate-700 border border-slate-200"
+                              : isCancelled
+                              ? "bg-rose-50 text-rose-800 border border-rose-200"
                               : "bg-amber-100 text-amber-900 border border-amber-300"
                           }`}
                         >
                           {b.status === "CONFIRMED"
                             ? ar ? "مؤكد" : "Confirmé"
                             : b.status === "DECLINED"
-                            ? ar ? "ملغى" : "Décliné"
+                            ? ar ? "مرفوض" : "Décliné"
                             : b.status === "COMPLETED"
                             ? ar ? "مكتمل" : "Terminé"
-                            : isAwaitingPayment
-                            ? ar ? "في انتظار الدفع" : "En attente de paiement"
                             : isCancelled
-                            ? ar ? "ملغى" : "Annulé"
+                            ? b.cancelledByRole === "PRACTITIONER"
+                              ? ar ? "ملغى من طرفكم" : "Annulé par vous"
+                              : ar ? "ملغى من طرف العائلة" : "Annulé par la famille"
                             : ar ? "في الانتظار" : "En attente"}
                         </span>
                       </div>
@@ -433,14 +480,14 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                         </a>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {isPending && (
                           <>
                             <button
                               type="button"
                               disabled={b.paymentStatus === "PENDING_PAYMENT"}
                               onClick={() => updateBookingStatus(b.id, "CONFIRMED")}
-                              className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all shadow-xs flex items-center gap-1"
+                              className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all shadow-xs flex items-center gap-1"
                             >
                               <Icon name="check" size={13} />
                               <span>{ar ? "تأكيد الموعد" : "Confirmer le RDV"}</span>
@@ -448,7 +495,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                             <button
                               type="button"
                               onClick={() => updateBookingStatus(b.id, "DECLINED")}
-                              className="px-3 py-1.5 rounded-xl bg-white hover:bg-red-50 text-red-700 border border-red-200 text-xs font-semibold transition-all"
+                              className="min-h-[44px] px-3 py-2 rounded-xl bg-white hover:bg-red-50 text-red-700 border border-red-200 text-xs font-semibold transition-all"
                             >
                               {ar ? "اعتذار" : "Décliner"}
                             </button>
@@ -458,9 +505,23 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                           <button
                             type="button"
                             onClick={() => updateBookingStatus(b.id, "COMPLETED")}
-                            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all"
+                            className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all"
                           >
                             {ar ? "تسجيل كاكتمل" : "Marquer comme honoré"}
+                          </button>
+                        )}
+                        {(isPending || isConfirmed) && (
+                          <button
+                            type="button"
+                            data-testid={`avs-cancel-${b.id}`}
+                            onClick={() => {
+                              setCancelTargetBooking(b);
+                              setCancelReasonInput("");
+                              setCancelDialogError("");
+                            }}
+                            className="min-h-[44px] px-3 py-2 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs font-semibold transition-all"
+                          >
+                            {ar ? "إلغاء" : "Annuler"}
                           </button>
                         )}
                       </div>
@@ -1111,6 +1172,69 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
             </button>
           </div>
         </form>
+      )}
+
+      {cancelTargetBooking && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="avs-cancel-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+        >
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full border border-slate-200 shadow-2xl space-y-5">
+            <div>
+              <h3 id="avs-cancel-modal-title" className="font-bold text-base text-[#0F172A]">
+                {ar ? "إلغاء طلب الموعد" : "Annuler le rendez-vous"}
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                {cancelTargetBooking.parentName} · <bdi dir="ltr">{cancelTargetBooking.requestedDate} · {cancelTargetBooking.requestedTimeSlot}</bdi>
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="avs-cancel-reason" className="block text-xs font-bold text-slate-700 mb-1.5">
+                {ar ? "سبب الإلغاء (إجباري) *" : "Motif d'annulation (obligatoire) *"}
+              </label>
+              <textarea
+                id="avs-cancel-reason"
+                rows={3}
+                maxLength={500}
+                required
+                value={cancelReasonInput}
+                onChange={(e) => setCancelReasonInput(e.target.value)}
+                placeholder={ar ? "اذكر السبب للولي…" : "Indiquez au parent le motif de l'annulation…"}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#2559D6] focus:outline-none"
+              />
+            </div>
+
+            {cancelDialogError && (
+              <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-800 m-0">
+                {cancelDialogError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setCancelTargetBooking(null)}
+                className="min-h-[44px] rounded-full border border-slate-300 bg-white px-5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {ar ? "رجوع" : "Retour"}
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-avs-cancel-btn"
+                disabled={cancelSubmitting}
+                onClick={handleConfirmAvsCancel}
+                className="min-h-[44px] rounded-full bg-rose-700 px-5 py-2 text-xs font-bold text-white hover:bg-rose-800 disabled:opacity-50"
+              >
+                {cancelSubmitting
+                  ? ar ? "جارٍ الإلغاء…" : "Annulation…"
+                  : ar ? "تأكيد الإلغاء" : "Confirmer l'annulation"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

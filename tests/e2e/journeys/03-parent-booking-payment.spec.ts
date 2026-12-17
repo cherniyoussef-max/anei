@@ -199,11 +199,14 @@ test.describe("Journey 03: Parent add child -> find specialist -> book slot (Rou
           await assertNoHorizontalOverflow(parentPage, `parent-appointments-${scenario.locale}-${scenario.width}`);
           await saveJourneyShot(parentPage, `j03-parent-appointments-${scenario.locale}-${scenario.width}.png`);
 
-          // Cancellation within/after 24h check (still not built yet for parent self-service)
-          const parentCancelBtnCount = await parentPage
-            .getByRole("button", { name: ar ? /إلغاء الموعد/ : /Annuler le rendez-vous/ })
-            .count();
-          expect(parentCancelBtnCount).toBe(0);
+          // Verify self-service cancel button is available with accessible >= 44px touch target
+          const parentCancelBtn = parentPage
+            .getByTestId(`learner-booking-${bookingId}`)
+            .getByRole("button", { name: ar ? /إلغاء الموعد/ : /Annuler le rendez-vous/ });
+          await expect(parentCancelBtn).toBeVisible();
+          const cancelBtnBox = await parentCancelBtn.boundingBox();
+          expect(cancelBtnBox).not.toBeNull();
+          expect(cancelBtnBox!.height).toBeGreaterThanOrEqual(44);
 
           // 6b. After payment: appointment is now actionable on Specialist's consultations dashboard
           await specPage.goto(`/${scenario.locale}/specialist/consultations`);

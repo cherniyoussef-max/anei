@@ -211,6 +211,11 @@ export default async function SpecialistDetailPage({
         pricing: {
           title: ar ? "التسعير والدفع الإلكتروني" : en ? "Fees & Online payment" : "Tarifs & Paiement en ligne",
           badgeLabel: ar ? "دفع مؤمّن عبر ClicToPay" : "Paiement sécurisé ClicToPay",
+          cancellationNotice: ar
+            ? "إلغاء مجاني (100٪) قبل 24 ساعة من الموعد أو قبل تأكيد المختص؛ يُحتفظ بـ 50٪ في حال الإلغاء قبل أقل من 24 ساعة لموعد مؤكد."
+            : en
+              ? "Free cancellation (100%) up to 24h before start or before confirmation; 50% kept under 24h on confirmed bookings."
+              : "Annulation gratuite (100 %) jusqu'à 24h avant le rendez-vous ou avant confirmation ; 50 % retenus à moins de 24h si confirmé.",
           items: pricingItems,
         },
       }}

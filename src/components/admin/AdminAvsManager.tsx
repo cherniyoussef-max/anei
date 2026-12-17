@@ -15,6 +15,7 @@ export type AdminAvsManagerProps = {
       avsSpecialty?: string;
     }
   >;
+  cancellationCounts30d?: Record<string, number>;
   canManageProfiles?: boolean;
   canManageBookings?: boolean;
 };
@@ -23,6 +24,7 @@ export function AdminAvsManager({
   locale,
   initialProfiles,
   initialBookings,
+  cancellationCounts30d = {},
   canManageProfiles = true,
   canManageBookings = true,
 }: AdminAvsManagerProps) {
@@ -389,11 +391,22 @@ export function AdminAvsManager({
                 <tbody className="divide-y divide-slate-100">
                   {filteredProfiles.map((p) => {
                     const rateTnd = p.hourlyRateMillimes > 0 ? Math.round(p.hourlyRateMillimes / 1000) : 25;
+                    const cancelCount30d = cancellationCounts30d[p.id] ?? 0;
                     return (
                       <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3 px-4">
                           <div className="font-bold text-[#082D55]">{p.displayName}</div>
                           <div className="text-[11px] text-slate-400">{p.phone || p.email || "—"}</div>
+                          {cancelCount30d >= 3 && (
+                            <span
+                              data-testid={`practitioner-cancel-flag-${p.id}`}
+                              className="mt-1 inline-flex items-center rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800"
+                            >
+                              {ar
+                                ? `تنبيه: ${cancelCount30d} إلغاءات / 30 يوم`
+                                : `Alerte : ${cancelCount30d} annulations / 30j`}
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 px-4">
                           <div className="text-slate-800 font-medium">{ar ? p.cityAr : p.cityFr}</div>
@@ -555,10 +568,12 @@ export function AdminAvsManager({
                 className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-700 bg-white"
               >
                 <option value="ALL">{ar ? "كل حالات المواعيد" : "Tous les états de RDV"}</option>
+                <option value="AWAITING_PAYMENT">{ar ? "في انتظار الدفع" : "En attente de paiement"}</option>
                 <option value="PENDING">{ar ? "قيد الانتظار (En attente)" : "En attente (PENDING)"}</option>
                 <option value="CONFIRMED">{ar ? "مؤكد (Confirmé)" : "Confirmé (CONFIRMED)"}</option>
                 <option value="COMPLETED">{ar ? "مكتمل (Terminé)" : "Terminé (COMPLETED)"}</option>
-                <option value="DECLINED">{ar ? "ملغى / مرفوض (Refusé)" : "Refusé / Annulé (DECLINED)"}</option>
+                <option value="CANCELLED">{ar ? "ملغى (Annulé)" : "Annulé (CANCELLED)"}</option>
+                <option value="DECLINED">{ar ? "مرفوض (Refusé)" : "Refusé (DECLINED)"}</option>
               </select>
             </div>
 
@@ -593,8 +608,11 @@ export function AdminAvsManager({
                     filteredBookings.map((b) => {
                       const payStatus = b.paymentStatus;
                       const isHeld = payStatus === "HELD_IN_ESCROW";
-                      const isReleased = payStatus === "RELEASED_TO_AVS";
+                      const isReleased = payStatus === "RELEASED_TO_AVS" || payStatus === "RELEASED_TO_PRACTITIONER";
                       const isRefunded = payStatus === "REFUNDED_TO_PARENT";
+                      const isPartialRefund = payStatus === "PARTIALLY_REFUNDED";
+                      const isRefundPending = payStatus === "REFUND_PENDING";
+                      const isNoShow = b.status === "COMPLETED" && b.cancellationReason === "NO_SHOW";
                       const isLoading = actionLoadingId === b.id;
 
                       const amountTnd = (b.amountMillimes / 1000).toFixed(3);
@@ -614,7 +632,7 @@ export function AdminAvsManager({
                             <div className="text-[10px] text-slate-500">
                               {ar ? `عمولة ANEI: ${feeTnd} د.ت` : `Frais ANEI: ${feeTnd} TND`}
                             </div>
-                            <div className="mt-1.5">
+                            <div className="mt-1.5 flex flex-wrap gap-1">
                               {payStatus === "PENDING_PAYMENT" && <span>{ar ? "الدفع قيد الانتظار" : "Paiement en attente"}</span>}
                               {payStatus === "PAY_ON_SITE" && <span>{ar ? "الدفع على عين المكان" : "Paiement sur place"}</span>}
                               {isHeld && (
@@ -627,6 +645,20 @@ export function AdminAvsManager({
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
                                   <Icon name="check" size={11} className="text-blue-700" />
                                   <span>{ar ? `تم التحويل (${payoutTnd} د.ت)` : `Versé à l'AVS (${payoutTnd} TND)`}</span>
+                                </span>
+                              )}
+                              {isRefundPending && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                                  <span>{ar ? "استرداد معلق" : "Remboursement en cours"}</span>
+                                </span>
+                              )}
+                              {isPartialRefund && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-300">
+                                  <span>
+                                    {ar
+                                      ? `استرداد جزئي (${((b.refundAmountMillimes ?? 0) / 1000).toFixed(3)} د.ت)`
+                                      : `Remb. partiel (${((b.refundAmountMillimes ?? 0) / 1000).toFixed(3)} TND)`}
+                                  </span>
                                 </span>
                               )}
                               {isRefunded && (
@@ -687,24 +719,28 @@ export function AdminAvsManager({
                               className={`px-2.5 py-1 rounded-full text-[11px] font-bold inline-block ${
                                 b.status === "CONFIRMED"
                                   ? "bg-emerald-100 text-emerald-800"
-                                  : b.status === "DECLINED"
+                                  : b.status === "DECLINED" || b.status === "CANCELLED" || isNoShow
                                   ? "bg-rose-100 text-rose-800"
                                   : b.status === "COMPLETED"
                                   ? "bg-blue-100 text-blue-800"
                                   : "bg-amber-100 text-amber-900 border border-amber-300"
                               }`}
                             >
-                              {(b.status === "AWAITING_PAYMENT")
+                              {b.status === "AWAITING_PAYMENT"
                                 ? ar ? "في انتظار الدفع" : "En attente de paiement"
-                                : (b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION")
+                                : b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION"
                                 ? ar ? "قيد الانتظار" : "En attente"
                                 : b.status === "CONFIRMED"
                                 ? ar ? "مؤكد" : "Confirmé"
+                                : isNoShow
+                                ? ar ? "غائب (No-show)" : "Absent (no-show)"
                                 : b.status === "COMPLETED"
                                 ? ar ? "مكتمل" : "Terminé"
                                 : b.status === "CANCELLED"
-                                ? ar ? "منتهي الصلاحية، غير مدفوع" : "Expiré, non payé"
-                                : ar ? "ملغى / مرفوض" : "Refusé"}
+                                ? b.cancellationReason === "PAYMENT_TIMEOUT"
+                                  ? ar ? "منتهي الصلاحية، غير مدفوع" : "Expiré, non payé"
+                                  : ar ? `ملغى (${b.cancellationReason ?? "ANNULÉ"})` : `Annulé (${b.cancellationReason ?? ""})`
+                                : ar ? "مرفوض" : "Refusé"}
                             </span>
                           </td>
 

@@ -5,6 +5,7 @@ import { automationTriggerHandler } from "@/server/queue/handlers/automation-tri
 import { whatsappAiReplyHandler } from "@/server/queue/handlers/whatsapp-ai-reply";
 import { crmAutomationExecuteHandler } from "@/server/queue/handlers/crm-automation-execute";
 import { practitionerApplicationEmailHandler } from "@/server/queue/handlers/practitioner-application-email";
+import { bookingCancellationEmailHandler } from "@/server/queue/handlers/booking-cancellation-email";
 
 /**
  * Fixed handler registry. The worker only ever dispatches through this map —
@@ -19,4 +20,5 @@ export const outboxHandlers = {
   WHATSAPP_AI_REPLY: whatsappAiReplyHandler,
   CRM_AUTOMATION_EXECUTE: crmAutomationExecuteHandler,
   PRACTITIONER_APPLICATION_EMAIL: practitionerApplicationEmailHandler,
+  BOOKING_CANCELLATION_EMAIL: bookingCancellationEmailHandler,
 } as const satisfies Record<OutboxEventType, unknown>;

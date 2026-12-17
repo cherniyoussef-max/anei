@@ -237,8 +237,15 @@ async function grantPaidOrderTx(tx: Transaction, order: OrderRow, externalPaymen
     const paymentRefValue = externalPaymentId ?? order.id;
 
     if (!canReattach) {
-      // Hold expired (or booking declined) and another family took the slot:
+      // Hold expired, booking cancelled before verification, or booking declined:
       // queue a refund record in payment_refunds without making an external provider call.
+      const isCancelledBeforeVerify =
+        lockedBooking.status === "CANCELLED" && lockedBooking.cancellationReason !== "PAYMENT_TIMEOUT";
+      const refundReason = isCancelledBeforeVerify
+        ? "BOOKING_CANCELLED_BEFORE_PAYMENT_VERIFY"
+        : "BOOKING_HOLD_EXPIRED_SLOT_TAKEN";
+      const refundIdempotencyKey = isCancelledBeforeVerify ? `booking-cancel:${lockedBooking.id}` : undefined;
+
       const [paymentRow] = await tx
         .select({ id: payments.id })
         .from(payments)
@@ -259,8 +266,9 @@ async function grantPaidOrderTx(tx: Transaction, order: OrderRow, externalPaymen
             actorUserId: null,
             provider: order.provider === "clictopay" ? "clictopay" : "mock",
             amountMillimes: order.amountMillimes,
-            reason: "BOOKING_HOLD_EXPIRED_SLOT_TAKEN",
+            reason: refundReason,
             status: "pending",
+            ...(refundIdempotencyKey ? { idempotencyKey: refundIdempotencyKey } : {}),
             raw: {
               bookingId: lockedBooking.id,
               bookingStatus: lockedBooking.status,
@@ -270,11 +278,21 @@ async function grantPaidOrderTx(tx: Transaction, order: OrderRow, externalPaymen
         }
       }
 
+      const refundMoneyPatch =
+        lockedBooking.status === "CANCELLED"
+          ? {
+              refundAmountMillimes: lockedBooking.amountMillimes,
+              practitionerKeptMillimes: 0,
+              platformKeptMillimes: 0,
+            }
+          : {};
+
       await tx
         .update(avsBookingRequests)
         .set({
           paymentStatus: "REFUND_PENDING",
           escrowStatus: "NOT_APPLICABLE",
+          ...refundMoneyPatch,
           paymentMethod: paymentMethodValue,
           paymentReference: paymentRefValue,
           paidAt: now,
@@ -347,8 +365,8 @@ async function grantPaidOrderTx(tx: Transaction, order: OrderRow, externalPaymen
         const pracLocale = pracUser?.locale === "ar" ? "ar" : "fr";
         await tx.insert(notifications).values({
           userId: prac.userId,
-          type: "booking_requested",
-          title: pracLocale === "ar" ? "طلب موعد جديد مؤكد الدفع" : "Nouvelle demande de rendez-vous payée",
+          type: "booking_paid",
+          title: pracLocale === "ar" ? "طلب موعد جديد مدفوع" : "Nouvelle demande de rendez-vous payée",
           body: pracLocale === "ar" ? "راجع الطلب في مساحة المواعيد." : "Consultez la demande dans votre espace de rendez-vous.",
           href: prac.directoryType === "SPECIALIST" ? `/${pracLocale}/specialist/consultations` : `/${pracLocale}/avs/espace`,
         });
@@ -650,12 +668,7 @@ function isRefundTimeoutError(error: unknown): boolean {
   return err.cause ? isRefundTimeoutError(err.cause) : false;
 }
 
-export async function refundPayment(input: {
-  paymentId: string;
-  actorUserId: string;
-  amountMillimes?: number;
-  reason: string;
-}): Promise<{
+export type RefundPaymentResult = {
   paymentId: string;
   orderId: string;
   refundId: string;
@@ -663,7 +676,262 @@ export async function refundPayment(input: {
   pendingVerification: boolean;
   refundedMillimes: number;
   totalRefundedMillimes: number;
-}> {
+};
+
+async function executeAndFinalizeRefund(params: {
+  payment: typeof payments.$inferSelect;
+  order: typeof orders.$inferSelect;
+  refundRow: typeof paymentRefunds.$inferSelect;
+  refundAmount: number;
+  actorUserId: string;
+  reason: string;
+  keepPendingOnFailure: boolean;
+  throwOnKeepPendingError?: boolean;
+  skipNotification?: boolean;
+}): Promise<RefundPaymentResult> {
+  const { payment, order, refundRow, refundAmount, actorUserId, reason } = params;
+
+  // Call the payment provider outside any DB transaction.
+  const gateway = getPaymentGateway(payment.provider as PaymentProvider);
+  let gatewayRefund: Awaited<ReturnType<typeof gateway.refund>> | null = null;
+  let gatewayError: unknown = null;
+  let timedOut = false;
+
+  try {
+    gatewayRefund = await gateway.refund(payment.externalPaymentId!, refundAmount);
+  } catch (error) {
+    gatewayError = error;
+    timedOut = isRefundTimeoutError(error);
+  }
+
+  // Lock the payment row FOR UPDATE again and finalize the reserved refund.
+  if (gatewayError) {
+    if (timedOut || params.keepPendingOnFailure) {
+      const pendingResult = await db.transaction(async (tx) => {
+        const [lockedPayment] = await tx
+          .select()
+          .from(payments)
+          .where(eq(payments.id, payment.id))
+          .for("update")
+          .limit(1);
+
+        await tx
+          .update(paymentRefunds)
+          .set({
+            status: "pending",
+            raw: timedOut
+              ? { timeout: true }
+              : {
+                  pendingRetry: true,
+                  error: gatewayError instanceof Error ? gatewayError.message.slice(0, 300) : "REFUND_ERROR",
+                },
+          })
+          .where(eq(paymentRefunds.id, refundRow.id));
+
+        await tx.insert(auditLogs).values({
+          actorUserId,
+          action: "payment.refund_pending",
+          entityType: "payment",
+          entityId: payment.id,
+          metadata: {
+            refundId: refundRow.id,
+            orderId: order.id,
+            provider: payment.provider,
+            amountMillimes: refundAmount,
+            reason,
+            timedOut,
+          },
+        });
+
+        return {
+          paymentId: payment.id,
+          orderId: order.id,
+          refundId: refundRow.id,
+          status: "pending" as const,
+          pendingVerification: true,
+          refundedMillimes: refundAmount,
+          totalRefundedMillimes: lockedPayment?.refundedMillimes ?? payment.refundedMillimes,
+        };
+      });
+      logger.warn("payment.refund_pending_verification", {
+        paymentId: payment.id,
+        refundId: refundRow.id,
+        orderId: order.id,
+        timedOut,
+      });
+      if (params.throwOnKeepPendingError) {
+        throw gatewayError;
+      }
+      return pendingResult;
+    }
+
+    await db.transaction(async (tx) => {
+      await tx
+        .select({ id: payments.id })
+        .from(payments)
+        .where(eq(payments.id, payment.id))
+        .for("update")
+        .limit(1);
+
+      await tx
+        .update(paymentRefunds)
+        .set({
+          status: "failed",
+          raw: {
+            error: gatewayError instanceof Error ? gatewayError.message.slice(0, 300) : "REFUND_FAILED",
+          },
+        })
+        .where(eq(paymentRefunds.id, refundRow.id));
+
+      await tx.insert(auditLogs).values({
+        actorUserId,
+        action: "payment.refund_failed",
+        entityType: "payment",
+        entityId: payment.id,
+        metadata: {
+          refundId: refundRow.id,
+          orderId: order.id,
+          provider: payment.provider,
+          amountMillimes: refundAmount,
+          reason,
+        },
+      });
+    });
+
+    throw gatewayError;
+  }
+
+  return db.transaction(async (tx) => {
+    const [lockedPayment] = await tx
+      .select()
+      .from(payments)
+      .where(eq(payments.id, payment.id))
+      .for("update")
+      .limit(1);
+    if (!lockedPayment) throw new Error("PAYMENT_NOT_FOUND");
+    if (!["paid", "partially_refunded"].includes(lockedPayment.status)) throw new Error("NOT_REFUNDABLE");
+
+    const lockedRemaining = lockedPayment.amountMillimes - lockedPayment.refundedMillimes;
+    if (refundAmount > lockedRemaining) throw new Error("INVALID_REFUND_AMOUNT");
+
+    const newTotalRefunded = lockedPayment.refundedMillimes + refundAmount;
+    const fullRefund = newTotalRefunded === lockedPayment.amountMillimes;
+    const nextStatus = fullRefund ? "refunded" : "partially_refunded";
+    const now = new Date();
+
+    await tx
+      .update(payments)
+      .set({
+        refundedMillimes: newTotalRefunded,
+        status: nextStatus,
+        refundedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(payments.id, lockedPayment.id));
+
+    await tx
+      .update(orders)
+      .set({ status: nextStatus, updatedAt: now })
+      .where(eq(orders.id, order.id));
+
+    await tx
+      .update(paymentRefunds)
+      .set({
+        status: "succeeded",
+        externalRefundId: gatewayRefund?.externalRefundId ?? null,
+        raw: gatewayRefund?.raw ?? null,
+      })
+      .where(eq(paymentRefunds.id, refundRow.id));
+
+    if (order.itemType === "booking") {
+      if (fullRefund) {
+        await tx
+          .update(avsBookingRequests)
+          .set({
+            escrowStatus: "REFUNDED",
+            paymentStatus: "REFUNDED_TO_PARENT",
+            refundedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(avsBookingRequests.id, order.itemId));
+      } else {
+        await tx
+          .update(avsBookingRequests)
+          .set({
+            paymentStatus: "PARTIALLY_REFUNDED",
+            refundedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(avsBookingRequests.id, order.itemId));
+      }
+    } else if (fullRefund) {
+      if (order.itemType === "course") {
+        await tx
+          .update(enrollments)
+          .set({ status: "cancelled" })
+          .where(and(eq(enrollments.userId, order.userId), eq(enrollments.courseId, order.itemId)));
+      } else if (order.itemType === "resource") {
+        await tx.delete(purchases).where(eq(purchases.orderId, order.id));
+      }
+    }
+
+    if (!params.skipNotification) {
+      const [owner] = await tx
+        .select({ locale: user.locale })
+        .from(user)
+        .where(eq(user.id, order.userId))
+        .limit(1);
+      const locale = owner?.locale === "ar" ? "ar" : "fr";
+
+      await tx.insert(notifications).values({
+        userId: order.userId,
+        type: "refund",
+        title: locale === "ar" ? "تم تنفيذ استرداد مالي" : "Remboursement effectué",
+        body:
+          locale === "ar"
+            ? `تم استرداد ${(refundAmount / 1000).toFixed(3)} د.ت للطلب « ${order.itemLabel} ».`
+            : `Un remboursement de ${(refundAmount / 1000).toFixed(3)} TND a été émis pour « ${order.itemLabel} ».`,
+        href: order.itemType === "booking" ? `/${locale}/mes-rendez-vous` : `/${locale}/dashboard`,
+      });
+    }
+
+    await tx.insert(auditLogs).values({
+      actorUserId,
+      action: "payment.refund",
+      entityType: "payment",
+      entityId: lockedPayment.id,
+      metadata: {
+        refundId: refundRow.id,
+        orderId: order.id,
+        provider: lockedPayment.provider,
+        amountMillimes: refundAmount,
+        totalRefundedMillimes: newTotalRefunded,
+        fullRefund,
+        reason,
+      },
+    });
+
+    return {
+      paymentId: lockedPayment.id,
+      orderId: order.id,
+      refundId: refundRow.id,
+      status: nextStatus,
+      pendingVerification: false,
+      refundedMillimes: refundAmount,
+      totalRefundedMillimes: newTotalRefunded,
+    };
+  });
+}
+
+export async function refundPayment(input: {
+  paymentId: string;
+  actorUserId: string;
+  amountMillimes?: number;
+  reason: string;
+  idempotencyKey?: string;
+  keepPendingOnFailure?: boolean;
+  skipNotification?: boolean;
+}): Promise<RefundPaymentResult> {
   if (await isPreviewModeActive()) throw new Error("PREVIEW_READ_ONLY");
 
   // Step A: Lock the payment row FOR UPDATE, verify remaining balance minus any
@@ -677,6 +945,47 @@ export async function refundPayment(input: {
       .limit(1);
     if (!lockedPayment) throw new Error("PAYMENT_NOT_FOUND");
     if (lockedPayment.provider === "flouci") throw new Error("HISTORIC_PROVIDER_UNSUPPORTED");
+
+    if (input.idempotencyKey) {
+      const [existingByKey] = await tx
+        .select()
+        .from(paymentRefunds)
+        .where(eq(paymentRefunds.idempotencyKey, input.idempotencyKey))
+        .for("update")
+        .limit(1);
+
+      if (existingByKey) {
+        if (existingByKey.status === "succeeded") {
+          return {
+            earlyReturn: {
+              paymentId: lockedPayment.id,
+              orderId: existingByKey.orderId,
+              refundId: existingByKey.id,
+              status: (lockedPayment.status === "partially_refunded" ? "partially_refunded" : "refunded") as
+                | "partially_refunded"
+                | "refunded",
+              pendingVerification: false,
+              refundedMillimes: existingByKey.amountMillimes,
+              totalRefundedMillimes: lockedPayment.refundedMillimes,
+            },
+          };
+        }
+        if (existingByKey.status === "pending") {
+          return {
+            earlyReturn: {
+              paymentId: lockedPayment.id,
+              orderId: existingByKey.orderId,
+              refundId: existingByKey.id,
+              status: "pending" as const,
+              pendingVerification: true,
+              refundedMillimes: existingByKey.amountMillimes,
+              totalRefundedMillimes: lockedPayment.refundedMillimes,
+            },
+          };
+        }
+      }
+    }
+
     if (!["paid", "partially_refunded"].includes(lockedPayment.status)) throw new Error("NOT_REFUNDABLE");
     if (!lockedPayment.externalPaymentId) throw new Error("PAYMENT_NOT_FOUND");
 
@@ -700,20 +1009,47 @@ export async function refundPayment(input: {
       throw new Error("INVALID_REFUND_AMOUNT");
     }
 
-    const [refundRow] = await tx
-      .insert(paymentRefunds)
-      .values({
-        paymentId: lockedPayment.id,
-        orderId: order.id,
-        actorUserId: input.actorUserId,
-        provider: lockedPayment.provider,
-        amountMillimes: refundAmount,
-        reason: input.reason,
-        status: "pending",
-      })
-      .returning();
+    let refundRow: typeof paymentRefunds.$inferSelect | undefined;
+    if (input.idempotencyKey) {
+      const [failedExisting] = await tx
+        .select()
+        .from(paymentRefunds)
+        .where(eq(paymentRefunds.idempotencyKey, input.idempotencyKey))
+        .limit(1);
+      if (failedExisting && failedExisting.status === "failed") {
+        const [updated] = await tx
+          .update(paymentRefunds)
+          .set({
+            status: "pending",
+            amountMillimes: refundAmount,
+            reason: input.reason,
+            actorUserId: input.actorUserId,
+          })
+          .where(eq(paymentRefunds.id, failedExisting.id))
+          .returning();
+        refundRow = updated;
+      }
+    }
+
+    if (!refundRow) {
+      const [inserted] = await tx
+        .insert(paymentRefunds)
+        .values({
+          paymentId: lockedPayment.id,
+          orderId: order.id,
+          actorUserId: input.actorUserId,
+          provider: lockedPayment.provider,
+          amountMillimes: refundAmount,
+          reason: input.reason,
+          status: "pending",
+          idempotencyKey: input.idempotencyKey ?? null,
+        })
+        .returning();
+      refundRow = inserted;
+    }
 
     return {
+      earlyReturn: null,
       payment: lockedPayment,
       order,
       refundRow,
@@ -721,211 +1057,124 @@ export async function refundPayment(input: {
     };
   });
 
-  // Step B: Call the payment provider outside any DB transaction.
-  const gateway = getPaymentGateway(reserved.payment.provider as PaymentProvider);
-  let gatewayRefund: Awaited<ReturnType<typeof gateway.refund>> | null = null;
-  let gatewayError: unknown = null;
-  let timedOut = false;
-
-  try {
-    gatewayRefund = await gateway.refund(reserved.payment.externalPaymentId!, reserved.refundAmount);
-  } catch (error) {
-    gatewayError = error;
-    timedOut = isRefundTimeoutError(error);
+  if (reserved.earlyReturn) {
+    return reserved.earlyReturn;
   }
 
-  // Step C: Lock the payment row FOR UPDATE again and finalize the reserved refund.
-  if (gatewayError) {
-    if (timedOut) {
-      const pendingResult = await db.transaction(async (tx) => {
-        const [lockedPayment] = await tx
-          .select()
-          .from(payments)
-          .where(eq(payments.id, reserved.payment.id))
-          .for("update")
-          .limit(1);
+  return executeAndFinalizeRefund({
+    payment: reserved.payment,
+    order: reserved.order,
+    refundRow: reserved.refundRow,
+    refundAmount: reserved.refundAmount,
+    actorUserId: input.actorUserId,
+    reason: input.reason,
+    keepPendingOnFailure: Boolean(input.keepPendingOnFailure),
+    skipNotification: Boolean(input.skipNotification),
+  });
+}
 
-        await tx
-          .update(paymentRefunds)
-          .set({ raw: { timeout: true } })
-          .where(eq(paymentRefunds.id, reserved.refundRow.id));
+export async function retryPendingRefund(input: {
+  refundId: string;
+  actorUserId: string;
+}): Promise<RefundPaymentResult> {
+  if (await isPreviewModeActive()) throw new Error("PREVIEW_READ_ONLY");
 
-        await tx.insert(auditLogs).values({
-          actorUserId: input.actorUserId,
-          action: "payment.refund_pending",
-          entityType: "payment",
-          entityId: reserved.payment.id,
-          metadata: {
-            refundId: reserved.refundRow.id,
-            orderId: reserved.order.id,
-            provider: reserved.payment.provider,
-            amountMillimes: reserved.refundAmount,
-            reason: input.reason,
-          },
-        });
+  const reserved = await db.transaction(async (tx) => {
+    const [lockedRefund] = await tx
+      .select()
+      .from(paymentRefunds)
+      .where(eq(paymentRefunds.id, input.refundId))
+      .for("update")
+      .limit(1);
+    if (!lockedRefund) throw new Error("REFUND_NOT_FOUND");
 
-        return {
-          paymentId: reserved.payment.id,
-          orderId: reserved.order.id,
-          refundId: reserved.refundRow.id,
-          status: "pending" as const,
-          pendingVerification: true,
-          refundedMillimes: reserved.refundAmount,
-          totalRefundedMillimes: lockedPayment?.refundedMillimes ?? reserved.payment.refundedMillimes,
-        };
-      });
-      logger.warn("payment.refund_timeout_pending_verification", {
-        paymentId: reserved.payment.id,
-        refundId: reserved.refundRow.id,
-        orderId: reserved.order.id,
-      });
-      return pendingResult;
-    }
-
-    await db.transaction(async (tx) => {
-      await tx
-        .select({ id: payments.id })
-        .from(payments)
-        .where(eq(payments.id, reserved.payment.id))
-        .for("update")
-        .limit(1);
-
-      await tx
-        .update(paymentRefunds)
-        .set({
-          status: "failed",
-          raw: {
-            error: gatewayError instanceof Error ? gatewayError.message.slice(0, 300) : "REFUND_FAILED",
-          },
-        })
-        .where(eq(paymentRefunds.id, reserved.refundRow.id));
-
-      await tx.insert(auditLogs).values({
-        actorUserId: input.actorUserId,
-        action: "payment.refund_failed",
-        entityType: "payment",
-        entityId: reserved.payment.id,
-        metadata: {
-          refundId: reserved.refundRow.id,
-          orderId: reserved.order.id,
-          provider: reserved.payment.provider,
-          amountMillimes: reserved.refundAmount,
-          reason: input.reason,
-        },
-      });
-    });
-
-    throw gatewayError;
-  }
-
-  return db.transaction(async (tx) => {
     const [lockedPayment] = await tx
       .select()
       .from(payments)
-      .where(eq(payments.id, reserved.payment.id))
+      .where(eq(payments.id, lockedRefund.paymentId))
       .for("update")
       .limit(1);
     if (!lockedPayment) throw new Error("PAYMENT_NOT_FOUND");
-    if (!["paid", "partially_refunded"].includes(lockedPayment.status)) throw new Error("NOT_REFUNDABLE");
+    if (lockedPayment.provider === "flouci") throw new Error("HISTORIC_PROVIDER_UNSUPPORTED");
 
-    const lockedRemaining = lockedPayment.amountMillimes - lockedPayment.refundedMillimes;
-    if (reserved.refundAmount > lockedRemaining) throw new Error("INVALID_REFUND_AMOUNT");
-
-    const newTotalRefunded = lockedPayment.refundedMillimes + reserved.refundAmount;
-    const fullRefund = newTotalRefunded === lockedPayment.amountMillimes;
-    const nextStatus = fullRefund ? "refunded" : "partially_refunded";
-    const now = new Date();
-
-    await tx
-      .update(payments)
-      .set({
-        refundedMillimes: newTotalRefunded,
-        status: nextStatus,
-        refundedAt: now,
-        updatedAt: now,
-      })
-      .where(eq(payments.id, lockedPayment.id));
-
-    await tx
-      .update(orders)
-      .set({ status: nextStatus, updatedAt: now })
-      .where(eq(orders.id, reserved.order.id));
-
-    await tx
-      .update(paymentRefunds)
-      .set({
-        status: "succeeded",
-        externalRefundId: gatewayRefund?.externalRefundId ?? null,
-        raw: gatewayRefund?.raw ?? null,
-      })
-      .where(eq(paymentRefunds.id, reserved.refundRow.id));
-
-    if (fullRefund) {
-      if (reserved.order.itemType === "course") {
-        await tx
-          .update(enrollments)
-          .set({ status: "cancelled" })
-          .where(
-            and(eq(enrollments.userId, reserved.order.userId), eq(enrollments.courseId, reserved.order.itemId)),
-          );
-      } else if (reserved.order.itemType === "resource") {
-        await tx.delete(purchases).where(eq(purchases.orderId, reserved.order.id));
-      } else if (reserved.order.itemType === "booking") {
-        await tx
-          .update(avsBookingRequests)
-          .set({
-            escrowStatus: "REFUNDED",
-            paymentStatus: "REFUNDED_TO_PARENT",
-            refundedAt: now,
-            updatedAt: now,
-          })
-          .where(eq(avsBookingRequests.id, reserved.order.itemId));
-      }
+    if (lockedRefund.status === "succeeded") {
+      return {
+        earlyReturn: {
+          paymentId: lockedPayment.id,
+          orderId: lockedRefund.orderId,
+          refundId: lockedRefund.id,
+          status: (lockedPayment.status === "partially_refunded" ? "partially_refunded" : "refunded") as
+            | "partially_refunded"
+            | "refunded",
+          pendingVerification: false,
+          refundedMillimes: lockedRefund.amountMillimes,
+          totalRefundedMillimes: lockedPayment.refundedMillimes,
+        },
+      };
     }
 
-    const [owner] = await tx
-      .select({ locale: user.locale })
-      .from(user)
-      .where(eq(user.id, reserved.order.userId))
-      .limit(1);
-    const locale = owner?.locale === "ar" ? "ar" : "fr";
+    if (!["pending", "failed"].includes(lockedRefund.status)) {
+      throw new Error("REFUND_NOT_RETRYABLE");
+    }
+    if (!["paid", "partially_refunded"].includes(lockedPayment.status)) throw new Error("NOT_REFUNDABLE");
+    if (!lockedPayment.externalPaymentId) throw new Error("PAYMENT_NOT_FOUND");
 
-    await tx.insert(notifications).values({
-      userId: reserved.order.userId,
-      type: "refund",
-      title: locale === "ar" ? "تم تنفيذ استرداد مالي" : "Remboursement effectué",
-      body:
-        locale === "ar"
-          ? `تم استرداد ${(reserved.refundAmount / 1000).toFixed(3)} د.ت للطلب « ${reserved.order.itemLabel} ».`
-          : `Un remboursement de ${(reserved.refundAmount / 1000).toFixed(3)} TND a été émis pour « ${reserved.order.itemLabel} ».`,
-      href: reserved.order.itemType === "booking" ? `/${locale}/mes-rendez-vous` : `/${locale}/dashboard`,
-    });
+    const [order] = await tx.select().from(orders).where(eq(orders.id, lockedRefund.orderId)).limit(1);
+    if (!order) throw new Error("ORDER_NOT_FOUND");
 
-    await tx.insert(auditLogs).values({
-      actorUserId: input.actorUserId,
-      action: "payment.refund",
-      entityType: "payment",
-      entityId: lockedPayment.id,
-      metadata: {
-        refundId: reserved.refundRow.id,
-        orderId: reserved.order.id,
-        provider: lockedPayment.provider,
-        amountMillimes: reserved.refundAmount,
-        totalRefundedMillimes: newTotalRefunded,
-        fullRefund,
-        reason: input.reason,
-      },
-    });
+    const gateway = getPaymentGateway(lockedPayment.provider as PaymentProvider);
+    if (!gateway.isConfigured()) throw new Error("PAYMENT_PROVIDER_NOT_CONFIGURED");
+
+    const [otherPendingAgg] = await tx
+      .select({
+        pendingMillimes: sql<number>`coalesce(sum(${paymentRefunds.amountMillimes}), 0)::int`,
+      })
+      .from(paymentRefunds)
+      .where(
+        and(
+          eq(paymentRefunds.paymentId, lockedPayment.id),
+          eq(paymentRefunds.status, "pending"),
+          ne(paymentRefunds.id, lockedRefund.id),
+        ),
+      );
+    const otherPending = otherPendingAgg?.pendingMillimes ?? 0;
+    const available = lockedPayment.amountMillimes - lockedPayment.refundedMillimes - otherPending;
+    if (lockedRefund.amountMillimes <= 0 || lockedRefund.amountMillimes > available) {
+      throw new Error("INVALID_REFUND_AMOUNT");
+    }
+
+    let currentRefund = lockedRefund;
+    if (lockedRefund.status === "failed") {
+      const [updated] = await tx
+        .update(paymentRefunds)
+        .set({ status: "pending", actorUserId: input.actorUserId })
+        .where(eq(paymentRefunds.id, lockedRefund.id))
+        .returning();
+      if (updated) currentRefund = updated;
+    }
 
     return {
-      paymentId: lockedPayment.id,
-      orderId: reserved.order.id,
-      refundId: reserved.refundRow.id,
-      status: nextStatus,
-      pendingVerification: false,
-      refundedMillimes: reserved.refundAmount,
-      totalRefundedMillimes: newTotalRefunded,
+      earlyReturn: null,
+      payment: lockedPayment,
+      order,
+      refundRow: currentRefund,
+      refundAmount: currentRefund.amountMillimes,
     };
+  });
+
+  if (reserved.earlyReturn) {
+    return reserved.earlyReturn;
+  }
+
+  return executeAndFinalizeRefund({
+    payment: reserved.payment,
+    order: reserved.order,
+    refundRow: reserved.refundRow,
+    refundAmount: reserved.refundAmount,
+    actorUserId: input.actorUserId,
+    reason: reserved.refundRow.reason,
+    keepPendingOnFailure: true,
+    throwOnKeepPendingError: true,
   });
 }
 

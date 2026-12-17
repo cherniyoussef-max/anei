@@ -6,6 +6,7 @@ import { hasAdminPermission } from "@/modules/admin/domain/permissions";
 import { db } from "@/server/db";
 import { avsBookingRequests, avsProfiles } from "@/server/db/schema";
 import { listAllPractitionersAdmin } from "@/server/practitioners/profile";
+import { getPractitionerCancellationCounts30Days } from "@/server/practitioners/booking-cancellation";
 import { AdminAvsManager } from "@/components/admin/AdminAvsManager";
 import { AdminPageHeader } from "@/modules/admin/components/AdminPageHeader";
 import { AdminFooter } from "@/modules/admin/components/AdminFooter";
@@ -24,7 +25,7 @@ export default async function AdminAvsPage({
   const canManageProfiles = hasAdminPermission(String(session.user.role), "verification.manage", session.adminStaffRoles);
   const canManageBookings = hasAdminPermission(String(session.user.role), "relationships.manage", session.adminStaffRoles);
 
-  const [profiles, bookings] = await Promise.all([
+  const [profiles, bookings, cancellationCounts30d] = await Promise.all([
     canManageProfiles ? listAllPractitionersAdmin() : Promise.resolve([]),
     canManageBookings
       ? db
@@ -64,6 +65,11 @@ export default async function AdminAvsPage({
             holdExpiresAt: avsBookingRequests.holdExpiresAt,
             cancellationReason: avsBookingRequests.cancellationReason,
             cancelledAt: avsBookingRequests.cancelledAt,
+            cancelledByUserId: avsBookingRequests.cancelledByUserId,
+            cancelledByRole: avsBookingRequests.cancelledByRole,
+            refundAmountMillimes: avsBookingRequests.refundAmountMillimes,
+            practitionerKeptMillimes: avsBookingRequests.practitionerKeptMillimes,
+            platformKeptMillimes: avsBookingRequests.platformKeptMillimes,
             createdAt: avsBookingRequests.createdAt,
             updatedAt: avsBookingRequests.updatedAt,
             avsName: avsProfiles.displayName,
@@ -73,6 +79,7 @@ export default async function AdminAvsPage({
           .innerJoin(avsProfiles, eq(avsBookingRequests.avsProfileId, avsProfiles.id))
           .orderBy(desc(avsBookingRequests.createdAt))
       : Promise.resolve([]),
+    canManageProfiles ? getPractitionerCancellationCounts30Days() : Promise.resolve({}),
   ]);
 
   const ar = locale === "ar";
@@ -94,6 +101,7 @@ export default async function AdminAvsPage({
         locale={locale}
         initialProfiles={profiles}
         initialBookings={bookings}
+        cancellationCounts30d={cancellationCounts30d}
         canManageProfiles={canManageProfiles}
         canManageBookings={canManageBookings}
       />
