@@ -1391,22 +1391,32 @@ export const avsBookingRequests = pgTable(
     paidAt: timestamp("paid_at", { withTimezone: true }),
     escrowReleasedAt: timestamp("escrow_released_at", { withTimezone: true }),
     refundedAt: timestamp("refunded_at", { withTimezone: true }),
+    holdExpiresAt: timestamp("hold_expires_at", { withTimezone: true }),
+    cancellationReason: text("cancellation_reason"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().$defaultFn(now),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().$defaultFn(now),
   },
   (table) => [
     uniqueIndex("avs_booking_slot_unique")
       .on(table.avsProfileId, table.requestedDate, table.requestedTimeSlot)
-      .where(sql`${table.status} in ('AWAITING_PRACTITIONER_CONFIRMATION', 'PENDING', 'CONFIRMED')`),
+      .where(sql`${table.status} in ('AWAITING_PAYMENT', 'AWAITING_PRACTITIONER_CONFIRMATION', 'PENDING', 'CONFIRMED')`),
     index("avs_booking_profile_idx").on(table.avsProfileId),
     index("avs_booking_parent_idx").on(table.parentUserId),
     index("avs_booking_status_idx").on(table.status),
     index("avs_booking_date_idx").on(table.requestedDate),
     index("avs_booking_live_session_idx").on(table.liveSessionId),
     index("avs_booking_payment_mode_idx").on(table.paymentMode),
+    index("avs_booking_hold_expires_idx")
+      .on(table.holdExpiresAt)
+      .where(sql`${table.status} = 'AWAITING_PAYMENT'`),
     check(
       "avs_booking_status_check",
-      sql`${table.status} in ('AWAITING_PRACTITIONER_CONFIRMATION', 'PENDING', 'CONFIRMED', 'DECLINED', 'COMPLETED')`,
+      sql`${table.status} in ('AWAITING_PAYMENT', 'AWAITING_PRACTITIONER_CONFIRMATION', 'PENDING', 'CONFIRMED', 'DECLINED', 'COMPLETED', 'CANCELLED')`,
+    ),
+    check(
+      "avs_booking_payment_hold_check",
+      sql`${table.status} <> 'AWAITING_PAYMENT' or ${table.holdExpiresAt} is not null`,
     ),
     check(
       "avs_booking_type_check",

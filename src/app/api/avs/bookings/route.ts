@@ -15,8 +15,13 @@ import {
   computeFreeSlots,
   getPractitionerProfile,
 } from "@/server/practitioners/profile";
-import { getTunisNowParts } from "@/server/practitioners/availability-math";
-import { computeBookingAmounts, getBookingCommissionPercent } from "@/lib/booking-pricing";
+import { BLOCKING_BOOKING_STATUSES, getTunisNowParts } from "@/server/practitioners/availability-math";
+import { computeBookingHoldExpiry, expireBookingHoldsTx } from "@/server/practitioners/booking-holds";
+import {
+  computeBookingAmounts,
+  getBookingCommissionPercent,
+  resolveSpecialistBaseMillimes,
+} from "@/lib/booking-pricing";
 
 const bookingSchema = z.object({
   avsProfileId: z.string().min(1).max(64),
@@ -99,6 +104,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "SLOT_UNAVAILABLE" }, { status: 422 });
   }
   const targetModality = isOnline ? "ONLINE" : meetingType === "HOME" ? "HOME" : "IN_PERSON";
+  // Releasing overdue payment holds first guarantees slot checks reflect true active reservations.
+  const daySlots = await computeFreeSlots(profile.id, requestedDate, requestedDate, targetModality);
+  const matchingSlot =
+    daySlots.find((s) => s.startTime === slot) ??
+    (meetingType === "HOME"
+      ? (await computeFreeSlots(profile.id, requestedDate, requestedDate, "IN_PERSON")).find((s) => s.startTime === slot)
+      : undefined);
+
   const [alreadyBooked] = await db
     .select({ id: avsBookingRequests.id })
     .from(avsBookingRequests)
@@ -107,7 +120,7 @@ export async function POST(request: Request) {
         eq(avsBookingRequests.avsProfileId, profile.id),
         eq(avsBookingRequests.requestedDate, requestedDate),
         sql`left(${avsBookingRequests.requestedTimeSlot}, 5) = ${slot}`,
-        inArray(avsBookingRequests.status, ["AWAITING_PRACTITIONER_CONFIRMATION", "PENDING", "CONFIRMED"]),
+        inArray(avsBookingRequests.status, [...BLOCKING_BOOKING_STATUSES]),
       ),
     )
     .limit(1);
@@ -117,28 +130,23 @@ export async function POST(request: Request) {
       { status: 409 },
     );
   }
-
-  const daySlots = await computeFreeSlots(profile.id, requestedDate, requestedDate, targetModality);
-  const matchingSlot =
-    daySlots.find((s) => s.startTime === slot) ??
-    (meetingType === "HOME"
-      ? (await computeFreeSlots(profile.id, requestedDate, requestedDate, "IN_PERSON")).find((s) => s.startTime === slot)
-      : undefined);
   if (!matchingSlot) {
     return NextResponse.json({ ok: false, error: "SLOT_UNAVAILABLE" }, { status: 422 });
   }
 
   // Specialists always use online checkout via ClicToPay (15% platform fee); AVS keeps the request-only flow.
   const onSite = !isSpecialist;
-  const listedRate = isOnline ? profile.onlineVisioPriceMillimes : profile.inPersonPriceMillimes;
-  const fallbackRate = profile.hourlyRateMillimes > 0 ? profile.hourlyRateMillimes : isOnline ? 35000 : 40000;
-  const avsPayoutMillimes = isSpecialist && listedRate > 0 ? listedRate : fallbackRate;
+  const avsFallbackRate = profile.hourlyRateMillimes > 0 ? profile.hourlyRateMillimes : isOnline ? 35000 : 40000;
+  const avsPayoutMillimes = isSpecialist
+    ? resolveSpecialistBaseMillimes(profile, meetingType)
+    : avsFallbackRate;
   const { platformCommissionPercent, platformFeeMillimes, totalAmountMillimes } = computeBookingAmounts(
     avsPayoutMillimes,
     getBookingCommissionPercent(isSpecialist),
   );
   const paymentMode = onSite ? "PAY_ON_SITE" : "PLATFORM_ESCROW";
   const paymentStatus = onSite ? "PAY_ON_SITE" : "PENDING_PAYMENT";
+  const initialStatus = isSpecialist ? "AWAITING_PAYMENT" : "AWAITING_PRACTITIONER_CONFIRMATION";
 
   const parentName = parsed.data.parentName || session.user.name || "Parent";
   const parentEmail = session.user.email;
@@ -146,19 +154,27 @@ export async function POST(request: Request) {
   let booking: typeof avsBookingRequests.$inferSelect | "unavailable" | null;
   try {
     booking = await db.transaction(async (tx) => {
+      const now = new Date();
       const [membership] = await tx.select({ status: personaMembership.status }).from(personaMembership)
         .where(and(eq(personaMembership.userId, practitionerId), eq(personaMembership.persona, persona))).for("share");
       if (membership?.status !== "ACTIVE") return "unavailable" as const;
       // Serialize across legacy duration strings for the same practitioner and day.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`booking:${profile.id}:${requestedDate}`}, 0))`);
+      // Expire overdue payment holds inside the same advisory lock before checking conflicts or inserting.
+      await expireBookingHoldsTx(tx, {
+        now,
+        avsProfileId: profile.id,
+        requestedDate,
+      });
       const [existing] = await tx.select({ id: avsBookingRequests.id }).from(avsBookingRequests)
         .where(and(
           eq(avsBookingRequests.avsProfileId, profile.id), eq(avsBookingRequests.requestedDate, requestedDate),
           sql`left(${avsBookingRequests.requestedTimeSlot}, 5) = ${slot}`,
-          inArray(avsBookingRequests.status, ["AWAITING_PRACTITIONER_CONFIRMATION", "PENDING", "CONFIRMED"]),
+          inArray(avsBookingRequests.status, [...BLOCKING_BOOKING_STATUSES]),
         )).limit(1);
       if (existing) return null;
 
+      const holdExpiresAt = isSpecialist ? computeBookingHoldExpiry(now) : null;
       const [inserted] = await tx
       .insert(avsBookingRequests)
       .values({
@@ -176,7 +192,8 @@ export async function POST(request: Request) {
         requestedDate: parsed.data.requestedDate,
         requestedTimeSlot: storedSlot,
         meetingType: parsed.data.meetingType,
-        status: "AWAITING_PRACTITIONER_CONFIRMATION",
+        status: initialStatus,
+        holdExpiresAt,
         notes: parsed.data.notes || null,
         amountMillimes: totalAmountMillimes,
         platformFeeMillimes,
@@ -189,15 +206,18 @@ export async function POST(request: Request) {
         paymentMethod: onSite ? "PAY_ON_SITE" : "AWAITING_PROVIDER",
       })
       .returning();
-      const [owner] = await tx.select({ locale: user.locale }).from(user).where(eq(user.id, practitionerId));
-      const locale = owner?.locale === "ar" ? "ar" : "fr";
-      await tx.insert(notifications).values({
-        userId: practitionerId,
-        type: "booking_requested",
-        title: locale === "ar" ? "طلب موعد جديد" : "Nouvelle demande de rendez-vous",
-        body: locale === "ar" ? "راجع الطلب في مساحة المواعيد." : "Consultez la demande dans votre espace de rendez-vous.",
-        href: isSpecialist ? `/${locale}/specialist/consultations` : `/${locale}/avs/espace`,
-      });
+      // Only notify the practitioner immediately for AVS requests or once specialist payment is confirmed.
+      if (!isSpecialist) {
+        const [owner] = await tx.select({ locale: user.locale }).from(user).where(eq(user.id, practitionerId));
+        const locale = owner?.locale === "ar" ? "ar" : "fr";
+        await tx.insert(notifications).values({
+          userId: practitionerId,
+          type: "booking_requested",
+          title: locale === "ar" ? "طلب موعد جديد" : "Nouvelle demande de rendez-vous",
+          body: locale === "ar" ? "راجع الطلب في مساحة المواعيد." : "Consultez la demande dans votre espace de rendez-vous.",
+          href: `/${locale}/avs/espace`,
+        });
+      }
       return inserted;
     });
   } catch (err: unknown) {
@@ -229,6 +249,7 @@ export async function POST(request: Request) {
         requestedTimeSlot: booking.requestedTimeSlot,
         status: booking.status,
         paymentStatus,
+        holdExpiresAt: booking.holdExpiresAt ? booking.holdExpiresAt.toISOString() : null,
         escrow: null,
       },
     },

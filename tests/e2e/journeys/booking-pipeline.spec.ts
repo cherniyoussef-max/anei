@@ -398,4 +398,109 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       await db.end();
     }
   });
+
+  test("Abandoned checkout holds slot, releases it once hold_expires_at passes, shows Expiré non payé, and fake slugs 404", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const db = new Client({ connectionString: getTestDbUrl() });
+    await db.connect();
+
+    const parent = await createIsolatedUser({
+      templateEmail: "parent@anei.local",
+      prefix: "r5-hold-abandoned",
+    });
+    const createdBookingIds: string[] = [];
+
+    try {
+      await verifyIsolatedRunDatabaseOwnership(db);
+
+      // Item 3 check: deleted fake example profile renders normal 404 page instead of "Exemple fictif"
+      await page.goto("/fr/specialistes/exemple-orthophonie");
+      await expect(page.getByText("Exemple fictif")).toHaveCount(0);
+      await expect(page.locator("body")).toContainText(/introuvable|404/i);
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await signInWithIsolatedUser(page, parent, "DemoParent!!2026", { locale: "fr" });
+      await page.goto("/fr/specialistes/dr-amina-trabelsi");
+
+      const widget = page.locator(".avs-booking-widget");
+      await widget.getByRole("button", { name: /Sur place/i }).click();
+      const firstDayBtn = widget.locator(".anei-avs-date-options button:enabled").first();
+      const pickedDayAria = (await firstDayBtn.getAttribute("aria-label")) ?? "";
+      await firstDayBtn.click();
+      const firstTimeBtn = widget.locator(".anei-avs-time-options button").first();
+      const pickedSlotText = (await firstTimeBtn.innerText()).trim();
+      await firstTimeBtn.click();
+
+      await widget.getByTestId("booking-desktop-cta").click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByTestId("booking-step-child")).toBeVisible();
+      await dialog.locator("#avs-booking-child-name").fill("Sami");
+      await dialog.locator("#avs-booking-child-needs").fill("Évaluation orthophonique initiale.");
+      await dialog.getByTestId("booking-next-btn").click();
+
+      // Verify 20-minute hold countdown banner is shown on the pay step
+      await expect(dialog.getByTestId("booking-step-pay")).toBeVisible();
+      await expect(dialog.getByTestId("booking-hold-countdown")).toContainText(
+        "Créneau réservé pour vous pendant 20 min",
+      );
+      await dialog.locator("#avs-booking-parent-phone").fill("+21622444555");
+
+      const bookingRespPromise = page.waitForResponse(
+        (res) => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST",
+      );
+      await dialog.getByTestId("booking-pay-submit").click();
+      const bookingResp = await bookingRespPromise;
+      expect(bookingResp.status()).toBe(201);
+      const bookingJson = (await bookingResp.json()) as {
+        booking: { id: string; status: string; holdExpiresAt: string | null };
+      };
+      const bookingId = bookingJson.booking.id;
+      createdBookingIds.push(bookingId);
+      expect(bookingJson.booking.status).toBe("AWAITING_PAYMENT");
+      expect(bookingJson.booking.holdExpiresAt).not.toBeNull();
+
+      // Redirect reaches ClicToPay, then family closes/abandons without completing checkout
+      await page.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
+
+      // While active, the held slot must NOT be offered as free on the specialist page
+      await page.goto("/fr/specialistes/dr-amina-trabelsi");
+      await widget.getByRole("button", { name: /Sur place/i }).click();
+      const heldDayBtn = widget.getByRole("button", { name: pickedDayAria });
+      if ((await heldDayBtn.count()) > 0 && (await heldDayBtn.isEnabled())) {
+        await heldDayBtn.click();
+        await expect(widget.locator(".anei-avs-time-options button", { hasText: pickedSlotText })).toHaveCount(0);
+      }
+
+      // Simulate hold expiry in database
+      await db.query(
+        `UPDATE avs_booking_requests SET hold_expires_at = now() - interval '2 minutes' WHERE id = $1`,
+        [bookingId],
+      );
+
+      // Reload specialist page -> lazy expireBookingHolds() cancels the hold and releases the slot
+      await page.goto("/fr/specialistes/dr-amina-trabelsi");
+      await widget.getByRole("button", { name: /Sur place/i }).click();
+      await widget.getByRole("button", { name: pickedDayAria }).click();
+      await expect(widget.locator(".anei-avs-time-options button", { hasText: pickedSlotText })).toHaveCount(1);
+
+      // Verify Mes rendez-vous shows the abandoned hold as "Expiré, non payé" with no Pay CTA
+      await page.goto("/fr/mes-rendez-vous");
+      const bookingCard = page.getByTestId(`learner-booking-${bookingId}`);
+      await expect(bookingCard).toContainText("Expiré, non payé");
+      await expect(bookingCard.getByRole("button", { name: /Payer via ClicToPay/i })).toHaveCount(0);
+    } finally {
+      if (createdBookingIds.length > 0) {
+        await db.query(
+          `DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE item_type = 'booking' AND item_id = ANY($1))`,
+          [createdBookingIds],
+        );
+        await db.query(`DELETE FROM orders WHERE item_type = 'booking' AND item_id = ANY($1)`, [createdBookingIds]);
+        await db.query(`DELETE FROM avs_booking_requests WHERE id = ANY($1)`, [createdBookingIds]);
+      }
+      await parent.cleanup();
+      await db.end();
+    }
+  });
 });

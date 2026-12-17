@@ -5,6 +5,7 @@ import { env } from "../src/server/env";
 import { N8NAutomationClient, setN8NClient } from "../src/server/automation/contracts";
 import { reconcileStaleAutomationExecutions } from "../src/server/automation/executions";
 import { cleanupR2AbandonedAndStaleAssets } from "../src/server/media/cloudflare-stream";
+import { expireBookingHolds } from "../src/server/practitioners/booking-holds";
 
 /**
  * Phase 9 outbox worker — a separate process from the Next.js web server.
@@ -19,6 +20,7 @@ import { cleanupR2AbandonedAndStaleAssets } from "../src/server/media/cloudflare
  */
 
 const POLL_INTERVAL_MS = 2000;
+const BOOKING_HOLD_SWEEP_INTERVAL_MS = 30_000;
 
 function parseBoundedInt(name: string, fallback: number, min: number, max: number): number {
   const raw = Number(process.env[name]);
@@ -44,6 +46,7 @@ async function main() {
   let inFlight = false;
   let nextWatchdogAt = 0;
   let nextR2CleanupAt = 0;
+  let nextBookingHoldSweepAt = 0;
 
   const onSignal = () => {
     shuttingDown = true;
@@ -78,6 +81,20 @@ async function main() {
           console.warn(`[automation-watchdog] reconciled=${reconciled.length} retryable=${retryable} operator=${operator}`);
         }
         nextWatchdogAt = cycleStartedAt + env.AUTOMATION_WATCHDOG_INTERVAL_MS;
+      }
+      if (cycleStartedAt >= nextBookingHoldSweepAt) {
+        try {
+          const holds = await expireBookingHolds({ now: new Date(cycleStartedAt) });
+          if (holds.expiredBookingsCount > 0 || holds.cancelledOrdersCount > 0) {
+            console.log(
+              `[booking-hold-watchdog] expiredBookings=${holds.expiredBookingsCount} cancelledOrders=${holds.cancelledOrdersCount}`,
+            );
+          }
+        } catch (err) {
+          const code = err instanceof Error ? err.name : "BOOKING_HOLD_SWEEP_FAILED";
+          console.warn(`[booking-hold-watchdog] error=${code}`);
+        }
+        nextBookingHoldSweepAt = cycleStartedAt + BOOKING_HOLD_SWEEP_INTERVAL_MS;
       }
       if (env.STORAGE_PROVIDER === "s3-compatible" && cycleStartedAt >= nextR2CleanupAt) {
         try {

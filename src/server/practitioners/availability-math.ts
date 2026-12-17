@@ -19,10 +19,26 @@ export type AcceptedModalities = (typeof ACCEPTED_MODALITIES_ENUM)[number];
 
 export const TUNIS_TIMEZONE = "Africa/Tunis";
 export const BLOCKING_BOOKING_STATUSES = [
+  "AWAITING_PAYMENT",
   "AWAITING_PRACTITIONER_CONFIRMATION",
   "PENDING",
   "CONFIRMED",
 ] as const;
+
+export function isBookingBlockingSlot(
+  booking: { status: string; holdExpiresAt?: Date | string | null },
+  now: Date = new Date(),
+): boolean {
+  if (booking.status === "AWAITING_PAYMENT") {
+    if (!booking.holdExpiresAt) return false;
+    const expiresMs =
+      booking.holdExpiresAt instanceof Date
+        ? booking.holdExpiresAt.getTime()
+        : new Date(booking.holdExpiresAt).getTime();
+    return Number.isFinite(expiresMs) && expiresMs > now.getTime();
+  }
+  return (BLOCKING_BOOKING_STATUSES as readonly string[]).includes(booking.status);
+}
 
 export const availabilityRuleInputSchema = z
   .object({
@@ -104,6 +120,7 @@ export interface BookedSlotInput {
   requestedDate: string;
   requestedTimeSlot: string;
   status: string;
+  holdExpiresAt?: Date | string | null;
   durationMinutes?: number;
 }
 
@@ -377,7 +394,7 @@ export function computeFreeSlotsFromData(params: {
   // Index blocking bookings by date
   const bookingsByDate = new Map<string, Array<{ startMinute: number; endMinute: number }>>();
   for (const b of bookings) {
-    if (!(BLOCKING_BOOKING_STATUSES as readonly string[]).includes(b.status)) continue;
+    if (!isBookingBlockingSlot(b, now)) continue;
     const interval = parseBookingInterval(b, defaultSlotMinutes);
     if (!interval) continue;
     const list = bookingsByDate.get(b.requestedDate) ?? [];

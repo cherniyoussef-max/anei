@@ -103,11 +103,16 @@ export function LearnerAvsBookingsSection({
           const payStatus = b.paymentStatus;
           const isPaidEscrow = payStatus === "HELD_IN_ESCROW" || payStatus === "RELEASED_TO_AVS";
           const isRefunded = payStatus === "REFUNDED_TO_PARENT";
-          const canPayOnline = payStatus === "PENDING_PAYMENT" && b.status !== "DECLINED";
+          const isRefundPending = payStatus === "REFUND_PENDING";
+          const isExpiredTimeout = b.status === "CANCELLED" && b.cancellationReason === "PAYMENT_TIMEOUT";
+          const isAwaitingPayment = b.status === "AWAITING_PAYMENT";
+          const canPayOnline =
+            payStatus === "PENDING_PAYMENT" && b.status !== "DECLINED" && b.status !== "CANCELLED";
 
           return (
             <article
               key={b.id}
+              data-testid={`learner-booking-${b.id}`}
               className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-[#082D55]/30 hover:shadow-md sm:p-6"
             >
               {/* TOP STATUS ROW */}
@@ -119,12 +124,19 @@ export function LearnerAvsBookingsSection({
                       {ar ? "مدفوع ومؤمّن" : "Payé · fonds sécurisés"}
                     </span>
                   )}
+                  {isRefundPending && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                      {ar ? "جارٍ استرداد المبلغ" : "Remboursement en cours"}
+                    </span>
+                  )}
                   {isRefunded && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
                       {ar ? "تم الاسترداد" : "Remboursé"}
                     </span>
                   )}
-                  {payStatus === "PENDING_PAYMENT" && <span>{ar ? "الدفع قيد الانتظار" : "Paiement en attente"}</span>}
+                  {payStatus === "PENDING_PAYMENT" && !isExpiredTimeout && (
+                    <span>{ar ? "الدفع قيد الانتظار" : "Paiement en attente"}</span>
+                  )}
                   {payStatus === "PAY_ON_SITE" && (
                     <span>
                       {b.directoryType === "AVS"
@@ -145,19 +157,23 @@ export function LearnerAvsBookingsSection({
                     className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
                       b.status === "CONFIRMED"
                         ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
-                        : b.status === "DECLINED"
+                        : b.status === "DECLINED" || isExpiredTimeout || b.status === "CANCELLED"
                         ? "bg-rose-100 text-rose-900 border border-rose-300"
                         : b.status === "COMPLETED"
                         ? "bg-blue-100 text-blue-900 border border-blue-300"
                         : "bg-amber-100 text-amber-900 border border-amber-300"
                     }`}
                   >
-                    {(b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION")
+                    {isAwaitingPayment
+                      ? ar ? "في انتظار الدفع" : "En attente de paiement"
+                      : (b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION")
                       ? ar ? "قيد انتظار تأكيد المرافق" : "En attente de confirmation"
                       : b.status === "CONFIRMED"
                       ? ar ? "موعد مؤكد" : "Rendez-vous confirmé"
                       : b.status === "COMPLETED"
                       ? ar ? "جلسة مكتملة" : "Séance complétée"
+                      : isExpiredTimeout
+                      ? ar ? "منتهي الصلاحية، غير مدفوع" : "Expiré, non payé"
                       : ar ? "موعد ملغى" : "Rendez-vous annulé"}
                   </span>
                 </div>

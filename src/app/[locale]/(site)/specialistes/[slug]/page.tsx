@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasActivePersona } from "@/server/queries/personas";
 import { getSession } from "@/server/auth/session";
@@ -11,12 +10,14 @@ import { getPractitionerPublicStatus } from "@/server/practitioner-applications/
 import { listCompletedTracks } from "@/server/tracks/public";
 import { isLocale } from "@/lib/i18n";
 import { formatAccessiblePrice, formatCityGovernorate, getInitials } from "@/lib/formatters";
-import { computeBookingAmounts, getBookingCommissionPercent } from "@/lib/booking-pricing";
+import {
+  computeBookingAmounts,
+  getBookingCommissionPercent,
+  resolveSpecialistBaseMillimes,
+} from "@/lib/booking-pricing";
 import { getSpecialistCategoryMeta } from "@/lib/specialist-categories";
-import { getSpecialistExample } from "@/lib/specialist-examples";
 import { localizeDomain, localizeMethod } from "@/lib/arabic-locale";
 import { PractitionerProfileView } from "@/components/practitioners/PractitionerProfileView";
-import { SpecialistProfileBookingSection } from "@/components/interactive/SpecialistProfileBookingSection";
 import "../../avs/avs.css";
 import "../specialistes.css";
 
@@ -28,13 +29,6 @@ export async function generateMetadata({
   params: Promise<{ locale: string; slug: string }>;
 }): Promise<Metadata> {
   const { locale, slug } = await params;
-  const example = getSpecialistExample(slug);
-  if (example) {
-    return {
-      title: example.title[isLocale(locale) ? locale : "fr"],
-      robots: { index: false, follow: true },
-    };
-  }
   const profile = await getSpecialistByIdOrSlug(slug);
   if (!profile) return { title: "Spécialiste introuvable | ANEI" };
 
@@ -61,48 +55,14 @@ export default async function SpecialistDetailPage({
   const ar = locale === "ar";
   const en = locale === "en";
 
-  const example = getSpecialistExample(slug);
-  if (example) {
-    const category = getSpecialistCategoryMeta(example.category);
-    const specialty = ar ? category.labelAr : category.labelFr;
-    return (
-      <div className="anei-avs-profile">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <Link className="anei-specialist-back" href={`/${locale}/specialistes`}>
-            {ar ? "العودة إلى دليل الاختصاصات" : "Retour à l’annuaire"}
-          </Link>
-          <div className="anei-specialist-profile-layout">
-            <header className="anei-avs-profile-header">
-              <span className="anei-specialist-type">{ar ? "مثال خيالي" : "Exemple fictif"}</span>
-              <h1>{example.title[locale]}</h1>
-              <p>{example.description[locale]}</p>
-            </header>
-            <SpecialistProfileBookingSection
-              locale={locale}
-              isExample
-              avs={{
-                id: example.slug,
-                name: example.title[locale],
-                specialty,
-                city: example.governorate[ar ? "ar" : "fr"],
-                initials: "EX",
-                acceptedModalities: example.modes.length > 1 ? "BOTH" : "IN_PERSON_ONLY",
-              }}
-            />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const profile = await getSpecialistByIdOrSlug(slug);
   if (!profile) notFound();
 
   const catMeta = getSpecialistCategoryMeta(profile.category);
   const disciplineLabel = ar ? catMeta.labelAr : catMeta.labelFr;
   const bio = ar ? profile.bioAr || catMeta.descriptionAr : profile.bioFr || catMeta.descriptionFr;
-  const inPersonMillimes = profile.inPersonPriceMillimes || profile.hourlyRateMillimes || catMeta.defaultInPersonPriceMillimes;
-  const onlineMillimes = profile.onlineVisioPriceMillimes || profile.hourlyRateMillimes || catMeta.defaultOnlinePriceMillimes;
+  const inPersonMillimes = resolveSpecialistBaseMillimes(profile, "IN_PERSON");
+  const onlineMillimes = resolveSpecialistBaseMillimes(profile, "ONLINE");
   const durationMinutes = profile.consultationDurationMinutes || catMeta.defaultDurationMinutes || 45;
   const initials = getInitials(profile.displayName, locale, "SP");
 

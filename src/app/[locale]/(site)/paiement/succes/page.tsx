@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { isLocale, formatMillimes } from "@/lib/i18n";
 import { getSession } from "@/server/auth/session";
 import { db } from "@/server/db";
-import { orders, payments } from "@/server/db/schema";
+import { orders, paymentRefunds, payments } from "@/server/db/schema";
 import { Icon } from "@/components/ui/Icon";
 import { PaymentStatusVerifier } from "@/components/commerce/PaymentStatusVerifier";
 
@@ -48,18 +48,39 @@ export default async function PaymentSuccessPage({
 
   const paid = row.order.status === "paid";
   const isBooking = row.order.itemType === "booking";
+  const [holdExpiredRefund] =
+    isBooking && paid
+      ? await db
+          .select({ id: paymentRefunds.id, reason: paymentRefunds.reason, status: paymentRefunds.status })
+          .from(paymentRefunds)
+          .where(
+            and(
+              eq(paymentRefunds.orderId, row.order.id),
+              eq(paymentRefunds.reason, "BOOKING_HOLD_EXPIRED_SLOT_TAKEN"),
+            ),
+          )
+          .orderBy(desc(paymentRefunds.createdAt))
+          .limit(1)
+      : [];
+  const refundedDueToExpiredHold = Boolean(holdExpiredRefund);
 
   return (
     <section className="status-page">
       {!paid && row.payment?.provider === "clictopay" ? (
         <PaymentStatusVerifier orderId={row.order.id} />
       ) : null}
-      <div className={`status-card ${paid ? "success" : "pending"}`}>
+      <div className={`status-card ${refundedDueToExpiredHold ? "pending" : paid ? "success" : "pending"}`}>
         <span className="status-icon">
-          <Icon name={paid ? "check" : "clock"} size={34} />
+          <Icon name={refundedDueToExpiredHold ? "clock" : paid ? "check" : "clock"} size={34} />
         </span>
         <span className="eyebrow">
-          {paid
+          {refundedDueToExpiredHold
+            ? ar
+              ? "انتهت مهلة الحجز — استرداد المبلغ"
+              : en
+              ? "Hold expired — refund scheduled"
+              : "Créneau expiré — remboursement prévu"
+            : paid
             ? ar
               ? "تم الدفع"
               : en
@@ -72,7 +93,13 @@ export default async function PaymentSuccessPage({
             : "Vérification en cours"}
         </span>
         <h1>
-          {paid
+          {refundedDueToExpiredHold
+            ? ar
+              ? "تم حجز الموعد بعد انتهاء المهلة — جارٍ استرداد المبلغ"
+              : en
+              ? "Slot taken after hold expiry — refund queued"
+              : "Créneau déjà repris après expiration — remboursement enregistré"
+            : paid
             ? isBooking
               ? ar
                 ? "تم تأكيد دفع الموعد"
@@ -90,7 +117,17 @@ export default async function PaymentSuccessPage({
             ? "Transaction not confirmed yet"
             : "La transaction n’est pas encore confirmée"}
         </h1>
-        <p>{row.order.itemLabel}</p>
+        {refundedDueToExpiredHold ? (
+          <p>
+            {ar
+              ? "وصل تأكيد الدفع بعد انتهاء مهلة الاحتفاظ بالموعد (20 دقيقة)، وقد تم حجز هذا الموعد من قبل عائلة أخرى. تم تسجيل طلب استرداد المبلغ بالكامل تلقائيًا."
+              : en
+              ? "Your payment confirmation arrived after the 20-minute hold expired and the time slot had already been booked by another family. Your payment has been marked for a full refund."
+              : "Votre paiement a été confirmé après l’expiration du délai de 20 minutes, et ce créneau a déjà été réservé par une autre famille. Votre paiement est marqué pour remboursement."}
+          </p>
+        ) : (
+          <p>{row.order.itemLabel}</p>
+        )}
         <strong>{formatMillimes(row.order.amountMillimes, locale)}</strong>
         <div className="status-actions">
           {isBooking ? (
@@ -102,13 +139,13 @@ export default async function PaymentSuccessPage({
               {ar ? "الذهاب إلى مساحتي" : en ? "Open my dashboard" : "Ouvrir mon espace"}
             </Link>
           )}
-          <Link className="btn btn-soft" href={`/${locale}/${isBooking ? "avs" : "formations"}`}>
+          <Link className="btn btn-soft" href={`/${locale}/${isBooking ? "specialistes" : "formations"}`}>
             {isBooking
               ? ar
-                ? "دليل المرافقين"
+                ? "دليل الأخصائيين"
                 : en
-                ? "Directory"
-                : "Annuaire"
+                ? "Specialists directory"
+                : "Annuaire des spécialistes"
               : ar
               ? "العودة للكتالوج"
               : en

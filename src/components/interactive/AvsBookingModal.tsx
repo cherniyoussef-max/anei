@@ -177,16 +177,21 @@ export function AvsBookingModal({
 
   const [rawStep, setStep] = useState<BookingStep>(resolveStartStep);
 
+  // Financial hold timer (20 min reservation for specialist payments)
+  const [holdRemainingSeconds, setHoldRemainingSeconds] = useState<number>(20 * 60);
+
   // Sync external initial props when reopened
   const [prevOpen, setPrevOpen] = useState(isOpen);
   if (isOpen !== prevOpen) {
     setPrevOpen(isOpen);
     if (isOpen) {
+      const startStep = resolveStartStep();
       if (initialMeetingType === "ONLINE" && showOnline) setMeetingType("ONLINE");
       else if (initialMeetingType === "IN_PERSON" && showInPerson) setMeetingType("IN_PERSON");
       if (initialDate) setSelectedDate(initialDate);
       if (normalizedInitialSlot) setSelectedSlot(normalizedInitialSlot);
-      setStep(resolveStartStep());
+      setStep(startStep);
+      setHoldRemainingSeconds(20 * 60);
     }
   }
 
@@ -199,6 +204,20 @@ export function AvsBookingModal({
         ? "child"
         : rawStep
     : rawStep;
+
+  useEffect(() => {
+    if (!isOpen || !isSpecialist || (step !== "pay" && step !== "done")) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setHoldRemainingSeconds((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isOpen, isSpecialist, step]);
+
+  const holdTimerLabel = `${String(Math.floor(holdRemainingSeconds / 60)).padStart(2, "0")}:${String(
+    holdRemainingSeconds % 60,
+  ).padStart(2, "0")}`;
 
   // Child & parent fields
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
@@ -419,6 +438,12 @@ export function AvsBookingModal({
 
       const createdId = String(data.booking.id);
       setConfirmedBookingId(createdId);
+      if (typeof data.booking?.holdExpiresAt === "string") {
+        const parsedExpiry = Date.parse(data.booking.holdExpiresAt);
+        if (Number.isFinite(parsedExpiry)) {
+          setHoldRemainingSeconds(Math.max(0, Math.ceil((parsedExpiry - Date.now()) / 1000)));
+        }
+      }
       onSuccess?.();
 
       if (isSpecialist) {
@@ -920,6 +945,26 @@ export function AvsBookingModal({
           {/* STEP 5: Pay / Submit */}
           {step === "pay" && (
             <form id="anei-booking-pay-form" data-testid="booking-step-pay" onSubmit={handleSubmitBooking} className="space-y-5">
+              {isSpecialist && (
+                <div
+                  data-testid="booking-hold-countdown"
+                  role="status"
+                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[12px] bg-[#EEF4FB] border border-[#C6D8EE] text-xs text-[#082D55]"
+                >
+                  <div className="flex items-center gap-2 font-medium">
+                    <Clock3 size={15} className="shrink-0" aria-hidden="true" />
+                    <span>
+                      {ar
+                        ? "الموعد محجوز لكم لمدة 20 دقيقة لإتمام الدفع"
+                        : "Créneau réservé pour vous pendant 20 min"}
+                    </span>
+                  </div>
+                  <span className="font-mono font-bold tabular-nums px-2 py-0.5 rounded-md bg-white border border-[#C6D8EE] shrink-0">
+                    <bdi dir="ltr">{holdTimerLabel}</bdi>
+                  </span>
+                </div>
+              )}
+
               <div className="p-4 rounded-[12px] bg-[#FAF7F2] border border-[#E5DFD3] space-y-2.5 text-sm">
                 <div className="font-bold text-[#082D55] flex items-center justify-between gap-2">
                   <span>{ar ? "ملخص الموعد والتسعير" : "Récapitulatif du rendez-vous"}</span>
@@ -1160,6 +1205,9 @@ export function AvsBookingModal({
                     return;
                   }
                   setErrorMessage("");
+                  if (isSpecialist) {
+                    setHoldRemainingSeconds(20 * 60);
+                  }
                   setStep("pay");
                 }}
                 className="anei-practitioner-btn-primary"

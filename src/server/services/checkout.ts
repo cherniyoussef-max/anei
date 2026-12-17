@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   auditLogs,
@@ -22,6 +22,8 @@ import {
 } from "@/server/payments/types";
 import { isPreviewModeActive } from "@/server/auth/impersonation";
 import { logger } from "@/server/security/logger";
+import { BLOCKING_BOOKING_STATUSES } from "@/server/practitioners/availability-math";
+import { expireBookingHolds, expireBookingHoldsTx } from "@/server/practitioners/booking-holds";
 
 export type OrderItemType = "course" | "resource" | "booking";
 type OrderRow = typeof orders.$inferSelect;
@@ -78,6 +80,8 @@ export async function resolveSellableItem(type: OrderItemType, itemId: string, u
   }
 
   if (!userId) return null;
+  await expireBookingHolds();
+  const now = new Date();
   const [booking] = await db
     .select({
       id: avsBookingRequests.id,
@@ -92,7 +96,15 @@ export async function resolveSellableItem(type: OrderItemType, itemId: string, u
         eq(avsBookingRequests.parentUserId, userId),
         eq(avsBookingRequests.paymentMode, "PLATFORM_ESCROW"),
         eq(avsBookingRequests.paymentStatus, "PENDING_PAYMENT"),
-        ne(avsBookingRequests.status, "DECLINED"),
+        inArray(avsBookingRequests.status, [
+          "AWAITING_PAYMENT",
+          "AWAITING_PRACTITIONER_CONFIRMATION",
+          "PENDING",
+        ]),
+        or(
+          ne(avsBookingRequests.status, "AWAITING_PAYMENT"),
+          gt(avsBookingRequests.holdExpiresAt, now),
+        ),
       ),
     )
     .limit(1);
@@ -134,25 +146,176 @@ async function grantPaidOrderTx(tx: Transaction, order: OrderRow, externalPaymen
       .returning({ id: purchases.id });
     granted = inserted.length > 0;
   } else if (order.itemType === "booking") {
-    const updated = await tx
-      .update(avsBookingRequests)
-      .set({
-        paymentStatus: "HELD_IN_ESCROW",
-        escrowStatus: "HELD_IN_ESCROW",
-        paymentMethod: order.provider === "clictopay" ? "CLICTOPAY" : "MOCK",
-        paymentReference: externalPaymentId ?? order.id,
-        paidAt: new Date(),
-        updatedAt: new Date(),
-      })
+    const now = new Date();
+    const [lockedBooking] = await tx
+      .select()
+      .from(avsBookingRequests)
       .where(
         and(
           eq(avsBookingRequests.id, order.itemId),
+          eq(avsBookingRequests.parentUserId, order.userId),
+        ),
+      )
+      .for("update")
+      .limit(1);
+
+    if (!lockedBooking || lockedBooking.paymentStatus !== "PENDING_PAYMENT") {
+      return false;
+    }
+
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`booking:${lockedBooking.avsProfileId}:${lockedBooking.requestedDate}`}, 0))`,
+    );
+
+    // Expire any other overdue holds for this practitioner/date before checking slot contention.
+    await expireBookingHoldsTx(tx, {
+      now,
+      avsProfileId: lockedBooking.avsProfileId,
+      requestedDate: String(lockedBooking.requestedDate),
+      excludeBookingId: lockedBooking.id,
+    });
+
+    const slotPrefix = String(lockedBooking.requestedTimeSlot).slice(0, 5);
+    const [conflicting] = await tx
+      .select({ id: avsBookingRequests.id })
+      .from(avsBookingRequests)
+      .where(
+        and(
+          eq(avsBookingRequests.avsProfileId, lockedBooking.avsProfileId),
+          eq(avsBookingRequests.requestedDate, lockedBooking.requestedDate),
+          sql`left(${avsBookingRequests.requestedTimeSlot}, 5) = ${slotPrefix}`,
+          ne(avsBookingRequests.id, lockedBooking.id),
+          inArray(avsBookingRequests.status, [...BLOCKING_BOOKING_STATUSES]),
+        ),
+      )
+      .limit(1);
+
+    const canReattach =
+      !conflicting &&
+      lockedBooking.status !== "DECLINED" &&
+      (lockedBooking.status !== "CANCELLED" || lockedBooking.cancellationReason === "PAYMENT_TIMEOUT");
+
+    const paymentMethodValue = order.provider === "clictopay" ? "CLICTOPAY" : "MOCK";
+    const paymentRefValue = externalPaymentId ?? order.id;
+
+    if (!canReattach) {
+      // Hold expired (or booking declined) and another family took the slot:
+      // queue a refund record in payment_refunds without making an external provider call.
+      const [paymentRow] = await tx
+        .select({ id: payments.id })
+        .from(payments)
+        .where(eq(payments.orderId, order.id))
+        .orderBy(desc(payments.createdAt))
+        .limit(1);
+
+      if (paymentRow) {
+        const [existingRefund] = await tx
+          .select({ id: paymentRefunds.id })
+          .from(paymentRefunds)
+          .where(eq(paymentRefunds.orderId, order.id))
+          .limit(1);
+        if (!existingRefund) {
+          await tx.insert(paymentRefunds).values({
+            paymentId: paymentRow.id,
+            orderId: order.id,
+            actorUserId: null,
+            provider: order.provider === "clictopay" ? "clictopay" : "mock",
+            amountMillimes: order.amountMillimes,
+            reason: "BOOKING_HOLD_EXPIRED_SLOT_TAKEN",
+            status: "pending",
+            raw: {
+              bookingId: lockedBooking.id,
+              bookingStatus: lockedBooking.status,
+              conflictingBookingId: conflicting?.id ?? null,
+            },
+          });
+        }
+      }
+
+      await tx
+        .update(avsBookingRequests)
+        .set({
+          paymentStatus: "REFUND_PENDING",
+          escrowStatus: "NOT_APPLICABLE",
+          paymentMethod: paymentMethodValue,
+          paymentReference: paymentRefValue,
+          paidAt: now,
+          updatedAt: now,
+        })
+        .where(eq(avsBookingRequests.id, lockedBooking.id));
+
+      const [owner] = await tx.select({ locale: user.locale }).from(user).where(eq(user.id, order.userId)).limit(1);
+      const locale = owner?.locale === "ar" ? "ar" : "fr";
+      await tx.insert(notifications).values({
+        userId: order.userId,
+        type: "purchase",
+        title: locale === "ar" ? "انتهت مهلة الحجز — جارٍ الاسترداد" : "Créneau repris — remboursement en cours",
+        body:
+          locale === "ar"
+            ? `وصل دفع « ${order.itemLabel} » بعد انتهاء مهلة الحجز وتم حجز الموعد. تم تسجيل طلب استرداد المبلغ.`
+            : `Le paiement de « ${order.itemLabel} » est arrivé après l'expiration du délai et le créneau a été repris. Un remboursement est en cours.`,
+        href: `/${locale}/mes-rendez-vous`,
+      });
+      await tx.insert(auditLogs).values({
+        actorUserId: order.userId,
+        action: "payment.refund_queued_hold_expired",
+        entityType: "booking",
+        entityId: lockedBooking.id,
+        metadata: {
+          orderId: order.id,
+          paymentId: paymentRow?.id ?? null,
+          conflictingBookingId: conflicting?.id ?? null,
+        },
+      });
+      return false;
+    }
+
+    const movedToConfirmation =
+      lockedBooking.status === "AWAITING_PAYMENT" || lockedBooking.status === "CANCELLED";
+    const nextStatus = movedToConfirmation ? "AWAITING_PRACTITIONER_CONFIRMATION" : lockedBooking.status;
+
+    const updated = await tx
+      .update(avsBookingRequests)
+      .set({
+        status: nextStatus,
+        holdExpiresAt: null,
+        cancellationReason: null,
+        cancelledAt: null,
+        paymentStatus: "HELD_IN_ESCROW",
+        escrowStatus: "HELD_IN_ESCROW",
+        paymentMethod: paymentMethodValue,
+        paymentReference: paymentRefValue,
+        paidAt: now,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(avsBookingRequests.id, lockedBooking.id),
           eq(avsBookingRequests.parentUserId, order.userId),
           eq(avsBookingRequests.paymentStatus, "PENDING_PAYMENT"),
         ),
       )
       .returning({ id: avsBookingRequests.id });
     granted = updated.length > 0;
+
+    if (granted && movedToConfirmation) {
+      const [prac] = await tx
+        .select({ userId: avsProfiles.userId, directoryType: avsProfiles.directoryType })
+        .from(avsProfiles)
+        .where(eq(avsProfiles.id, lockedBooking.avsProfileId))
+        .limit(1);
+      if (prac?.userId) {
+        const [pracUser] = await tx.select({ locale: user.locale }).from(user).where(eq(user.id, prac.userId)).limit(1);
+        const pracLocale = pracUser?.locale === "ar" ? "ar" : "fr";
+        await tx.insert(notifications).values({
+          userId: prac.userId,
+          type: "booking_requested",
+          title: pracLocale === "ar" ? "طلب موعد جديد مؤكد الدفع" : "Nouvelle demande de rendez-vous payée",
+          body: pracLocale === "ar" ? "راجع الطلب في مساحة المواعيد." : "Consultez la demande dans votre espace de rendez-vous.",
+          href: prac.directoryType === "SPECIALIST" ? `/${pracLocale}/specialist/consultations` : `/${pracLocale}/avs/espace`,
+        });
+      }
+    }
   } else {
     throw new Error("UNSUPPORTED_ORDER_ITEM_TYPE");
   }

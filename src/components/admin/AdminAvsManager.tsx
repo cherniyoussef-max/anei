@@ -694,12 +694,16 @@ export function AdminAvsManager({
                                   : "bg-amber-100 text-amber-900 border border-amber-300"
                               }`}
                             >
-                              {(b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION")
+                              {(b.status === "AWAITING_PAYMENT")
+                                ? ar ? "في انتظار الدفع" : "En attente de paiement"
+                                : (b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION")
                                 ? ar ? "قيد الانتظار" : "En attente"
                                 : b.status === "CONFIRMED"
                                 ? ar ? "مؤكد" : "Confirmé"
                                 : b.status === "COMPLETED"
                                 ? ar ? "مكتمل" : "Terminé"
+                                : b.status === "CANCELLED"
+                                ? ar ? "منتهي الصلاحية، غير مدفوع" : "Expiré, non payé"
                                 : ar ? "ملغى / مرفوض" : "Refusé"}
                             </span>
                           </td>
@@ -718,7 +722,7 @@ export function AdminAvsManager({
                                 </button>
                               )}
 
-                              {b.status !== "DECLINED" && !isRefunded && (
+                              {b.status !== "DECLINED" && b.status !== "CANCELLED" && !isRefunded && (
                                 <button
                                   type="button"
                                   disabled={isLoading}

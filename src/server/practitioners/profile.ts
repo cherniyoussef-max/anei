@@ -37,6 +37,7 @@ import {
   type LegacyWeeklySchedule,
   type PractitionerModality,
 } from "@/server/practitioners/availability-math";
+import { expireBookingHolds } from "@/server/practitioners/booking-holds";
 
 export {
   ACCEPTED_MODALITIES_ENUM,
@@ -452,9 +453,10 @@ export async function listPublicPractitioners(input: ListPublicPractitionersInpu
   const activePersonaSet = new Set<string>();
   const rulesByProfile = new Map<string, AvailabilityRuleRecord[]>();
   const exceptionsByProfile = new Map<string, PractitionerAvailabilityExceptionRow[]>();
-  const bookingsByProfile = new Map<string, Array<{ requestedDate: string; requestedTimeSlot: string; status: string }>>();
+  const bookingsByProfile = new Map<string, Array<{ requestedDate: string; requestedTimeSlot: string; status: string; holdExpiresAt: Date | null }>>();
 
   if (candidateProfileIds.length > 0 && candidateUserIds.length > 0) {
+    await expireBookingHolds();
     const [memberships, rules, exceptions, bookings] = await Promise.all([
       db
         .select({ userId: personaMembership.userId, persona: personaMembership.persona })
@@ -480,6 +482,7 @@ export async function listPublicPractitioners(input: ListPublicPractitionersInpu
           requestedDate: avsBookingRequests.requestedDate,
           requestedTimeSlot: avsBookingRequests.requestedTimeSlot,
           status: avsBookingRequests.status,
+          holdExpiresAt: avsBookingRequests.holdExpiresAt,
         })
         .from(avsBookingRequests)
         .where(
@@ -1169,6 +1172,8 @@ export async function computeFreeSlots(
     return [];
   }
 
+  await expireBookingHolds({ avsProfileId: profile.id });
+
   const [rules, exceptions, bookings] = await Promise.all([
     db
       .select()
@@ -1189,6 +1194,7 @@ export async function computeFreeSlots(
         requestedDate: avsBookingRequests.requestedDate,
         requestedTimeSlot: avsBookingRequests.requestedTimeSlot,
         status: avsBookingRequests.status,
+        holdExpiresAt: avsBookingRequests.holdExpiresAt,
       })
       .from(avsBookingRequests)
       .where(
