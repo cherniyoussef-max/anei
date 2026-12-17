@@ -342,7 +342,18 @@ async function collectPageMetrics(page: Page): Promise<PageMetrics> {
   });
 }
 
-for (const spaceCfg of SPACES) {
+const AUDIT_SPACE_FILTER = new Set(
+  (process.env.ANEI_AUDIT_SPACES ?? "")
+    .split(",")
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean),
+);
+const SELECTED_SPACES =
+  AUDIT_SPACE_FILTER.size > 0
+    ? SPACES.filter((cfg) => AUDIT_SPACE_FILTER.has(cfg.space))
+    : SPACES;
+
+for (const spaceCfg of SELECTED_SPACES) {
   test(`UX Audit [${spaceCfg.space}] FR & AR across 375/1440 (+ landscape player)`, async ({
     browser,
   }, testInfo) => {
