@@ -270,28 +270,26 @@ test.describe.serial("ClicToPay end-to-end checkout, AVS booking payment, and ad
         await signInWithIsolatedUser(pageFr, parentFr, "DemoParent!!2026", { locale: "fr" });
         await pageFr.goto(`/fr/specialistes/${profileSlug}`);
         const widget = pageFr.locator(".specialist-booking-widget");
-        await widget.getByRole("button", { name: "En ligne (Visioconférence)" }).click();
+        await widget.getByRole("button", { name: /En ligne \(Visioconférence\)/ }).click();
         await widget.locator(".anei-avs-time-options button").first().click();
-        await widget.getByRole("button", { name: "Prendre ce rendez-vous" }).click();
+        await widget.getByRole("button", { name: /Prendre ce rendez-vous/ }).click();
 
         const dialog = pageFr.getByRole("dialog");
-        await dialog.getByRole("button", { name: /Suivant/ }).click();
+        await expect(dialog.getByTestId("booking-step-child")).toBeVisible();
         await dialog.locator("#avs-booking-child-name").fill("Yassine");
         await dialog.locator("#avs-booking-child-needs").fill("Séance de suivi orthophonique en ligne.");
-        await dialog.getByRole("button", { name: "Vérifier la demande" }).click();
+        await dialog.getByTestId("booking-next-btn").click();
+        await expect(dialog.getByTestId("booking-step-pay")).toBeVisible();
         await dialog.locator("#avs-booking-parent-phone").fill("+21622000111");
 
         const bookingRespPromise = pageFr.waitForResponse(
           (res) => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST",
         );
-        await dialog.locator('button[type="submit"]').click();
+        await dialog.getByTestId("booking-pay-submit").click();
         const bookingResp = await bookingRespPromise;
         expect(bookingResp.status()).toBe(201);
         frBookingId = (await bookingResp.json()).booking.id;
 
-        const payBtn = dialog.getByRole("button", { name: /Payer via ClicToPay/ });
-        await expect(payBtn).toBeVisible();
-        await payBtn.click();
         await pageFr.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
         await pageFr.getByTestId("fake-clictopay-pay").click();
         await pageFr.waitForURL(/\/fr\/paiement\/succes\?order=/, { timeout: 20_000 });
@@ -312,7 +310,7 @@ test.describe.serial("ClicToPay end-to-end checkout, AVS booking payment, and ad
       expect(frRow.rows[0]?.payment_status).toBe("HELD_IN_ESCROW");
       expect(frRow.rows[0]?.escrow_status).toBe("HELD_IN_ESCROW");
 
-      // 2. Parent AR books online consultation -> pays from /ar/mes-rendez-vous -> HELD_IN_ESCROW
+      // 2. Parent AR books online consultation via mobile sheet -> decline -> retry from /ar/mes-rendez-vous -> HELD_IN_ESCROW
       const ctxAr = await browser.newContext({ baseURL });
       const pageAr = await ctxAr.newPage();
       let arBookingId = "";
@@ -320,25 +318,36 @@ test.describe.serial("ClicToPay end-to-end checkout, AVS booking payment, and ad
         await pageAr.setViewportSize({ width: 375, height: 812 });
         await signInWithIsolatedUser(pageAr, parentAr, "DemoParent!!2026", { locale: "ar" });
         await pageAr.goto(`/ar/specialistes/${profileSlug}`);
-        const widget = pageAr.locator(".specialist-booking-widget");
-        await widget.getByRole("button", { name: /عن بعد/ }).click();
-        await widget.locator(".anei-avs-time-options button").last().click();
-        await widget.getByRole("button", { name: "متابعة الحجز" }).click();
+        await pageAr.getByTestId("booking-sticky-bar").getByRole("button").click();
 
         const dialog = pageAr.getByRole("dialog");
-        await dialog.getByRole("button", { name: /التالي/ }).click();
+        await expect(dialog.getByTestId("booking-step-format")).toBeVisible();
+        await dialog.getByRole("button", { name: /عن بعد/ }).click();
+        await dialog.getByTestId("booking-next-btn").click();
+        await expect(dialog.getByTestId("booking-step-day")).toBeVisible();
+        await dialog.getByTestId("booking-next-btn").click();
+        await expect(dialog.getByTestId("booking-step-time")).toBeVisible();
+        await dialog.getByTestId("booking-step-time").getByRole("button").last().click();
+        await dialog.getByTestId("booking-next-btn").click();
+
+        await expect(dialog.getByTestId("booking-step-child")).toBeVisible();
         await dialog.locator("#avs-booking-child-name").fill("أمين");
         await dialog.locator("#avs-booking-child-needs").fill("متابعة تقويم النطق عن بعد.");
-        await dialog.getByRole("button", { name: "مراجعة الطلب" }).click();
+        await dialog.getByTestId("booking-next-btn").click();
+        await expect(dialog.getByTestId("booking-step-pay")).toBeVisible();
         await dialog.locator("#avs-booking-parent-phone").fill("+21622000222");
 
         const bookingRespPromise = pageAr.waitForResponse(
           (res) => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST",
         );
-        await dialog.locator('button[type="submit"]').click();
+        await dialog.getByTestId("booking-pay-submit").click();
         const bookingResp = await bookingRespPromise;
         expect(bookingResp.status()).toBe(201);
         arBookingId = (await bookingResp.json()).booking.id;
+
+        await pageAr.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
+        await pageAr.getByTestId("fake-clictopay-decline").click();
+        await pageAr.waitForURL(/\/ar\/paiement\/echec\?order=/, { timeout: 20_000 });
 
         await pageAr.goto("/ar/mes-rendez-vous");
         const payFromList = pageAr.getByRole("button", { name: /الدفع عبر ClicToPay/ }).first();

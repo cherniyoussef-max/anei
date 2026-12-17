@@ -127,11 +127,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "SLOT_UNAVAILABLE" }, { status: 422 });
   }
 
-  const onSite = !isOnline && (isSpecialist || parsed.data.paymentMethod === "PAY_ON_SITE");
+  // Specialists always use online checkout via ClicToPay (15% platform fee); AVS keeps the request-only flow.
+  const onSite = !isSpecialist;
   const listedRate = isOnline ? profile.onlineVisioPriceMillimes : profile.inPersonPriceMillimes;
   const fallbackRate = profile.hourlyRateMillimes > 0 ? profile.hourlyRateMillimes : isOnline ? 35000 : 40000;
   const avsPayoutMillimes = isSpecialist && listedRate > 0 ? listedRate : fallbackRate;
-  const platformCommissionPercent = onSite ? 0 : isSpecialist ? 15 : 10;
+  const platformCommissionPercent = onSite ? 0 : 15;
   const platformFeeMillimes = Math.round(avsPayoutMillimes * platformCommissionPercent / 100);
   const totalAmountMillimes = avsPayoutMillimes + platformFeeMillimes;
   const paymentMode = onSite ? "PAY_ON_SITE" : "PLATFORM_ESCROW";

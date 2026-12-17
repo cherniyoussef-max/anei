@@ -1,12 +1,33 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ShieldCheck } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { ArrowLeft, CalendarDays, Clock3, MapPin, ShieldCheck, UserCheck, Video } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
-import { formatDate, formatMillimes } from "@/lib/i18n";
+import { formatDate } from "@/lib/i18n";
+import { formatAccessiblePrice } from "@/lib/formatters";
 import { useSession } from "@/lib/auth-client";
+import type { FreeSlot } from "@/server/practitioners/availability-math";
+
+export type BookingDayOption = {
+  iso: string;
+  dayName: string;
+  dateText: string;
+  fullDate: string;
+  isEnabled: boolean;
+  slots: string[];
+};
+
+export type LinkedChildOption = {
+  id: string;
+  name: string;
+  age?: number | null;
+  schoolName?: string | null;
+};
+
+export type BookingStep = "format" | "day" | "time" | "auth" | "child" | "pay" | "done";
 
 export type AvsBookingModalProps = {
   locale: Locale;
@@ -19,78 +40,162 @@ export type AvsBookingModalProps = {
     hourlyRateTnd?: number;
     initials: string;
     domains?: string[];
+    acceptedModalities?: string | null;
   };
+  freeSlots?: FreeSlot[];
+  linkedChildren?: LinkedChildOption[];
   initialDate?: string;
   initialTimeSlot?: string;
   initialMeetingType?: "IN_PERSON" | "ONLINE" | "HOME";
-  lockSelection?: boolean;
   specialistRateMillimes?: number;
+  specialistRates?: { inPersonMillimes: number; onlineMillimes: number; durationMinutes: number };
+  wizardMode?: "full" | "compact";
+  initialStep?: BookingStep;
   isOpen: boolean;
   onClose: () => void;
+  onSlotChange?: (next: { meetingType: "IN_PERSON" | "ONLINE"; date: string; slot: string }) => void;
   onSuccess?: () => void;
 };
 
-const COMMON_SLOTS = [
-  "08:30 - 09:30",
-  "09:30 - 10:30",
-  "10:30 - 11:30",
-  "11:30 - 12:30",
-  "14:00 - 15:00",
-  "15:00 - 16:00",
-  "16:00 - 17:00",
-  "17:00 - 18:00",
-];
+const FALLBACK_SLOTS = ["08:30", "09:30", "10:30", "11:30", "14:00", "15:00", "16:00", "17:00"];
 
 export function AvsBookingModal({
   locale,
   avs,
+  freeSlots,
+  linkedChildren = [],
   initialDate,
   initialTimeSlot,
   initialMeetingType,
-  lockSelection = false,
   specialistRateMillimes,
+  specialistRates,
+  wizardMode = "compact",
+  initialStep,
   isOpen,
   onClose,
+  onSlotChange,
   onSuccess,
 }: AvsBookingModalProps) {
   const ar = locale === "ar";
+  const pathname = usePathname();
+  const dateLocale = ar ? "ar-TN" : locale === "en" ? "en-GB" : "fr-TN";
   const { data: sessionData, isPending: isSessionPending } = useSession();
   const user = sessionData?.user;
+  const [authRejected, setAuthRejected] = useState(false);
+  const isUnauthenticated = !isSessionPending && (!user || authRejected);
 
-  // Calculate upcoming 7 days
-  const today = new Date();
-  const nextDays = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
-    d.setDate(today.getDate() + i + 1);
-    const iso = d.toISOString().split("T")[0];
-    const dayLabel = d.toLocaleDateString(ar ? "ar-TN" : "fr-TN", { weekday: "short" });
-    const dateLabel = d.toLocaleDateString(ar ? "ar-TN" : "fr-TN", { day: "numeric", month: "short" });
-    return { iso, dayLabel, dateLabel };
+  const isSpecialist = specialistRates !== undefined || specialistRateMillimes !== undefined;
+  const modalities = avs.acceptedModalities || "BOTH";
+  const useComputedSlots = Array.isArray(freeSlots);
+
+  const tunisiaDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Tunis" }).format(new Date());
+  const baseDate = new Date(`${tunisiaDate}T12:00:00Z`);
+  const windowDaysMeta = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(baseDate);
+    d.setUTCDate(baseDate.getUTCDate() + i + 1);
+    return { d, iso: d.toISOString().split("T")[0] };
   });
+  const windowIsoSet = new Set(windowDaysMeta.map((item) => item.iso));
 
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [selectedDate, setSelectedDate] = useState<string>(initialDate || nextDays[0].iso);
-  const [selectedSlot, setSelectedSlot] = useState<string>(initialTimeSlot || COMMON_SLOTS[1]);
-  const [meetingType, setMeetingType] = useState<"IN_PERSON" | "ONLINE" | "HOME">(initialMeetingType || "IN_PERSON");
+  const hasInPersonInWindow = useComputedSlots
+    ? freeSlots.some((s) => windowIsoSet.has(s.date) && s.modality !== "ONLINE")
+    : modalities !== "ONLINE_ONLY";
+  const hasOnlineInWindow = useComputedSlots
+    ? freeSlots.some((s) => windowIsoSet.has(s.date) && s.modality === "ONLINE")
+    : modalities !== "IN_PERSON_ONLY";
 
-  // Sync props when reopened with new initial date/slot (without useEffect)
-  const [prevInitialDate, setPrevInitialDate] = useState(initialDate);
-  const [prevInitialSlot, setPrevInitialSlot] = useState(initialTimeSlot);
-  const [prevInitialMeetingType, setPrevInitialMeetingType] = useState(initialMeetingType);
+  const showInPerson = (modalities === "BOTH" || modalities === "IN_PERSON_ONLY") && hasInPersonInWindow;
+  const showOnline = (modalities === "BOTH" || modalities === "ONLINE_ONLY") && hasOnlineInWindow;
 
-  if (initialDate !== prevInitialDate) {
-    setPrevInitialDate(initialDate);
-    setSelectedDate(initialDate || nextDays[0].iso);
+  const normalizedInitialSlot = (initialTimeSlot || "").match(/^([01]\d|2[0-3]):[0-5]\d/)?.[0] || "";
+  const [meetingType, setMeetingType] = useState<"IN_PERSON" | "ONLINE">(
+    initialMeetingType === "ONLINE" && showOnline
+      ? "ONLINE"
+      : showInPerson
+        ? "IN_PERSON"
+        : showOnline
+          ? "ONLINE"
+          : "IN_PERSON",
+  );
+
+  const days: BookingDayOption[] = useMemo(() => {
+    return windowDaysMeta.map(({ d, iso }) => {
+      let daySlots: string[];
+      if (useComputedSlots) {
+        const matching = freeSlots.filter((slot) => {
+          if (slot.date !== iso) return false;
+          if (meetingType === "ONLINE") return slot.modality === "ONLINE";
+          return slot.modality === "IN_PERSON" || slot.modality === "HOME" || slot.modality === "SCHOOL";
+        });
+        daySlots = Array.from(new Set(matching.map((s) => s.startTime))).sort();
+      } else {
+        daySlots = FALLBACK_SLOTS;
+      }
+      return {
+        iso,
+        dayName: d.toLocaleDateString(dateLocale, { weekday: "short", timeZone: "Africa/Tunis" }),
+        dateText: d.toLocaleDateString(dateLocale, { day: "numeric", month: "numeric", timeZone: "Africa/Tunis" }),
+        fullDate: d.toLocaleDateString(dateLocale, {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+          timeZone: "Africa/Tunis",
+        }),
+        isEnabled: daySlots.length > 0,
+        slots: daySlots,
+      };
+    });
+  }, [dateLocale, freeSlots, meetingType, useComputedSlots, windowDaysMeta]);
+
+  const firstEnabledDay = days.find((d) => d.isEnabled) || days[0];
+  const [selectedDate, setSelectedDate] = useState<string>(initialDate || firstEnabledDay.iso);
+  const currentDay = days.find((d) => d.iso === selectedDate && d.isEnabled) || firstEnabledDay;
+  const availableSlots = currentDay.slots;
+  const [selectedSlot, setSelectedSlot] = useState<string>(
+    normalizedInitialSlot && availableSlots.includes(normalizedInitialSlot)
+      ? normalizedInitialSlot
+      : availableSlots[0] || FALLBACK_SLOTS[0],
+  );
+
+  const effectiveDate = currentDay.iso;
+  const effectiveSlot = availableSlots.includes(selectedSlot) ? selectedSlot : (availableSlots[0] ?? "");
+
+  const resolveStartStep = useCallback((): BookingStep => {
+    if (initialStep) {
+      if ((initialStep === "child" || initialStep === "pay") && isUnauthenticated) return "auth";
+      return initialStep;
+    }
+    if (wizardMode === "full") return "format";
+    return isUnauthenticated ? "auth" : "child";
+  }, [initialStep, isUnauthenticated, wizardMode]);
+
+  const [rawStep, setStep] = useState<BookingStep>(resolveStartStep);
+
+  // Sync external initial props when reopened
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen);
+    if (isOpen) {
+      if (initialMeetingType === "ONLINE" && showOnline) setMeetingType("ONLINE");
+      else if (initialMeetingType === "IN_PERSON" && showInPerson) setMeetingType("IN_PERSON");
+      if (initialDate) setSelectedDate(initialDate);
+      if (normalizedInitialSlot) setSelectedSlot(normalizedInitialSlot);
+      setStep(resolveStartStep());
+    }
   }
-  if (initialTimeSlot !== prevInitialSlot) {
-    setPrevInitialSlot(initialTimeSlot);
-    setSelectedSlot(initialTimeSlot || COMMON_SLOTS[1]);
-  }
-  if (initialMeetingType !== prevInitialMeetingType) {
-    setPrevInitialMeetingType(initialMeetingType);
-    setMeetingType(initialMeetingType || "IN_PERSON");
-  }
 
+  // Derive effective step from session state to avoid setState inside useEffect
+  const isEffectiveAuthed = Boolean(user) && !authRejected;
+  const step: BookingStep = !isSessionPending
+    ? !isEffectiveAuthed && (rawStep === "child" || rawStep === "pay")
+      ? "auth"
+      : isEffectiveAuthed && rawStep === "auth"
+        ? "child"
+        : rawStep
+    : rawStep;
+
+  // Child & parent fields
+  const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [childName, setChildName] = useState("");
   const [childAge, setChildAge] = useState("7");
   const [schoolName, setSchoolName] = useState("");
@@ -104,49 +209,119 @@ export function AvsBookingModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [confirmedBookingId, setConfirmedBookingId] = useState("");
-  const [confirmedPayOnSite, setConfirmedPayOnSite] = useState(false);
   const [isPaying, setIsPaying] = useState(false);
   const [payError, setPayError] = useState("");
 
   const uPhone = (user as { phone?: string | null })?.phone;
   const uCity = (user as { city?: string | null })?.city;
-
   const effectiveParentName = parentName !== null ? parentName : (user?.name || "");
   const effectiveParentEmail = user?.email ?? "";
   const effectiveParentPhone = parentPhone !== null ? parentPhone : (uPhone || "+216 ");
   const effectiveParentLocation = parentLocation !== null ? parentLocation : (uCity || "");
 
+  // Financial summary
+  const baseMillimes = specialistRates
+    ? meetingType === "ONLINE"
+      ? specialistRates.onlineMillimes
+      : specialistRates.inPersonMillimes
+    : specialistRateMillimes ?? (avs.hourlyRateTnd && avs.hourlyRateTnd > 0 ? avs.hourlyRateTnd : 35) * 1000;
+
+  const paysOnSite = !isSpecialist;
+  const feeMillimes = paysOnSite ? 0 : Math.round(baseMillimes * 0.15);
+  const totalMillimes = baseMillimes + feeMillimes;
+  const baseText = formatAccessiblePrice(baseMillimes, locale);
+  const feeText = formatAccessiblePrice(feeMillimes, locale);
+  const totalText = formatAccessiblePrice(totalMillimes, locale);
+
+  const durationMinutes = specialistRates?.durationMinutes || 45;
+  const formattedApiSlot = isSpecialist ? `${effectiveSlot} (${durationMinutes}m)` : `${effectiveSlot} - 1h`;
+
+  // Dialog lifecycle & focus trap
   const dialogRef = useRef<HTMLDialogElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!isOpen || !dialog) return;
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialog.showModal();
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    if (!dialog.contains(document.activeElement)) {
+      const firstFocusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).find((el) => el.getClientRects().length > 0);
+      (firstFocusable ?? dialog).focus();
+    }
     return () => {
-      dialog.close();
+      if (dialog.open) dialog.close();
       openerRef.current?.focus();
     };
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  function handleDialogKeyDown(e: React.KeyboardEvent<HTMLDialogElement>) {
+    if (e.key !== "Tab" || !dialogRef.current) return;
+    const focusables = Array.from(
+      dialogRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => el.getClientRects().length > 0);
+    if (focusables.length === 0) return;
+    const first = focusables[0]!;
+    const last = focusables[focusables.length - 1]!;
+    if (!dialogRef.current.contains(document.activeElement)) {
+      e.preventDefault();
+      first.focus();
+      return;
+    }
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
 
-  const isSpecialist = specialistRateMillimes !== undefined;
-  const paysOnSite = meetingType !== "ONLINE";
-  const sessionRateTnd = avs.hourlyRateTnd && avs.hourlyRateTnd > 0 ? avs.hourlyRateTnd : 35;
-  const baseMillimes = specialistRateMillimes ?? sessionRateTnd * 1000;
-  const feeMillimes = paysOnSite ? 0 : isSpecialist ? Math.round(baseMillimes * 0.15) : Math.round(baseMillimes * 0.1);
-  const amountText = formatMillimes(baseMillimes + feeMillimes, locale);
+  function updateSlot(next: Partial<{ meetingType: "IN_PERSON" | "ONLINE"; date: string; slot: string }>) {
+    const nextMode = next.meetingType ?? meetingType;
+    const nextDate = next.date ?? effectiveDate;
+    const nextSlot = next.slot ?? effectiveSlot;
+    if (next.meetingType) setMeetingType(next.meetingType);
+    if (next.date) setSelectedDate(next.date);
+    if (next.slot) setSelectedSlot(next.slot);
+    onSlotChange?.({ meetingType: nextMode, date: nextDate, slot: nextSlot });
+  }
 
-  async function handleStartClicToPay() {
-    if (!confirmedBookingId) return;
+  function handleSelectLinkedChild(child: LinkedChildOption) {
+    setSelectedChildId(child.id);
+    setChildName(child.name);
+    if (child.age) setChildAge(String(child.age));
+    if (child.schoolName) setSchoolName(child.schoolName);
+  }
+
+  // Safe relative return URL for visitors
+  const safeReturnPath = useMemo(() => {
+    const base = pathname?.startsWith(`/${locale}/`) ? pathname : `/${locale}/specialistes`;
+    const params = new URLSearchParams({
+      mode: meetingType,
+      date: effectiveDate,
+      slot: effectiveSlot,
+      book: "1",
+    });
+    return `${base}?${params.toString()}`;
+  }, [effectiveDate, effectiveSlot, locale, meetingType, pathname]);
+
+  async function startClicToPay(bookingId: string) {
     setIsPaying(true);
     setPayError("");
     try {
       const res = await fetch("/api/payments/create", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({ itemType: "booking", itemId: confirmedBookingId, locale }),
+        body: JSON.stringify({ itemType: "booking", itemId: bookingId, locale }),
       });
       const body = (await res.json().catch(() => ({}))) as { checkoutUrl?: string; error?: string };
       if (!res.ok || !body.checkoutUrl) {
@@ -156,27 +331,30 @@ export function AvsBookingModal({
             : "Impossible d'ouvrir la page de paiement. Vous pouvez payer depuis « Mes rendez-vous ».",
         );
         setIsPaying(false);
-        return;
+        return false;
       }
       location.assign(body.checkoutUrl);
+      return true;
     } catch {
       setPayError(ar ? "تعذر الاتصال ببوابة الدفع." : "Impossible de contacter la passerelle de paiement.");
       setIsPaying(false);
+      return false;
     }
   }
 
-  async function handlePaymentAndSubmit(e: React.FormEvent) {
+  async function handleSubmitBooking(e: React.FormEvent) {
     e.preventDefault();
-    if (!childName || !needDescription || !effectiveParentPhone) {
+    setErrorMessage("");
+    if (!childName.trim() || needDescription.trim().length < 5 || !effectiveParentPhone.trim()) {
       setErrorMessage(
-        ar ? "يرجى ملء جميع الحقول المطلوبة." : "Veuillez renseigner tous les champs obligatoires."
+        ar
+          ? "يرجى إدخال اسم التلميذ ووصف الحاجة (5 أحرف على الأقل) ورقم الهاتف."
+          : "Veuillez renseigner le nom de l'élève, son besoin (5 caractères min.) et un numéro de téléphone.",
       );
       return;
     }
 
     setIsSubmitting(true);
-    setErrorMessage("");
-
     try {
       const res = await fetch("/api/avs/bookings", {
         method: "POST",
@@ -186,15 +364,15 @@ export function AvsBookingModal({
           parentName: effectiveParentName || "Parent",
           parentPhone: effectiveParentPhone,
           parentLocation: effectiveParentLocation || undefined,
-          childName,
+          childName: childName.trim(),
           childAge: Number(childAge) || 7,
-          schoolName,
-          needDescription,
+          schoolName: schoolName.trim(),
+          needDescription: needDescription.trim(),
           interventionDomain,
-          requestedDate: selectedDate,
-          requestedTimeSlot: selectedSlot,
+          requestedDate: effectiveDate,
+          requestedTimeSlot: formattedApiSlot,
           meetingType,
-          notes,
+          notes: notes.trim(),
           paymentMethod: paysOnSite ? "PAY_ON_SITE" : "CLICTOPAY",
           locale,
         }),
@@ -203,564 +381,780 @@ export function AvsBookingModal({
       const data = await res.json();
       if (!res.ok || !data.ok) {
         if (data.error === "AUTH_REQUIRED") {
-          throw new Error(
-            ar
-              ? "سجّل الدخول لإرسال طلب الموعد."
-              : "Connectez-vous pour envoyer votre demande de rendez-vous."
-          );
-        }
-        if (data.error === "PRACTITIONER_UNAVAILABLE") {
-          setErrorMessage(ar ? "هذا الممارس لا يستقبل طلبات المواعيد حاليًا." : "Ce praticien ne reçoit pas de demandes de rendez-vous pour le moment.");
+          setAuthRejected(true);
+          setStep("auth");
           return;
         }
-        if (data.error === "SLOT_UNAVAILABLE" || data.error === "SLOT_ALREADY_BOOKED") {
-          throw new Error(ar ? "هذا الموعد غير متاح. اختر توقيتًا آخر." : "Ce créneau n’est pas disponible. Choisissez un autre horaire.");
+        if (data.error === "PRACTITIONER_UNAVAILABLE") {
+          throw new Error(
+            ar
+              ? "هذا الممارس لا يستقبل عائلات جديدة حاليًا."
+              : "Ce praticien ne prend pas de nouvelles familles pour le moment.",
+          );
         }
-        throw new Error(data.error || "Erreur lors de la réservation");
+        if (data.error === "SLOT_UNAVAILABLE" || data.error === "SLOT_ALREADY_BOOKED") {
+          throw new Error(
+            ar ? "هذا الموعد لم يعد متاحًا. اختر توقيتًا آخر." : "Ce créneau n’est plus disponible. Choisissez un autre horaire.",
+          );
+        }
+        throw new Error(data.message || data.error || "Erreur lors de la réservation");
       }
 
-      setConfirmedBookingId(data.booking.id);
-      setConfirmedPayOnSite(paysOnSite);
-      setStep(4);
-      if (onSuccess) onSuccess();
+      const createdId = String(data.booking.id);
+      setConfirmedBookingId(createdId);
+      onSuccess?.();
+
+      if (isSpecialist) {
+        const redirected = await startClicToPay(createdId);
+        if (!redirected) {
+          setStep("done");
+        }
+        return;
+      }
+
+      setStep("done");
     } catch (err: unknown) {
       setErrorMessage(
         err instanceof Error
           ? err.message
           : ar
-          ? "حدث خطأ أثناء إتمام العملية. يرجى المحاولة ثانية."
-          : "Une erreur est survenue lors de l'enregistrement de votre demande."
+            ? "حدث خطأ أثناء إتمام العملية. يرجى المحاولة ثانية."
+            : "Une erreur est survenue lors de l'enregistrement de votre demande.",
       );
     } finally {
       setIsSubmitting(false);
     }
   }
 
-  // Auth gate if user is not logged in
-  const isUnauthenticated = !isSessionPending && !user;
+  function handleBack() {
+    setErrorMessage("");
+    if (step === "day") setStep("format");
+    else if (step === "time") setStep("day");
+    else if (step === "auth") setStep("time");
+    else if (step === "child") setStep("time");
+    else if (step === "pay") setStep("child");
+  }
+
+  if (!isOpen) return null;
+
+  const canGoBack = step !== "format" && step !== "done";
+  const stepIndexMap: Record<BookingStep, number> = {
+    format: 1,
+    day: 2,
+    time: 3,
+    auth: 3,
+    child: 4,
+    pay: 5,
+    done: 5,
+  };
+  const stepLabels = isSpecialist
+    ? ar
+      ? ["الصيغة", "اليوم", "التوقيت", "التلميذ", "الدفع"]
+      : ["Format", "Jour", "Heure", "Élève", "Paiement"]
+    : ar
+      ? ["الصيغة", "اليوم", "التوقيت", "التلميذ", "التأكيد"]
+      : ["Format", "Jour", "Heure", "Élève", "Envoi"];
+
+  const enabledDays = days.filter((d) => d.isEnabled);
+  const modeLabel =
+    meetingType === "ONLINE"
+      ? ar
+        ? "عن بعد (فيديو)"
+        : "En ligne (Visioconférence)"
+      : ar
+        ? "على عين المكان"
+        : "Sur place (Présentiel)";
 
   return (
     <dialog
       ref={dialogRef}
-      className="avs-booking-modal fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-2xl rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/65"
+      className="anei-practitioner-dialog"
+      aria-modal="true"
       aria-labelledby="booking-modal-title"
+      data-testid="booking-sheet"
+      dir={ar ? "rtl" : "ltr"}
+      onKeyDown={handleDialogKeyDown}
       onCancel={(event) => {
         event.preventDefault();
-        if (!isSubmitting) onClose();
+        if (!isSubmitting && !isPaying) onClose();
       }}
     >
-      <div className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200/80 overflow-hidden text-slate-800 max-h-[92vh] flex flex-col">
-        {/* Header */}
-        <div className="bg-[#1B3A5C] text-white px-4 sm:px-6 py-4 flex items-center justify-between gap-2 border-b border-white/10 flex-none">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="w-11 h-11 shrink-0 rounded-full bg-white/15 flex items-center justify-center font-bold text-white border border-white/20">
+      <div className="anei-practitioner-sheet">
+        {/* Top Sheet Header */}
+        <header className="bg-[#082D55] text-white px-4 sm:px-6 py-4 flex items-center justify-between gap-3 border-b border-white/10 flex-none">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {canGoBack && (
+              <button
+                type="button"
+                data-testid="booking-back-btn"
+                onClick={handleBack}
+                disabled={isSubmitting || isPaying}
+                aria-label={ar ? "السابق" : "Retour"}
+                className="min-h-11 min-w-11 shrink-0 rounded-[12px] text-white hover:bg-white/15 flex items-center justify-center transition-colors"
+              >
+                <ArrowLeft size={20} className="rtl:-scale-x-100" />
+              </button>
+            )}
+            <div className="w-11 h-11 shrink-0 rounded-full bg-white/15 flex items-center justify-center font-bold text-white border border-white/25">
               {avs.initials}
             </div>
-            <div>
-              <div className="text-xs uppercase tracking-wider text-blue-100 font-semibold flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-blue-200" />
-                <span>{isSpecialist ? ar ? "موعد مع أخصائي" : "Rendez-vous spécialiste" : ar ? "طلب موعد مرافقة" : "Rendez-vous AVS & Tiers de Confiance ANEI"}</span>
-              </div>
-              <h2 id="booking-modal-title" className="text-lg font-bold break-words !text-white">
+            <div className="min-w-0">
+              <h2 id="booking-modal-title" className="text-base sm:text-lg font-bold !text-white truncate">
                 <bdi>{avs.name}</bdi>
               </h2>
-              <div className="text-sm text-blue-100 flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span>{avs.specialty}</span>
-                <span>•</span>
-                <span>{avs.city}</span>
-                <span>•</span>
-                <span className="text-white font-semibold"><bdi>{formatMillimes(baseMillimes, locale)}</bdi> {ar ? "للجلسة" : "/ séance"}</span>
-              </div>
+              <p className="text-xs sm:text-sm text-blue-100 truncate">
+                {avs.specialty} · <bdi>{baseText}</bdi>
+              </p>
             </div>
           </div>
+
           <button
             type="button"
+            data-testid="booking-close-btn"
             onClick={onClose}
-            disabled={isSubmitting}
-            className="min-h-11 min-w-11 shrink-0 p-2 rounded-lg text-white/90 hover:text-white hover:bg-white/10 transition-colors"
+            disabled={isSubmitting || isPaying}
             aria-label={ar ? "إغلاق" : "Fermer"}
+            className="min-h-11 min-w-11 shrink-0 rounded-[12px] text-white hover:bg-white/15 flex items-center justify-center transition-colors"
           >
             <Icon name="close" size={20} />
           </button>
-        </div>
+        </header>
 
-        {/* Auth Gate Screen */}
-        {isSessionPending ? (
-          <p className="p-6 text-sm" role="status">{ar ? "جارٍ التحقق من تسجيل الدخول…" : "Vérification de la connexion…"}</p>
-        ) : isUnauthenticated ? (
-          <div className="p-5 sm:p-8 text-center space-y-5 overflow-y-auto">
-            <div className="w-12 h-12 bg-[#F0F6FF] text-[#1B3A5C] rounded-xl mx-auto flex items-center justify-center">
-              <Icon name="shield" size={24} aria-hidden="true" />
-            </div>
-            <div className="max-w-md mx-auto space-y-2">
-              <h3 className="text-xl font-bold text-[#0F172A]">
-                {ar ? "يرجى تسجيل الدخول أو إنشاء حساب" : "Connexion obligatoire pour réserver"}
-              </h3>
-              <p className="text-sm text-slate-700 leading-relaxed">
-                {ar
-                  ? "سجّل الدخول إلى حسابك لمتابعة طلب الموعد وإدارته من مساحتك."
-                  : "Connectez-vous à votre compte pour poursuivre la demande et gérer vos rendez-vous depuis votre espace."}
-              </p>
-            </div>
-            {lockSelection && (
-              <div className="anei-avs-modal-selection">
-                <p>{formatDate(selectedDate, locale)} · <bdi dir="ltr">{selectedSlot}</bdi></p>
-                <p>{meetingType === "ONLINE" ? ar ? "عن بعد" : "En ligne" : ar ? "حضوري" : "Sur place"}</p>
-              </div>
-            )}
-
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-              <Link
-                href={`/${locale}/login?redirect=${encodeURIComponent(typeof window !== "undefined" ? window.location.pathname : `/${locale}/avs`)}`}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#1B3A5C] hover:bg-[#24476E] text-white px-6 py-3 rounded-xl text-sm font-bold shadow-xs transition-all"
-              >
-                <Icon name="user" size={16} />
-                <span>{ar ? "تسجيل الدخول" : "Se connecter"}</span>
-              </Link>
-              <Link
-                href={`/${locale}/register?redirect=${encodeURIComponent(typeof window !== "undefined" ? window.location.pathname : `/${locale}/avs`)}`}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 border border-[#1B3A5C] bg-white hover:bg-[#F0F6FF] text-[#1B3A5C] px-6 py-3 rounded-xl text-sm font-bold shadow-xs transition-all"
-              >
-                <span>{ar ? "إنشاء حساب جديد" : "Créer un compte"}</span>
-              </Link>
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* Stepper Progress */}
-            {step < 4 && (
-              <ol className="grid shrink-0 grid-cols-3 gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm sm:px-6" aria-label={ar ? "مراحل الحجز" : "Étapes de réservation"}>
-                {(ar ? ["الموعد", "التلميذ", "الدفع"] : ["Créneau", "Élève", "Paiement"]).map((label, index) => (
-                  <li key={label} aria-current={step === index + 1 ? "step" : undefined} className="flex flex-wrap items-center gap-1.5 text-slate-600 aria-[current=step]:font-bold aria-[current=step]:text-[#1B3A5C]">
-                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-slate-200 text-xs" aria-hidden="true">{index + 1}</span>{label}
-                  </li>
-                ))}
-              </ol>
-            )}
-
-            {/* Content Body */}
-            <div className="p-6 overflow-y-auto flex-1">
-              {errorMessage && (
-                <div role="alert" className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
-                  <Icon name="shield" size={16} />
-                  <span>{errorMessage}</span>
-                </div>
-              )}
-
-              {/* STEP 1: Date, slot & format */}
-              {step === 1 && lockSelection && (
-                <section className="anei-avs-modal-selection">
-                  <h3>{ar ? "راجع الموعد المختار" : "Vérifiez le créneau choisi"}</h3>
-                  <p>{formatDate(selectedDate, locale)} · <bdi dir="ltr">{selectedSlot}</bdi></p>
-                  <p>{meetingType === "ONLINE" ? ar ? "عن بعد" : "En ligne" : ar ? "حضوري" : "Sur place"}</p>
-                  <button type="button" onClick={onClose}>{ar ? "تعديل الموعد" : "Modifier le créneau"}</button>
-                </section>
-              )}
-              {step === 1 && !lockSelection && (
-                <div className="space-y-6">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                      {ar ? "1. اختر اليوم المناسب" : "1. Choisissez le jour"}
-                    </label>
-                    <div className="grid grid-cols-3 sm:grid-cols-7 gap-2">
-                      {nextDays.map((d) => {
-                        const isSel = d.iso === selectedDate;
-                        return (
-                          <button
-                            key={d.iso}
-                            type="button"
-                            onClick={() => setSelectedDate(d.iso)}
-                            className={`p-2.5 rounded-xl border text-center transition-all ${
-                              isSel
-                                ? "bg-[#1B3A5C] border-[#1B3A5C] text-white shadow-xs font-bold"
-                                : "bg-white border-slate-200 hover:border-slate-300 text-slate-700"
-                            }`}
-                          >
-                            <div className="text-[11px] uppercase opacity-80">{d.dayLabel}</div>
-                            <div className="text-sm font-bold mt-0.5">{d.dateLabel.split(" ")[0]}</div>
-                            <div className="text-[10px] opacity-75">{d.dateLabel.split(" ")[1]}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                      {ar ? "2. التوقيت المتاح" : "2. Créneau horaire"}
-                    </label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {COMMON_SLOTS.map((slot) => {
-                        const isSel = slot === selectedSlot;
-                        return (
-                          <button
-                            key={slot}
-                            type="button"
-                            onClick={() => setSelectedSlot(slot)}
-                            className={`py-2 px-3 rounded-lg border text-xs font-semibold text-center transition-all ${
-                              isSel
-                                ? "bg-[#1B3A5C] border-[#1B3A5C] text-white shadow-xs"
-                                : "bg-white border-slate-200 hover:border-slate-300 text-slate-700"
-                            }`}
-                          >
-                            {slot}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                      {ar ? "3. صيغة اللقاء" : "3. Format de la rencontre"}
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(
-                        [
-                          { id: "IN_PERSON", label: ar ? "حضوري بالمكتب" : "En cabinet", icon: "map" as const },
-                          { id: "HOME", label: ar ? "في المنزل" : "À domicile", icon: "map" as const },
-                          { id: "ONLINE", label: ar ? "عن بعد (فيديو)" : "En ligne", icon: "video" as const },
-                        ] as const
-                      ).map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => setMeetingType(t.id)}
-                          className={`p-3 rounded-xl border text-xs font-semibold flex flex-col items-center gap-1.5 transition-all ${
-                            meetingType === t.id
-                              ? "bg-[#F0F6FF] border-[#1B3A5C] text-[#1B3A5C] font-bold shadow-xs"
-                              : "bg-white border-slate-200 hover:border-slate-300 text-slate-700"
-                          }`}
-                        >
-                          <Icon name={t.icon} size={18} />
-                          <span>{t.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* STEP 2: Child info */}
-              {step === 2 && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label htmlFor="avs-booking-child-name" className="block text-xs font-semibold text-slate-700 mb-1">
-                        {ar ? "اسم ولقب التلميذ(ة) *" : "Nom et prénom de l'élève *"}
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        id="avs-booking-child-name"
-                        value={childName}
-                        onChange={(e) => setChildName(e.target.value)}
-                        placeholder={ar ? "محمد علي" : "Ex: Rayan Ben Salem"}
-                        className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C]"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="avs-booking-child-age" className="block text-xs font-semibold text-slate-700 mb-1">
-                        {ar ? "عمر التلميذ *" : "Âge de l'élève *"}
-                      </label>
-                      <input
-                        type="number"
-                        min={3}
-                        max={25}
-                        required
-                        id="avs-booking-child-age"
-                        value={childAge}
-                        onChange={(e) => setChildAge(e.target.value)}
-                        className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C]"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="avs-booking-school-name" className="block text-xs font-semibold text-slate-700 mb-1">
-                      {ar ? "المؤسسة التربوية / المدرسة" : "Établissement scolaire"}
-                    </label>
-                    <input
-                      type="text"
-                      id="avs-booking-school-name"
-                      value={schoolName}
-                      onChange={(e) => setSchoolName(e.target.value)}
-                      placeholder={ar ? "المدرسة الابتدائية بالمنزه..." : "Ex: École primaire Hannibal, Tunis"}
-                      className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C]"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="avs-booking-child-needs" className="block text-xs font-semibold text-slate-700 mb-1">
-                      {ar ? "طبيعة الحاجة والاضطراب *" : "Description du besoin / Spécificité *"}
-                    </label>
-                    <textarea
-                      required
-                      rows={3}
-                      id="avs-booking-child-needs"
-                      value={needDescription}
-                      onChange={(e) => setNeedDescription(e.target.value)}
-                      placeholder={
-                        ar
-                          ? "مثال: طيف التوحد، صعوبات التعلم (عسر القراءة)، تشتت الانتباه وفرط الحركة..."
-                          : "Ex: Trouble du spectre autistique, TDAH, troubles des apprentissages (dyslexie), besoin d'autonomie en classe..."
-                      }
-                      className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C]"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="avs-booking-domain" className="block text-xs font-semibold text-slate-700 mb-1">
-                      {ar ? "مجال التدخل الرئيسي" : "Domaine d'intervention"}
-                    </label>
-                    <select
-                      id="avs-booking-domain"
-                      value={interventionDomain}
-                      onChange={(e) => setInterventionDomain(e.target.value)}
-                      className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C] bg-white text-slate-800"
+        {/* Progress Strip */}
+        {step !== "done" && (
+          <nav
+            aria-label={ar ? "مراحل الحجز" : "Étapes de réservation"}
+            className="border-b border-[#E5DFD3] bg-[#FAF7F2] px-4 sm:px-6 py-2.5 flex-none"
+          >
+            <ol className="grid grid-cols-5 gap-1.5 text-[11px] sm:text-xs">
+              {stepLabels.map((label, idx) => {
+                const active = stepIndexMap[step] === idx + 1;
+                const passed = stepIndexMap[step] > idx + 1;
+                return (
+                  <li
+                    key={label}
+                    aria-current={active ? "step" : undefined}
+                    className={`flex items-center justify-center gap-1 py-1 px-1 rounded-lg text-center ${
+                      active
+                        ? "font-bold text-[#082D55] bg-white border border-[#E5DFD3]"
+                        : passed
+                          ? "font-semibold text-[#14765A]"
+                          : "text-[#556377]"
+                    }`}
+                  >
+                    <span
+                      className={`inline-grid place-items-center w-5 h-5 rounded-full text-[10px] shrink-0 ${
+                        active
+                          ? "bg-[#082D55] text-white"
+                          : passed
+                            ? "bg-[#EAF6F1] text-[#14765A]"
+                            : "bg-[#E5DFD3] text-[#34465A]"
+                      }`}
                     >
-                      <option value="">{ar ? "اختر مجال التدخل (اختياري)" : "Sélectionner un domaine (optionnel)"}</option>
-                      <option value="TSA">{ar ? "طيف التوحد (TSA)" : "Troubles du spectre de l'autisme (TSA)"}</option>
-                      <option value="TDAH">{ar ? "فرط الحركة ونقص الانتباه (TDAH)" : "TDAH & Troubles de l'attention"}</option>
-                      <option value="DYS">{ar ? "صعوبات التعلم (DYS)" : "Troubles d'apprentissage (DYS)"}</option>
-                      <option value="MOTEUR">{ar ? "إعاقة حركية أو حسية" : "Accompagnement moteur ou sensoriel"}</option>
-                      <option value="AUTRE">{ar ? "مرافقة عامة / أخرى" : "Autre accompagnement scolaire"}</option>
-                    </select>
-                  </div>
-                </div>
-              )}
-
-              {/* STEP 3: Third-Party Escrow Payment */}
-              {step === 3 && (
-                <form onSubmit={handlePaymentAndSubmit} className="space-y-5">
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5 text-sm">
-                    <p className="font-bold">{paysOnSite ? ar ? "الدفع مباشرة في العيادة" : "Paiement au cabinet" : ar ? "ملخص التكلفة" : "Récapitulatif des frais"}</p>
-                    <div className="flex flex-wrap justify-between gap-2"><span>{ar ? "سعر الاستشارة" : "Honoraires"}</span><strong>{formatMillimes(baseMillimes, locale)}</strong></div>
-                    {!paysOnSite && (
-                      <div className="flex flex-wrap justify-between gap-2">
-                        <span>{ar ? "رسوم المنصة" : "Frais de plateforme"} ({isSpecialist ? "15%" : "10%"})</span>
-                        <strong>{formatMillimes(feeMillimes, locale)}</strong>
-                      </div>
-                    )}
-                    {!paysOnSite && <p>{ar ? "لا يُخصم أي مبلغ عند إرسال الطلب. يبقى الدفع قيد الانتظار." : "Aucun montant n’est prélevé à l’envoi de la demande. Le paiement reste en attente."}</p>}
-                    <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 pt-2 font-bold">
-                      <span>{ar ? "الإجمالي" : "Total"}</span><span>{amountText}</span>
-                    </div>
-                  </div>
-
-                  {/* Parent Details */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                    <div>
-                      <label htmlFor="avs-booking-parent-name" className="block font-semibold text-slate-700 mb-1">
-                        {ar ? "ولي الأمر المسجل *" : "Parent titulaire *"}
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        id="avs-booking-parent-name"
-                        value={effectiveParentName}
-                        onChange={(e) => setParentName(e.target.value)}
-                        className="w-full p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C] font-medium"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="avs-booking-parent-email" className="block font-semibold text-slate-700 mb-1">
-                        {ar ? "بريد الحساب" : "Adresse du compte"}
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        id="avs-booking-parent-email"
-                        value={effectiveParentEmail}
-                        readOnly
-                        className="w-full p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C] font-medium"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="avs-booking-parent-phone" className="block font-semibold text-slate-700 mb-1">
-                        {ar ? "رقم الهاتف للاتصال *" : "Téléphone de contact *"}
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        id="avs-booking-parent-phone"
-                        value={effectiveParentPhone}
-                        onChange={(e) => setParentPhone(e.target.value)}
-                        className="w-full p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C]"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="avs-booking-parent-location" className="block font-semibold text-slate-700 mb-1">
-                        {ar ? "المدينة / المحافظة" : "Ville / Localité"}
-                      </label>
-                      <input
-                        type="text"
-                        id="avs-booking-parent-location"
-                        value={effectiveParentLocation}
-                        onChange={(e) => setParentLocation(e.target.value)}
-                        placeholder={ar ? "تونس، أريانة..." : "Ex: Tunis, Ariana..."}
-                        className="w-full p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C]"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="avs-booking-notes" className="block text-xs font-semibold text-slate-700 mb-1">
-                      {ar ? "ملاحظات وتوجيهات خاصة (اختياري)" : "Remarques ou précisions pour l'AVS (optionnel)"}
-                    </label>
-                    <input
-                      type="text"
-                      id="avs-booking-notes"
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder={ar ? "أي توجيهات لوجستية أو مواصفات خاصة..." : "Ex: Première prise de contact, documents bilans..."}
-                      className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B3A5C]"
-                    />
-                  </div>
-
-                  {/* Submit Button */}
-                  <div className="pt-2">
-                    <button
-                      type="submit"
-                      disabled={isSubmitting}
-                      className="w-full bg-[#1B3A5C] hover:bg-[#24476E] disabled:opacity-50 text-white py-3.5 px-4 rounded-xl text-sm font-bold shadow-xs transition-all flex items-center justify-center gap-2"
-                    >
-                      {isSubmitting ? (
-                        <span>{ar ? "جارٍ إرسال الطلب…" : "Envoi de la demande…"}</span>
-                      ) : (
-                        <>
-                          <ShieldCheck className="w-4 h-4 text-white shrink-0" />
-                          <span>
-                            {paysOnSite ? ar ? "إرسال طلب الموعد" : "Envoyer la demande"
-                              : ar ? `متابعة الطلب (${amountText})` : `Poursuivre la demande (${amountText})`}
-                          </span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* STEP 4: Confirmation & Receipt */}
-              {step === 4 && (
-                <div className="text-center py-4 space-y-5">
-                  <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-full mx-auto flex items-center justify-center font-bold">
-                    <Icon name="check" size={32} />
-                  </div>
-                  <div>
-                    <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full mb-2">
-                      {ar ? "تم تسجيل الطلب" : "Demande enregistrée"}
+                      {idx + 1}
                     </span>
-                    <h3 className="text-xl font-bold text-[#0F172A]">
-                      {ar ? "تم إرسال طلب الموعد" : "Votre demande de rendez-vous a été envoyée"}
-                    </h3>
-                    <p className="text-xs text-slate-600 mt-1">
-                      {ar ? "يمكنك متابعة حالة الموعد من مساحتك." : "Vous pouvez suivre le statut du rendez-vous depuis votre espace."}
-                    </p>
-                  </div>
+                    <span className="hidden sm:inline truncate">{label}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+        )}
 
-                  <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4 text-xs text-slate-700 max-w-md mx-auto text-start space-y-2">
-                    {confirmedBookingId && (
-                      <div className="flex justify-between border-b border-slate-200 pb-2 text-[11px] text-slate-500">
-                        <span>{ar ? "معرّف الموعد :" : "N° de dossier :"}</span>
-                        <span className="font-mono text-slate-600">{confirmedBookingId.slice(0, 12)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between border-b border-slate-200 pb-2">
-                      <span className="text-slate-500">{ar ? "المرافق المدرسي :" : "Accompagnant(e) :"}</span>
-                      <strong>{avs.name}</strong>
-                    </div>
-                    <div className="flex justify-between border-b border-slate-200 pb-2">
-                      <span className="text-slate-500">{ar ? "التاريخ والتوقيت :" : "Date & Créneau :"}</span>
-                      <span>{selectedDate} ({selectedSlot})</span>
-                    </div>
-                    <div className="flex justify-between pt-1">
-                      <span className="text-slate-500">{ar ? "المجموع" : "Total"}</span>
-                      <strong className="text-emerald-700 font-mono text-sm">{amountText}</strong>
-                    </div>
-                  </div>
-
-                  {payError ? (
-                    <p role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 max-w-md mx-auto">
-                      {payError}
-                    </p>
-                  ) : null}
-
-                  <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-3">
-                    {!confirmedPayOnSite && confirmedBookingId ? (
-                      <button
-                        type="button"
-                        disabled={isPaying}
-                        onClick={handleStartClicToPay}
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#0056D2] hover:bg-[#0044A8] disabled:opacity-50 text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-xs transition-all"
-                      >
-                        <ShieldCheck className="w-4 h-4 shrink-0" />
-                        <span>
-                          {isPaying
-                            ? ar
-                              ? "جارٍ التحويل إلى ClicToPay…"
-                              : "Redirection vers ClicToPay…"
-                            : ar
-                            ? `الدفع عبر ClicToPay (${amountText})`
-                            : `Payer via ClicToPay (${amountText})`}
-                        </span>
-                      </button>
-                    ) : null}
-                    <Link
-                      href={`/${locale}/mes-rendez-vous`}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#1B3A5C] hover:bg-[#24476E] text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-xs transition-all"
-                    >
-                      <Icon name="calendar" size={15} />
-                      <span>{ar ? "عرض مواعيدي" : "Voir mes rendez-vous"}</span>
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 px-5 py-2.5 rounded-xl text-xs font-bold transition-all"
-                    >
-                      <span>{ar ? "إغلاق" : "Fermer"}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+          {errorMessage && (
+            <div role="alert" className="p-3.5 rounded-[12px] bg-rose-50 border border-rose-200 text-xs sm:text-sm text-rose-800">
+              {errorMessage}
             </div>
+          )}
 
-            {/* Stepper Footer Controls */}
-            {step < 3 && (
-              <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between flex-none">
-                {step > 1 ? (
+          {/* STEP 1: Format */}
+          {step === "format" && (
+            <section data-testid="booking-step-format" className="space-y-4">
+              <h3 className="text-lg font-bold text-[#0B172A]">
+                {ar ? "اختر صيغة اللقاء" : "Choisissez le format de la rencontre"}
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {showInPerson && (
                   <button
                     type="button"
-                    onClick={() => setStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4) : 1))}
-                    className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-white transition-colors"
+                    aria-pressed={meetingType === "IN_PERSON"}
+                    onClick={() => updateSlot({ meetingType: "IN_PERSON" })}
+                    className={`p-4 rounded-[12px] border text-start flex flex-col gap-2 min-h-[88px] transition-colors ${
+                      meetingType === "IN_PERSON"
+                        ? "bg-[#082D55] text-white border-[#082D55]"
+                        : "bg-white text-[#0B172A] border-[#C8D0DC] hover:border-[#082D55]"
+                    }`}
                   >
-                    {ar ? "→ السابق" : "← Précédent"}
+                    <div className="flex items-center justify-between w-full">
+                      <span className="inline-flex items-center gap-2 font-bold text-sm">
+                        <MapPin size={17} aria-hidden="true" />
+                        {ar ? "على عين المكان" : "Sur place (Présentiel)"}
+                      </span>
+                      <span className="font-bold text-sm">
+                        {formatAccessiblePrice(
+                          specialistRates ? specialistRates.inPersonMillimes : baseMillimes,
+                          locale,
+                        )}
+                      </span>
+                    </div>
+                    <span className={`text-xs ${meetingType === "IN_PERSON" ? "text-blue-100" : "text-[#556377]"}`}>
+                      {ar ? "مقابلة حضورية في العيادة أو المقر" : "Consultation ou rencontre en présentiel"}
+                    </span>
                   </button>
-                ) : <div />}
+                )}
 
+                {showOnline && (
+                  <button
+                    type="button"
+                    aria-pressed={meetingType === "ONLINE"}
+                    onClick={() => updateSlot({ meetingType: "ONLINE" })}
+                    className={`p-4 rounded-[12px] border text-start flex flex-col gap-2 min-h-[88px] transition-colors ${
+                      meetingType === "ONLINE"
+                        ? "bg-[#082D55] text-white border-[#082D55]"
+                        : "bg-white text-[#0B172A] border-[#C8D0DC] hover:border-[#082D55]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="inline-flex items-center gap-2 font-bold text-sm">
+                        <Video size={17} aria-hidden="true" />
+                        {ar ? "عن بعد (فيديو)" : "En ligne (Visioconférence)"}
+                      </span>
+                      <span className="font-bold text-sm">
+                        {formatAccessiblePrice(
+                          specialistRates ? specialistRates.onlineMillimes : baseMillimes,
+                          locale,
+                        )}
+                      </span>
+                    </div>
+                    <span className={`text-xs ${meetingType === "ONLINE" ? "text-blue-100" : "text-[#556377]"}`}>
+                      {ar ? "جلسة عن بعد عبر الفيديو" : "Téléconsultation vidéo sécurisée"}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* STEP 2: Day */}
+          {step === "day" && (
+            <section data-testid="booking-step-day" className="space-y-4">
+              <h3 className="text-lg font-bold text-[#0B172A]">
+                {ar ? "اختر تاريخ اللقاء" : "Choisissez le jour"}
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {enabledDays.map((day) => (
+                  <button
+                    key={day.iso}
+                    type="button"
+                    aria-pressed={effectiveDate === day.iso}
+                    aria-label={day.fullDate}
+                    onClick={() => {
+                      const nextSlot = day.slots.includes(effectiveSlot) ? effectiveSlot : day.slots[0] || "";
+                      updateSlot({ date: day.iso, slot: nextSlot });
+                    }}
+                    className={`p-3 rounded-[12px] border text-center min-h-[64px] transition-colors ${
+                      effectiveDate === day.iso
+                        ? "bg-[#082D55] text-white border-[#082D55] font-bold"
+                        : "bg-white text-[#0B172A] border-[#C8D0DC] hover:border-[#082D55]"
+                    }`}
+                  >
+                    <div className="text-xs opacity-80">{day.dayName}</div>
+                    <div className="text-sm font-bold mt-0.5">{day.dateText}</div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* STEP 3: Time */}
+          {step === "time" && (
+            <section data-testid="booking-step-time" className="space-y-4">
+              <div>
+                <h3 className="text-lg font-bold text-[#0B172A]">
+                  {ar ? "اختر التوقيت (بتوقيت تونس)" : "Choisissez l’horaire (heure de Tunis)"}
+                </h3>
+                <p className="text-xs text-[#556377] mt-1">{currentDay.fullDate}</p>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                {availableSlots.map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    dir="ltr"
+                    aria-pressed={effectiveSlot === slot}
+                    onClick={() => updateSlot({ slot })}
+                    className={`min-h-[48px] px-3 rounded-[12px] border text-sm font-bold transition-colors ${
+                      effectiveSlot === slot
+                        ? "bg-[#082D55] text-white border-[#082D55]"
+                        : "bg-white text-[#0B172A] border-[#C8D0DC] hover:border-[#082D55]"
+                    }`}
+                  >
+                    {slot}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* AUTH GATE */}
+          {step === "auth" && (
+            <section data-testid="booking-step-auth" className="py-3 text-center space-y-5">
+              <div className="w-12 h-12 rounded-[12px] bg-[#F1F5FA] text-[#082D55] mx-auto flex items-center justify-center">
+                <Icon name="shield" size={24} aria-hidden="true" />
+              </div>
+              <div className="max-w-md mx-auto space-y-2">
+                <h3 className="text-xl font-bold text-[#0B172A]">
+                  {ar ? "يرجى تسجيل الدخول للمتابعة" : "Connexion requise pour confirmer ce créneau"}
+                </h3>
+                <p className="text-sm text-[#34465A]">
+                  {ar
+                    ? "سيتم الاحتفاظ بالموعد المختار وإعادتك مباشرة لإتمام بيانات التلميذ."
+                    : "Votre créneau reste sélectionné : connectez-vous ou créez un compte pour revenir directement à cette étape."}
+                </p>
+              </div>
+
+              <div className="p-4 rounded-[12px] bg-[#FAF7F2] border border-[#E5DFD3] max-w-sm mx-auto text-sm space-y-1">
+                <div className="font-bold text-[#082D55]">{modeLabel}</div>
+                <div className="text-[#34465A]">
+                  {formatDate(effectiveDate, locale)} · <bdi dir="ltr">{effectiveSlot}</bdi>
+                </div>
+                <div className="text-xs font-semibold text-[#7A4F12]">{baseText}</div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+                <Link
+                  href={`/${locale}/connexion?next=${encodeURIComponent(safeReturnPath)}`}
+                  data-testid="booking-auth-login"
+                  className="anei-practitioner-btn-primary w-full sm:w-auto"
+                >
+                  <Icon name="user" size={16} />
+                  <span>{ar ? "تسجيل الدخول" : "Se connecter"}</span>
+                </Link>
+                <Link
+                  href={`/${locale}/inscription?next=${encodeURIComponent(safeReturnPath)}`}
+                  data-testid="booking-auth-register"
+                  className="anei-practitioner-btn-secondary w-full sm:w-auto min-h-[52px]"
+                >
+                  <span>{ar ? "إنشاء حساب" : "Créer un compte"}</span>
+                </Link>
+              </div>
+            </section>
+          )}
+
+          {/* STEP 4: Child */}
+          {step === "child" && (
+            <section data-testid="booking-step-child" className="space-y-4">
+              {/* Compact slot bar */}
+              <div className="p-3.5 rounded-[12px] bg-[#FAF7F2] border border-[#E5DFD3] flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+                <div className="flex flex-wrap items-center gap-2 text-[#0B172A]">
+                  <CalendarDays size={16} className="text-[#C9913F]" aria-hidden="true" />
+                  <strong>{formatDate(effectiveDate, locale)}</strong>
+                  <span>·</span>
+                  <bdi dir="ltr" className="font-bold">{effectiveSlot}</bdi>
+                  <span>·</span>
+                  <span>{modeLabel}</span>
+                </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (step === 2 && (!childName || !needDescription)) {
-                      setErrorMessage(ar ? "يرجى كتابة اسم التلميذ ووصف الحاجة." : "Veuillez renseigner le nom de l'élève et son besoin.");
-                      return;
-                    }
-                    setErrorMessage("");
-                    setStep((s) => (s < 4 ? ((s + 1) as 1 | 2 | 3 | 4) : 4));
-                  }}
-                  className="px-5 py-2.5 rounded-xl bg-[#1B3A5C] text-white text-xs font-bold hover:bg-[#24476E] transition-colors shadow-xs"
+                  onClick={() => setStep("format")}
+                  className="text-xs font-bold text-[#082D55] underline underline-offset-4 min-h-11 px-2"
                 >
-                  {step === 2
-                    ? ar
-                      ? "مراجعة الطلب"
-                      : "Vérifier la demande"
-                    : ar
-                    ? "التالي ←"
-                    : "Suivant →"}
+                  {ar ? "تعديل الموعد" : "Modifier"}
                 </button>
               </div>
+
+              {linkedChildren.length > 0 && (
+                <div className="space-y-2">
+                  <span className="block text-xs font-bold text-[#34465A]">
+                    {ar ? "اختيار طفل مسجّل في حسابك :" : "Choisir un enfant rattaché à votre compte :"}
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {linkedChildren.map((child) => (
+                      <button
+                        key={child.id}
+                        type="button"
+                        data-testid={`child-preset-${child.id}`}
+                        aria-pressed={selectedChildId === child.id}
+                        onClick={() => handleSelectLinkedChild(child)}
+                        className={`min-h-11 px-3.5 py-2 rounded-[12px] border text-xs font-bold inline-flex items-center gap-2 transition-colors ${
+                          selectedChildId === child.id
+                            ? "bg-[#082D55] text-white border-[#082D55]"
+                            : "bg-white text-[#0B172A] border-[#C8D0DC] hover:border-[#082D55]"
+                        }`}
+                      >
+                        <UserCheck size={14} aria-hidden="true" />
+                        <span>{child.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="avs-booking-child-name" className="block text-xs font-bold text-[#34465A] mb-1.5">
+                    {ar ? "اسم ولقب التلميذ(ة) *" : "Nom et prénom de l'élève *"}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    id="avs-booking-child-name"
+                    value={childName}
+                    onChange={(e) => {
+                      setSelectedChildId(null);
+                      setChildName(e.target.value);
+                    }}
+                    placeholder={ar ? "محمد علي" : "Ex: Rayan Ben Salem"}
+                    className="w-full min-h-11 text-sm px-3 py-2.5 rounded-[12px] border border-[#C8D0DC]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="avs-booking-child-age" className="block text-xs font-bold text-[#34465A] mb-1.5">
+                    {ar ? "عمر التلميذ *" : "Âge de l'élève *"}
+                  </label>
+                  <input
+                    type="number"
+                    min={3}
+                    max={25}
+                    required
+                    id="avs-booking-child-age"
+                    value={childAge}
+                    onChange={(e) => setChildAge(e.target.value)}
+                    className="w-full min-h-11 text-sm px-3 py-2.5 rounded-[12px] border border-[#C8D0DC]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="avs-booking-school-name" className="block text-xs font-bold text-[#34465A] mb-1.5">
+                    {ar ? "المؤسسة التربوية / المدرسة" : "Établissement scolaire"}
+                  </label>
+                  <input
+                    type="text"
+                    id="avs-booking-school-name"
+                    value={schoolName}
+                    onChange={(e) => setSchoolName(e.target.value)}
+                    placeholder={ar ? "المدرسة الابتدائية..." : "Ex: École primaire Hannibal"}
+                    className="w-full min-h-11 text-sm px-3 py-2.5 rounded-[12px] border border-[#C8D0DC]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="avs-booking-domain" className="block text-xs font-bold text-[#34465A] mb-1.5">
+                    {ar ? "مجال التدخل" : "Domaine d'intervention"}
+                  </label>
+                  <select
+                    id="avs-booking-domain"
+                    value={interventionDomain}
+                    onChange={(e) => setInterventionDomain(e.target.value)}
+                    className="w-full min-h-11 text-sm px-3 py-2.5 rounded-[12px] border border-[#C8D0DC] bg-white"
+                  >
+                    <option value="">{ar ? "اختر مجال التدخل (اختياري)" : "Sélectionner un domaine (optionnel)"}</option>
+                    <option value="TSA">{ar ? "طيف التوحد (TSA)" : "Troubles du spectre de l'autisme (TSA)"}</option>
+                    <option value="TDAH">{ar ? "فرط الحركة ونقص الانتباه (TDAH)" : "TDAH & Troubles de l'attention"}</option>
+                    <option value="DYS">{ar ? "صعوبات التعلم (DYS)" : "Troubles d'apprentissage (DYS)"}</option>
+                    <option value="MOTEUR">{ar ? "إعاقة حركية أو حسية" : "Accompagnement moteur ou sensoriel"}</option>
+                    <option value="AUTRE">{ar ? "مرافقة عامة / أخرى" : "Autre accompagnement"}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="avs-booking-child-needs" className="block text-xs font-bold text-[#34465A] mb-1.5">
+                  {ar ? "وصف الحاجة *" : "Description du besoin *"}
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  id="avs-booking-child-needs"
+                  value={needDescription}
+                  onChange={(e) => setNeedDescription(e.target.value)}
+                  placeholder={
+                    ar
+                      ? "مثال: دعم النطق أو التنظيم المدرسي..."
+                      : "Ex: Bilan orthophonique ou accompagnement des apprentissages..."
+                  }
+                  className="w-full text-sm px-3 py-2.5 rounded-[12px] border border-[#C8D0DC]"
+                />
+              </div>
+            </section>
+          )}
+
+          {/* STEP 5: Pay / Submit */}
+          {step === "pay" && (
+            <form id="anei-booking-pay-form" data-testid="booking-step-pay" onSubmit={handleSubmitBooking} className="space-y-5">
+              <div className="p-4 rounded-[12px] bg-[#FAF7F2] border border-[#E5DFD3] space-y-2.5 text-sm">
+                <div className="font-bold text-[#082D55] flex items-center justify-between gap-2">
+                  <span>{ar ? "ملخص الموعد والتسعير" : "Récapitulatif du rendez-vous"}</span>
+                  <span className="text-xs font-semibold text-[#556377]">
+                    {formatDate(effectiveDate, locale)} · <bdi dir="ltr">{effectiveSlot}</bdi>
+                  </span>
+                </div>
+                <div className="text-xs text-[#34465A]">
+                  {modeLabel} · <strong>{childName}</strong>
+                </div>
+                <div className="flex justify-between text-xs sm:text-sm pt-2 border-t border-[#E5DFD3]">
+                  <span>{ar ? "سعر الجلسة" : "Honoraires de la séance"}</span>
+                  <strong>{baseText}</strong>
+                </div>
+                {!paysOnSite && (
+                  <div className="flex justify-between text-xs sm:text-sm">
+                    <span>{ar ? "رسوم الخدمة المؤمنة (15%)" : "Frais de plateforme (15%)"}</span>
+                    <strong>{feeText}</strong>
+                  </div>
+                )}
+                <div className="flex justify-between text-sm sm:text-base font-bold pt-2 border-t border-[#E5DFD3] text-[#082D55]">
+                  <span>{ar ? "الإجمالي" : "Total"}</span>
+                  <span>{totalText}</span>
+                </div>
+                <p className="text-xs text-[#556377]">
+                  {isSpecialist
+                    ? ar
+                      ? "يتم الدفع إلكترونيًا عبر بوابة ClicToPay الآمنة لتأكيد الحجز."
+                      : "Le règlement s'effectue en ligne via ClicToPay pour finaliser votre réservation."
+                    : ar
+                      ? "يُرسل طلب الموعد إلى المرافق المدرسي للمتابعة دون خصم إلكتروني."
+                      : "Votre demande est transmise à l'accompagnant sans prélèvement en ligne."}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label htmlFor="avs-booking-parent-name" className="block font-bold text-[#34465A] mb-1">
+                    {ar ? "اسم الولي *" : "Parent titulaire *"}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    id="avs-booking-parent-name"
+                    value={effectiveParentName}
+                    onChange={(e) => setParentName(e.target.value)}
+                    className="w-full min-h-11 px-3 rounded-[12px] border border-[#C8D0DC]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="avs-booking-parent-email" className="block font-bold text-[#34465A] mb-1">
+                    {ar ? "البريد الإلكتروني" : "Adresse e-mail"}
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    id="avs-booking-parent-email"
+                    value={effectiveParentEmail}
+                    readOnly
+                    className="w-full min-h-11 px-3 rounded-[12px] border border-[#E5DFD3] bg-[#FAF7F2]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="avs-booking-parent-phone" className="block font-bold text-[#34465A] mb-1">
+                    {ar ? "رقم الهاتف *" : "Téléphone de contact *"}
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    id="avs-booking-parent-phone"
+                    value={effectiveParentPhone}
+                    onChange={(e) => setParentPhone(e.target.value)}
+                    className="w-full min-h-11 px-3 rounded-[12px] border border-[#C8D0DC]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="avs-booking-parent-location" className="block font-bold text-[#34465A] mb-1">
+                    {ar ? "المدينة / الولاية" : "Ville / Localité"}
+                  </label>
+                  <input
+                    type="text"
+                    id="avs-booking-parent-location"
+                    value={effectiveParentLocation}
+                    onChange={(e) => setParentLocation(e.target.value)}
+                    placeholder={ar ? "تونس، أريانة..." : "Ex: Tunis, Ariana..."}
+                    className="w-full min-h-11 px-3 rounded-[12px] border border-[#C8D0DC]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="avs-booking-notes" className="block text-xs font-bold text-[#34465A] mb-1">
+                  {ar ? "ملاحظات إضافية (اختياري)" : "Précisions complémentaires (optionnel)"}
+                </label>
+                <input
+                  type="text"
+                  id="avs-booking-notes"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder={ar ? "أي تفاصيل مفيدة للجلسة..." : "Ex: Première consultation, bilans disponibles..."}
+                  className="w-full min-h-11 text-sm px-3 rounded-[12px] border border-[#C8D0DC]"
+                />
+              </div>
+            </form>
+          )}
+
+          {/* DONE / FALLBACK */}
+          {step === "done" && (
+            <section data-testid="booking-step-done" className="text-center py-4 space-y-5">
+              <div className="w-16 h-16 bg-[#EAF6F1] text-[#14765A] rounded-full mx-auto flex items-center justify-center">
+                <Icon name="check" size={32} />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="text-xl font-bold text-[#0B172A]">
+                  {ar ? "تم تسجيل طلب الموعد" : "Votre demande de rendez-vous a été enregistrée"}
+                </h3>
+                <p className="text-sm text-[#34465A]">
+                  {ar ? "يمكنك متابعة حالة الموعد من مساحتك." : "Vous pouvez suivre le statut du rendez-vous depuis votre espace."}
+                </p>
+              </div>
+
+              <div className="p-4 rounded-[12px] bg-[#FAF7F2] border border-[#E5DFD3] max-w-md mx-auto text-xs sm:text-sm space-y-2 text-start">
+                <div className="flex justify-between">
+                  <span className="text-[#556377]">{ar ? "الممارس:" : "Praticien :"}</span>
+                  <strong>{avs.name}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#556377]">{ar ? "الموعد:" : "Créneau :"}</span>
+                  <span>
+                    {effectiveDate} · <bdi dir="ltr">{effectiveSlot}</bdi>
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#556377]">{ar ? "الإجمالي:" : "Total :"}</span>
+                  <strong className="text-[#082D55]">{totalText}</strong>
+                </div>
+              </div>
+
+              {payError && (
+                <p role="alert" className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-[12px] p-3 max-w-md mx-auto">
+                  {payError}
+                </p>
+              )}
+
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+                {isSpecialist && confirmedBookingId && (
+                  <button
+                    type="button"
+                    disabled={isPaying}
+                    onClick={() => void startClicToPay(confirmedBookingId)}
+                    className="anei-practitioner-btn-primary w-full sm:w-auto"
+                  >
+                    <ShieldCheck size={16} />
+                    <span>
+                      {isPaying
+                        ? ar
+                          ? "جارٍ التحويل إلى ClicToPay…"
+                          : "Redirection vers ClicToPay…"
+                        : ar
+                          ? `الدفع عبر ClicToPay (${totalText})`
+                          : `Payer via ClicToPay (${totalText})`}
+                    </span>
+                  </button>
+                )}
+                <Link href={`/${locale}/mes-rendez-vous`} className="anei-practitioner-btn-secondary w-full sm:w-auto min-h-[52px]">
+                  <Icon name="calendar" size={16} />
+                  <span>{ar ? "مواعيدي" : "Mes rendez-vous"}</span>
+                </Link>
+              </div>
+            </section>
+          )}
+        </div>
+
+        {/* Sticky Sheet Footer Actions */}
+        {step !== "done" && step !== "auth" && (
+          <footer className="px-4 sm:px-6 py-3.5 bg-[#FAF7F2] border-t border-[#E5DFD3] flex items-center justify-between gap-3 flex-none">
+            {canGoBack ? (
+              <button
+                type="button"
+                onClick={handleBack}
+                disabled={isSubmitting || isPaying}
+                className="anei-practitioner-btn-secondary min-h-[48px]"
+              >
+                {ar ? "السابق" : "Précédent"}
+              </button>
+            ) : (
+              <div className="text-xs text-[#556377]">
+                <Clock3 size={14} className="inline me-1" aria-hidden="true" />
+                <span>{baseText}</span>
+              </div>
             )}
-          </>
+
+            {step === "format" && (
+              <button
+                type="button"
+                data-testid="booking-next-btn"
+                onClick={() => setStep("day")}
+                className="anei-practitioner-btn-primary"
+              >
+                {ar ? "التالي" : "Suivant"}
+              </button>
+            )}
+            {step === "day" && (
+              <button
+                type="button"
+                data-testid="booking-next-btn"
+                disabled={!currentDay.isEnabled}
+                onClick={() => setStep("time")}
+                className="anei-practitioner-btn-primary"
+              >
+                {ar ? "التالي" : "Suivant"}
+              </button>
+            )}
+            {step === "time" && (
+              <button
+                type="button"
+                data-testid="booking-next-btn"
+                disabled={!effectiveSlot}
+                onClick={() => setStep(isUnauthenticated ? "auth" : "child")}
+                className="anei-practitioner-btn-primary"
+              >
+                {ar ? "التالي" : "Suivant"}
+              </button>
+            )}
+            {step === "child" && (
+              <button
+                type="button"
+                data-testid="booking-next-btn"
+                onClick={() => {
+                  if (!childName.trim() || needDescription.trim().length < 5) {
+                    setErrorMessage(
+                      ar
+                        ? "يرجى إدخال اسم التلميذ ووصف الحاجة (5 أحرف على الأقل)."
+                        : "Veuillez renseigner le nom de l'élève et son besoin (5 caractères min.).",
+                    );
+                    return;
+                  }
+                  setErrorMessage("");
+                  setStep("pay");
+                }}
+                className="anei-practitioner-btn-primary"
+              >
+                {ar ? "التالي" : "Suivant"}
+              </button>
+            )}
+            {step === "pay" && (
+              <button
+                type="submit"
+                form="anei-booking-pay-form"
+                data-testid="booking-pay-submit"
+                disabled={isSubmitting || isPaying}
+                className="anei-practitioner-btn-primary text-[13px] sm:text-sm px-3.5 sm:px-5 whitespace-nowrap"
+              >
+                <ShieldCheck size={16} aria-hidden="true" className="shrink-0" />
+                <span>
+                  {isSubmitting || isPaying
+                    ? ar
+                      ? "جارٍ التحويل…"
+                      : "Redirection…"
+                    : isSpecialist
+                      ? ar
+                        ? `الدفع · ${totalText}`
+                        : `Payer · ${totalText}`
+                      : ar
+                        ? "إرسال طلب الموعد"
+                        : "Envoyer la demande"}
+                </span>
+              </button>
+            )}
+          </footer>
         )}
       </div>
     </dialog>

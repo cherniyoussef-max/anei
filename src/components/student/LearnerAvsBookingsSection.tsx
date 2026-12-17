@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/types";
 import type { getLearnerAvsBookings } from "@/server/queries/account";
-import { formatMillimes } from "@/lib/i18n";
+import { formatAccessiblePrice, getInitials } from "@/lib/formatters";
 import { EmptyState } from "@/components/ui/EmptyState";
 
 export type LearnerAvsBookingItem = Awaited<ReturnType<typeof getLearnerAvsBookings>>[number];
@@ -103,8 +103,6 @@ export function LearnerAvsBookingsSection({
           const payStatus = b.paymentStatus;
           const isPaidEscrow = payStatus === "HELD_IN_ESCROW" || payStatus === "RELEASED_TO_AVS";
           const isRefunded = payStatus === "REFUNDED_TO_PARENT";
-          const feeTnd = (b.platformFeeMillimes / 1000).toFixed(3);
-          const avsShareTnd = (b.avsPayoutMillimes / 1000).toFixed(3);
           const canPayOnline = payStatus === "PENDING_PAYMENT" && b.status !== "DECLINED";
 
           return (
@@ -127,7 +125,17 @@ export function LearnerAvsBookingsSection({
                     </span>
                   )}
                   {payStatus === "PENDING_PAYMENT" && <span>{ar ? "الدفع قيد الانتظار" : "Paiement en attente"}</span>}
-                  {payStatus === "PAY_ON_SITE" && <span>{ar ? "الدفع في العيادة" : "Paiement au cabinet"}</span>}
+                  {payStatus === "PAY_ON_SITE" && (
+                    <span>
+                      {b.directoryType === "AVS"
+                        ? ar
+                          ? "طلب موعد AVS"
+                          : "Demande directe (AVS)"
+                        : ar
+                          ? "الدفع في العيادة"
+                          : "Paiement au cabinet"}
+                    </span>
+                  )}
                   {b.paymentReference && <span className="font-mono text-xs font-semibold text-slate-500">Réf. {b.paymentReference}</span>}
                 </div>
 
@@ -169,7 +177,7 @@ export function LearnerAvsBookingsSection({
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center font-sans text-lg font-bold text-[#082D55]">
-                        {b.avsName.slice(0, 2).toUpperCase()}
+                        {getInitials(b.avsName, locale)}
                       </div>
                     )}
                   </div>
@@ -244,13 +252,17 @@ export function LearnerAvsBookingsSection({
                 <div className="flex items-center gap-4 text-slate-600">
                   <span>
                     {ar ? "أتعاب الجلسة" : "Honoraires"}{" "}
-                    <strong className="text-slate-900">{avsShareTnd} TND</strong>
+                    <strong className="text-slate-900">{formatAccessiblePrice(b.avsPayoutMillimes, locale)}</strong>
                   </span>
-                  <span>•</span>
-                  <span>
-                    {ar ? "رسوم المنصة" : "Frais de plateforme"}{" "}
-                    <strong className="text-slate-900">{feeTnd} TND</strong>
-                  </span>
+                  {b.platformFeeMillimes > 0 && (
+                    <>
+                      <span>•</span>
+                      <span>
+                        {ar ? "رسوم المنصة" : "Frais de plateforme"}{" "}
+                        <strong className="text-slate-900">{formatAccessiblePrice(b.platformFeeMillimes, locale)}</strong>
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -268,8 +280,8 @@ export function LearnerAvsBookingsSection({
                             ? "جارٍ التحويل…"
                             : "Redirection…"
                           : ar
-                          ? `الدفع عبر ClicToPay (${formatMillimes(b.amountMillimes, locale)})`
-                          : `Payer via ClicToPay (${formatMillimes(b.amountMillimes, locale)})`}
+                          ? `الدفع عبر ClicToPay (${formatAccessiblePrice(b.amountMillimes, locale)})`
+                          : `Payer via ClicToPay (${formatAccessiblePrice(b.amountMillimes, locale)})`}
                       </span>
                     </button>
                   )}

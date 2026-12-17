@@ -1,4 +1,5 @@
 import type { Locale } from "@/types";
+import { formatAccessiblePrice } from "@/lib/formatters";
 
 export const locales: Locale[] = ["en", "ar", "fr"];
 
@@ -118,17 +119,7 @@ export function formatPrice(value: number, locale: Locale) {
 }
 
 export function formatMillimes(value: number, locale: Locale) {
-  if (!value || value === 0) {
-    if (locale === "ar") return "مجاني";
-    if (locale === "en") return "Free";
-    return "Gratuit";
-  }
-  return new Intl.NumberFormat(locale === "ar" ? "ar-TN" : locale === "fr" ? "fr-FR" : "en-TN", {
-    style: "currency",
-    currency: "TND",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 3,
-  }).format(value / 1000);
+  return formatAccessiblePrice(value, locale);
 }
 
 export function formatDate(value: string | Date | null | undefined, locale: Locale) {

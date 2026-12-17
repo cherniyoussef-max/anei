@@ -1,0 +1,368 @@
+import { randomUUID } from "node:crypto";
+import { Client } from "pg";
+import { expect, test, type Page } from "@playwright/test";
+import {
+  createIsolatedUser,
+  getTestDbUrl,
+  signInWithIsolatedUser,
+  verifyIsolatedRunDatabaseOwnership,
+} from "../fixtures/isolated-auth";
+
+const MAILPIT_URL = process.env.MAILPIT_URL || "http://127.0.0.1:8025";
+
+async function fetchLatestOtpFromMailpit(recipientEmail: string): Promise<string> {
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    const listRes = await fetch(`${MAILPIT_URL}/api/v1/messages?limit=20`);
+    if (listRes.ok) {
+      const listJson = (await listRes.json()) as {
+        messages?: Array<{ ID: string; To?: Array<{ Address?: string }> }>;
+      };
+      const match = (listJson.messages ?? []).find((msg) =>
+        (msg.To ?? []).some((to) => to.Address?.toLowerCase() === recipientEmail.toLowerCase()),
+      );
+      if (match) {
+        const detailRes = await fetch(`${MAILPIT_URL}/api/v1/message/${match.ID}`);
+        if (detailRes.ok) {
+          const detail = (await detailRes.json()) as { Text?: string; HTML?: string };
+          const body = `${detail.Text ?? ""} ${detail.HTML ?? ""}`;
+          const codeMatch = body.match(/\b(\d{6})\b/);
+          if (codeMatch?.[1]) return codeMatch[1];
+        }
+      }
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`Timed out waiting for OTP email in Mailpit for ${recipientEmail}`);
+}
+
+async function signInViaUi(page: Page, email: string, password: string) {
+  await page.locator("#login-email-input").fill(email);
+  await page.locator("#login-password-input").fill(password);
+  await page.locator('form.auth-form button[type="submit"]').click();
+
+  // Handle optional email assurance OTP step via Mailpit if prompted
+  const sendOtpBtn = page.getByRole("button", { name: /Envoyer le code de vérification|إرسال رمز التحقق/ });
+  const appeared = await sendOtpBtn.waitFor({ state: "visible", timeout: 12_000 }).then(() => true).catch(() => false);
+  if (appeared) {
+    await sendOtpBtn.click();
+    const otp = await fetchLatestOtpFromMailpit(email);
+    await page.locator("#auth-otp-input").waitFor({ state: "visible", timeout: 10_000 });
+    await page.locator("#auth-otp-input").fill(otp);
+    const verifyBtn = page.getByRole("button", {
+      name: /Confirmer et accéder|تأكيد الرمز والمتابعة|Vérifier|تأكيد/,
+    });
+    if (await verifyBtn.isVisible().catch(() => false)) {
+      await verifyBtn.click();
+    }
+  }
+}
+
+test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 375, Fake ClicToPay)", () => {
+  test.beforeEach(({ baseURL }) => {
+    const dbUrl = process.env.TEST_DATABASE_URL;
+    const isLocal = (val?: string) =>
+      Boolean(val && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(val).hostname));
+    test.skip(
+      !isLocal(baseURL) || !isLocal(dbUrl) || process.env.ANEI_E2E_ENABLE_CLICTOPAY !== "true",
+      "Requires local app with ENABLE_CLICTOPAY=true, fake ClicToPay server, Mailpit, and disposable E2E DB.",
+    );
+  });
+
+  test("FR 1440 full specialist journey: search -> slot -> visitor login -> child -> ClicToPay decline & pay -> spaces & slot consumed", async ({
+    browser,
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(180_000);
+    const db = new Client({ connectionString: getTestDbUrl() });
+    await db.connect();
+
+    const parent = await createIsolatedUser({
+      templateEmail: "parent@anei.local",
+      prefix: "r5-parent-fr",
+    });
+    const childId = randomUUID();
+    const childEmail = `r5-child-${childId.slice(0, 8)}@example.test`;
+    const createdBookingIds: string[] = [];
+
+    try {
+      await verifyIsolatedRunDatabaseOwnership(db);
+
+      // Link a child to the isolated parent so the child step offers linked-child selection
+      await db.query(
+        `INSERT INTO "user" (id, name, email, email_verified, profile_type, created_at, updated_at)
+         VALUES ($1, 'Rayan Ben Salem', $2, true, 'learner', now(), now())`,
+        [childId, childEmail],
+      );
+      await db.query(
+        `INSERT INTO parent_student_link
+          (id, parent_user_id, student_user_id, relationship_type, status, link_origin, verification_status, verified_at, created_by, created_at, updated_at)
+         VALUES ($1, $2, $3, 'MOTHER', 'ACTIVE', 'ADMIN', 'VERIFIED_BY_ADMIN', now(), $2, now(), now())`,
+        [randomUUID(), parent.userId, childId],
+      );
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      // 1. Search seeded specialist "Amina"
+      await page.goto("/fr/specialistes?q=Amina");
+      await expect(page.getByRole("heading", { name: "Dr. Amina Trabelsi" })).toBeVisible();
+      await page.getByRole("link", { name: /Consulter le profil/i }).first().click();
+      await page.waitForURL(/\/fr\/specialistes\/dr-amina-trabelsi/);
+
+      // Verify initials skip "Dr." ("AT"), single discipline label ("Orthophoniste"), consistent DT pricing, no TND / no 0% commission copy
+      await expect(page.locator(".anei-practitioner-avatar")).toHaveText("AT");
+      await expect(page.locator(".anei-practitioner-chip-discipline").first()).toHaveText("Orthophoniste");
+      await expect(page.getByText("50 DT").first()).toBeVisible();
+      await expect(page.getByText(/50\s*TND|zéro commission|Paiement direct sur place/i)).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
+
+      // 2. Pick format, day, and time as visitor
+      const widget = page.locator(".specialist-booking-widget");
+      await widget.getByRole("button", { name: /Sur place/i }).click();
+      const firstEnabledDay = widget.locator(".anei-avs-date-options button:enabled").first();
+      await firstEnabledDay.click();
+      const firstTimeBtn = widget.locator(".anei-avs-time-options button").first();
+      const pickedTime = (await firstTimeBtn.innerText()).trim();
+      await firstTimeBtn.click();
+
+      await widget.getByRole("button", { name: /Prendre ce rendez-vous/i }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByTestId("booking-step-auth")).toBeVisible();
+
+      // 3. Visitor signs in and returns to the SAME profile with the SAME slot selected
+      await dialog.getByTestId("booking-auth-login").click();
+      await page.waitForURL(/\/fr\/connexion\?next=/);
+      await signInViaUi(page, parent.email, "DemoParent!!2026");
+
+      await page.waitForURL(/\/fr\/specialistes\/dr-amina-trabelsi\?.*mode=IN_PERSON.*book=1/, { timeout: 25_000 });
+      const returnedDialog = page.getByRole("dialog");
+      await expect(returnedDialog.getByTestId("booking-step-child")).toBeVisible({ timeout: 15_000 });
+      await expect(returnedDialog.getByTestId("booking-step-child")).toContainText(pickedTime);
+
+      // 4. Choose the linked child & fill need
+      await returnedDialog.getByTestId(`child-preset-${childId}`).click();
+      await expect(returnedDialog.locator("#avs-booking-child-name")).toHaveValue("Rayan Ben Salem");
+      await returnedDialog.locator("#avs-booking-child-needs").fill("Bilan orthophonique complet pour trouble du langage.");
+      await returnedDialog.getByTestId("booking-next-btn").click();
+
+      // 5. Pay step -> ClicToPay DECLINE first
+      await expect(returnedDialog.getByTestId("booking-step-pay")).toBeVisible();
+      await returnedDialog.locator("#avs-booking-parent-phone").fill("+21622111333");
+
+      const bookingRespPromise = page.waitForResponse(
+        (res) => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST",
+      );
+      await returnedDialog.getByTestId("booking-pay-submit").click();
+      const bookingResp = await bookingRespPromise;
+      expect(bookingResp.status()).toBe(201);
+      const bookingId = (await bookingResp.json()).booking.id as string;
+      createdBookingIds.push(bookingId);
+
+      await page.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
+      await page.getByTestId("fake-clictopay-decline").click();
+      await page.waitForURL(/\/fr\/paiement\/echec\?order=/, { timeout: 20_000 });
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+      // Retry from Mes rendez-vous -> ClicToPay SUCCESS
+      await page.getByRole("link", { name: /Mes rendez-vous/i }).click();
+      await page.waitForURL(/\/fr\/mes-rendez-vous/);
+      await page.getByRole("button", { name: /Payer via ClicToPay/i }).first().click();
+      await page.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
+      await page.getByTestId("fake-clictopay-pay").click();
+      await page.waitForURL(/\/fr\/paiement\/succes\?order=/, { timeout: 20_000 });
+      await expect(page.getByRole("heading", { name: "Paiement du rendez-vous confirmé" })).toBeVisible();
+
+      // 6. Verify DB state
+      const dbRow = await db.query<{
+        payment_status: string;
+        escrow_status: string;
+        payment_mode: string;
+        requested_date: string;
+        requested_time_slot: string;
+        paid_at: Date | null;
+      }>(
+        `SELECT payment_status, escrow_status, payment_mode, requested_date, requested_time_slot, paid_at
+         FROM avs_booking_requests WHERE id = $1`,
+        [bookingId],
+      );
+      expect(dbRow.rows[0]?.payment_mode).toBe("PLATFORM_ESCROW");
+      expect(dbRow.rows[0]?.payment_status).toBe("HELD_IN_ESCROW");
+      expect(dbRow.rows[0]?.escrow_status).toBe("HELD_IN_ESCROW");
+      expect(dbRow.rows[0]?.paid_at).not.toBeNull();
+      const bookedDate = dbRow.rows[0]!.requested_date;
+
+      // 7. Verify parent's "Mes rendez-vous"
+      await page.goto("/fr/mes-rendez-vous");
+      await expect(page.getByText("Payé · fonds sécurisés").first()).toBeVisible();
+      await expect(page.getByText("Rayan Ben Salem").first()).toBeVisible();
+
+      // 8. Verify appointment appears in Dr. Amina's specialist space
+      const specCtx = await browser.newContext({ baseURL });
+      const specPage = await specCtx.newPage();
+      try {
+        await specPage.setViewportSize({ width: 1440, height: 900 });
+        await signInWithIsolatedUser(
+          specPage,
+          { email: "specialist@anei.local" },
+          "DemoSpec!!2026Tunisie",
+          { locale: "fr" },
+        );
+        await specPage.goto("/fr/specialist/consultations");
+        await expect(specPage.getByText("Rayan Ben Salem").first()).toBeVisible();
+      } finally {
+        await specCtx.close();
+      }
+
+      // 9. Verify the booked slot is NO LONGER FREE on Dr. Amina's profile
+      await page.goto("/fr/specialistes/dr-amina-trabelsi");
+      const dayBtn = page.locator(".specialist-booking-widget .anei-avs-date-options button").first();
+      await dayBtn.click();
+      const remainingTimes = await page.locator(".specialist-booking-widget .anei-avs-time-options button").allInnerTexts();
+      expect(remainingTimes.map((t) => t.trim())).not.toContain(pickedTime);
+      expect(bookedDate).toBeTruthy();
+    } finally {
+      if (createdBookingIds.length > 0) {
+        await db.query(
+          `DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE item_type = 'booking' AND item_id = ANY($1))`,
+          [createdBookingIds],
+        );
+        await db.query(`DELETE FROM orders WHERE item_type = 'booking' AND item_id = ANY($1)`, [createdBookingIds]);
+        await db.query(`DELETE FROM avs_booking_requests WHERE id = ANY($1)`, [createdBookingIds]);
+      }
+      await db.query(`DELETE FROM parent_student_link WHERE student_user_id = $1`, [childId]);
+      await db.query(`DELETE FROM "user" WHERE id = $1`, [childId]);
+      await parent.cleanup();
+      await db.end();
+    }
+  });
+
+  test("AR 375 phone sticky bar + full-screen sheet + back/close slot retention + no-slot profiles + AVS request flow", async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    const db = new Client({ connectionString: getTestDbUrl() });
+    await db.connect();
+
+    const parentAr = await createIsolatedUser({
+      templateEmail: "parent@anei.local",
+      prefix: "r5-parent-ar",
+    });
+    const createdBookingIds: string[] = [];
+
+    try {
+      await verifyIsolatedRunDatabaseOwnership(db);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await signInWithIsolatedUser(page, parentAr, "DemoParent!!2026", { locale: "ar" });
+
+      // 1. AR 375 on seeded specialist Dr. Karim Mansour
+      await page.goto("/ar/specialistes/dr-karim-mansour");
+      await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+      await expect(page.locator(".anei-practitioner-avatar")).toHaveText("KM");
+      await expect(page.locator(".anei-practitioner-chip-discipline").first()).toHaveText("أخصائي نفسي");
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+
+      // Sticky bottom bar visible on phone
+      const stickyBar = page.getByTestId("booking-sticky-bar");
+      await expect(stickyBar).toBeVisible();
+      await stickyBar.getByRole("button").click();
+
+      const sheet = page.getByRole("dialog");
+      await expect(sheet.getByTestId("booking-step-format")).toBeVisible();
+      await sheet.getByRole("button", { name: /عن بعد/ }).click();
+      await sheet.getByTestId("booking-next-btn").click();
+
+      await expect(sheet.getByTestId("booking-step-day")).toBeVisible();
+      await sheet.getByTestId("booking-next-btn").click();
+
+      await expect(sheet.getByTestId("booking-step-time")).toBeVisible();
+      const chosenTimeBtn = sheet.getByTestId("booking-step-time").getByRole("button").last();
+      const chosenTime = (await chosenTimeBtn.innerText()).trim();
+      await chosenTimeBtn.click();
+
+      // Test Back keeps state, Close keeps state
+      await sheet.getByTestId("booking-back-btn").click();
+      await expect(sheet.getByTestId("booking-step-day")).toBeVisible();
+      await sheet.getByTestId("booking-next-btn").click();
+      await expect(sheet.getByTestId("booking-step-time")).toBeVisible();
+      await sheet.getByTestId("booking-close-btn").click();
+      await expect(sheet).not.toBeVisible();
+
+      // Reopen sticky bar -> verify chosen format & time were kept
+      await stickyBar.getByRole("button").click();
+      await expect(sheet.getByTestId("booking-step-format")).toBeVisible();
+      await expect(sheet.getByRole("button", { name: /عن بعد/ })).toHaveAttribute("aria-pressed", "true");
+      await sheet.getByTestId("booking-next-btn").click();
+      await sheet.getByTestId("booking-next-btn").click();
+      await expect(sheet.getByRole("button", { name: chosenTime })).toHaveAttribute("aria-pressed", "true");
+      await sheet.getByTestId("booking-next-btn").click();
+
+      // Child -> Pay -> Fake ClicToPay Pay
+      await expect(sheet.getByTestId("booking-step-child")).toBeVisible();
+      await sheet.locator("#avs-booking-child-name").fill("ياسين");
+      await sheet.locator("#avs-booking-child-needs").fill("استشارة نفسية عصبية عن بعد.");
+      await sheet.getByTestId("booking-next-btn").click();
+
+      await expect(sheet.getByTestId("booking-step-pay")).toBeVisible();
+      await sheet.locator("#avs-booking-parent-phone").fill("+21622999444");
+      const specBookingPromise = page.waitForResponse(
+        (res) => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST",
+      );
+      await sheet.getByTestId("booking-pay-submit").click();
+      const specRes = await specBookingPromise;
+      expect(specRes.status()).toBe(201);
+      createdBookingIds.push((await specRes.json()).booking.id as string);
+
+      await page.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
+      await page.getByTestId("fake-clictopay-pay").click();
+      await page.waitForURL(/\/ar\/paiement\/succes\?order=/, { timeout: 20_000 });
+      await expect(page.getByRole("heading", { name: "تم تأكيد دفع الموعد" })).toBeVisible();
+
+      // 2. No-slot profiles show NO booking button and calm message
+      await page.goto("/ar/specialistes/dr-mehdi-jaziri");
+      await expect(page.getByTestId("no-slots-notice")).toBeVisible();
+      await expect(page.getByTestId("booking-sticky-bar")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /حجز موعد|متابعة الحجز|Prendre/ })).toHaveCount(0);
+
+      await page.goto("/ar/avs/aymen-chaabane");
+      await expect(page.getByTestId("no-slots-notice")).toBeVisible();
+      await expect(page.getByTestId("booking-sticky-bar")).toHaveCount(0);
+      await expect(page.getByRole("link", { name: /عرض المواعيد|Voir les créneaux/ })).toHaveCount(0);
+
+      // 3. AVS request flow still works without payment (Salma Karray, FR 1440)
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/fr/avs/salma-karray");
+      await expect(page.locator(".anei-practitioner-avatar")).toHaveText("SK");
+      const avsWidget = page.locator(".avs-booking-widget");
+      await avsWidget.getByRole("button", { name: /Prendre ce rendez-vous/i }).click();
+      const avsDialog = page.getByRole("dialog");
+      await expect(avsDialog.getByTestId("booking-step-child")).toBeVisible();
+      await avsDialog.locator("#avs-booking-child-name").fill("Nour");
+      await avsDialog.locator("#avs-booking-child-needs").fill("Accompagnement scolaire quotidien.");
+      await avsDialog.getByTestId("booking-next-btn").click();
+      await expect(avsDialog.getByTestId("booking-step-pay")).toBeVisible();
+      await avsDialog.locator("#avs-booking-parent-phone").fill("+21622555666");
+
+      const avsResPromise = page.waitForResponse(
+        (res) => res.url().endsWith("/api/avs/bookings") && res.request().method() === "POST",
+      );
+      await avsDialog.getByTestId("booking-pay-submit").click();
+      const avsRes = await avsResPromise;
+      expect(avsRes.status()).toBe(201);
+      const avsBody = (await avsRes.json()).booking as { id: string; paymentStatus: string };
+      createdBookingIds.push(avsBody.id);
+      expect(avsBody.paymentStatus).toBe("PAY_ON_SITE");
+      await expect(avsDialog.getByTestId("booking-step-done")).toBeVisible();
+    } finally {
+      if (createdBookingIds.length > 0) {
+        await db.query(
+          `DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE item_type = 'booking' AND item_id = ANY($1))`,
+          [createdBookingIds],
+        );
+        await db.query(`DELETE FROM orders WHERE item_type = 'booking' AND item_id = ANY($1)`, [createdBookingIds]);
+        await db.query(`DELETE FROM avs_booking_requests WHERE id = ANY($1)`, [createdBookingIds]);
+      }
+      await parentAr.cleanup();
+      await db.end();
+    }
+  });
+});
