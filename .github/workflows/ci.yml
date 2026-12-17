@@ -47,6 +47,11 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      STORAGE_ENDPOINT: http://127.0.0.1:9000
+      STORAGE_FORCE_PATH_STYLE: "true"
+      STORAGE_ACCESS_KEY_ID: minioadmin
+      STORAGE_SECRET_ACCESS_KEY: minioadmin
     services:
       postgres:
         image: pgvector/pgvector:0.8.6-pg17
@@ -79,6 +84,33 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Start MinIO service and create bucket
+        run: |
+          docker run -d --name anei-ci-minio \
+            -p 127.0.0.1:9000:9000 \
+            --tmpfs /data:rw \
+            -e MINIO_ROOT_USER=minioadmin \
+            -e MINIO_ROOT_PASSWORD=minioadmin \
+            -e MINIO_API_CORS_ALLOW_ORIGIN="*" \
+            cgr.dev/chainguard/minio@sha256:3614fc2e165a6ac257b6481a0ce244522e3caeff331dae97ce80620cf1720486 \
+            server /data
+          for _ in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.25
+          done
+          curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null
+          node --input-type=module -e '
+            import { S3Client, CreateBucketCommand } from "@aws-sdk/client-s3";
+            const s3 = new S3Client({
+              region: process.env.STORAGE_REGION || "us-east-1",
+              endpoint: "http://127.0.0.1:9000",
+              forcePathStyle: true,
+              credentials: { accessKeyId: "minioadmin", secretAccessKey: "minioadmin" },
+            });
+            await s3.send(new CreateBucketCommand({ Bucket: process.env.STORAGE_BUCKET || "ci-private-bucket" }));
+          '
       - name: Prepare database service
         run: sudo systemctl stop postgresql || true
       - run: npm run db:migrate
@@ -97,6 +129,9 @@ jobs:
           retention-days: 30
       - run: npm run build
       - run: npm run verify
+      - name: Stop MinIO service
+        if: always()
+        run: docker rm -f anei-ci-minio >/dev/null 2>&1 || true
 
   # Full E2E split across parallel GitHub machines (free for public repositories).
   # 2 projects x 4 shards = 8 jobs. Each job runs scripts/run-full-e2e.sh, which gives it its own

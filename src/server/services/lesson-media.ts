@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { canonicalYoutubeId } from "@/server/media/youtube";
 import { isValidStreamUid } from "@/server/media/cloudflare-stream";
-import { env } from "@/server/env";
 import { sanitizeDirectVideoUrl } from "@/lib/security/url-allowlist";
 
 export const mediaProviderSchema = z.enum(["internal", "youtube", "cloudflare_stream"]);

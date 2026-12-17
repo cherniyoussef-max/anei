@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
-import { requireUser } from "@/server/auth/session";
+import { hasAdminConsoleAccess, requireUser } from "@/server/auth/session";
 import { getUserPersonas } from "@/server/queries/personas";
 import { getUserOrganizationMemberships } from "@/server/queries/organizations";
 import { personaPortalPath, type Persona } from "@/modules/personas/domain/permissions";
@@ -11,7 +11,7 @@ export default async function PortalIndexPage({ params }: { params: Promise<{ lo
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const current = await requireUser(locale, `/${locale}/portal`);
-  if (["ADMIN", "SUPER_ADMIN"].includes(String(current.user.role))) {
+  if (await hasAdminConsoleAccess(current.user)) {
     redirect(`/${locale}/admin`);
   }
   const [memberships, orgMemberships] = await Promise.all([

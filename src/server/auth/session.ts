@@ -157,6 +157,14 @@ export async function requirePrimaryUser(locale: Locale, targetPath?: string) {
   return current;
 }
 
+export async function hasAdminConsoleAccess(user: { id: string; role?: string | null }): Promise<boolean> {
+  const role = String(user.role ?? "");
+  if (role === "SUPER_ADMIN") return true;
+  if (role !== "ADMIN") return false;
+  const staffRoles = await getCachedAdminStaffRoles(user.id);
+  return hasAdminPermission(role, "overview.read", staffRoles);
+}
+
 export async function requireAdmin(locale: Locale) {
   const current = await getFreshSession();
   if (!current) redirect(`/${locale}/connexion?next=${encodeURIComponent(`/${locale}/admin`)}`);

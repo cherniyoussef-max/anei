@@ -4,12 +4,14 @@ import crypto from "node:crypto";
 
 const url = process.env.TEST_DATABASE_URL ?? (process.env.NODE_ENV !== "production" ? "postgresql://anei:anei@127.0.0.1:5432/anei" : undefined);
 
+const trustedOrigin = new URL(process.env.APP_URL || "http://localhost:3000").origin;
+
 function trustedRequest(email: string, locale = "fr") {
-  return new Request("http://localhost:3000/api/auth/verification/resend", {
+  return new Request(`${trustedOrigin}/api/auth/verification/resend`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Origin: "http://localhost:3000",
+      Origin: trustedOrigin,
     },
     body: JSON.stringify({ email, locale }),
   });
@@ -17,7 +19,7 @@ function trustedRequest(email: string, locale = "fr") {
 
 test("resend route rejects untrusted origins", { skip: !url }, async () => {
   const { POST } = await import("../../src/app/api/auth/verification/resend/route");
-  const request = new Request("http://localhost:3000/api/auth/verification/resend", {
+  const request = new Request(`${trustedOrigin}/api/auth/verification/resend`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: "https://evil.example" },
     body: JSON.stringify({ email: "someone@example.test", locale: "fr" }),
@@ -34,9 +36,9 @@ test("resend route rejects invalid input (bad email, bad locale)", { skip: !url 
   const badEmail = await POST(trustedRequest("not-an-email"));
   assert.equal(badEmail.status, 400);
 
-  const badLocale = await POST(new Request("http://localhost:3000/api/auth/verification/resend", {
+  const badLocale = await POST(new Request(`${trustedOrigin}/api/auth/verification/resend`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: "http://localhost:3000" },
+    headers: { "Content-Type": "application/json", Origin: trustedOrigin },
     body: JSON.stringify({ email: "someone@example.test", locale: "xx" }),
   }));
   assert.equal(badLocale.status, 400);

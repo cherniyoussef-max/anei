@@ -1309,7 +1309,13 @@ test("overlapping approval and retry never overwrite ACCEPTED invitation back to
         );
 
         if (approveRes.kind === "ok") {
-          assert.equal(retryRes.kind, "already_active");
+          if (retryRel === "FATHER") {
+            // When relationshipType is unchanged, retry can acquire the pair lock
+            // first and return an idempotent replay without cancelling invId.
+            assert.ok(retryRes.kind === "already_active" || retryRes.kind === "accepted_opaque");
+          } else {
+            assert.equal(retryRes.kind, "already_active");
+          }
           assert.equal(finalRows[0]?.link_status, "ACTIVE");
           assert.equal(finalRows[0]?.inv_status, "ACCEPTED");
         } else {

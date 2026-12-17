@@ -139,6 +139,12 @@ test.describe("Phase 13 Cross-Domain Analytics: RBAC, org isolation, HTTP contra
 
     await withIsolatedDb(async (db) => {
       await db.query(`UPDATE "user" SET role = 'ADMIN' WHERE id = ANY($1)`, [[managerA.userId, viewerA.userId]]);
+      await db.query(
+        `INSERT INTO admin_staff_role (user_id, role)
+         SELECT id, 'SUPPORT' FROM "user" WHERE id = ANY($1)
+         ON CONFLICT (user_id, role) DO NOTHING`,
+        [[managerA.userId, viewerA.userId]],
+      );
       await db.query(`UPDATE "user" SET role = 'SUPER_ADMIN' WHERE id = $1`, [superAdmin.userId]);
       await db.query(`UPDATE "user" SET role = 'USER' WHERE id = ANY($1)`, [[plainUser.userId, learnerA.userId]]);
 

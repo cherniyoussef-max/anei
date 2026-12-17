@@ -85,7 +85,7 @@ test("AVS portal is placed at /avs/espace, distinct from the public /avs directo
 
 test("dashboard redirects a non-admin, non-STUDENT primary persona server-side, before rendering learner data — admin bypass takes precedence, and it never trusts anything but the DB-loaded membership row", async () => {
   const source = await readFile(DASHBOARD_PAGE, "utf8");
-  const adminCheckIndex = source.indexOf('["ADMIN", "SUPER_ADMIN"].includes(String(session.user.role))');
+  const adminCheckIndex = source.indexOf("hasAdminConsoleAccess(session.user)");
   const membershipIndex = source.indexOf("getUserPersonas(session.user.id)");
   const dataIndex = source.indexOf("getDashboardData(session.user.id)");
   assert.ok(adminCheckIndex > -1 && membershipIndex > -1 && dataIndex > -1);
@@ -173,7 +173,7 @@ test("every persona portal's profil page gates on requireActivePersona with its 
 
 test("the shared learner-shell /dashboard/profil redirects a non-admin, non-STUDENT primary persona to their own persona's profil page, before rendering learner data", async () => {
   const source = await readFile(DASHBOARD_PROFILE_PAGE, "utf8");
-  const adminCheckIndex = source.indexOf('["ADMIN", "SUPER_ADMIN"].includes(String(session.user.role))');
+  const adminCheckIndex = source.indexOf("hasAdminConsoleAccess(session.user)");
   const membershipIndex = source.indexOf("getUserPersonas(session.user.id)");
   const renderIndex = source.indexOf("getUserProfile(session.user.id)");
   assert.ok(adminCheckIndex > -1 && membershipIndex > -1 && renderIndex > -1);

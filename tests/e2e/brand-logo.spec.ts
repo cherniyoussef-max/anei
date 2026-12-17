@@ -3,9 +3,6 @@ import { test, expect } from "@playwright/test";
 test.describe("ANEI Brand Logo & Animated Intro", () => {
   for (const locale of ["fr", "ar"] as const) {
     const isAr = locale === "ar";
-    const expectedAlt = isAr
-      ? "الأكاديمية الوطنية للتربية الدامجة"
-      : "Académie Nationale de l’Éducation Inclusive";
 
     test(`${locale}: Header and footer display official ANEI brand logo`, async ({ page }) => {
       await page.goto(`/${locale}`);
