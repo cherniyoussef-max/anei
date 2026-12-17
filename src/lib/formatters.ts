@@ -52,3 +52,50 @@ export function formatAccessiblePrice(millimes: number, locale: Locale): string 
     maximumFractionDigits: 3,
   }).format(millimes / 1000);
 }
+
+const LEADING_NAME_TITLES = new Set([
+  "dr",
+  "dre",
+  "pr",
+  "prof",
+  "m",
+  "mme",
+  "mlle",
+  "mr",
+  "mrs",
+  "ms",
+  "د",
+  "أ",
+  "ا",
+  "الدكتور",
+  "الدكتورة",
+  "الأستاذ",
+  "الأستاذة",
+  "الاستاذ",
+  "الاستاذة",
+  "البروفيسور",
+]);
+
+const DOTTED_TITLE_PREFIX_RE = /^(?:dr|dre|pr|prof|m|mme|mlle|mr|mrs|ms|د|أ)\.(?=\p{L})/iu;
+
+/**
+ * Extracts a person's first given name while skipping leading academic or civil titles (FR/EN/AR).
+ * Falls back to `fallback` when empty or when only titles are present.
+ */
+export function getFirstName(name: string | null | undefined, fallback = "ANEI"): string {
+  const trimmed = (name ?? "").trim();
+  if (!trimmed) return fallback;
+
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  for (const rawToken of tokens) {
+    const token = rawToken.replace(DOTTED_TITLE_PREFIX_RE, "");
+    const normalized = token.replace(/[.:،,]+$/g, "").toLowerCase();
+    if (!normalized || LEADING_NAME_TITLES.has(normalized)) {
+      continue;
+    }
+    return token;
+  }
+
+  return fallback;
+}
+

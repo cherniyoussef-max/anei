@@ -18,6 +18,7 @@ import {
 import { isLocale, formatMillimes } from "@/lib/i18n";
 import type { Locale } from "@/types";
 import { localizeCourseCategory, selectArabicNounForm } from "@/lib/arabic-locale";
+import { getFirstName } from "@/lib/formatters";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { requireActivePersona } from "@/server/auth/session";
 import {
@@ -141,7 +142,7 @@ export default async function ParentPortalPage({
     many: `${linkedStudents.length} ملف طفل`,
   });
 
-  const firstName = session.user.name.trim().split(/\s+/)[0] || session.user.name;
+  const firstName = getFirstName(session.user.name, "ANEI");
 
   return (
     <div className="space-y-6">

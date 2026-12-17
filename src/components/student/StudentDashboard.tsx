@@ -26,6 +26,7 @@ import {
 import type { Locale } from "@/types";
 import { getCourseVisual } from "@/lib/visuals";
 import { localizeCourseCategory, selectArabicNounForm } from "@/lib/arabic-locale";
+import { getFirstName } from "@/lib/formatters";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { DailyReviewModal, type DailyReviewCard } from "@/components/learning/DailyReviewModal";
@@ -172,7 +173,7 @@ export function StudentDashboard({
 }) {
   const ar = locale === "ar";
   const en = locale === "en";
-  const firstName = userName.trim().split(/\s+/)[0] || userName;
+  const firstName = getFirstName(userName, ar ? "متعلّمنا" : en ? "Learner" : "Apprenant");
 
   const inProgressCourses = courses.filter((c) => c.progress < 100);
   const completedCourses = courses.filter((c) => c.progress >= 100);

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowRight, BookOpen, Users, GraduationCap, CalendarDays, IdCard } from "lucide-react";
 import { isLocale } from "@/lib/i18n";
 import { selectArabicNounForm } from "@/lib/arabic-locale";
+import { getFirstName } from "@/lib/formatters";
 import { requireActivePersona } from "@/server/auth/session";
 import { getAssignedCoursesForTeacher, getAssignedLearnerCountForTeacher, getCohortCountForTeacher } from "@/server/queries/teacher-assignments";
 import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointments";
@@ -47,7 +48,7 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
     ? { href: `/${locale}/teacher/classe-inclusive`, label: ar ? "القسم الدامج" : "Ma classe inclusive" }
     : { href: `/${locale}/teacher/assistant`, label: ar ? "المستشار البيداغوجي" : "Conseiller IA" };
 
-  const firstName = session.user.name.trim().split(/\s+/)[0] || session.user.name;
+  const firstName = getFirstName(session.user.name, "ANEI");
 
   return (
     <div className="space-y-6">

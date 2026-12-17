@@ -16,6 +16,7 @@ import {
   Award,
 } from "lucide-react";
 import { courses as courseTranslations } from "@/lib/data";
+import { getFirstName } from "@/lib/formatters";
 import { isLocale } from "@/lib/i18n";
 import { requireUser } from "@/server/auth/session";
 import { getLearningCourse } from "@/server/queries/account";
@@ -678,7 +679,7 @@ export default async function CourseRoomPage({
               courseId={data.course.id}
               locale={locale}
               items={discussion.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
-              currentUserFirstName={(session.user.name ?? "").trim().split(/\s+/)[0] || "ANEI"}
+              currentUserFirstName={getFirstName(session.user.name, "ANEI")}
             />
           </section>
 

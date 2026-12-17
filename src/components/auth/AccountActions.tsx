@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { Locale } from "@/types";
+import { getFirstName } from "@/lib/formatters";
 import { authClient, useSession } from "@/lib/auth-client";
 import { Icon } from "@/components/ui/Icon";
 
@@ -208,8 +209,10 @@ export function AccountActions({
     );
   }
 
-  const firstName =
-    user.name?.trim().split(/\s+/)[0] || (ar ? "حسابي" : en ? "Account" : "Compte");
+  const firstName = getFirstName(
+    user.name,
+    ar ? "حسابي" : en ? "Account" : "Compte",
+  );
   const initial = firstName.charAt(0).toLocaleUpperCase(locale);
   const isAdmin = ["ADMIN", "SUPER_ADMIN"].includes(String(user.role));
   const resolvedPortal = initialUser?.portalHref;

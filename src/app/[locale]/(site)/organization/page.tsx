@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Users, BookOpen, ArrowUpRight, Building2 } from "lucide-react";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { isLocale } from "@/lib/i18n";
+import { getFirstName } from "@/lib/formatters";
 import { requireOrganizationAccess } from "@/server/auth/session";
 import { getOrganizationMembers } from "@/server/queries/organizations";
 import { listCohorts } from "@/server/queries/cohorts";
@@ -43,14 +44,20 @@ export default async function OrganizationPortalPage({ params }: { params: Promi
   const totalMembers = orgDetails.reduce((acc, o) => acc + o.members.length, 0);
   const totalCohorts = orgDetails.reduce((acc, o) => acc + o.cohorts.length, 0);
 
-  const firstName = session.user.name.trim().split(/\s+/)[0] || session.user.name;
+  const firstName = getFirstName(session.user.name, ar ? "شريكنا" : "Partenaire");
 
   return (
     <div className="space-y-6">
       <PageHeader
         locale={locale}
         eyebrow={ar ? "مساحة المؤسسة" : "Espace organisation"}
-        title={ar ? `مرحبًا، ${firstName}` : `Bonjour, ${firstName}`}
+        title={
+          firstOrg
+            ? firstOrg.name
+            : ar
+              ? `مرحبًا، ${firstName}`
+              : `Bonjour, ${firstName}`
+        }
         description={
           ar
             ? "نظرة عامة على مؤسساتك وفق دورك في كل منها."

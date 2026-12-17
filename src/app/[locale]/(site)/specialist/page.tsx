@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowRight, Users, User, CalendarDays, IdCard, Inbox, Stethoscope } from "lucide-react";
 import { isLocale } from "@/lib/i18n";
 import { selectArabicNounForm } from "@/lib/arabic-locale";
+import { getFirstName } from "@/lib/formatters";
 import { requireActivePersona } from "@/server/auth/session";
 import { getAssignedStudentsForSpecialist } from "@/server/queries/relationships";
 import { getSpecialistCaseload } from "@/server/queries/care-relationships";
@@ -52,7 +53,7 @@ export default async function SpecialistPortalPage({ params }: { params: Promise
       ? { href: `/${locale}/specialist/patients`, label: ar ? "عرض المتعلمين" : "Voir mes patients" }
       : { href: `/${locale}/specialist/interventions`, label: ar ? "التدخلات" : "Interventions" };
 
-  const firstName = session.user.name.trim().split(/\s+/)[0] || session.user.name;
+  const firstName = getFirstName(session.user.name, "ANEI");
 
   return (
     <div className="space-y-6">

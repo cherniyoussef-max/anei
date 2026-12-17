@@ -3,6 +3,7 @@ import { Users, User, CalendarDays, Mail, ClipboardCheck } from "lucide-react";
 import { desc, eq } from "drizzle-orm";
 import { isLocale } from "@/lib/i18n";
 import { selectArabicNounForm } from "@/lib/arabic-locale";
+import { getFirstName } from "@/lib/formatters";
 import { requireActivePersona } from "@/server/auth/session";
 import { getAssignedStudentsForAvs } from "@/server/queries/relationships";
 import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointments";
@@ -47,7 +48,7 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
     many: `${pendingBookingsCount} طلب موعد`,
   });
 
-  const firstName = session.user.name.trim().split(/\s+/)[0] || session.user.name;
+  const firstName = getFirstName(session.user.name, "ANEI");
 
   return (
     <div className="space-y-6">
