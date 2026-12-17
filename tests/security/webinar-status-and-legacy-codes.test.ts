@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { Client } from "pg";
 import { generateAccessCode, hashAccessCode } from "@/lib/webinars";
+import { closeRedisForTests } from "../helpers/redis";
+
+test.after(closeRedisForTests);
 
 const url =
   process.env.TEST_DATABASE_URL ??

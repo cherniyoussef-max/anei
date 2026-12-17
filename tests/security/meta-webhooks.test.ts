@@ -7,6 +7,9 @@ import {
   parseAndVerifyMetaWebhook,
   MAX_META_WEBHOOK_BODY_BYTES,
 } from "../../src/server/whatsapp/webhook";
+import { closeRedisForTests } from "../helpers/redis";
+
+test.after(closeRedisForTests);
 
 function createHmacSignature(body: string, secret: string) {
   return `sha256=${crypto.createHmac("sha256", secret).update(body, "utf8").digest("hex")}`;

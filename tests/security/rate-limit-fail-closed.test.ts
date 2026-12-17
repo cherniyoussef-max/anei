@@ -5,6 +5,9 @@ import {
   requestFingerprint,
   setRateLimitRedisResolverForTests,
 } from "@/server/security/rate-limit";
+import { closeRedisForTests } from "../helpers/redis";
+
+test.after(closeRedisForTests);
 
 test("rate-limit: normal in-memory fallback limits requests and tracks remaining", async () => {
   const testKey = `test-normal-${Date.now()}`;
