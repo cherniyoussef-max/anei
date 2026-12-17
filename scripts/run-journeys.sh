@@ -9,6 +9,11 @@ ONLY_JOURNEYS=0
 ONLY_AUDIT=0
 FORCE_BUILD=0
 KEEP_DB=0
+WORKERS="${ANEI_JOURNEY_WORKERS:-1}"
+CUSTOM_SPECS=()
+if [ -n "${ANEI_JOURNEY_SPECS:-}" ]; then
+  read -r -a CUSTOM_SPECS <<<"$ANEI_JOURNEY_SPECS"
+fi
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -16,6 +21,9 @@ while [ "$#" -gt 0 ]; do
     --only-audit) ONLY_AUDIT=1; shift ;;
     --build) FORCE_BUILD=1; shift ;;
     --keep-db) KEEP_DB=1; shift ;;
+    --workers=*) WORKERS="${1#--workers=}"; shift ;;
+    --workers) WORKERS="${2:-1}"; shift 2 ;;
+    tests/*) CUSTOM_SPECS+=("$1"); shift ;;
     *) echo "Unknown flag: $1" >&2; exit 1 ;;
   esac
 done
@@ -227,7 +235,9 @@ fi
 mkdir -p "$REPORT_DIR/journey-shots" "$REPORT_DIR/audit"
 
 SPECS=()
-if [ "$ONLY_AUDIT" -eq 1 ]; then
+if [ "${#CUSTOM_SPECS[@]}" -gt 0 ]; then
+  SPECS=("${CUSTOM_SPECS[@]}")
+elif [ "$ONLY_AUDIT" -eq 1 ]; then
   SPECS=("tests/e2e/audit/ux-audit.spec.ts")
 elif [ "$ONLY_JOURNEYS" -eq 1 ]; then
   SPECS=("tests/e2e/journeys")
@@ -235,7 +245,7 @@ else
   SPECS=("tests/e2e/journeys" "tests/e2e/audit/ux-audit.spec.ts")
 fi
 
-echo "==> Running Playwright: ${SPECS[*]}..."
+echo "==> Running Playwright (--workers=${WORKERS}): ${SPECS[*]}..."
 PW_STATUS=0
 env -u DATABASE_URL \
   PLAYWRIGHT_SKIP_WEBSERVER="1" \
@@ -248,7 +258,7 @@ env -u DATABASE_URL \
   ANEI_JOURNEY_SCREENSHOTS="${REPORT_DIR}/journey-shots" \
   ANEI_AUDIT_DIR="${REPORT_DIR}/audit" \
   PLAYWRIGHT_JSON_OUTPUT_NAME="${REPORT_DIR}/playwright-results.json" \
-  npx playwright test "${SPECS[@]}" --project=chromium --workers=1 --reporter=list,json || PW_STATUS=$?
+  npx playwright test "${SPECS[@]}" --project=chromium --workers="${WORKERS}" --reporter=list,json || PW_STATUS=$?
 
 echo "==> Verifying Mailpit-only SMTP log..."
 if grep -E "mail\.send" "$SERVER_LOG" | grep -v '"provider":"127.0.0.1"' >/dev/null 2>&1; then

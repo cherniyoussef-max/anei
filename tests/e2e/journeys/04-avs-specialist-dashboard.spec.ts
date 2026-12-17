@@ -10,7 +10,10 @@ import {
 } from "../fixtures/isolated-auth";
 import {
   assertNoHorizontalOverflow,
+  assertSpecialistCannotConfirmBeforePayment,
   attachRuntimeErrorTracker,
+  completeFakeClicToPayBookingCheckout,
+  createSpecialistBookingHoldViaUi,
   saveJourneyShot,
 } from "./helpers";
 
@@ -75,16 +78,17 @@ test.describe("Journey 04: AVS and Specialist edit profile & availability -> rec
           `INSERT INTO avs_profiles (
              id, user_id, display_name, slug, directory_type, category, city_fr, city_ar,
              governorate_fr, governorate_ar, specialty_fr, specialty_ar, availability_fr, availability_ar,
-             bio_fr, bio_ar, hourly_rate_millimes, experience_years, phone, email,
+             bio_fr, bio_ar, hourly_rate_millimes, in_person_price_millimes, online_visio_price_millimes,
+             experience_years, phone, email,
              certified, visible, verification_status, consultation_duration_minutes, accepted_modalities, created_at, updated_at
            ) VALUES
              ($1, $2, $3, $4, 'SPECIALIST', 'ORTHOPHONISTE', 'Tunis', 'تونس',
               'Tunis', 'تونس', 'Orthophonie', 'تقويم النطق', 'Sur rendez-vous', 'بموعد مسبق',
-              'Pratique orthophonique inclusive.', 'تقويم النطق والمرافقة التربوية.', 60000, 4, '+21698123456', $8,
+              'Pratique orthophonique inclusive.', 'تقويم النطق والمرافقة التربوية.', 50000, 50000, 40000, 4, '+21698123456', $8,
               true, true, 'CERTIFIED_ACTIVE', 45, 'BOTH', now(), now()),
              ($5, $2, $6, $7, 'AVS', 'AVS', 'Tunis', 'تونس',
               'Tunis', 'تونس', 'Accompagnement scolaire', 'مرافقة مدرسية', 'Disponible', 'متاح',
-              'Accompagnement scolaire inclusif en milieu ordinaire.', 'مرافقة مدرسية دامجة للتلامذ في الأقسام العادية.', 35000, 3, '+21698123456', $8,
+              'Accompagnement scolaire inclusif en milieu ordinaire.', 'مرافقة مدرسية دامجة للتلامذ في الأقسام العادية.', 35000, 35000, 35000, 3, '+21698123456', $8,
               true, true, 'CERTIFIED_ACTIVE', 60, 'BOTH', now(), now())`,
           [
             specProfileId,
@@ -216,8 +220,11 @@ test.describe("Journey 04: AVS and Specialist edit profile & availability -> rec
           expect((await avsAvailPut).status()).toBe(200);
           await assertNoHorizontalOverflow(pracPage, `avs-availability-${scenario.locale}-${scenario.width}`);
 
-          // 4. Parent submits on-site bookings for both Specialist & AVS
-          const parentCtx = await browser.newContext({ baseURL });
+          // 4. Parent completes Round 5 UI booking + ClicToPay payment for Specialist and on-site booking for AVS
+          const parentCtx = await browser.newContext({
+            baseURL,
+            viewport: { width: scenario.width, height: scenario.height },
+          });
           const parentPage = await parentCtx.newPage();
           let specBookingId = "";
           let avsBookingId = "";
@@ -225,22 +232,21 @@ test.describe("Journey 04: AVS and Specialist edit profile & availability -> rec
             await signInWithIsolatedUser(parentPage, parent, "DemoParent!!2026", { locale: scenario.locale });
             const origin = new URL(baseURL!).origin;
 
-            const specRes = await parentPage.request.post("/api/avs/bookings", {
-              headers: { origin },
-              data: {
-                avsProfileId: specProfileId,
-                parentName: parent.name,
-                parentPhone: "+21622111333",
-                parentEmail: parent.email,
-                childName: ar ? "سليم التلميذ" : "Selim Elève",
-                needDescription: "Consultation orthophonie en cabinet.",
-                requestedDate: dayAfterIso,
-                requestedTimeSlot: "16:00 (45m)",
-                meetingType: "IN_PERSON",
-              },
+            await parentPage.goto(`/${scenario.locale}/specialistes/${specSlug}`);
+            const hold = await createSpecialistBookingHoldViaUi(parentPage, {
+              locale: scenario.locale,
+              modality: ar ? "ONLINE" : "IN_PERSON",
+              childName: ar ? "سليم التلميذ" : "Selim Elève",
+              childNeeds: "Consultation orthophonie en cabinet.",
+              parentPhone: "+21622111333",
+              expectedTotalTnd: ar ? 46 : 57.5,
+              expectedFeeText: ar ? "46" : "57,5",
+              viewportWidth: scenario.width,
             });
-            expect(specRes.status()).toBe(201);
-            specBookingId = ((await specRes.json()) as { booking: { id: string } }).booking.id;
+            specBookingId = hold.bookingId;
+
+            await assertSpecialistCannotConfirmBeforePayment(pracPage, origin, scenario.locale, specBookingId);
+            await completeFakeClicToPayBookingCheckout(parentPage, scenario.locale, "pay");
 
             const avsRes = await parentPage.request.post("/api/avs/bookings", {
               headers: { origin },
@@ -263,7 +269,7 @@ test.describe("Journey 04: AVS and Specialist edit profile & availability -> rec
             await parentCtx.close();
           }
 
-          // 5. Specialist sees booking on dashboard & confirms it
+          // 5. Specialist sees paid booking on dashboard & confirms it
           await pracPage.goto(`/${scenario.locale}/specialist/consultations`);
           await expect(pracPage.locator("main")).toContainText(ar ? "سليم التلميذ" : "Selim Elève");
           const specConfirmPromise = pracPage.waitForResponse(
@@ -303,6 +309,8 @@ test.describe("Journey 04: AVS and Specialist edit profile & availability -> rec
           await pracCtx.close();
         }
       } finally {
+        await db.query(`DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE user_id = $1)`, [parent.userId]).catch(() => undefined);
+        await db.query(`DELETE FROM orders WHERE user_id = $1`, [parent.userId]).catch(() => undefined);
         await db.query(`DELETE FROM avs_booking_requests WHERE avs_profile_id = ANY($1::text[])`, [[specProfileId, avsProfileId]]).catch(() => undefined);
         await db.query(`DELETE FROM avs_profiles WHERE id = ANY($1::text[])`, [[specProfileId, avsProfileId]]).catch(() => undefined);
         await parent.cleanup();
