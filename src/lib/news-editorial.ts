@@ -1,3 +1,5 @@
+import { stripHtmlTags } from "@/lib/security/plain-text";
+
 const categoryPhotos: Record<string, string> = {
   FORMATION: "workshop",
   CERTIFICATION: "certification",
@@ -12,7 +14,7 @@ export function newsPhoto(cover: string | null, category: string) {
 }
 
 export function newsBodyText(content: string) {
-  return content.replace(/<\/(?:p|div|li|h[1-6])>/gi, "\n\n").replace(/<[^>]*>/g, "");
+  return stripHtmlTags(content.replace(/<\/(?:p|div|li|h[1-6])>/gi, "\n\n"));
 }
 
 // Editorial links are same-site paths. Article bodies are rendered as text by React.

@@ -135,6 +135,10 @@ test("CodeQL & CI security invariants remain enforced across source and workflow
   const careMessages = await readFile("src/server/services/care-messaging.ts", "utf8");
   assert.equal(careNotes.includes(".replace(/<[^>]*>/g"), false);
   assert.equal(careMessages.includes(".replace(/<[^>]*>/g"), false);
+  for (const file of ["src/lib/lesson-transcript.ts", "src/lib/news-editorial.ts"]) {
+    const src = await readFile(file, "utf8");
+    assert.equal(src.includes(".replace(/<[^>]*>/g"), false, `Regex tag stripping is back in ${file}`);
+  }
 
   const secYml = await readFile(".github/workflows/security.yml", "utf8");
   const ciYml = await readFile(".github/workflows/ci.yml", "utf8");

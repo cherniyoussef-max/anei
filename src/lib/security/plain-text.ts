@@ -12,7 +12,7 @@ function isTagOpenerChar(ch: string | undefined): boolean {
  * normal plain text, mathematical angle brackets (`a < b`), quotes,
  * apostrophes, ampersands, newlines, or Arabic/French Unicode.
  */
-function stripHtmlTagsDeterministic(input: string): string {
+export function stripHtmlTags(input: string): string {
   let out = "";
   let tagDepth = 0;
   let quote: '"' | "'" | null = null;
@@ -58,7 +58,7 @@ export function sanitizePlainText(
 ): string {
   if (!text) return "";
 
-  let current = stripHtmlTagsDeterministic(text).replace(CONTROL_CHAR_REGEX, "");
+  let current = stripHtmlTags(text).replace(CONTROL_CHAR_REGEX, "");
 
   if (options?.stripEntities) {
     let previous: string;

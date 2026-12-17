@@ -1,3 +1,5 @@
+import { stripHtmlTags } from "@/lib/security/plain-text";
+
 export type TranscriptCue = { start: number; end: number; text: string };
 
 function seconds(value: string) {
@@ -18,7 +20,7 @@ export function parseLessonTranscript(source: string): TranscriptCue[] {
     if (!match) throw new Error("INVALID_CUE");
     const start = seconds(match[1]);
     const end = seconds(match[2]);
-    const text = lines.slice(index + 1).join("\n").replace(/<[^>]*>/g, "").trim();
+    const text = stripHtmlTags(lines.slice(index + 1).join("\n")).trim();
     if (!text || end <= start || end > 86400 || text.length > 3000) throw new Error("INVALID_CUE");
     cues.push({ start, end, text });
   }
