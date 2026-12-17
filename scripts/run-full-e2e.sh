@@ -61,6 +61,7 @@ BASE_PG_URL="$(node --input-type=module -e '
 # "pull access denied"). Chainguard's maintained MinIO image, pinned by digest so it cannot change under us.
 MINIO_IMAGE="${ANEI_E2E_MINIO_IMAGE:-cgr.dev/chainguard/minio@sha256:3614fc2e165a6ac257b6481a0ce244522e3caeff331dae97ce80620cf1720486}"
 REDIS_IMAGE="${ANEI_E2E_REDIS_IMAGE:-redis:8-alpine}"
+MAILPIT_IMAGE="${ANEI_E2E_MAILPIT_IMAGE:-axllent/mailpit:v1.30.6}"
 JSON_OUT_DIR="${ANEI_E2E_JSON_DIR:-$(mktemp -d /tmp/anei-e2e-results.XXXXXX)}"
 OWNED_JSON_DIR=0
 if [ -z "${ANEI_E2E_JSON_DIR:-}" ]; then
@@ -78,6 +79,10 @@ CREATED_MINIO_CONTAINER=""
 SMTP_PID=""
 SMTP_DIR=""
 SMTP_LOG=""
+CREATED_MAILPIT=0
+CREATED_MAILPIT_CONTAINER=""
+FAKE_CTP_PID=""
+FAKE_CTP_LOG=""
 SERVER_PID=""
 SERVER_LOG=""
 
@@ -109,6 +114,23 @@ cleanup_project_resources() {
     rm -rf "$SMTP_DIR"
   fi
   SMTP_DIR=""
+
+  if [ -n "$FAKE_CTP_PID" ] && kill -0 "$FAKE_CTP_PID" 2>/dev/null; then
+    pkill -P "$FAKE_CTP_PID" 2>/dev/null || true
+    kill "$FAKE_CTP_PID" 2>/dev/null || true
+    wait "$FAKE_CTP_PID" 2>/dev/null || true
+  fi
+  FAKE_CTP_PID=""
+  if [ -n "$FAKE_CTP_LOG" ] && [ -f "$FAKE_CTP_LOG" ]; then
+    rm -f "$FAKE_CTP_LOG"
+  fi
+  FAKE_CTP_LOG=""
+
+  if [ "$CREATED_MAILPIT" -eq 1 ] && [ -n "$CREATED_MAILPIT_CONTAINER" ]; then
+    docker rm -f "$CREATED_MAILPIT_CONTAINER" >/dev/null 2>&1 || true
+  fi
+  CREATED_MAILPIT=0
+  CREATED_MAILPIT_CONTAINER=""
 
   if [ "$CREATED_MINIO" -eq 1 ] && [ -n "$CREATED_MINIO_CONTAINER" ]; then
     docker rm -f "$CREATED_MINIO_CONTAINER" >/dev/null 2>&1 || true
@@ -165,7 +187,7 @@ allocate_ports() {
         });
       });
     const ports = [];
-    while (ports.length < 4) {
+    while (ports.length < 7) {
       const p = await allocate();
       if (!ports.includes(p)) ports.push(p);
     }
@@ -191,8 +213,8 @@ run_project() {
   local ts rand run_id auth_secret cron_secret
   IFS=$'\t' read -r ts rand run_id auth_secret cron_secret <<<"$meta"
 
-  local app_port smtp_port minio_port redis_port
-  IFS=$'\t' read -r app_port smtp_port minio_port redis_port <<<"$(allocate_ports)"
+  local app_port smtp_port minio_port redis_port ctp_port mailpit_smtp_port mailpit_http_port
+  IFS=$'\t' read -r app_port smtp_port minio_port redis_port ctp_port mailpit_smtp_port mailpit_http_port <<<"$(allocate_ports)"
 
   local target_db="anei_e2e_${project_safe}_${ts}_${rand}"
   local iso_db_url
@@ -202,7 +224,7 @@ run_project() {
     console.log(u.toString());
   ')"
 
-  echo "==> [${project}] Provisioning disposable DB=${target_db}, Redis=${redis_port}, MinIO=${minio_port}, SMTP=${smtp_port}, App=${app_port}"
+  echo "==> [${project}] Provisioning disposable DB=${target_db}, Redis=${redis_port}, MinIO=${minio_port}, SMTP=${smtp_port}, Mailpit=${mailpit_http_port}, ClicToPay=${ctp_port}, App=${app_port}"
 
   # Create database and record ownership ONLY after CREATE DATABASE succeeds.
   BASE_PG_URL="$BASE_PG_URL" TARGET_DB="$target_db" node --input-type=module -e '
@@ -306,9 +328,51 @@ run_project() {
     await s3.send(new CreateBucketCommand({ Bucket: process.env.MINIO_BUCKET }));
   '
 
+  # Isolated Mailpit: journeys and booking specs read real app emails from its API.
+  local mailpit_candidate="anei-e2e-mailpit-${project}-${ts}-${rand}"
+  docker run -d --name "$mailpit_candidate" \
+    -p "127.0.0.1:${mailpit_smtp_port}:1025" \
+    -p "127.0.0.1:${mailpit_http_port}:8025" \
+    "$MAILPIT_IMAGE" >/dev/null
+  CREATED_MAILPIT_CONTAINER="$mailpit_candidate"
+  CREATED_MAILPIT=1
+  local mailpit_ready=0
+  for _ in $(seq 1 40); do
+    if curl -fsS "http://127.0.0.1:${mailpit_http_port}/api/v1/messages?limit=1" >/dev/null 2>&1; then
+      mailpit_ready=1
+      break
+    fi
+    sleep 0.25
+  done
+  if [ "$mailpit_ready" -ne 1 ]; then
+    echo "Isolated Mailpit container did not become ready on port ${mailpit_http_port}." >&2
+    return 1
+  fi
+
+  # Fake ClicToPay gateway (local only): specialist bookings require ClicToPay.
+  FAKE_CTP_LOG="/tmp/anei-e2e-clictopay-${project}-${rand}.log"
+  FAKE_CLICTOPAY_PORT="$ctp_port" npx tsx scripts/fake-clictopay.ts >"$FAKE_CTP_LOG" 2>&1 &
+  FAKE_CTP_PID=$!
+  local ctp_ready=0
+  for _ in $(seq 1 60); do
+    if grep -q "Fake ClicToPay server listening" "$FAKE_CTP_LOG" 2>/dev/null; then
+      ctp_ready=1
+      break
+    fi
+    if ! kill -0 "$FAKE_CTP_PID" 2>/dev/null; then
+      break
+    fi
+    sleep 0.25
+  done
+  if [ "$ctp_ready" -ne 1 ]; then
+    echo "Fake ClicToPay failed to start on port ${ctp_port}:" >&2
+    cat "$FAKE_CTP_LOG" >&2 || true
+    return 1
+  fi
+
   SMTP_DIR="$(mktemp -d /tmp/anei-e2e-smtp.XXXXXX)"
   SMTP_LOG="/tmp/anei-e2e-smtp-${project}-${rand}.log"
-  node tests/e2e/fixtures/contact-smtp.mjs "$SMTP_DIR" "$smtp_port" >"$SMTP_LOG" 2>&1 &
+  node tests/e2e/fixtures/contact-smtp.mjs "$SMTP_DIR" "$smtp_port" "$mailpit_smtp_port" >"$SMTP_LOG" 2>&1 &
   SMTP_PID=$!
   local smtp_ready=0
   for _ in $(seq 1 30); do
@@ -345,12 +409,16 @@ run_project() {
     AUTH_REQUIRE_EMAIL_VERIFICATION="false" \
     ENABLE_ADMIN_MFA="false" \
     ENABLE_GOOGLE_AUTH="false" \
-    ENABLE_CLICTOPAY="false" \
+    ENABLE_CLICTOPAY="true" \
+    CLICTOPAY_USERNAME="fake-merchant" \
+    CLICTOPAY_PASSWORD="fake-merchant-pass" \
+    CLICTOPAY_BASE_URL="http://127.0.0.1:${ctp_port}/payment/rest" \
+    CLICTOPAY_RETURN_BASE_URL="http://localhost:${app_port}" \
     ENABLE_AI="false" \
     ENABLE_WHATSAPP="false" \
     ENABLE_MCP="false" \
     PAYMENT_ALLOW_MOCK="true" \
-    PAYMENT_DEFAULT_PROVIDER="mock" \
+    PAYMENT_DEFAULT_PROVIDER="clictopay" \
     STORAGE_PROVIDER="s3-compatible" \
     STORAGE_ENDPOINT="http://127.0.0.1:${minio_port}" \
     STORAGE_REGION="us-east-1" \
@@ -394,6 +462,18 @@ run_project() {
     echo "Invalid E2E_WORKERS: $E2E_WORKERS" >&2
     exit 1
   fi
+  # Optional spec filter for scoped runs: E2E_SPECS="tests/e2e/a.spec.ts tests/e2e/b.spec.ts".
+  local -a spec_args=()
+  if [ -n "${E2E_SPECS:-}" ]; then
+    read -r -a spec_args <<<"$E2E_SPECS"
+    local spec
+    for spec in "${spec_args[@]}"; do
+      if ! [[ "$spec" =~ ^tests/e2e/[A-Za-z0-9._/-]+\.spec\.ts$ ]] || [[ "$spec" == *..* ]] || [ ! -f "$spec" ]; then
+        echo "Invalid E2E_SPECS entry: $spec (expected an existing tests/e2e/**/*.spec.ts path)" >&2
+        exit 1
+      fi
+    done
+  fi
   local json_out="${JSON_OUT_DIR}/${project}${shard_tag}.json"
   local reporter="${PLAYWRIGHT_REPORTER:-list,json}"
   if [ -n "${CI:-}" ] && [ -z "${PLAYWRIGHT_REPORTER:-}" ]; then
@@ -419,7 +499,10 @@ run_project() {
     STORAGE_ACCESS_KEY_ID="minioadmin" \
     STORAGE_SECRET_ACCESS_KEY="minioadmin" \
     PLAYWRIGHT_JSON_OUTPUT_NAME="$json_out" \
-    npx playwright test --project="$project" --reporter="$reporter" \
+    ANEI_E2E_ENABLE_CLICTOPAY="true" \
+    ANEI_MAILPIT_URL="http://127.0.0.1:${mailpit_http_port}" \
+    MAILPIT_URL="http://127.0.0.1:${mailpit_http_port}" \
+    npx playwright test "${spec_args[@]}" --project="$project" --reporter="$reporter" \
       ${E2E_WORKERS:+--workers="$E2E_WORKERS"} \
       ${E2E_SHARD:+--shard="$E2E_SHARD"} \
       --output="test-results/${project}${shard_tag}" || pw_status=$?

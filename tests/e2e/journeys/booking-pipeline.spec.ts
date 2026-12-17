@@ -8,7 +8,7 @@ import {
   verifyIsolatedRunDatabaseOwnership,
 } from "../fixtures/isolated-auth";
 
-const MAILPIT_URL = process.env.MAILPIT_URL || "http://127.0.0.1:8025";
+const MAILPIT_URL = process.env.ANEI_MAILPIT_URL?.trim() || process.env.MAILPIT_URL?.trim() || "http://127.0.0.1:8025";
 
 async function fetchLatestOtpFromMailpit(recipientEmail: string): Promise<string> {
   for (let attempt = 0; attempt < 25; attempt += 1) {

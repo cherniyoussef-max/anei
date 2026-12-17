@@ -12,7 +12,7 @@ import {
 } from "./fixtures/isolated-auth";
 
 const REPORT_SCREENSHOT_DIR = "/home/youssef/Desktop/anei-agents/briefs/reports/15-tracks";
-const MAILPIT_URL = "http://127.0.0.1:8025";
+const MAILPIT_URL = process.env.ANEI_MAILPIT_URL?.trim() || process.env.MAILPIT_URL?.trim() || "http://127.0.0.1:8025";
 
 async function saveShot(page: Page, filename: string) {
   const dir = process.env.ANEI_QA_SCREENSHOT_DIR?.trim() || REPORT_SCREENSHOT_DIR;
