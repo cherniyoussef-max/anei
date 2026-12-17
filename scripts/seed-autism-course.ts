@@ -37,6 +37,10 @@ async function getDb(connectionString?: string) {
 
 export async function seedAutismData(targetDbUrl?: string) {
   const { db, pool } = await getDb(targetDbUrl);
+  // Several E2E workers call this seed at the same time on one database. It deletes and recreates
+  // the quiz questions, so without a lock one worker can delete questions another is filling.
+  const lockClient = await pool.connect();
+  await lockClient.query("SELECT pg_advisory_lock(hashtextextended('seed:autism-course', 0))");
 
   console.log(`\n======================================================`);
   console.log(`🚀 Starting Seed: Autism Resource, Course, Lessons & Certification Quiz`);
@@ -925,6 +929,11 @@ Les comportements dits « défis » ou perturbateurs (cris, morsures, fuites, je
     console.log(`🎉 SUCCESS! Autism Course & Certification Pipeline Seeded Successfully!`);
     console.log(`======================================================\n`);
   } finally {
+    try {
+      await lockClient.query("SELECT pg_advisory_unlock(hashtextextended('seed:autism-course', 0))");
+    } finally {
+      lockClient.release();
+    }
     if ("end" in pool && typeof pool.end === "function") {
       await pool.end();
     }

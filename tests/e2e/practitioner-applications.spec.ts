@@ -4,12 +4,13 @@ import { randomUUID } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import { Client } from "pg";
 import { expect, test, type Page } from "@playwright/test";
+import { reportScreenshotDir } from "./fixtures/report-dir";
 
 const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const screenshotDir =
   process.env.ANEI_QA_SCREENSHOTS ||
-  "/home/youssef/Desktop/anei-agents/briefs/reports/16-applications";
+  reportScreenshotDir("16-applications");
 
 async function signInAssured(
   page: Page,
