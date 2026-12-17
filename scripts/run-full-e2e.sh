@@ -378,7 +378,21 @@ run_project() {
     return 1
   fi
 
-  local json_out="${JSON_OUT_DIR}/${project}.json"
+  # Optional sharding (CI matrix or local fast runs): E2E_SHARD="1/4", E2E_WORKERS="2".
+  # Each shard gets its own output folder and JSON file so parallel shards never overwrite each other.
+  local shard_tag=""
+  if [ -n "${E2E_SHARD:-}" ]; then
+    if ! [[ "$E2E_SHARD" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]]; then
+      echo "Invalid E2E_SHARD: $E2E_SHARD (expected N/M)" >&2
+      exit 1
+    fi
+    shard_tag="-s${E2E_SHARD/\//of}"
+  fi
+  if [ -n "${E2E_WORKERS:-}" ] && ! [[ "$E2E_WORKERS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Invalid E2E_WORKERS: $E2E_WORKERS" >&2
+    exit 1
+  fi
+  local json_out="${JSON_OUT_DIR}/${project}${shard_tag}.json"
   local reporter="${PLAYWRIGHT_REPORTER:-list,json}"
   if [ -n "${CI:-}" ] && [ -z "${PLAYWRIGHT_REPORTER:-}" ]; then
     reporter="list,json,html"
@@ -403,7 +417,10 @@ run_project() {
     STORAGE_ACCESS_KEY_ID="minioadmin" \
     STORAGE_SECRET_ACCESS_KEY="minioadmin" \
     PLAYWRIGHT_JSON_OUTPUT_NAME="$json_out" \
-    npx playwright test --project="$project" --reporter="$reporter" || pw_status=$?
+    npx playwright test --project="$project" --reporter="$reporter" \
+      ${E2E_WORKERS:+--workers="$E2E_WORKERS"} \
+      ${E2E_SHARD:+--shard="$E2E_SHARD"} \
+      --output="test-results/${project}${shard_tag}" || pw_status=$?
 
   cleanup_project_resources
   if [ "$pw_status" -ne 0 ]; then
