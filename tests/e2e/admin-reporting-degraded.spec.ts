@@ -137,6 +137,11 @@ test("Phase 05 Isolated Browser Outage & Empty Zeroes: /admin/learning bilingual
      values ($1, $2, 'credential', $2, $3, now(), now())`,
     [crypto.randomUUID(), adminId, passwordHash],
   );
+  // Since admin staff roles, an ADMIN needs a staff role with overview access to open /admin.
+  await client.query(
+    `insert into admin_staff_role (user_id, role) values ($1, 'SUPPORT') on conflict do nothing`,
+    [adminId],
+  );
 
   let renamedEnrollments = false;
   let renamedAvsBookings = false;
@@ -240,6 +245,7 @@ test("Phase 05 Isolated Browser Outage & Empty Zeroes: /admin/learning bilingual
     await client.query(`delete from auth_session_assurance where user_id = $1`, [adminId]);
     await client.query(`delete from session where user_id = $1`, [adminId]);
     await client.query(`delete from account where user_id = $1`, [adminId]);
+    await client.query(`delete from admin_staff_role where user_id = $1`, [adminId]);
     await client.query(`delete from "user" where id = $1`, [adminId]);
     await client.end();
   }
