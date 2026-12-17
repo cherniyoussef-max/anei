@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
 import {
@@ -17,6 +16,8 @@ import {
   type PractitionerModality,
 } from "@/server/practitioners/availability-math";
 import { PractitionerAvailabilityManager } from "@/components/practitioner/PractitionerAvailabilityManager";
+import { PageHeader } from "@/components/shell/PageHeader";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,6 @@ export default async function AvsAvailabilityPage({
   if (!isLocale(locale)) notFound();
   const ar = locale === "ar";
   const session = await requireActivePersona(locale, "AVS");
-
   const profile = await getPractitionerProfile({
     userId: session.user.id,
     directoryType: "AVS",
@@ -49,21 +49,26 @@ export default async function AvsAvailabilityPage({
 
   if (!profile) {
     return (
-      <div className="max-w-3xl mx-auto py-12 px-4 text-center space-y-4" dir={ar ? "rtl" : "ltr"}>
-        <h1 className="text-2xl font-bold text-[#0B172A]">
-          {ar ? "ملف المرافق غير مكتمل بعد" : "Fiche annuaire AVS non initialisée"}
-        </h1>
-        <p className="text-sm text-[#68758A]">
-          {ar
-            ? "يرجى إكمال بيانات ملفك المهني من لوحة التحكم قبل ضبط جدول المواعيد."
-            : "Complétez votre fiche annuaire depuis votre tableau de bord AVS avant de configurer vos disponibilités."}
-        </p>
-        <Link
-          href={`/${locale}/avs/espace`}
-          className="inline-flex min-h-[44px] items-center justify-center rounded-[9px] bg-[#2559D6] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1745B8]"
-        >
-          {ar ? "العودة إلى لوحة التحكم" : "Retour au tableau de bord"}
-        </Link>
+      <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
+        <PageHeader
+          locale={locale}
+          eyebrow={ar ? "مساحة المرافق AVS" : "Espace AVS"}
+          title={ar ? "التوافر والمواعيد" : "Disponibilités & créneaux"}
+        />
+        <EmptyState
+          locale={locale}
+          icon="calendar"
+          title={ar ? "ملف المرافق غير مكتمل بعد" : "Fiche annuaire AVS non initialisée"}
+          description={
+            ar
+              ? "يرجى إكمال بيانات ملفك المهني من لوحة التحكم قبل ضبط جدول المواعيد."
+              : "Complétez votre fiche annuaire depuis votre tableau de bord AVS avant de configurer vos disponibilités."
+          }
+          action={{
+            label: ar ? "العودة إلى لوحة التحكم" : "Retour au tableau de bord",
+            href: `/${locale}/avs/espace`,
+          }}
+        />
       </div>
     );
   }

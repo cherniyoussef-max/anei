@@ -15,19 +15,19 @@ export default async function ParentMessagesPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const ar = locale === "ar";
-
   const session = await requireActivePersona(locale, "PARENT");
   const conversations = await getCareConversationsForUser(session.user.id);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
-        eyebrow={ar ? "مساحة الوالدين · التواصل" : "Espace Famille · Messagerie"}
-        title={ar ? "الرسائل والتنسيق العلاجي" : "Messagerie sécurisée"}
+        locale={locale}
+        eyebrow={ar ? "مساحة الوالدين · المراسلة" : "Espace Famille · Messagerie"}
+        title={ar ? "الرسائل الآمنة" : "Messagerie sécurisée"}
         description={
           ar
-            ? "تبادل الرسائل مباشرة مع الأخصائيين المرافقين لأبنائك في إطار آمن وموثوق."
-            : "Échangez directement avec les spécialistes qui accompagnent vos enfants."
+            ? "تواصل مباشرة مع الأخصائيين المكلفين بمتابعة طفلك."
+            : "Échangez directement avec les spécialistes chargés du suivi de votre enfant."
         }
       />
       <CareMessagingWorkspace

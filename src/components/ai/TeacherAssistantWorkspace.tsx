@@ -242,7 +242,7 @@ export function TeacherAssistantWorkspace({
   };
 
   return (
-    <div dir={isRtl ? "rtl" : "ltr"} className="w-full max-w-5xl mx-auto flex flex-col gap-6 py-4">
+    <div dir={isRtl ? "rtl" : "ltr"} className="w-full max-w-5xl mx-auto flex flex-col gap-5 py-2 sm:py-4">
       <PageHeader
         locale={locale}
         eyebrow={isRtl ? "مساحة المكوّن · الذكاء البيداغوجي" : "Espace Enseignants · Conseiller IA"}
@@ -253,22 +253,18 @@ export function TeacherAssistantWorkspace({
             : `Bienvenue ${userName ? `${userName}` : ""}. Votre copilote pour concevoir des adaptations pédagogiques, fiches de différenciation et projets personnalisés.`
         }
         primaryAction={
-          messages.length > 0 ? (
-            <button
-              type="button"
-              onClick={handleReset}
-              disabled={isLoading}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#0056D2] hover:text-[#0056D2]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isRtl ? "محادثة جديدة" : "Nouvelle session"}</span>
-            </button>
-          ) : undefined
+          messages.length > 0
+            ? {
+                label: isRtl ? "محادثة جديدة" : "Nouvelle session",
+                onClick: handleReset,
+                icon: <RotateCcw className="w-4 h-4" />,
+              }
+            : undefined
         }
       />
 
       {/* Main Container */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col min-h-[580px] overflow-hidden">
+      <div className="bg-white rounded-[12px] border border-[#DFE5EE] shadow-xs flex flex-col min-h-[480px] h-[calc(100dvh-14rem)] overflow-hidden">
         {/* Messages or Templates */}
         <div className="flex-1 p-6 overflow-y-auto space-y-6">
           {messages.length === 0 ? (
@@ -447,7 +443,7 @@ export function TeacherAssistantWorkspace({
             <div className="flex-1 w-full relative">
               <textarea
                 ref={inputRef}
-                rows={2}
+                rows={3}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -459,17 +455,17 @@ export function TeacherAssistantWorkspace({
                 disabled={isLoading}
                 placeholder={
                   isRtl
-                    ? "اطرح سؤالك البيداغوجي، صف حالة تلميذك أو اطلب تكييف تقييم... (Enter للإرسال)"
-                    : "Décrivez la difficulté observée, la matière, ou la consigne à adapter... (Entrée pour envoyer)"
+                    ? "اكتب سؤالك البيداغوجي أو صف حالة التلميذ..."
+                    : "Décrivez la difficulté, la matière ou la consigne..."
                 }
-                className="w-full px-4 py-3 text-xs sm:text-sm bg-white rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#002B49] resize-none disabled:opacity-60 transition-all shadow-inner"
+                className="w-full min-h-[72px] px-4 py-3 text-sm leading-relaxed bg-white rounded-[10px] border border-[#C9D2DF] text-[#0B172A] focus:outline-none focus:ring-2 focus:ring-[#2559D6] focus:border-[#2559D6] resize-none disabled:opacity-60 transition-colors"
               />
             </div>
 
             <button
               type="submit"
               disabled={isLoading || !input.trim()}
-              className="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#002B49] text-white hover:bg-[#001f35] font-medium text-xs sm:text-sm flex items-center justify-center gap-2 transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-md hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-[#DDA74A]"
+              className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-[8px] bg-[#2559D6] text-white hover:bg-[#1745B8] font-semibold text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2559D6]"
             >
               <span>{isRtl ? "إرسال الاستشارة" : "Générer l'adaptation"}</span>
               <DirectionalIcon icon={Send} className="w-4 h-4" />

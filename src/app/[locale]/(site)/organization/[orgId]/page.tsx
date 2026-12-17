@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, BookOpen, Building2, Contact, GraduationCap, ShieldCheck, Users } from "lucide-react";
 import { DirectionalIcon } from "@/components/ui/Icon";
@@ -12,7 +11,8 @@ import { listTeacherAssignments } from "@/server/queries/teacher-assignments";
 import { LearnerEmptyState } from "@/components/student/LearnerPages";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { ShellBreadcrumbTitle } from "@/components/shell/AppBreadcrumbs";
-import { PersonaMetricCard, PersonaPanel, PersonaRow } from "@/modules/personas/components/PersonaPages";
+import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
+import { PersonaPanel, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +38,32 @@ export default async function OrganizationTenantPage({
     canSeeManagerViews ? listTeacherAssignments(organization.id) : Promise.resolve([]),
   ]);
 
+  const tenantStats = [
+    { key: "cohorts", icon: BookOpen, label: ar ? "المجموعات" : "Cohortes", value: cohorts.length },
+    ...(canSeeStaffViews
+      ? [
+          { key: "members", icon: Users, label: ar ? "الأعضاء النشطون" : "Membres actifs", value: members.length },
+          {
+            key: "crm",
+            icon: Contact,
+            label: ar ? "جهات الاتصال CRM" : "Contacts CRM",
+            value: crmContacts?.total ?? 0,
+            sub: `${pipelines.length} ${ar ? "مسارات" : "pipelines"}`,
+          },
+        ]
+      : []),
+    ...(canSeeManagerViews
+      ? [
+          {
+            key: "assignments",
+            icon: GraduationCap,
+            label: ar ? "تكليفات المكوّنين" : "Affectations formateurs",
+            value: teacherAssignments.length,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className="space-y-6">
       <ShellBreadcrumbTitle title={organization.name} />
@@ -51,50 +77,21 @@ export default async function OrganizationTenantPage({
         }
         title={organization.name}
         description={<span dir="ltr">@{organization.slug}</span>}
-        secondaryAction={
-          <Link
-            href={`/${locale}/organization`}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0056D2] hover:text-[#0056D2]"
-          >
-            <DirectionalIcon icon={ArrowLeft} size={16} aria-hidden="true" />
-            <span>{ar ? "كل المؤسسات" : "Toutes mes organisations"}</span>
-          </Link>
-        }
+        secondaryAction={{
+          label: ar ? "كل المؤسسات" : "Toutes mes organisations",
+          href: `/${locale}/organization`,
+          icon: <DirectionalIcon icon={ArrowLeft} size={16} aria-hidden="true" />,
+        }}
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <PersonaMetricCard
-          icon={BookOpen}
-          tone="navy"
-          label={ar ? "المجموعات" : "Cohortes"}
-          value={cohorts.length}
-        />
-        {canSeeStaffViews && (
-          <>
-            <PersonaMetricCard
-              icon={Users}
-              tone="gold"
-              label={ar ? "الأعضاء النشطون" : "Membres actifs"}
-              value={members.length}
-            />
-            <PersonaMetricCard
-              icon={Contact}
-              tone="cream"
-              label={ar ? "جهات الاتصال CRM" : "Contacts CRM"}
-              value={crmContacts?.total ?? 0}
-              sub={`${pipelines.length} ${ar ? "مسارات" : "pipelines"}`}
-            />
-          </>
-        )}
-        {canSeeManagerViews && (
-          <PersonaMetricCard
-            icon={GraduationCap}
-            tone="blue"
-            label={ar ? "تكليفات المكوّنين" : "Affectations formateurs"}
-            value={teacherAssignments.length}
-          />
-        )}
-      </div>
+      <SpaceStatRow
+        stats={tenantStats}
+        emptyHint={{
+          text: ar
+            ? "لا توجد بيانات نشاط مسجلة لهذه المؤسسة بعد."
+            : "Aucune activité enregistrée pour cette organisation pour le moment.",
+        }}
+      />
 
       {!canSeeStaffViews && (
         <div

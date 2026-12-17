@@ -22,6 +22,10 @@ export default async function MyAppointmentsPage({ params }: { params: Promise<{
             ? "راجع مواعيدك المجدولة مع المرافقين والأخصائيين المعتمدين."
             : "Consultez et gérez vos rendez-vous avec les accompagnants AVS et spécialistes agréés."
         }
+        secondaryAction={{
+          label: ar ? "دليل المرافقين" : "Annuaire AVS",
+          href: `/${locale}/avs`,
+        }}
       />
       <LearnerAvsBookingsSection locale={locale} bookings={bookings} />
     </div>

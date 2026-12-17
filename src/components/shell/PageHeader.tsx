@@ -6,10 +6,17 @@ export type PageHeaderLinkAction = {
   label: string;
   icon?: React.ReactNode;
   target?: string;
+  external?: boolean;
+};
+
+export type PageHeaderButtonAction = {
+  label: string;
+  onClick: () => void;
+  icon?: React.ReactNode;
 };
 
 function isLinkAction(
-  action: PageHeaderLinkAction | React.ReactNode,
+  action: PageHeaderLinkAction | PageHeaderButtonAction | React.ReactNode,
 ): action is PageHeaderLinkAction {
   return (
     typeof action === "object" &&
@@ -17,6 +24,18 @@ function isLinkAction(
     "href" in action &&
     "label" in action &&
     typeof (action as PageHeaderLinkAction).href === "string"
+  );
+}
+
+function isButtonAction(
+  action: PageHeaderLinkAction | PageHeaderButtonAction | React.ReactNode,
+): action is PageHeaderButtonAction {
+  return (
+    typeof action === "object" &&
+    action !== null &&
+    "onClick" in action &&
+    "label" in action &&
+    typeof (action as PageHeaderButtonAction).onClick === "function"
   );
 }
 
@@ -35,11 +54,15 @@ export function PageHeader({
   title: string;
   description?: React.ReactNode;
   badge?: React.ReactNode;
-  primaryAction?: PageHeaderLinkAction | React.ReactNode;
-  secondaryAction?: PageHeaderLinkAction | React.ReactNode;
+  primaryAction?: PageHeaderLinkAction | PageHeaderButtonAction | React.ReactNode;
+  secondaryAction?: PageHeaderLinkAction | PageHeaderButtonAction | React.ReactNode;
   className?: string;
 }) {
   const isRtl = locale === "ar";
+  const secondaryCls =
+    "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#C9D2DF] bg-white px-4 py-2 text-sm font-semibold text-[#0B172A] transition-[border-color,color,background-color,transform] duration-150 ease-out hover:border-[#2559D6] hover:bg-[#F8FAFC] hover:text-[#2559D6] active:scale-[0.98] motion-reduce:transition-none";
+  const primaryCls =
+    "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#2559D6] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-[background-color,transform] duration-150 ease-out hover:bg-[#1745B8] active:scale-[0.98] motion-reduce:transition-none";
 
   return (
     <header
@@ -77,15 +100,26 @@ export function PageHeader({
               ? (
                   <Link
                     href={secondaryAction.href}
-                    target={secondaryAction.target}
-                    rel={secondaryAction.target === "_blank" ? "noopener noreferrer" : undefined}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#C9D2DF] bg-white px-4 py-2 text-sm font-semibold text-[#0B172A] transition-[border-color,color,background-color,transform] duration-150 ease-out hover:border-[#2559D6] hover:bg-[#F8FAFC] hover:text-[#2559D6] active:scale-[0.98] motion-reduce:transition-none"
+                    target={secondaryAction.target ?? (secondaryAction.external ? "_blank" : undefined)}
+                    rel={(secondaryAction.target ?? (secondaryAction.external ? "_blank" : undefined)) === "_blank" ? "noopener noreferrer" : undefined}
+                    className={secondaryCls}
                   >
                     {secondaryAction.icon}
                     <span>{secondaryAction.label}</span>
                   </Link>
                 )
-              : secondaryAction
+              : isButtonAction(secondaryAction)
+                ? (
+                    <button
+                      type="button"
+                      onClick={secondaryAction.onClick}
+                      className={secondaryCls}
+                    >
+                      {secondaryAction.icon}
+                      <span>{secondaryAction.label}</span>
+                    </button>
+                  )
+                : secondaryAction
             : null}
 
           {primaryAction
@@ -93,15 +127,26 @@ export function PageHeader({
               ? (
                   <Link
                     href={primaryAction.href}
-                    target={primaryAction.target}
-                    rel={primaryAction.target === "_blank" ? "noopener noreferrer" : undefined}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#2559D6] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-[background-color,transform] duration-150 ease-out hover:bg-[#1745B8] active:scale-[0.98] motion-reduce:transition-none"
+                    target={primaryAction.target ?? (primaryAction.external ? "_blank" : undefined)}
+                    rel={(primaryAction.target ?? (primaryAction.external ? "_blank" : undefined)) === "_blank" ? "noopener noreferrer" : undefined}
+                    className={primaryCls}
                   >
                     {primaryAction.icon}
                     <span>{primaryAction.label}</span>
                   </Link>
                 )
-              : primaryAction
+              : isButtonAction(primaryAction)
+                ? (
+                    <button
+                      type="button"
+                      onClick={primaryAction.onClick}
+                      className={primaryCls}
+                    >
+                      {primaryAction.icon}
+                      <span>{primaryAction.label}</span>
+                    </button>
+                  )
+                : primaryAction
             : null}
         </div>
       )}

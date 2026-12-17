@@ -3,7 +3,6 @@
 import React, { useState, useMemo, useCallback } from "react";
 import JSZip from "jszip";
 import {
-  Users,
   FileCheck2,
   FilePenLine,
   HelpCircle,
@@ -25,6 +24,7 @@ import {
 import type { Locale } from "@/types";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
 import {
   DIFFICULTIES,
   ADAPTATIONS,
@@ -559,34 +559,49 @@ export function TeacherClassroomWorkspace({
     }
   };
 
+  const getAdaptationLabel = (rawKey: string): string => {
+    const legacyAliases: Record<string, AdaptationKey> = {
+      police_dys: "font",
+      consignes_courtes: "simple",
+      gros_caracteres: "big",
+      temps_majore: "time",
+      lecture_vocale: "tts",
+      reponse_orale: "oral",
+      consignes_ecrites: "written",
+      contraste_eleve: "contrast",
+    };
+    const key = (legacyAliases[rawKey] ?? rawKey) as AdaptationKey;
+    const def = ADAPTATIONS[key];
+    if (!def) return rawKey.replace(/_/g, " ");
+    return ar ? def.labelAr : def.labelFr;
+  };
+
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
       <PageHeader
+        locale={locale}
         eyebrow={ar ? "فضاء المكوّن · القسم الدامج" : "Espace formateur · Classe inclusive"}
         title={ar ? "قسمي الدامج" : "Ma classe inclusive"}
         description={
           ar
-            ? "إدارة تكييفات الاختبارات، بطاقات المتابعة الفردية، وتوليد نصوص بصيغة OpenXML و Word مهيأة للطباعة."
+            ? "إدارة تكييفات الاختبارات، بطاقات المتابعة الفردية، وتوليد نصوص مهيّأة للطباعة."
             : "Gestion personnalisée des adaptations pédagogiques, générateur d'évaluations adaptées et guides réflexes."
         }
-        primaryAction={
+        secondaryAction={
           students.length > 0 ? (
-            <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 sm:w-auto sm:justify-start">
-              <span className="shrink-0 text-xs font-semibold text-slate-600">
-                {ar ? "التلميذ المحدد :" : "Élève actif :"}
-              </span>
+            <div className="w-full sm:w-auto flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 bg-[#F6F8FB] px-3 py-2 rounded-[10px] border border-[#DFE5EE] min-w-0">
+              <label htmlFor="teacher-active-student" className="text-xs font-semibold text-[#475569] shrink-0">
+                {ar ? "التلميذ المحدد:" : "Élève actif :"}
+              </label>
               <select
+                id="teacher-active-student"
                 value={currentStudentIndex}
                 onChange={(e) => setCurrentStudentIndex(Number(e.target.value))}
-                aria-label={ar ? "اختر التلميذ" : "Sélectionner un élève"}
-                className="max-w-[200px] truncate rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-[#0A192F] focus:outline-none focus:ring-1 focus:ring-[#0056D2] sm:max-w-xs"
+                className="min-h-[44px] w-full sm:w-auto min-w-0 text-sm font-semibold text-[#0B172A] bg-white border border-[#C9D2DF] rounded-[8px] px-3 py-2 focus:outline-none focus:border-[#2559D6] focus:ring-2 focus:ring-[#2559D6]/15"
               >
                 {students.map((st, idx) => (
                   <option key={st.id} value={idx}>
-                    {st.displayName}{" "}
-                    {st.difficulties.length > 0
-                      ? `(${st.difficulties.map((d) => DIFFICULTIES[d]?.labelFr || d).join(", ")})`
-                      : ""}
+                    {st.displayName} {st.difficulties.length > 0 ? `(${st.difficulties.map((d) => (ar ? DIFFICULTIES[d]?.labelAr : DIFFICULTIES[d]?.labelFr) || d).join(", ")})` : ""}
                   </option>
                 ))}
               </select>
@@ -595,47 +610,29 @@ export function TeacherClassroomWorkspace({
         }
       />
 
-      {/* Navigation Sub-Tabs */}
-      <div
-        role="tablist"
-        aria-label={ar ? "أدوات القسم الدامج" : "Outils de la classe inclusive"}
-        className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2"
-      >
-        {[
-          { key: "class", icon: Users, fr: "Ma classe inclusive", ar: "قسمي الدامج" },
-          { key: "test", icon: FileCheck2, fr: "Adapter un test", ar: "تكييف اختبار" },
-          { key: "gen", icon: FilePenLine, fr: "Générateur d'adaptations", ar: "مولّد التكييفات" },
-          { key: "faq", icon: HelpCircle, fr: "Que faire en classe", ar: "ماذا أفعل في القسم" },
-          { key: "res", icon: Library, fr: "Ressources adaptées", ar: "الموارد المكيفة" },
-          { key: "col", icon: Palette, fr: "Palette & Couleurs", ar: "الألوان والترميز" },
-        ].map((tab) => {
-          const active = activeTab === tab.key;
-          const Icon = tab.icon;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setActiveTab(tab.key as typeof activeTab)}
-              className={`flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
-                active
-                  ? "bg-[#0A192F] text-white shadow-xs"
-                  : "border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5 stroke-[1.8]" aria-hidden="true" />
-              <span>{ar ? tab.ar : tab.fr}</span>
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedFilter
+        items={[
+          { key: "class", label: ar ? "قسمي الدامج" : "Ma classe inclusive" },
+          { key: "test", label: ar ? "تكييف اختبار" : "Adapter un test" },
+          { key: "gen", label: ar ? "مولّد التكييفات" : "Générateur d'adaptations" },
+          { key: "faq", label: ar ? "ماذا أفعل في القسم" : "Que faire en classe" },
+          { key: "res", label: ar ? "الموارد المكيفة" : "Ressources adaptées" },
+          { key: "col", label: ar ? "الألوان والترميز" : "Palette & Couleurs" },
+        ]}
+        activeKey={activeTab}
+        onSelect={(k) => setActiveTab(k as typeof activeTab)}
+        ariaLabel={ar ? "أقسام الفصل الدامج" : "Navigation de la classe inclusive"}
+        mobileMode="select"
+      />
 
       {/* Feedback Toast */}
       {feedbackMessage && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs px-4 py-2.5 rounded-xl flex items-center justify-between animate-fadeIn">
+        <div
+          role="status"
+          className="bg-[#ECFDF5] border border-[#A7F3D0] text-[#14765A] text-xs px-4 py-2.5 rounded-[10px] flex items-center justify-between"
+        >
           <span className="flex items-center gap-2 font-medium">
-            <Check className="w-4 h-4 text-emerald-600 stroke-[2]" />
+            <Check className="w-4 h-4 text-[#14765A] stroke-[2]" aria-hidden="true" />
             {feedbackMessage}
           </span>
         </div>
@@ -647,57 +644,37 @@ export function TeacherClassroomWorkspace({
       {activeTab === "class" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column: List of Students & Filter */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
-              <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+          <div className="lg:col-span-5 space-y-4 min-w-0">
+            <div className="bg-white border border-[#DFE5EE] rounded-[12px] p-4 space-y-3">
+              <div className="text-xs font-semibold text-[#68758A]">
                 {ar ? "تصفية حسب الصعوبة" : "Filtrer par difficulté"}
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setFilterDifficulty(null)}
-                  className={`text-xs px-2.5 py-1 rounded-lg border font-medium transition-colors ${
-                    filterDifficulty === null
-                      ? "bg-slate-800 text-white border-slate-800"
-                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
-                  }`}
-                >
-                  {ar ? `الكل (${students.length})` : `Tous (${students.length})`}
-                </button>
-                {(Object.keys(DIFFICULTIES) as DifficultyKey[]).map((k) => {
-                  const count = diffCounts[k] || 0;
-                  const color = getColor(k);
-                  const active = filterDifficulty === k;
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setFilterDifficulty(active ? null : k)}
-                      style={{
-                        borderColor: active ? color : undefined,
-                        backgroundColor: active ? `${color}15` : undefined,
-                        color: active ? color : undefined,
-                      }}
-                      className={`text-xs px-2.5 py-1 rounded-lg border font-medium transition-colors flex items-center gap-1.5 ${
-                        !active ? "bg-white text-slate-700 border-slate-200 hover:bg-slate-50" : ""
-                      }`}
-                    >
-                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
-                      <span>{DIFFICULTIES[k].labelFr}</span>
-                      <span className="text-[10px] opacity-75 font-mono">({count})</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <SegmentedFilter
+                items={[
+                  { key: "__all__", label: ar ? "الكل" : "Tous", count: students.length },
+                  ...(Object.keys(DIFFICULTIES) as DifficultyKey[]).map((k) => ({
+                    key: k,
+                    label: ar ? DIFFICULTIES[k].labelAr : DIFFICULTIES[k].labelFr,
+                    count: diffCounts[k] || 0,
+                    dotColor: getColor(k),
+                  })),
+                ]}
+                activeKey={filterDifficulty ?? "__all__"}
+                onSelect={(k) => setFilterDifficulty(k === "__all__" ? null : (k as DifficultyKey))}
+                ariaLabel={ar ? "تصفية حسب الصعوبة" : "Filtrer par difficulté"}
+                mobileMode="scroll"
+              />
             </div>
 
             {/* Students List */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-2">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
-                <span>{ar ? "قائمة التلاميذ" : "Élèves de la classe"} ({visibleStudents.length})</span>
+            <div className="bg-white border border-[#DFE5EE] rounded-[12px] p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold text-[#68758A] mb-2">
+                <span>
+                  {ar ? "قائمة التلاميذ" : "Élèves de la classe"} (<span dir="ltr" className="tabular-nums">{visibleStudents.length}</span>)
+                </span>
               </div>
 
-              <div className="space-y-1.5 max-h-[460px] overflow-y-auto pe-1">
+              <div className="space-y-2 max-h-[460px] overflow-y-auto pe-1">
                 {visibleStudents.map((st) => {
                   const originalIndex = students.findIndex((s) => s.id === st.id);
                   const isCurrent = originalIndex === currentStudentIndex;
@@ -706,14 +683,14 @@ export function TeacherClassroomWorkspace({
                       key={st.id}
                       type="button"
                       onClick={() => setCurrentStudentIndex(originalIndex)}
-                      className={`w-full text-start p-3 rounded-xl border transition-all flex items-center justify-between ${
+                      className={`w-full min-h-[56px] text-start p-3 rounded-[10px] border transition-colors flex items-center justify-between ${
                         isCurrent
-                          ? "bg-[#0056D2]/5 border-[#0056D2] shadow-xs"
-                          : "bg-slate-50/70 border-slate-200/80 hover:bg-slate-100/70"
+                          ? "bg-[#EEF4FF] border-[#2559D6]"
+                          : "bg-[#F6F8FB] border-[#DFE5EE] hover:bg-white"
                       }`}
                     >
-                      <div>
-                        <div className="text-sm font-bold text-[#0A192F]">{st.displayName}</div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-[#0B172A] truncate">{st.displayName}</div>
                         <div className="flex flex-wrap gap-1 mt-1">
                           {st.difficulties.length > 0 ? (
                             st.difficulties.map((dk) => (
@@ -723,39 +700,40 @@ export function TeacherClassroomWorkspace({
                                   backgroundColor: `${getColor(dk)}18`,
                                   color: getColor(dk),
                                 }}
-                                className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md"
+                                className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md"
                               >
-                                {DIFFICULTIES[dk]?.labelFr || dk}
+                                {ar ? DIFFICULTIES[dk]?.labelAr || dk : DIFFICULTIES[dk]?.labelFr || dk}
                               </span>
                             ))
                           ) : (
-                            <span className="text-[11px] text-slate-400 italic">
+                            <span className="text-[11px] text-[#68758A]">
                               {ar ? "بدون صعوبة مسجلة" : "Aucune difficulté"}
                             </span>
                           )}
                         </div>
                       </div>
-                      <DirectionalIcon icon={ChevronRight} className="w-4 h-4 text-slate-400" />
+                      <DirectionalIcon icon={ChevronRight} className="w-4 h-4 text-[#68758A] shrink-0" />
                     </button>
                   );
                 })}
               </div>
 
               {/* Add Student Form */}
-              <form onSubmit={handleAddStudent} className="pt-3 border-t border-slate-200/80 flex items-center gap-2">
+              <form onSubmit={handleAddStudent} className="pt-3 border-t border-[#DFE5EE] flex items-center gap-2">
                 <input
                   type="text"
                   value={newStudentName}
                   onChange={(e) => setNewStudentName(e.target.value)}
+                  aria-label={ar ? "اسم تلميذ جديد" : "Nom d'un nouvel élève"}
                   placeholder={ar ? "اسم تلميذ جديد..." : "Nom d'un nouvel élève..."}
-                  className="text-xs flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0056D2]"
+                  className="min-h-[44px] text-sm flex-1 min-w-0 bg-white border border-[#C9D2DF] rounded-[8px] px-3 py-2 text-[#0B172A] placeholder:text-[#68758A] focus:outline-none focus:border-[#2559D6] focus:ring-2 focus:ring-[#2559D6]/15"
                 />
                 <button
                   type="submit"
                   disabled={!newStudentName.trim()}
-                  className="bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1 transition-colors"
+                  className="min-h-[44px] bg-[#2559D6] hover:bg-[#1745B8] active:scale-[0.97] disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-2 rounded-[8px] flex items-center gap-1 transition-all shrink-0"
                 >
-                  <Plus className="w-3.5 h-3.5 stroke-[2]" />
+                  <Plus className="w-4 h-4 stroke-[2]" aria-hidden="true" />
                   <span>{ar ? "إضافة" : "Ajouter"}</span>
                 </button>
               </form>
@@ -763,20 +741,20 @@ export function TeacherClassroomWorkspace({
           </div>
 
           {/* Right Column: Fiche of Selected Student */}
-          <div className="lg:col-span-7">
+          <div className="lg:col-span-7 min-w-0">
             {currentStudent ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-5">
-                <div className="flex items-center justify-between border-b border-slate-200/80 pb-4">
-                  <div>
-                    <h2 className="text-lg font-bold text-[#0A192F] flex items-center gap-2">
+              <div className="bg-white border border-[#DFE5EE] rounded-[12px] p-5 space-y-5">
+                <div className="flex items-center justify-between border-b border-[#DFE5EE] pb-4 gap-3">
+                  <div className="min-w-0">
+                    <h2 className="text-lg font-bold text-[#0B172A] flex flex-wrap items-center gap-2">
                       <span>{ar ? `بطاقة المتابعة : ${currentStudent.displayName}` : `Fiche de ${currentStudent.displayName}`}</span>
                       {currentStudent.downloadStatus === "TELECHARGE" && (
-                        <span className="text-[11px] bg-emerald-100 text-emerald-800 font-medium px-2 py-0.5 rounded-full">
+                        <span className="text-[11px] bg-[#ECFDF5] text-[#14765A] font-semibold px-2.5 py-0.5 rounded-full">
                           {ar ? "تم التنزيل" : "Téléchargé"}
                         </span>
                       )}
                     </h2>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-[#68758A] mt-0.5">
                       {ar
                         ? "حدد الصعوبات لتفعيل التكييفات التلقائية والتوصيات البيداغوجية."
                         : "Cliquez sur une difficulté pour activer ou désactiver les adaptations automatiques."}
@@ -785,16 +763,17 @@ export function TeacherClassroomWorkspace({
                   <button
                     type="button"
                     onClick={() => handleDeleteStudent(currentStudent.id)}
+                    aria-label={ar ? "حذف التلميذ" : "Supprimer l'élève"}
                     title={ar ? "حذف التلميذ" : "Supprimer l'élève"}
-                    className="text-slate-400 hover:text-red-600 p-1.5 rounded-lg hover:bg-red-50 transition-colors"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-[#68758A] hover:text-[#B91C1C] rounded-[8px] hover:bg-[#FEF2F2] transition-colors shrink-0"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
 
                 {/* Difficulties Chips Toggle */}
                 <div className="space-y-2">
-                  <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                  <div className="text-xs font-semibold text-[#68758A]">
                     {ar ? "الصعوبات المشخصة (انقر للتعديل)" : "Difficultés déclarées (cliquez pour ajouter / retirer)"}
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -807,20 +786,20 @@ export function TeacherClassroomWorkspace({
                           type="button"
                           onClick={() => toggleStudentDifficulty(dk)}
                           style={{
-                            borderColor: active ? color : "#cbd5e1",
+                            borderColor: active ? color : "#C9D2DF",
                             backgroundColor: active ? `${color}15` : "#ffffff",
                             color: active ? color : "#475569",
                           }}
-                          className={`text-xs px-3 py-1.5 rounded-xl border font-semibold transition-all flex items-center gap-1.5 ${
-                            active ? "shadow-2xs ring-1" : "hover:border-slate-400"
+                          className={`min-h-[44px] text-xs px-3 py-2 rounded-[8px] border font-semibold transition-all active:scale-[0.97] flex items-center gap-1.5 ${
+                            active ? "ring-1" : "hover:border-[#94A3B8]"
                           }`}
                         >
                           <span
-                            className="w-2.5 h-2.5 rounded-full"
-                            style={{ backgroundColor: active ? color : "#94a3b8" }}
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: active ? color : "#94A3B8" }}
                           />
-                          <span>{DIFFICULTIES[dk].labelFr}</span>
-                          {active && <Check className="w-3 h-3 stroke-[2.5]" />}
+                          <span>{ar ? DIFFICULTIES[dk].labelAr : DIFFICULTIES[dk].labelFr}</span>
+                          {active && <Check className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />}
                         </button>
                       );
                     })}
@@ -829,9 +808,9 @@ export function TeacherClassroomWorkspace({
 
                 {/* Active Adaptations Tags */}
                 <div className="space-y-2">
-                  <div className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+                  <div className="text-xs font-semibold text-[#68758A] flex items-center justify-between">
                     <span>{ar ? "التكييفات المفعلة تلقائياً" : "Aménagements prévus"}</span>
-                    <span className="text-[11px] text-slate-400 font-normal">
+                    <span className="text-xs text-[#68758A] font-normal tabular-nums" dir="ltr">
                       {currentStudent.adaptations.length} {ar ? "تكييف نشط" : "adaptation(s)"}
                     </span>
                   </div>
@@ -840,14 +819,14 @@ export function TeacherClassroomWorkspace({
                       currentStudent.adaptations.map((ak) => (
                         <span
                           key={ak}
-                          className="text-xs font-medium bg-slate-100 border border-slate-200 text-slate-700 px-2.5 py-1 rounded-lg flex items-center gap-1.5"
+                          className="text-xs font-medium bg-[#F6F8FB] border border-[#DFE5EE] text-[#0B172A] px-2.5 py-1 rounded-[8px] flex items-center gap-1.5"
                         >
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#0056D2]" />
-                          <span>{ADAPTATIONS[ak]?.labelFr || ak}</span>
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#2559D6]" />
+                          <span>{getAdaptationLabel(ak)}</span>
                         </span>
                       ))
                     ) : (
-                      <span className="text-xs text-slate-400 italic">
+                      <span className="text-xs text-[#68758A]">
                         {ar ? "لا يوجد أي تكييف مخصص حالياً" : "Aucun aménagement prévu"}
                       </span>
                     )}
@@ -1053,26 +1032,26 @@ export function TeacherClassroomWorkspace({
                           key={ak}
                           type="button"
                           onClick={() => toggleStudentAdaptation(ak)}
-                          className={`text-xs px-2.5 py-1.5 rounded-xl border font-medium transition-all flex items-center gap-1.5 ${
+                          className={`min-h-[44px] text-xs px-3 py-2 rounded-[8px] border font-medium transition-all active:scale-[0.97] motion-reduce:transition-none flex items-center gap-1.5 ${
                             active
-                              ? "bg-[#0A192F] text-white border-[#0A192F] shadow-xs"
-                              : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                              ? "bg-[#0B172A] text-white border-[#0B172A]"
+                              : "bg-white text-[#475569] border-[#DFE5EE] hover:bg-[#F6F8FB]"
                           }`}
                         >
                           <Check className={`w-3 h-3 ${active ? "opacity-100" : "opacity-0"}`} />
-                          <span>{ADAPTATIONS[ak].labelFr}</span>
+                          <span>{ar ? ADAPTATIONS[ak].labelAr : ADAPTATIONS[ak].labelFr}</span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => handleDownloadDocx(currentStudent)}
                     disabled={isExporting}
-                    className="flex-1 bg-[#0056D2] hover:bg-[#00419e] text-white text-xs font-semibold py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 transition-colors shadow-xs"
+                    className="flex-1 min-h-[44px] bg-[#2559D6] hover:bg-[#1745B8] text-white text-xs font-semibold py-2.5 px-4 rounded-[8px] flex items-center justify-center gap-2 transition-all active:scale-[0.97] motion-reduce:transition-none"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>{ar ? "تنزيل Word (.docx)" : "Télécharger son Word (.docx)"}</span>
@@ -1080,7 +1059,7 @@ export function TeacherClassroomWorkspace({
                   <button
                     type="button"
                     onClick={() => setTestStep(2)}
-                    className="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold py-2.5 px-4 rounded-xl flex items-center gap-1.5"
+                    className="min-h-[44px] bg-[#0B172A] hover:bg-[#1e293b] text-white text-xs font-semibold py-2.5 px-4 rounded-[8px] flex items-center gap-1.5 transition-all active:scale-[0.97] motion-reduce:transition-none"
                   >
                     <span>{ar ? "التالي" : "Suivant"}</span>
                     <DirectionalIcon icon={ChevronRight} className="w-3.5 h-3.5" />
@@ -1090,10 +1069,10 @@ export function TeacherClassroomWorkspace({
 
               {/* Right Live Document Preview */}
               <div className="lg:col-span-7">
-                <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-200/80 pb-3">
-                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-2">
-                      <Eye className="w-4 h-4 text-slate-400" />
+                <div className="bg-white border border-[#DFE5EE] rounded-[12px] p-5 sm:p-6 shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE5EE] pb-3">
+                    <span className="text-xs font-bold text-[#68758A] uppercase tracking-wider flex items-center gap-2">
+                      <Eye className="w-4 h-4 text-[#68758A]" />
                       {ar ? "معاينة الوثيقة المطبوعة للتقييم" : "Aperçu en direct du document adapté"}
                     </span>
                     <button
@@ -1103,7 +1082,7 @@ export function TeacherClassroomWorkspace({
                           evaluation.questions.map((q, i) => `Question ${i + 1} : ${currentStudent.adaptations.includes("simple") ? q.simple : q.full}`).join(". ")
                         )
                       }
-                      className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1 rounded-lg flex items-center gap-1.5 font-medium transition-colors"
+                      className="min-h-[44px] text-xs bg-[#F6F8FB] hover:bg-[#E8EEF8] text-[#0B172A] border border-[#DFE5EE] px-3 py-2 rounded-[8px] flex items-center gap-1.5 font-medium transition-colors"
                       title={ar ? "قراءة صوتية" : "Écouter la lecture vocale"}
                     >
                       <Volume2 className="w-3.5 h-3.5 text-[#0056D2]" />
@@ -1216,22 +1195,22 @@ export function TeacherClassroomWorkspace({
                               st.adaptations.map((ak) => (
                                 <span
                                   key={ak}
-                                  className="text-[10px] bg-slate-100 border border-slate-200 text-slate-600 px-1.5 py-0.5 rounded"
+                                  className="text-[11px] bg-[#F6F8FB] border border-[#DFE5EE] text-[#475569] px-2 py-0.5 rounded-[6px]"
                                 >
-                                  {ADAPTATIONS[ak]?.labelFr || ak}
+                                  {getAdaptationLabel(ak)}
                                 </span>
                               ))
                             ) : (
-                              <span className="text-slate-400 italic">{ar ? "بدون تكييف" : "Standard"}</span>
+                              <span className="text-[#68758A] italic">{ar ? "بدون تكييف" : "Standard"}</span>
                             )}
                           </div>
                         </td>
                         <td className="py-3">
                           <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                               st.downloadStatus === "TELECHARGE"
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                : "bg-amber-50 text-amber-700 border border-amber-200"
+                                ? "bg-emerald-50 text-[#14765A] border border-emerald-200"
+                                : "bg-amber-50 text-amber-800 border border-amber-200"
                             }`}
                           >
                             {st.downloadStatus === "TELECHARGE"
@@ -1247,10 +1226,10 @@ export function TeacherClassroomWorkspace({
                           <button
                             type="button"
                             onClick={() => handleDownloadDocx(st)}
-                            className="bg-white hover:bg-slate-50 text-[#0056D2] border border-[#0056D2]/30 text-xs font-semibold px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1 transition-colors"
+                            className="min-h-[44px] bg-white hover:bg-[#F6F8FB] text-[#2559D6] border border-[#C9D2DF] text-xs font-semibold px-3 py-2 rounded-[8px] inline-flex items-center gap-1.5 transition-all active:scale-[0.97] motion-reduce:transition-none"
                           >
-                            <Download className="w-3 h-3" />
-                            <span>.docx</span>
+                            <Download className="w-3.5 h-3.5" />
+                            <span dir="ltr">.docx</span>
                           </button>
                         </td>
                       </tr>
@@ -1269,8 +1248,8 @@ export function TeacherClassroomWorkspace({
       {activeTab === "gen" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-5 space-y-4">
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
-              <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+            <div className="bg-white border border-[#DFE5EE] rounded-[12px] p-4 shadow-xs space-y-3">
+              <div className="text-xs font-bold text-[#68758A] uppercase tracking-wider">
                 {ar ? "الصق أي نص أو محتوى درس هنا" : "Texte à adapter"}
               </div>
               <textarea
@@ -1278,12 +1257,12 @@ export function TeacherClassroomWorkspace({
                 value={genInput}
                 onChange={(e) => setGenInput(e.target.value)}
                 placeholder={ar ? "اكتب أو الصق نصاً لتكييفه فورياً..." : "Collez ou écrivez un texte..."}
-                className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0056D2]"
+                className="w-full text-sm leading-relaxed bg-[#F6F8FB] border border-[#C9D2DF] rounded-[10px] p-3 text-[#0B172A] placeholder-[#68758A] focus:outline-none focus:ring-2 focus:ring-[#2559D6]/20 focus:border-[#2559D6]"
               />
 
               {/* Aménagements Toggle */}
-              <div className="space-y-1.5 pt-2 border-t border-slate-200/80">
-                <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+              <div className="space-y-2 pt-2 border-t border-[#DFE5EE]">
+                <div className="text-xs font-bold text-[#68758A] uppercase tracking-wider">
                   {ar ? "تطبيق التكييفات" : "Aménagements"}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1294,13 +1273,13 @@ export function TeacherClassroomWorkspace({
                         key={ak}
                         type="button"
                         onClick={() => toggleStudentAdaptation(ak)}
-                        className={`text-xs px-2.5 py-1 rounded-lg border font-medium transition-all ${
+                        className={`min-h-[44px] text-xs px-3 py-2 rounded-[8px] border font-medium transition-all active:scale-[0.97] motion-reduce:transition-none ${
                           active
-                            ? "bg-[#0A192F] text-white border-[#0A192F]"
-                            : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                            ? "bg-[#0B172A] text-white border-[#0B172A]"
+                            : "bg-white text-[#475569] border-[#DFE5EE] hover:bg-[#F6F8FB]"
                         }`}
                       >
-                        <span>{ADAPTATIONS[ak].labelFr}</span>
+                        <span>{ar ? ADAPTATIONS[ak].labelAr : ADAPTATIONS[ak].labelFr}</span>
                       </button>
                     );
                   })}
@@ -1324,7 +1303,7 @@ export function TeacherClassroomWorkspace({
                       downloadBlob(blob, `Texte_adapte_${currentStudent.displayName}.docx`);
                     });
                   }}
-                  className="flex-1 bg-[#0056D2] hover:bg-[#00419e] text-white text-xs font-semibold py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 transition-colors shadow-xs"
+                  className="flex-1 min-h-[44px] bg-[#2559D6] hover:bg-[#1745B8] text-white text-xs font-semibold py-2.5 px-4 rounded-[8px] flex items-center justify-center gap-2 transition-all active:scale-[0.97] motion-reduce:transition-none"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>{ar ? "تصدير Word (.docx)" : "Exporter Word (.docx)"}</span>
@@ -1413,10 +1392,10 @@ export function TeacherClassroomWorkspace({
 
                 return (
                   <div key={dk} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-                    <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
+                    <div className="flex items-center gap-2 border-b border-[#DFE5EE] pb-2.5">
                       <span className="w-3 h-3 rounded-full" style={{ backgroundColor: color }} />
-                      <h4 className="text-sm font-bold text-[#0A192F] uppercase tracking-wider">
-                        {diffDef?.labelFr || dk}
+                      <h4 className="text-sm font-bold text-[#0B172A] uppercase tracking-wider">
+                        {diffDef?.[ar ? "labelAr" : "labelFr"] || dk}
                       </h4>
                     </div>
 
@@ -1426,28 +1405,28 @@ export function TeacherClassroomWorkspace({
                         <div
                           key={idx}
                           style={{ borderInlineStartColor: color }}
-                          className="border border-slate-200 border-s-4 rounded-xl p-4 bg-slate-50/60 space-y-2"
+                          className="border border-[#DFE5EE] border-s-4 rounded-[10px] p-4 bg-[#F6F8FB] space-y-2"
                         >
-                          <div className="text-xs font-bold text-slate-900">{tip.situation}</div>
+                          <div className="text-xs font-bold text-[#0B172A]">{tip.situation}</div>
                           <div>
-                            <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">
+                            <span className="text-[11px] font-bold text-[#14765A] uppercase tracking-wider block">
                               {ar ? "ما يجب فعله :" : "Que faire :"}
                             </span>
-                            <p className="text-xs text-slate-700 mt-0.5">{tip.whatToDo}</p>
+                            <p className="text-xs text-[#475569] mt-0.5 leading-relaxed">{tip.whatToDo}</p>
                           </div>
                           <div>
-                            <span className="text-[10px] font-bold text-red-600 uppercase tracking-wider block">
+                            <span className="text-[11px] font-bold text-[#B91C1C] uppercase tracking-wider block">
                               {ar ? "ما يجب تجنبه :" : "À éviter :"}
                             </span>
-                            <p className="text-xs text-slate-600 mt-0.5">{tip.whatToAvoid}</p>
+                            <p className="text-xs text-[#475569] mt-0.5 leading-relaxed">{tip.whatToAvoid}</p>
                           </div>
-                          <div className="pt-2">
+                          <div className="pt-1">
                             <button
                               type="button"
                               onClick={() => handleAppendTipToNote(`${tip.situation} : ${tip.whatToDo}`)}
-                              className="text-[11px] text-[#0056D2] font-semibold hover:underline inline-flex items-center gap-1"
+                              className="min-h-[44px] text-xs text-[#2559D6] font-semibold hover:underline inline-flex items-center gap-1.5"
                             >
-                              <Plus className="w-3 h-3" />
+                              <Plus className="w-3.5 h-3.5" />
                               <span>{ar ? "إضافة إلى بطاقة التلميذ" : "Ajouter à la fiche de l'élève"}</span>
                             </button>
                           </div>
@@ -1538,21 +1517,21 @@ export function TeacherClassroomWorkspace({
                 <div
                   key={`${dk}-${i}`}
                   style={{ borderInlineStartColor: color }}
-                  className="bg-white border border-slate-200 border-s-4 rounded-xl p-4 shadow-xs space-y-2.5 hover:shadow-sm transition-shadow"
+                  className="bg-white border border-[#DFE5EE] border-s-4 rounded-[12px] p-4 shadow-xs space-y-2.5 hover:shadow-sm transition-shadow"
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span
                       style={{ backgroundColor: `${color}15`, color }}
-                      className="text-[10px] font-bold px-2 py-0.5 rounded-md"
+                      className="text-[11px] font-bold px-2 py-0.5 rounded-[6px]"
                     >
-                      {diffDef.labelFr}
+                      {ar ? diffDef.labelAr : diffDef.labelFr}
                     </span>
-                    <span className="text-[10.5px] text-slate-500">{res.discipline}</span>
+                    <span className="text-[11px] text-[#68758A]">{res.discipline}</span>
                   </div>
-                  <div className="text-xs font-bold text-slate-900">{res.title}</div>
-                  <div className="text-[11px] text-slate-500">{res.category}</div>
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                    <span className="text-[10px] text-emerald-700 font-medium">
+                  <div className="text-xs font-bold text-[#0B172A]">{res.title}</div>
+                  <div className="text-xs text-[#68758A]">{res.category}</div>
+                  <div className="pt-2 border-t border-[#DFE5EE] flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-[#14765A] font-medium">
                       {ar ? "متاح للطباعة" : "Prêt à imprimer"}
                     </span>
                     <button
@@ -1568,9 +1547,9 @@ export function TeacherClassroomWorkspace({
                         const zip = generateDocxZip(currentStudent, sampleDoc);
                         zip.generateAsync({ type: "blob" }).then((b) => downloadBlob(b, `${res.title}.docx`));
                       }}
-                      className="text-xs text-[#0056D2] font-semibold hover:underline inline-flex items-center gap-1"
+                      className="min-h-[44px] text-xs text-[#2559D6] font-semibold hover:underline inline-flex items-center gap-1.5 px-2"
                     >
-                      <Download className="w-3 h-3" />
+                      <Download className="w-3.5 h-3.5" />
                       <span>{ar ? "تنزيل" : "Télécharger"}</span>
                     </button>
                   </div>
@@ -1585,13 +1564,13 @@ export function TeacherClassroomWorkspace({
           TAB 6: PALETTES & COULEURS ACCESSIBLES
       ========================================================================= */}
       {activeTab === "col" && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-6">
+        <div className="bg-white border border-[#DFE5EE] rounded-[12px] p-5 sm:p-6 shadow-xs space-y-6">
           <div>
-            <h3 className="text-base font-bold text-[#0A192F] flex items-center gap-2">
-              <Palette className="w-5 h-5 text-[#0056D2]" />
+            <h3 className="text-base font-bold text-[#0B172A] flex items-center gap-2">
+              <Palette className="w-5 h-5 text-[#2559D6]" />
               <span>{ar ? "لوحات الألوان وتخصيص الصعوبات" : "Palettes de couleurs & Daltonisme"}</span>
             </h3>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-xs text-[#68758A] mt-1">
               {ar
                 ? "اختر لوحة جاهزة تراعي عمى الألوان (Okabe-Ito) أو خصص الألوان وفق نظام مؤسستك."
                 : "Choisissez un profil colorimétrique adapté (notamment Daltonien colorblind-safe) ou personnalisez chaque couleur."}
@@ -1600,7 +1579,7 @@ export function TeacherClassroomWorkspace({
 
           {/* Preset Buttons */}
           <div className="space-y-2">
-            <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+            <div className="text-xs font-bold text-[#68758A] uppercase tracking-wider">
               {ar ? "النماذج المسبقة" : "Préréglages disponibles"}
             </div>
             <div className="flex flex-wrap gap-2">
@@ -1611,10 +1590,10 @@ export function TeacherClassroomWorkspace({
                     key={p}
                     type="button"
                     onClick={() => handlePaletteSelect(p)}
-                    className={`text-xs px-3.5 py-2 rounded-xl border font-bold transition-all flex items-center gap-2 ${
+                    className={`min-h-[44px] text-xs px-3.5 py-2 rounded-[8px] border font-bold transition-all active:scale-[0.97] motion-reduce:transition-none flex items-center gap-2 ${
                       active
-                        ? "bg-[#0A192F] text-white border-[#0A192F] shadow-xs"
-                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                        ? "bg-[#0B172A] text-white border-[#0B172A]"
+                        : "bg-[#F6F8FB] text-[#0B172A] border-[#DFE5EE] hover:bg-[#E8EEF8]"
                     }`}
                   >
                     <span>{p}</span>
@@ -1630,27 +1609,31 @@ export function TeacherClassroomWorkspace({
           </div>
 
           {/* Individual Color Pickers */}
-          <div className="space-y-3 pt-3 border-t border-slate-200/80">
-            <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+          <div className="space-y-3 pt-3 border-t border-[#DFE5EE]">
+            <div className="text-xs font-bold text-[#68758A] uppercase tracking-wider">
               {ar ? "تخصيص الألوان لكل صعوبة" : "Personnalisation fine"}
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {(Object.keys(DIFFICULTIES) as DifficultyKey[]).map((dk) => {
                 const currentColor = getColor(dk);
                 return (
                   <label
                     key={dk}
-                    className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-slate-50 cursor-pointer"
+                    className="min-h-[44px] flex items-center justify-between p-3 rounded-[10px] border border-[#DFE5EE] bg-[#F6F8FB] hover:bg-white cursor-pointer"
                   >
-                    <span className="text-xs font-semibold text-slate-800">{DIFFICULTIES[dk].labelFr}</span>
+                    <span className="text-xs font-semibold text-[#0B172A]">
+                      {ar ? DIFFICULTIES[dk].labelAr : DIFFICULTIES[dk].labelFr}
+                    </span>
                     <div className="flex items-center gap-2">
                       <input
                         type="color"
                         value={currentColor}
                         onChange={(e) => handleColorChange(dk, e.target.value)}
-                        className="w-7 h-7 rounded-lg border-0 cursor-pointer p-0 bg-transparent"
+                        className="w-8 h-8 rounded-[6px] border-0 cursor-pointer p-0 bg-transparent"
                       />
-                      <span className="text-[11px] font-mono text-slate-500 uppercase">{currentColor}</span>
+                      <span className="text-xs font-mono text-[#68758A] uppercase" dir="ltr">
+                        {currentColor}
+                      </span>
                     </div>
                   </label>
                 );

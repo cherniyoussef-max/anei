@@ -10,13 +10,13 @@ import {
   Phone,
   HelpCircle,
   ExternalLink,
-  UserCheck,
   ShieldCheck,
   X,
 } from "lucide-react";
 import type { Locale } from "@/types";
 import type { getLearnerAvsBookings } from "@/server/queries/account";
 import { formatMillimes } from "@/lib/i18n";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 export type LearnerAvsBookingItem = Awaited<ReturnType<typeof getLearnerAvsBookings>>[number];
 
@@ -60,28 +60,24 @@ export function LearnerAvsBookingsSection({
 
   if (bookings.length === 0) {
     return (
-      <div className="rounded-3xl border border-dashed border-[#E7E0D3] bg-[#FCFBF8] p-8 text-center sm:p-10">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#082D55] to-[#0A3D74] text-white shadow-md">
-          <UserCheck size={26} strokeWidth={1.75} />
-        </div>
-        <h3 className="mt-4 font-sans text-lg font-semibold text-[#082D55] sm:text-xl">
-          {ar ? "لا توجد طلبات مواعيد حاليًا" : "Aucune demande de rendez-vous"}
-        </h3>
-        <p className="mx-auto mt-2 max-w-lg text-sm text-[#7a7261]">
-          {ar
-            ? "ابحث عن مرافق مدرسي أو أخصائي في أدلة ANEI."
-            : "Retrouvez un accompagnant scolaire ou un spécialiste dans les annuaires ANEI."}
-        </p>
-        <div className="mt-5">
-          <Link
-            href={`/${locale}/avs`}
-            className="inline-flex items-center gap-2 rounded-full bg-[#082D55] px-6 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#0A3D74]"
-          >
-            <span>{ar ? "تصفح دليل المرافقين المعتمدين" : "Consulter l'annuaire AVS"}</span>
-            <ExternalLink size={14} />
-          </Link>
-        </div>
-      </div>
+      <EmptyState
+        locale={locale}
+        icon="calendar"
+        title={ar ? "لا توجد طلبات مواعيد حاليًا" : "Aucune demande de rendez-vous"}
+        description={
+          ar
+            ? "ابحث عن مرافق مدرسي أو أخصائي في أدلة ANEI لحجز أول موعد."
+            : "Retrouvez un accompagnant scolaire ou un spécialiste dans les annuaires ANEI pour réserver une séance."
+        }
+        action={{
+          label: ar ? "تصفح دليل المرافقين" : "Consulter l'annuaire AVS",
+          href: `/${locale}/avs`,
+        }}
+        secondaryAction={{
+          label: ar ? "دليل الأخصائيين" : "Annuaire des spécialistes",
+          href: `/${locale}/specialistes`,
+        }}
+      />
     );
   }
 

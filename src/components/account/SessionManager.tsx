@@ -98,15 +98,20 @@ export function SessionManager({ locale }: { locale: Locale }) {
   if (state === "error") return <p className="form-error">{ar ? "تعذر تحميل الجلسات." : "Impossible de charger les sessions."}</p>;
 
   return (
-    <div className="session-manager">
-      <div className="session-manager-head">
-        <p className="small-muted">
+    <div className="session-manager min-w-0 max-w-full">
+      <div className="session-manager-head flex flex-wrap items-center justify-between gap-2">
+        <p className="small-muted min-w-0 flex-1">
           {ar
             ? "راجع الأجهزة التي تستخدم حسابك وأغلق أي جلسة لا تتعرف عليها."
             : "Contrôlez les appareils connectés et révoquez toute session que vous ne reconnaissez pas."}
         </p>
         {sessions.length > 1 ? (
-          <button className="btn btn-ghost" type="button" disabled={busy !== null} onClick={revokeOthers}>
+          <button
+            className="btn btn-ghost min-h-[44px] w-full sm:w-auto shrink-0"
+            type="button"
+            disabled={busy !== null}
+            onClick={revokeOthers}
+          >
             {busy === "others" ? (ar ? "جارٍ الإغلاق..." : "Révocation…") : ar ? "إغلاق الجلسات الأخرى" : "Révoquer les autres"}
           </button>
         ) : null}

@@ -3,12 +3,14 @@ import { notFound } from "next/navigation";
 import { Users, BookOpen, ArrowUpRight, Building2 } from "lucide-react";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { isLocale } from "@/lib/i18n";
+import { getFirstName } from "@/lib/formatters";
 import { requireOrganizationAccess } from "@/server/auth/session";
 import { getOrganizationMembers } from "@/server/queries/organizations";
 import { listCohorts } from "@/server/queries/cohorts";
 import { organizationRoleAtLeast } from "@/modules/relationships/domain/permissions";
-import { LearnerEmptyState } from "@/components/student/LearnerPages";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard, PersonaRow } from "@/modules/personas/components/PersonaPages";
 
 export default async function OrganizationPortalPage({ params }: { params: Promise<{ locale: string }> }) {
@@ -39,12 +41,23 @@ export default async function OrganizationPortalPage({ params }: { params: Promi
       ? { href: `/${locale}/organization/partenariat`, label: ar ? "فضاء الشراكة" : "Espace partenariat" }
       : undefined;
 
+  const totalMembers = orgDetails.reduce((acc, o) => acc + o.members.length, 0);
+  const totalCohorts = orgDetails.reduce((acc, o) => acc + o.cohorts.length, 0);
+
+  const firstName = getFirstName(session.user.name, ar ? "شريكنا" : "Partenaire");
+
   return (
     <div className="space-y-6">
       <PageHeader
         locale={locale}
         eyebrow={ar ? "مساحة المؤسسة" : "Espace organisation"}
-        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        title={
+          firstOrg
+            ? firstOrg.name
+            : ar
+              ? `مرحبًا، ${firstName}`
+              : `Bonjour, ${firstName}`
+        }
         description={
           ar
             ? "نظرة عامة على مؤسساتك وفق دورك في كل منها."
@@ -77,12 +90,47 @@ export default async function OrganizationPortalPage({ params }: { params: Promi
         secondaryAction={secondaryAction}
       />
 
+      <SpaceStatRow
+        heading={ar ? "مؤشرات المؤسسة" : "Indicateurs clés"}
+        stats={[
+          {
+            key: "orgs",
+            icon: Building2,
+            label: ar ? "المؤسسات المرتبطة" : "Organisations liées",
+            value: orgDetails.length,
+          },
+          {
+            key: "members",
+            icon: Users,
+            label: ar ? "الأعضاء المسجلون" : "Membres rattachés",
+            value: totalMembers,
+          },
+          {
+            key: "cohorts",
+            icon: BookOpen,
+            label: ar ? "المجموعات التدريبية" : "Cohortes actives",
+            value: totalCohorts,
+          },
+        ]}
+        emptyHint={{
+          text: ar
+            ? "ابدأ عبر فضاء الشراكة لإرسال طلب تدخل أو تقييم ذاتي."
+            : "Accédez à l'espace partenariat pour gérer vos demandes d'intervention et votre évaluation d'inclusion.",
+          actionLabel: hasOrganizationPersona
+            ? ar ? "فتح فضاء الشراكة" : "Espace partenariat"
+            : undefined,
+          actionHref: hasOrganizationPersona ? `/${locale}/organization/partenariat` : undefined,
+        }}
+      />
+
       {orgDetails.length === 0 ? (
         <PersonaPanel title={ar ? "المؤسسات" : "Organisations"}>
-          <LearnerEmptyState
+          <EmptyState
+            locale={locale}
             icon={Users}
+            compact
             title={ar ? "لا توجد مؤسسة مرتبطة بعد" : "Aucune organisation rattachée pour le moment"}
-            body={
+            description={
               hasOrganizationPersona
                 ? ar
                   ? "يمكنك متابعة طلبات التدخل والاتفاقية من فضاء الشراكة."
@@ -124,10 +172,11 @@ export default async function OrganizationPortalPage({ params }: { params: Promi
             </div>
 
             {cohorts.length === 0 ? (
-              <LearnerEmptyState
-                icon={BookOpen}
+              <EmptyState
+                compact
+                icon="book"
                 title={ar ? "لا توجد مجموعة مسجلة بعد" : "Aucune cohorte pour le moment"}
-                body={ar ? "افتح مساحة المؤسسة لمتابعة الأعضاء والمستجدات." : "Ouvrez l'espace de l'organisation pour consulter les membres et le suivi."}
+                description={ar ? "افتح مساحة المؤسسة لمتابعة الأعضاء والمستجدات." : "Ouvrez l'espace de l'organisation pour consulter les membres et le suivi."}
                 action={{ href: `/${locale}/organization/${organization.id}`, label: ar ? "فتح المساحة" : "Ouvrir l'espace" }}
               />
             ) : (

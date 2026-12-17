@@ -16,6 +16,9 @@ import {
   Video,
 } from "lucide-react";
 import { isLocale, formatMillimes } from "@/lib/i18n";
+import type { Locale } from "@/types";
+import { localizeCourseCategory, selectArabicNounForm } from "@/lib/arabic-locale";
+import { getFirstName } from "@/lib/formatters";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { requireActivePersona } from "@/server/auth/session";
 import {
@@ -34,13 +37,42 @@ import {
   searchPublishedResources,
 } from "@/server/queries/catalog";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { PersonaMetricCard, PersonaPanel, PersonaPrimaryActionCard } from "@/modules/personas/components/PersonaPages";
+import { PersonaPanel, PersonaPrimaryActionCard } from "@/modules/personas/components/PersonaPages";
+import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { BookingNotifications } from "@/components/practitioner/BookingNotifications";
 import { AddChildButton } from "@/components/parent/AddChildButton";
 import { UnlinkChildButton } from "@/components/parent/UnlinkChildButton";
 import { ParentLinkRequestsPanel } from "@/components/parent/ParentLinkRequestsPanel";
 
 export const dynamic = "force-dynamic";
+
+function localizeRelationship(raw: string | null | undefined, locale: Locale): string {
+  const ar = locale === "ar";
+  const key = (raw ?? "").trim().toUpperCase();
+  const map: Record<string, { fr: string; ar: string }> = {
+    MOTHER: { fr: "Mère", ar: "الأم" },
+    FATHER: { fr: "Père", ar: "الأب" },
+    GUARDIAN: { fr: "Tuteur légal", ar: "ولي الأمر" },
+    TUTOR: { fr: "Tuteur", ar: "الوصي" },
+    PARENT: { fr: "Parent", ar: "ولي" },
+  };
+  return map[key] ? (ar ? map[key].ar : map[key].fr) : raw || (ar ? "ولي" : "Parent");
+}
+
+function localizeResourceTypeLabel(raw: string | null | undefined, locale: Locale): string {
+  const ar = locale === "ar";
+  const key = (raw ?? "").trim().toLowerCase();
+  const map: Record<string, { fr: string; ar: string }> = {
+    guide: { fr: "Guide pratique", ar: "دليل عملي" },
+    sheet: { fr: "Fiche pratique", ar: "بطاقة نشاط" },
+    tool: { fr: "Outil", ar: "أداة" },
+    manual: { fr: "Manuel", ar: "دليل مهني" },
+    pdf: { fr: "Document PDF", ar: "ملف PDF" },
+    checklist: { fr: "Grille d’observation", ar: "قائمة تحقق" },
+  };
+  return map[key] ? (ar ? map[key].ar : map[key].fr) : raw || (ar ? "مورد" : "Ressource");
+}
 
 export default async function ParentPortalPage({
   params,
@@ -52,7 +84,6 @@ export default async function ParentPortalPage({
   const ar = locale === "ar";
   const session = await requireActivePersona(locale, "PARENT");
 
-  // Parallel data fetching for parent dashboard
   const [
     linkedStudents,
     nonActiveLinkStates,
@@ -71,7 +102,6 @@ export default async function ParentPortalPage({
     searchPublishedResources({ pageSize: 3, sort: "newest" }),
   ]);
 
-  // Group child progress rows
   const progressByStudent = new Map<
     string,
     { studentName: string; items: { title: string; progressPercent: number }[] }
@@ -90,7 +120,6 @@ export default async function ParentPortalPage({
     });
   }
 
-  // Next appointments for each linked child (new appointments require a verified family link)
   const nextSessions = await Promise.all(
     linkedStudents.map(({ link, student }) =>
       getNextAppointmentForStudent(student.id, {
@@ -106,12 +135,22 @@ export default async function ParentPortalPage({
   ).length;
   const upcomingChildSession = nextSessions.find(Boolean) ?? null;
 
+  const childCountLabelAr = selectArabicNounForm(linkedStudents.length, {
+    singular: "ملف طفل واحد",
+    dual: "ملفّي طفلين",
+    plural: `${linkedStudents.length} ملفات أطفال`,
+    many: `${linkedStudents.length} ملف طفل`,
+  });
+
+  const firstName = getFirstName(session.user.name, "ANEI");
+
   return (
     <div className="space-y-6">
       <BookingNotifications userId={session.user.id} locale={locale} workspace="requester" />
       <PageHeader
+        locale={locale}
         eyebrow={ar ? "مساحة الوالدين · لوحة القيادة" : "Espace Famille · Vue d'ensemble"}
-        title={ar ? `مرحبًا، ${session.user.name}` : `Bonjour, ${session.user.name}`}
+        title={ar ? `مرحبًا، ${firstName}` : `Bonjour, ${firstName}`}
         description={
           ar
             ? "تابع مسار أبنائك المرتبطين بحسابك، ملفاتهم التربوية (PPS)، وتكويناتك ومواردك التربوية."
@@ -120,7 +159,7 @@ export default async function ParentPortalPage({
         primaryAction={
           <AddChildButton
             locale={locale}
-            label={ar ? "+ إضافة طفل" : "+ Ajouter un enfant"}
+            label={ar ? "إضافة طفل" : "Ajouter un enfant"}
           />
         }
       />
@@ -139,7 +178,7 @@ export default async function ParentPortalPage({
           primaryNode={
             <AddChildButton
               locale={locale}
-              label={ar ? "+ إضافة طفلي الأول" : "+ Associer mon premier enfant"}
+              label={ar ? "إضافة طفلي الأول" : "Associer mon premier enfant"}
             />
           }
           secondaryAction={{
@@ -157,8 +196,10 @@ export default async function ParentPortalPage({
                 ? `الموعد القادم مع ${upcomingChildSession.assigneeName}`
                 : `Prochaine séance avec ${upcomingChildSession.assigneeName}`
               : ar
-                ? `متابعة ${linkedStudents.length} ملف(ات) لأبنائك`
-                : `Suivre les dossiers de vos ${linkedStudents.length} enfant(s)`
+                ? `متابعة ${childCountLabelAr}`
+                : linkedStudents.length === 1
+                  ? "Suivre le dossier de votre enfant"
+                  : `Suivre les dossiers de vos ${linkedStudents.length} enfants`
           }
           description={
             upcomingChildSession
@@ -180,29 +221,47 @@ export default async function ParentPortalPage({
         />
       )}
 
-      {/* 4-Bento Metrics Row */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <PersonaMetricCard
-          icon={Users}
-          label={ar ? "الأبناء المرتبطون" : "Enfants liés"}
-          value={linkedStudents.length}
-        />
-        <PersonaMetricCard
-          icon={Target}
-          label={ar ? "الخطط التربوية (PPS)" : "Dossiers PPS actifs"}
-          value={verifiedChildrenCount}
-        />
-        <PersonaMetricCard
-          icon={GraduationCap}
-          label={ar ? "دوراتي المسجلة" : "Formations inscrites"}
-          value={enrolledCourses.length}
-        />
-        <PersonaMetricCard
-          icon={BookOpen}
-          label={ar ? "الموارد والأدلة المقتناة" : "Ressources débloquées"}
-          value={purchasedResources.length}
-        />
-      </div>
+      {/* Key Metrics (zeros hidden when all 0; max 3 non-zero) */}
+      <SpaceStatRow
+        heading={ar ? "مؤشرات المتابعة" : "Indicateurs clés"}
+        stats={[
+          {
+            key: "children",
+            icon: Users,
+            label: ar ? "الأبناء المرتبطون" : "Enfants liés",
+            value: linkedStudents.length,
+            href: `/${locale}/parent/enfants`,
+          },
+          {
+            key: "pps",
+            icon: Target,
+            label: ar ? "الخطط التربوية (PPS)" : "Dossiers PPS actifs",
+            value: verifiedChildrenCount,
+            href: `/${locale}/parent/enfants`,
+          },
+          {
+            key: "courses",
+            icon: GraduationCap,
+            label: ar ? "دوراتي المسجلة" : "Formations inscrites",
+            value: enrolledCourses.length,
+            href: `/${locale}/parent/formations`,
+          },
+          {
+            key: "resources",
+            icon: BookOpen,
+            label: ar ? "الموارد والأدلة المقتناة" : "Ressources débloquées",
+            value: purchasedResources.length,
+            href: `/${locale}/parent/bibliotheque`,
+          },
+        ]}
+        emptyHint={{
+          text: ar
+            ? "ستظهر هنا إحصاءات أبنائك ودوراتك بمجرد بدء المتابعة."
+            : "Vos indicateurs de suivi apparaîtront ici dès que vous aurez lié un enfant ou rejoint une formation.",
+          actionLabel: ar ? "تصفح التكوينات" : "Voir les formations",
+          actionHref: `/${locale}/parent/formations`,
+        }}
+      />
 
       {/* Main Grid Layout */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -214,7 +273,7 @@ export default async function ParentPortalPage({
             action={
               linkedStudents.length > 0 ? (
                 <Link
-                  className="inline-flex items-center gap-1 text-xs font-bold text-[#0056D2] hover:underline"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-[#2559D6] hover:text-[#1745B8]"
                   href={`/${locale}/parent/enfants`}
                 >
                   {ar ? "عرض التفاصيل الكاملة" : "Voir tous les dossiers"}
@@ -224,22 +283,22 @@ export default async function ParentPortalPage({
             }
           >
             {linkedStudents.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#E2E8F0] bg-[#F8FAFC] p-8 text-center">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#F0F6FF] text-[#0056D2]">
-                  <Users size={24} />
-                </div>
-                <h3 className="mt-3 text-base font-semibold text-[#0F172A]">
-                  {ar ? "لا يوجد طفل مرتبط بحسابك حالياً" : "Aucun enfant associé à votre compte"}
-                </h3>
-                <p className="mt-1 text-xs text-[#64748B] max-w-md mx-auto leading-relaxed">
-                  {ar
-                    ? "أضف ملف طفلك الآن لتفعيل ملفه التربوي الفردي (PPS)، متابعة حصص الدعم، والتواصل مع المختصين."
-                    : "Associez dès maintenant le profil de votre enfant pour activer son Projet Personnalisé de Scolarisation (PPS) et coordonner son équipe pluridisciplinaire."}
-                </p>
-                <div className="mt-5 flex justify-center">
+              <div className="space-y-3">
+                <EmptyState
+                  locale={locale}
+                  icon="users"
+                  compact
+                  title={ar ? "لا يوجد طفل مرتبط بحسابك حالياً" : "Aucun enfant associé à votre compte"}
+                  description={
+                    ar
+                      ? "أضف ملف طفلك لتفعيل خطته التربوية (PPS)، متابعة حصص الدعم، والتواصل مع المختصين."
+                      : "Associez le profil de votre enfant pour activer son Projet Personnalisé de Scolarisation (PPS) et coordonner son équipe."
+                  }
+                />
+                <div className="flex justify-center">
                   <AddChildButton
                     locale={locale}
-                    label={ar ? "+ إضافة طفلي الأول الآن" : "+ Associer mon premier enfant"}
+                    label={ar ? "إضافة طفلي الأول" : "Associer mon premier enfant"}
                   />
                 </div>
               </div>
@@ -252,45 +311,45 @@ export default async function ParentPortalPage({
                   return (
                     <li
                       key={link.id}
-                      className="rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-xs hover:border-[#0056D2]/40 transition"
+                      className="rounded-[12px] border border-[#DFE5EE] bg-white p-4 hover:border-[#2559D6]/40 transition-colors"
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-[#F0F6FF] text-[#0056D2] font-semibold text-sm">
-                            <User size={20} />
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex h-10 w-10 flex-none items-center justify-center rounded-[10px] bg-[#EEF4FF] text-[#2559D6] font-semibold text-sm">
+                            <User size={20} aria-hidden="true" />
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h4 className="font-semibold text-sm text-[#0F172A]">
+                              <h4 className="font-semibold text-sm text-[#0B172A] truncate">
                                 {student.name}
                               </h4>
-                              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-[#0056D2]">
-                                {link.relationshipType}
+                              <span className="rounded-full bg-[#EEF4FF] px-2.5 py-0.5 text-[11px] font-medium text-[#2559D6]">
+                                {localizeRelationship(link.relationshipType, locale)}
                               </span>
                               {isVerifiedLink ? (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
-                                  <CheckCircle2 size={10} />
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-medium text-[#14765A]">
+                                  <CheckCircle2 size={11} aria-hidden="true" />
                                   {ar ? "PPS نشط" : "PPS Actif"}
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
-                                  <Clock size={10} />
+                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+                                  <Clock size={11} aria-hidden="true" />
                                   {ar ? "رابط قديم · وصول محدود" : "Lien historique · Vérification requise"}
                                 </span>
                               )}
                             </div>
-                            <p className="mt-0.5 text-xs text-[#64748B]">
+                            <p className="mt-0.5 text-xs text-[#68758A] break-all" dir="ltr">
                               {student.email}
                             </p>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 self-end sm:self-center">
+                        <div className="flex items-center gap-2 self-stretch sm:self-center">
                           <Link
                             href={`/${locale}/parent/enfants`}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0056D2] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
+                            className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-[8px] bg-[#2559D6] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1745B8] active:scale-[0.97] transition-all duration-150"
                           >
-                            <Target size={13} />
+                            <Target size={14} aria-hidden="true" />
                             <span>{ar ? "ملف PPS والمتابعة" : "Dossier PPS"}</span>
                           </Link>
                           <UnlinkChildButton
@@ -301,49 +360,50 @@ export default async function ParentPortalPage({
                         </div>
                       </div>
 
-                      {/* Progress / Next session details */}
-                      <div className="mt-3.5 border-t border-[#E2E8F0] pt-3 text-xs text-[#64748B] space-y-1.5">
-                        {nextSession ? (
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[#0F172A] font-medium">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <CalendarDays size={14} className="text-[#0056D2]" />
-                              <span>{ar ? "الموعد القادم:" : "Prochaine séance :"}</span>
-                              <span>
-                                {new Date(nextSession.appointment.startAt).toLocaleString(
-                                  ar ? "ar-TN" : "fr-TN",
-                                  { dateStyle: "medium", timeStyle: "short" }
-                                )}
-                              </span>
-                              <span>· {ar ? `مع ${nextSession.assigneeName}` : `avec ${nextSession.assigneeName}`}</span>
-                            </div>
-                            {nextSession.appointment.meetingUrl &&
-                            /^https?:\/\//i.test(nextSession.appointment.meetingUrl) ? (
-                              <a
-                                href={nextSession.appointment.meetingUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0056D2] hover:underline"
-                              >
-                                <Video size={12} />
-                                <span>{ar ? "رابط الجلسة" : "Rejoindre"}</span>
-                              </a>
-                            ) : null}
-                          </div>
-                        ) : null}
-
-                        {progress && progress.items.length > 0 ? (
-                          <div className="space-y-1.5 pt-1">
-                            {progress.items.slice(0, 2).map((item, idx) => (
-                              <div key={idx} className="flex items-center justify-between text-xs">
-                                <span className="truncate max-w-[80%] text-[#334155]">{item.title}</span>
-                                <span className="font-semibold text-[#0056D2]" dir="ltr">
-                                  {item.progressPercent}%
+                      {(nextSession || (progress && progress.items.length > 0)) && (
+                        <div className="mt-3.5 border-t border-[#DFE5EE] pt-3 text-xs text-[#68758A] space-y-1.5">
+                          {nextSession ? (
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[#0B172A] font-medium">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <CalendarDays size={14} className="text-[#2559D6]" aria-hidden="true" />
+                                <span>{ar ? "الموعد القادم:" : "Prochaine séance :"}</span>
+                                <span>
+                                  {new Date(nextSession.appointment.startAt).toLocaleString(
+                                    ar ? "ar-TN" : "fr-TN",
+                                    { dateStyle: "medium", timeStyle: "short" }
+                                  )}
                                 </span>
+                                <span>· {ar ? `مع ${nextSession.assigneeName}` : `avec ${nextSession.assigneeName}`}</span>
                               </div>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
+                              {nextSession.appointment.meetingUrl &&
+                              /^https?:\/\//i.test(nextSession.appointment.meetingUrl) ? (
+                                <a
+                                  href={nextSession.appointment.meetingUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex min-h-[36px] items-center gap-1 text-xs font-semibold text-[#2559D6] hover:underline"
+                                >
+                                  <Video size={12} aria-hidden="true" />
+                                  <span>{ar ? "رابط الجلسة" : "Rejoindre"}</span>
+                                </a>
+                              ) : null}
+                            </div>
+                          ) : null}
+
+                          {progress && progress.items.length > 0 ? (
+                            <div className="space-y-1.5 pt-1">
+                              {progress.items.slice(0, 2).map((item, idx) => (
+                                <div key={idx} className="flex items-center justify-between gap-2 text-xs">
+                                  <span className="truncate max-w-[80%] text-[#334155]">{item.title}</span>
+                                  <span className="font-semibold text-[#2559D6] tabular-nums" dir="ltr">
+                                    {item.progressPercent}%
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      )}
                     </li>
                   );
                 })}
@@ -358,7 +418,7 @@ export default async function ParentPortalPage({
             title={ar ? "دورات وورشات موجهة للأولياء" : "Formations & Ateliers pour parents"}
             action={
               <Link
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0056D2] hover:underline"
+                className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-[#2559D6] hover:text-[#1745B8]"
                 href={`/${locale}/parent/formations`}
               >
                 {ar ? "عرض جميع الدورات" : "Voir tout le catalogue"}
@@ -372,38 +432,42 @@ export default async function ParentPortalPage({
                 return (
                   <div
                     key={c.id}
-                    className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-3.5 shadow-xs hover:border-[#0056D2]/40 transition"
+                    className="flex flex-col justify-between rounded-[12px] border border-[#DFE5EE] bg-white p-4 hover:border-[#2559D6]/40 transition-colors"
                   >
                     <div>
-                      <div className="flex items-center justify-between text-[11px] mb-1.5 font-semibold">
-                        <span className="text-[#0056D2]">{c.category}</span>
+                      <div className="flex items-center justify-between gap-2 text-[11px] mb-2 font-semibold">
+                        <span className="rounded-md bg-[#EEF4FF] px-2 py-0.5 text-[#2559D6]">
+                          {localizeCourseCategory(c.category, locale)}
+                        </span>
                         {isEnrolled ? (
-                          <span className="text-emerald-700">{ar ? "مسجل" : "Inscrit"}</span>
+                          <span className="text-[#14765A]">{ar ? "مسجل" : "Inscrit"}</span>
                         ) : (
-                          <span className="text-[#0F172A]">{formatMillimes(c.priceMillimes, locale)}</span>
+                          <span className="text-[#0B172A] tabular-nums" dir="ltr">
+                            {formatMillimes(c.priceMillimes, locale)}
+                          </span>
                         )}
                       </div>
-                      <h4 className="font-semibold text-xs text-[#0F172A] line-clamp-2 leading-snug">
+                      <h4 className="font-semibold text-xs text-[#0B172A] line-clamp-2 leading-snug">
                         {ar ? c.titleAr : c.titleFr}
                       </h4>
-                      <p className="mt-1 text-[11px] text-[#64748B] line-clamp-2 leading-relaxed">
+                      <p className="mt-1 text-[11px] text-[#68758A] line-clamp-2 leading-relaxed">
                         {ar ? c.summaryAr : c.summaryFr}
                       </p>
                     </div>
 
-                    <div className="mt-3 pt-2.5 border-t border-[#E2E8F0] flex items-center justify-between">
-                      {c.durationMinutes && (
-                        <span className="flex items-center gap-1 text-[10px] text-[#64748B]">
-                          <Clock size={11} className="text-[#0056D2]" />
+                    <div className="mt-3 pt-2.5 border-t border-[#DFE5EE] flex items-center justify-between gap-2">
+                      {c.durationMinutes ? (
+                        <span className="flex items-center gap-1 text-[11px] text-[#68758A] tabular-nums">
+                          <Clock size={12} className="text-[#2559D6]" aria-hidden="true" />
                           <span><bdi dir="ltr">{Math.round(c.durationMinutes / 60)}</bdi> {ar ? "ساعة" : "h"}</span>
                         </span>
-                      )}
+                      ) : <span />}
                       <Link
                         href={`/${locale}/parent/formations`}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0056D2] hover:underline"
+                        className="inline-flex min-h-[36px] items-center gap-1 text-xs font-semibold text-[#2559D6] hover:text-[#1745B8]"
                       >
                         <span>{isEnrolled ? (ar ? "متابعة" : "Continuer") : (ar ? "تفاصيل" : "Découvrir")}</span>
-                        <DirectionalIcon icon={ArrowRight} size={11} />
+                        <DirectionalIcon icon={ArrowRight} size={12} />
                       </Link>
                     </div>
                   </div>
@@ -417,7 +481,7 @@ export default async function ParentPortalPage({
             title={ar ? "المكتبة التربوية وأدوات المرافقة" : "Bibliothèque & Guides pratiques"}
             action={
               <Link
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0056D2] hover:underline"
+                className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-[#2559D6] hover:text-[#1745B8]"
                 href={`/${locale}/parent/bibliotheque`}
               >
                 {ar ? "استكشاف المكتبة" : "Accéder à la bibliothèque"}
@@ -431,45 +495,49 @@ export default async function ParentPortalPage({
                 return (
                   <div
                     key={r.id}
-                    className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-3.5 shadow-xs hover:border-[#0056D2]/40 transition"
+                    className="flex flex-col justify-between rounded-[12px] border border-[#DFE5EE] bg-white p-4 hover:border-[#2559D6]/40 transition-colors"
                   >
                     <div>
-                      <div className="flex items-center justify-between text-[11px] mb-1.5 font-semibold">
-                        <span className="text-[#0056D2]">{r.type}</span>
+                      <div className="flex items-center justify-between gap-2 text-[11px] mb-2 font-semibold">
+                        <span className="rounded-md bg-[#EEF4FF] px-2 py-0.5 text-[#2559D6]">
+                          {localizeResourceTypeLabel(r.type, locale)}
+                        </span>
                         {isOwned ? (
-                          <span className="text-emerald-700">{ar ? "متاح للتحميل" : "Débloqué"}</span>
+                          <span className="text-[#14765A]">{ar ? "متاح للتحميل" : "Débloqué"}</span>
                         ) : (
-                          <span className="text-[#0F172A]">{formatMillimes(r.priceMillimes, locale)}</span>
+                          <span className="text-[#0B172A] tabular-nums" dir="ltr">
+                            {formatMillimes(r.priceMillimes, locale)}
+                          </span>
                         )}
                       </div>
-                      <h4 className="font-semibold text-xs text-[#0F172A] line-clamp-2 leading-snug">
+                      <h4 className="font-semibold text-xs text-[#0B172A] line-clamp-2 leading-snug">
                         {ar ? r.titleAr : r.titleFr}
                       </h4>
-                      <p className="mt-1 text-[11px] text-[#64748B] line-clamp-2 leading-relaxed">
+                      <p className="mt-1 text-[11px] text-[#68758A] line-clamp-2 leading-relaxed">
                         {ar ? r.descriptionAr : r.descriptionFr}
                       </p>
                     </div>
 
-                    <div className="mt-3 pt-2.5 border-t border-[#E2E8F0] flex items-center justify-between">
-                      <span className="text-[10px] text-[#64748B]">
+                    <div className="mt-3 pt-2.5 border-t border-[#DFE5EE] flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-[#68758A] truncate">
                         {r.audienceAr && ar ? r.audienceAr : r.audienceFr}
                       </span>
                       {isOwned ? (
                         <a
                           href={`/api/resources/${r.id}/download`}
                           download
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-900"
+                          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 text-xs font-semibold text-[#14765A] hover:underline"
                         >
-                          <Download size={11} />
+                          <Download size={12} aria-hidden="true" />
                           <span>{ar ? "تحميل" : "Télécharger"}</span>
                         </a>
                       ) : (
                         <Link
                           href={`/${locale}/parent/bibliotheque`}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0056D2] hover:underline"
+                          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 text-xs font-semibold text-[#2559D6] hover:text-[#1745B8]"
                         >
                           <span>{ar ? "اقتناء" : "Acheter"}</span>
-                          <DirectionalIcon icon={ArrowRight} size={11} />
+                          <DirectionalIcon icon={ArrowRight} size={12} />
                         </Link>
                       )}
                     </div>

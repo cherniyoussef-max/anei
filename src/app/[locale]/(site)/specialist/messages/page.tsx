@@ -20,15 +20,15 @@ export default async function SpecialistMessagesPage({
   const conversations = await getCareConversationsForUser(session.user.id);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         locale={locale}
-        eyebrow={ar ? "مساحة الأخصائي · التواصل" : "Espace Spécialiste · Messagerie"}
-        title={ar ? "الرسائل مع الأولياء" : "Messagerie sécurisée"}
+        eyebrow={ar ? "مساحة الأخصائي · المراسلة" : "Espace Spécialiste · Messagerie"}
+        title={ar ? "الرسائل الآمنة" : "Messagerie sécurisée"}
         description={
           ar
-            ? "تنسيق المتابعة والتواصل المباشر مع أولياء المتعلمين في إطار آمن."
-            : "Coordonnez les suivis et échangez directement avec les familles en toute confidentialité."
+            ? "تبادل الملاحظات والمتابعة المهنية مع الأولياء في فضاء محمي."
+            : "Échangez avec les parents suivis dans un espace protégé et traçable."
         }
       />
       <CareMessagingWorkspace

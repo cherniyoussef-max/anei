@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
+import { EmptyState } from "@/components/ui/EmptyState";
 import type {
   AvailabilityStatusLabel,
   AcceptedModalities,
@@ -643,33 +645,20 @@ export function PractitionerAvailabilityManager({
           </div>
 
           {/* Quick-tap modality selector */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-[#2D3A4F]">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
+            <span className="text-xs font-semibold text-[#2D3A4F] shrink-0">
               {ar ? "صيغة الإضافة السريعة:" : "Modalité d’ajout rapide :"}
             </span>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label={ar ? "صيغة الإضافة السريعة" : "Modalité d’ajout rapide"}>
-              {availableModalitiesForProfile.map((mod) => {
-                const meta = MODALITY_META[mod];
-                const ModIcon = meta.Icon;
-                const active = quickModality === mod;
-                return (
-                  <button
-                    key={mod}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setQuickModality(mod)}
-                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] border px-2.5 py-1.5 text-xs font-semibold transition-colors duration-150 active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2559D6] ${
-                      active
-                        ? "border-[#2559D6] bg-[#2559D6] text-white"
-                        : "border-[#DFE5EE] bg-[#F6F8FB] text-[#2D3A4F] hover:bg-[#EDF1F7]"
-                    }`}
-                  >
-                    <ModIcon size={14} aria-hidden="true" />
-                    <span>{ar ? meta.ar : meta.fr}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <SegmentedFilter
+              items={availableModalitiesForProfile.map((mod) => ({
+                key: mod,
+                label: ar ? MODALITY_META[mod].ar : MODALITY_META[mod].fr,
+              }))}
+              activeKey={quickModality}
+              onSelect={(k) => setQuickModality(k as PractitionerModality)}
+              ariaLabel={ar ? "صيغة الإضافة السريعة" : "Modalité d’ajout rapide"}
+              mobileMode="scroll"
+            />
           </div>
         </div>
 
@@ -819,9 +808,9 @@ export function PractitionerAvailabilityManager({
                               ? `حذف فترة ${rangeText} ليوم ${day.ar}`
                               : `Supprimer la plage ${rangeText} du ${day.fr}`
                           }
-                          className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-[6px] hover:bg-black/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2559D6]"
+                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[6px] hover:bg-black/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2559D6]"
                         >
-                          <Trash2 size={14} aria-hidden="true" />
+                          <Trash2 size={15} aria-hidden="true" />
                         </button>
                       </div>
                     );
@@ -852,7 +841,7 @@ export function PractitionerAvailabilityManager({
                               slotMinutes,
                             })
                           }
-                          className="inline-flex min-h-[38px] items-center rounded-[8px] border border-dashed border-[#C9D2DF] bg-[#F6F8FB] px-2.5 py-1 text-xs font-medium text-[#2D3A4F] transition-colors duration-150 hover:border-[#2559D6] hover:text-[#2559D6] active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2559D6]"
+                          className="inline-flex min-h-[44px] items-center rounded-[8px] border border-dashed border-[#C9D2DF] bg-[#F6F8FB] px-3 py-1.5 text-xs font-medium text-[#2D3A4F] transition-colors duration-150 hover:border-[#2559D6] hover:text-[#2559D6] active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2559D6]"
                         >
                           <span dir="ltr" className="inline-flex items-center gap-1 whitespace-nowrap">
                             <Plus size={12} aria-hidden="true" />
@@ -868,8 +857,8 @@ export function PractitionerAvailabilityManager({
           })}
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-2">
-          <div aria-live="polite" className="min-h-[24px]">
+        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] sm:static z-10 -mx-3 px-3 py-3 sm:mx-0 sm:px-0 sm:py-0 sm:pt-2 bg-white/95 backdrop-blur-sm sm:bg-transparent border-t border-[#DFE5EE] sm:border-t-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div aria-live="polite" className="min-h-[20px]">
             {rulesFeedback && (
               <p
                 role="status"
@@ -891,7 +880,7 @@ export function PractitionerAvailabilityManager({
             type="button"
             disabled={savingRules}
             onClick={handleSaveWeeklyRules}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[9px] bg-[#2559D6] px-6 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#1745B8] disabled:opacity-60 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+            className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-[9px] bg-[#2559D6] px-6 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#1745B8] disabled:opacity-60 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
           >
             <CalendarDays size={16} aria-hidden="true" />
             <span>
@@ -1093,17 +1082,17 @@ export function PractitionerAvailabilityManager({
 
           {/* Existing exceptions */}
           {exceptions.length === 0 ? (
-            <div className="rounded-[10px] border border-dashed border-[#DFE5EE] p-6 text-center space-y-1">
-              <CalendarOff size={20} className="mx-auto text-[#68758A]" aria-hidden="true" />
-              <p className="text-sm font-semibold text-[#0B172A]">
-                {ar ? "لا توجد استثناءات مبرمجة" : "Aucune exception enregistrée"}
-              </p>
-              <p className="text-xs text-[#68758A]">
-                {ar
+            <EmptyState
+              locale={locale}
+              icon={CalendarOff}
+              compact
+              title={ar ? "لا توجد استثناءات مبرمجة" : "Aucune exception enregistrée"}
+              description={
+                ar
                   ? "ستظهر هنا العطل وأيام الغياب المضافة."
-                  : "Vos jours fériés, congés ou ouvertures exceptionnelles apparaîtront ici."}
-              </p>
-            </div>
+                  : "Vos jours fériés, congés ou ouvertures exceptionnelles apparaîtront ici."
+              }
+            />
           ) : (
             <ul className="space-y-2.5">
               {exceptions.map((exc) => {
@@ -1195,35 +1184,19 @@ export function PractitionerAvailabilityManager({
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label={ar ? "تصفية المعاينة حسب الصيغة" : "Filtrer l’aperçu par modalité"}>
-            <button
-              type="button"
-              aria-pressed={previewModalityFilter === "ALL"}
-              onClick={() => setPreviewModalityFilter("ALL")}
-              className={`min-h-[36px] rounded-[8px] border px-3 text-xs font-semibold ${
-                previewModalityFilter === "ALL"
-                  ? "border-[#2559D6] bg-[#2559D6] text-white"
-                  : "border-[#DFE5EE] bg-[#F6F8FB] text-[#2D3A4F]"
-              }`}
-            >
-              {ar ? "الكل" : "Toutes"}
-            </button>
-            {availableModalitiesForProfile.map((mod) => (
-              <button
-                key={mod}
-                type="button"
-                aria-pressed={previewModalityFilter === mod}
-                onClick={() => setPreviewModalityFilter(mod)}
-                className={`min-h-[36px] rounded-[8px] border px-3 text-xs font-semibold ${
-                  previewModalityFilter === mod
-                    ? "border-[#2559D6] bg-[#2559D6] text-white"
-                    : "border-[#DFE5EE] bg-[#F6F8FB] text-[#2D3A4F]"
-                }`}
-              >
-                {ar ? MODALITY_META[mod].ar : MODALITY_META[mod].fr}
-              </button>
-            ))}
-          </div>
+          <SegmentedFilter
+            items={[
+              { key: "ALL", label: ar ? "الكل" : "Toutes" },
+              ...availableModalitiesForProfile.map((mod) => ({
+                key: mod,
+                label: ar ? MODALITY_META[mod].ar : MODALITY_META[mod].fr,
+              })),
+            ]}
+            activeKey={previewModalityFilter}
+            onSelect={(k) => setPreviewModalityFilter(k as "ALL" | PractitionerModality)}
+            ariaLabel={ar ? "تصفية المعاينة حسب الصيغة" : "Filtrer l’aperçu par modalité"}
+            mobileMode="scroll"
+          />
 
           <div className="space-y-2.5" data-testid="availability-7day-preview">
             {next7DaysPreview.map((day) => (

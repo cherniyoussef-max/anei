@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, eq, inArray } from "drizzle-orm";
+import { getFirstName } from "@/lib/formatters";
 import { db } from "@/server/db";
 import { courseDiscussionPosts, courses, enrollments, notifications, user, userProfile } from "@/server/db/schema";
 
@@ -25,7 +26,7 @@ async function enrolledCourse(userId: string, courseId: string) {
 }
 
 function firstName(profileFirstName: string | null, accountName: string | null | undefined) {
-  return profileFirstName?.trim() || (accountName ?? "").trim().split(/\s+/)[0] || "ANEI";
+  return profileFirstName?.trim() || getFirstName(accountName, "ANEI");
 }
 
 export async function getCourseDiscussion(userId: string, courseId: string): Promise<CourseDiscussionItem[] | null> {

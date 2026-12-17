@@ -23,19 +23,19 @@ export function AddChildButton({
 
   const variantClasses =
     variant === "primary"
-      ? "bg-[#0056D2] text-white hover:bg-[#00419E] shadow-xs"
+      ? "bg-[#2559D6] text-white hover:bg-[#1745B8]"
       : variant === "secondary"
-        ? "bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] hover:bg-[#F1F5F9]"
-        : "border border-[#E2E8F0] text-[#0056D2] bg-white hover:bg-[#F0F6FF]";
+        ? "bg-[#F6F8FB] border border-[#DFE5EE] text-[#0B172A] hover:bg-[#EEF2F7]"
+        : "border border-[#C9D2DF] text-[#2559D6] bg-white hover:bg-[#F6F8FB]";
 
   return (
     <>
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold transition cursor-pointer ${variantClasses} ${className}`}
+        className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[8px] px-4 py-2.5 text-sm font-semibold transition-all duration-150 active:scale-[0.97] cursor-pointer ${variantClasses} ${className}`}
       >
-        <UserPlus size={16} strokeWidth={2} />
+        <UserPlus size={16} strokeWidth={2} aria-hidden="true" />
         <span>{label ?? defaultLabel}</span>
       </button>
 

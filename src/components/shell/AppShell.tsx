@@ -14,6 +14,7 @@ import {
 import type { Locale } from "@/types";
 import type { Persona, PersonaSpaceOption } from "@/modules/personas/domain/permissions";
 import type { SpaceNavItem } from "@/modules/personas/domain/navigation";
+import { getFirstName } from "@/lib/formatters";
 import { PersonaSpaceSwitcher } from "@/modules/personas/components/PersonaSpaceSwitcher";
 import { AneiLogo } from "@/components/brand/AneiLogo";
 import { StudentSignOutButton } from "@/components/student/StudentSignOutButton";
@@ -105,9 +106,9 @@ export function AppShell({
   const router = useRouter();
   const ar = locale === "ar";
   const en = locale === "en";
-  const trimmedName = user.name.trim();
-  const firstName = trimmedName.split(/\s+/)[0] || trimmedName;
-  const initial = trimmedName.charAt(0).toLocaleUpperCase(locale) || "A";
+  const fallbackName = ar ? "حسابي" : en ? "Account" : "ANEI";
+  const firstName = getFirstName(user.name, fallbackName);
+  const initial = firstName.charAt(0).toLocaleUpperCase(locale) || "A";
 
   const collapsed = useSyncExternalStore(
     subscribeSidebarCollapse,

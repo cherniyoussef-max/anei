@@ -6,6 +6,8 @@ import Link from "next/link";
 import { Check, X, Clock, Users, AlertCircle, CheckCircle2, UserX, MessageSquare } from "lucide-react";
 import type { Locale } from "@/types";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 type RequestItem = {
   id: string;
@@ -192,64 +194,30 @@ export function SpecialistRequestsManager({
         }
       />
 
-      <div
-        role="tablist"
-        aria-label={ar ? "تصفية الطلبات" : "Filtrer les demandes"}
-        className="inline-flex flex-wrap rounded-xl border border-[#E2E8F0] bg-white p-1 shadow-xs"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "pending"}
-          onClick={() => setTab("pending")}
-          className={`min-h-10 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
-            tab === "pending"
-              ? "bg-[#0056D2] text-white"
-              : "text-[#64748B] hover:text-[#0056D2]"
-          }`}
-        >
-          {ar ? "الطلبات الجديدة" : "Nouvelles demandes"} ({pendingRequests.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "active"}
-          onClick={() => setTab("active")}
-          className={`min-h-10 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
-            tab === "active"
-              ? "bg-[#0056D2] text-white"
-              : "text-[#64748B] hover:text-[#0056D2]"
-          }`}
-        >
-          {ar ? "الملفات النشطة" : "File active"} ({activeCaseload.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "history"}
-          onClick={() => setTab("history")}
-          className={`min-h-10 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
-            tab === "history"
-              ? "bg-[#0056D2] text-white"
-              : "text-[#64748B] hover:text-[#0056D2]"
-          }`}
-        >
-          {ar ? "الأرشيف" : "Historique"} ({historyRequests.length})
-        </button>
-      </div>
+      <SegmentedFilter
+        items={[
+          { key: "pending", label: ar ? "الطلبات الجديدة" : "Nouvelles demandes", count: pendingRequests.length },
+          { key: "active", label: ar ? "الملفات النشطة" : "File active", count: activeCaseload.length },
+          { key: "history", label: ar ? "الأرشيف" : "Historique", count: historyRequests.length },
+        ]}
+        activeKey={tab}
+        onSelect={(k) => setTab(k as "pending" | "active" | "history")}
+        ariaLabel={ar ? "تصنيف طلبات المتابعة" : "Filtrer les demandes de suivi"}
+        mobileMode="scroll"
+      />
 
       {message && (
         <div
-          className={`flex items-center gap-2 rounded-xl p-3 text-xs ${
+          className={`flex items-center gap-2 rounded-[10px] p-3 text-xs ${
             message.type === "success"
-              ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-              : "bg-rose-50 text-rose-800 border border-rose-200"
+              ? "bg-[#ECFDF5] text-[#14765A] border border-[#A7F3D0]"
+              : "bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]"
           }`}
         >
           {message.type === "success" ? (
-            <CheckCircle2 size={16} className="flex-none" />
+            <CheckCircle2 size={16} className="flex-none" aria-hidden="true" />
           ) : (
-            <AlertCircle size={16} className="flex-none" />
+            <AlertCircle size={16} className="flex-none" aria-hidden="true" />
           )}
           <span>{message.text}</span>
         </div>
@@ -259,38 +227,37 @@ export function SpecialistRequestsManager({
       {tab === "pending" && (
         <div>
           {pendingRequests.length === 0 ? (
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-12 text-center shadow-xs">
-              <Clock size={36} className="mx-auto text-[#94A3B8]" />
-              <h3 className="mt-3 text-lg font-bold text-[#0F172A]">
-                {ar ? "لا توجد طلبات متابعة معلقة" : "Aucune demande en attente"}
-              </h3>
-              <p className="mt-1 text-sm text-[#64748B]">
-                {ar
+            <EmptyState
+              locale={locale}
+              icon={Clock}
+              title={ar ? "لا توجد طلبات متابعة معلقة" : "Aucune demande en attente"}
+              description={
+                ar
                   ? "ستظهر هنا أي طلبات متابعة جديدة يقدمها الأولياء."
-                  : "Les nouvelles demandes d'accompagnement apparaîtront ici."}
-              </p>
-            </div>
+                  : "Les nouvelles demandes d'accompagnement apparaîtront ici."
+              }
+            />
           ) : (
-            <div className="divide-y divide-[#E2E8F0] rounded-2xl border border-[#E2E8F0] bg-white shadow-xs overflow-hidden">
+            <div className="divide-y divide-[#DFE5EE] rounded-[12px] border border-[#DFE5EE] bg-white overflow-hidden">
               {pendingRequests.map((req) => (
-                <div key={req.id} className="p-6 space-y-4">
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div key={req.id} className="p-5 sm:p-6 space-y-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-base text-[#0F172A]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-base text-[#0B172A]">
                           {req.child.firstName}
                         </span>
                         {req.child.age !== null && (
-                          <span className="rounded-md bg-[#F1F5F9] px-2 py-0.5 text-xs font-medium text-[#64748B]">
-                            {req.child.age} {ar ? "سنوات" : "ans"}
+                          <span className="rounded-md bg-[#F6F8FB] px-2 py-0.5 text-xs font-medium text-[#68758A]">
+                            <span dir="ltr">{req.child.age}</span> {ar ? "سنوات" : "ans"}
                           </span>
                         )}
-                        <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+                        <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
                           {ar ? "طلب جديد" : "Nouvelle demande"}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-[#64748B]">
-                        {ar ? "مقدم من:" : "Demandé par :"} {req.parent?.name ?? "Parent"} •{" "}
+                      <p className="mt-1 text-xs text-[#68758A]">
+                        {ar ? "مقدم من:" : "Demandé par :"} {req.parent?.name ?? (ar ? "ولي" : "Parent")} •{" "}
                         {ar ? "تاريخ الطلب:" : "Reçu le :"}{" "}
                         {new Date(req.createdAt).toLocaleDateString(ar ? "ar-TN" : "fr-TN", {
                           dateStyle: "medium",
@@ -298,14 +265,14 @@ export function SpecialistRequestsManager({
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 pt-2 sm:pt-0">
+                    <div className="flex flex-wrap items-center gap-2 pt-1 sm:pt-0">
                       <button
                         type="button"
                         onClick={() => handleAccept(req.id)}
                         disabled={actingId === req.id}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056D2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00419E] disabled:opacity-50 transition shadow-xs"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[8px] bg-[#2559D6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1745B8] active:scale-[0.97] disabled:opacity-50 transition-all duration-150"
                       >
-                        <Check size={14} />
+                        <Check size={14} aria-hidden="true" />
                         {actingId === req.id
                           ? ar
                             ? "جارٍ القبول..."
@@ -322,25 +289,25 @@ export function SpecialistRequestsManager({
                           setDeclineReason("");
                         }}
                         disabled={actingId === req.id}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 transition"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[8px] border border-[#FECACA] bg-white px-4 py-2 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] active:scale-[0.97] disabled:opacity-50 transition-all duration-150"
                       >
-                        <X size={14} />
+                        <X size={14} aria-hidden="true" />
                         {ar ? "اعتذار" : "Décliner"}
                       </button>
                     </div>
                   </div>
 
                   {req.requestMessage && (
-                    <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs text-[#0F172A] leading-relaxed">
-                      <strong className="block text-[#64748B] mb-1">
+                    <div className="rounded-[10px] border border-[#DFE5EE] bg-[#F6F8FB] p-3 text-xs text-[#0B172A] leading-relaxed">
+                      <strong className="block text-[#68758A] mb-1">
                         {ar ? "رسالة الولي:" : "Message du parent :"}
                       </strong>
                       {req.requestMessage}
                     </div>
                   )}
 
-                  <div className="flex items-center gap-1.5 text-[11px] text-[#94A3B8]">
-                    <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <div className="flex items-center gap-1.5 text-xs text-[#68758A]">
+                    <Check className="w-3.5 h-3.5 text-[#14765A] shrink-0" aria-hidden="true" />
                     <span>
                       {ar
                         ? "تم التحقق من موافقة الولي على مشاركة المعلومات التربوية."
@@ -358,38 +325,37 @@ export function SpecialistRequestsManager({
       {tab === "active" && (
         <div>
           {activeCaseload.length === 0 ? (
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-12 text-center shadow-xs">
-              <Users size={36} className="mx-auto text-[#94A3B8]" />
-              <h3 className="mt-3 text-lg font-bold text-[#0F172A]">
-                {ar ? "لا توجد ملفات نشطة حالياً" : "Aucun apprenant suivi actuellement"}
-              </h3>
-              <p className="mt-1 text-sm text-[#64748B]">
-                {ar
+            <EmptyState
+              locale={locale}
+              icon={Users}
+              title={ar ? "لا توجد ملفات نشطة حالياً" : "Aucun apprenant suivi actuellement"}
+              description={
+                ar
                   ? "عند قبول طلب متابعة، سيظهر هنا في ملفاتك النشطة."
-                  : "Lorsque vous acceptez une demande, l'apprenant rejoint votre file active."}
-              </p>
-            </div>
+                  : "Lorsque vous acceptez une demande, l'apprenant rejoint votre file active."
+              }
+            />
           ) : (
-            <div className="divide-y divide-[#E2E8F0] rounded-2xl border border-[#E2E8F0] bg-white shadow-xs overflow-hidden">
+            <div className="divide-y divide-[#DFE5EE] rounded-[12px] border border-[#DFE5EE] bg-white overflow-hidden">
               {activeCaseload.map((req) => (
-                <div key={req.id} className="p-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div key={req.id} className="p-5 sm:p-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-base text-[#0F172A]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-base text-[#0B172A]">
                         {req.child.firstName}
                       </span>
                       {req.child.age !== null && (
-                        <span className="rounded-md bg-[#F1F5F9] px-2 py-0.5 text-xs font-medium text-[#64748B]">
-                          {req.child.age} {ar ? "سنوات" : "ans"}
+                        <span className="rounded-md bg-[#F6F8FB] px-2 py-0.5 text-xs font-medium text-[#68758A]">
+                          <span dir="ltr">{req.child.age}</span> {ar ? "سنوات" : "ans"}
                         </span>
                       )}
-                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                      <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#14765A]">
                         {ar ? "متابعة نشطة" : "Suivi actif"}
                       </span>
                     </div>
 
-                    <p className="mt-1 text-xs text-[#64748B]">
-                      {ar ? "الولي المعني:" : "Parent référent :"} {req.parent?.name ?? "Parent"} •{" "}
+                    <p className="mt-1 text-xs text-[#68758A]">
+                      {ar ? "الولي المعني:" : "Parent référent :"} {req.parent?.name ?? (ar ? "ولي" : "Parent")} •{" "}
                       {ar ? "بدأت المتابعة في:" : "Début de suivi :"}{" "}
                       {req.startDate
                         ? new Date(req.startDate).toLocaleDateString(ar ? "ar-TN" : "fr-TN", {
@@ -399,20 +365,20 @@ export function SpecialistRequestsManager({
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2 pt-2 sm:pt-0">
+                  <div className="flex flex-wrap items-center gap-2 pt-1 sm:pt-0">
                     <Link
                       href={`/${locale}/specialist/messages${req.conversationId ? `/${req.conversationId}` : ""}`}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056D2] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[8px] bg-[#2559D6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1745B8] active:scale-[0.97] transition-all duration-150"
                     >
-                      <MessageSquare size={13} />
+                      <MessageSquare size={14} aria-hidden="true" />
                       <span>{ar ? "الرسائل" : "Messagerie"}</span>
                     </Link>
                     <button
                       type="button"
                       onClick={() => setEndModalId(req.id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 transition"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[8px] border border-[#FECACA] bg-white px-4 py-2 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] active:scale-[0.97] transition-all duration-150"
                     >
-                      <UserX size={14} />
+                      <UserX size={14} aria-hidden="true" />
                       {ar ? "إنهاء المتابعة" : "Clôturer le suivi"}
                     </button>
                   </div>
@@ -427,47 +393,51 @@ export function SpecialistRequestsManager({
       {tab === "history" && (
         <div>
           {historyRequests.length === 0 ? (
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-12 text-center shadow-xs">
-              <Clock size={36} className="mx-auto text-[#94A3B8]" />
-              <h3 className="mt-3 text-lg font-bold text-[#0F172A]">
-                {ar ? "لا يوجد أرشيف" : "Aucun historique"}
-              </h3>
-            </div>
+            <EmptyState
+              locale={locale}
+              icon={Clock}
+              title={ar ? "لا يوجد أرشيف" : "Aucun historique"}
+              description={
+                ar
+                  ? "ستظهر هنا الطلبات المنتهية أو المعتذر عنها."
+                  : "Les demandes clôturées ou déclinées apparaîtront ici."
+              }
+            />
           ) : (
-            <div className="divide-y divide-[#E2E8F0] rounded-2xl border border-[#E2E8F0] bg-white shadow-xs overflow-hidden">
+            <div className="divide-y divide-[#DFE5EE] rounded-[12px] border border-[#DFE5EE] bg-white overflow-hidden">
               {historyRequests.map((req) => (
                 <div key={req.id} className="p-5 space-y-2">
                   <div className="flex items-center gap-2">
-                    <strong className="text-sm font-semibold text-[#0F172A]">
+                    <strong className="text-sm font-semibold text-[#0B172A]">
                       {req.child.firstName}
                     </strong>
                     {req.status === "DECLINED" ? (
-                      <span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">
+                      <span className="rounded-full bg-[#FEF2F2] px-2.5 py-0.5 text-xs font-semibold text-[#B91C1C]">
                         {ar ? "اعتذار" : "Décliné"}
                       </span>
                     ) : req.status === "CANCELLED" ? (
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+                      <span className="rounded-full bg-[#F6F8FB] px-2.5 py-0.5 text-xs font-semibold text-[#475569]">
                         {ar ? "ملغى" : "Annulé"}
                       </span>
                     ) : (
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+                      <span className="rounded-full bg-[#F6F8FB] px-2.5 py-0.5 text-xs font-semibold text-[#475569]">
                         {ar ? "منتهي" : "Terminé"}
                       </span>
                     )}
                   </div>
 
-                  <p className="text-xs text-[#64748B]">
-                    {ar ? "الولي:" : "Parent :"} {req.parent?.name ?? "Parent"} •{" "}
+                  <p className="text-xs text-[#68758A]">
+                    {ar ? "الولي:" : "Parent :"} {req.parent?.name ?? (ar ? "ولي" : "Parent")} •{" "}
                     {ar ? "تاريخ الطلب:" : "Date :"} {new Date(req.createdAt).toLocaleDateString(ar ? "ar-TN" : "fr-TN")}
                   </p>
 
                   {req.declineReason && (
-                    <p className="text-xs text-rose-700 bg-rose-50 p-2 rounded-lg">
+                    <p className="text-xs text-[#B91C1C] bg-[#FEF2F2] p-2.5 rounded-[8px]">
                       <strong>{ar ? "السبب:" : "Motif :"}</strong> {req.declineReason}
                     </p>
                   )}
                   {req.endReason && (
-                    <p className="text-xs text-slate-600 bg-slate-50 p-2 rounded-lg">
+                    <p className="text-xs text-[#475569] bg-[#F6F8FB] p-2.5 rounded-[8px]">
                       <strong>{ar ? "سبب الإنهاء:" : "Motif de fin :"}</strong> {req.endReason}
                     </p>
                   )}

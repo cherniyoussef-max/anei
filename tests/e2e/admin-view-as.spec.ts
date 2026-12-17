@@ -144,9 +144,9 @@ test("Admin View-As: desktop FR full lifecycle, read-only enforcement, banner sw
 
     // 5b. Switch through the remaining 4 spaces to ensure every preview account renders cleanly
     for (const nextSpace of [
-      { persona: "TEACHER", urlPart: "/fr/teacher", text: "Karim Ben Amor" },
-      { persona: "AVS", urlPart: "/fr/avs/espace", text: "Salma Karray" },
-      { persona: "SPECIALIST", urlPart: "/fr/specialist", text: "Dr. Amina Trabelsi" },
+      { persona: "TEACHER", urlPart: "/fr/teacher", text: "Bonjour, Karim" },
+      { persona: "AVS", urlPart: "/fr/avs/espace", text: "Bonjour, Salma" },
+      { persona: "SPECIALIST", urlPart: "/fr/specialist", text: "Bonjour, Amina" },
       { persona: "ORGANIZATION", urlPart: "/fr/organization", text: "Institut Pilote Inclusion" },
     ]) {
       await page.getByTestId("view-as-banner-switcher").selectOption(nextSpace.persona);

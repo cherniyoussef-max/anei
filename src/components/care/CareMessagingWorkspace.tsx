@@ -13,6 +13,8 @@ import {
   CheckCheck,
 } from "lucide-react";
 import { DirectionalIcon } from "@/components/ui/Icon";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SpaceListSkeleton } from "@/components/spaces/SpaceListSkeleton";
 import type { Locale } from "@/types";
 import type {
   CareConversationListItem,
@@ -224,57 +226,74 @@ export function CareMessagingWorkspace({
 
   return (
     <div
-      className="flex flex-col h-[calc(100vh-140px)] min-h-[550px] rounded-2xl border border-[#E2E8F0] bg-white shadow-xs overflow-hidden"
+      className="flex flex-col h-[calc(100dvh-13.5rem)] md:h-[calc(100dvh-11.5rem)] min-h-[460px] rounded-[12px] border border-[#DFE5EE] bg-white overflow-hidden"
       dir={ar ? "rtl" : "ltr"}
     >
-      <div className="grid grid-cols-1 md:grid-cols-12 h-full">
+      <div className="grid grid-cols-1 md:grid-cols-12 h-full min-h-0">
         {/* Left Pane: Conversations List */}
         <aside
-          className={`md:col-span-4 lg:col-span-4 border-e border-[#E2E8F0] flex flex-col h-full bg-[#F8FAFC] ${
+          className={`md:col-span-4 lg:col-span-4 border-e border-[#DFE5EE] flex flex-col h-full min-h-0 bg-[#F6F8FB] ${
             selectedId ? "hidden md:flex" : "flex"
           }`}
         >
           {/* List Header */}
-          <div className="p-4 border-b border-[#E2E8F0] bg-white space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#0F172A]">
+          <div className="shrink-0 p-4 border-b border-[#DFE5EE] bg-white space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#0B172A]">
                 {ar ? "المحادثات" : "Discussions"}
               </h2>
-              <span className="text-xs font-semibold text-[#0056D2] bg-[#F0F6FF] px-2.5 py-0.5 rounded-full">
+              <span
+                dir="ltr"
+                className="text-xs font-semibold text-[#2559D6] bg-[#EEF4FF] px-2.5 py-0.5 rounded-full tabular-nums"
+              >
                 {conversations.length}
               </span>
             </div>
 
             <div className="relative">
-              <span className="pointer-events-none absolute inset-y-0 start-3 flex items-center text-[#64748B]">
-                <Search size={14} />
+              <span className="pointer-events-none absolute inset-y-0 start-3.5 flex items-center text-[#68758A]">
+                <Search size={15} aria-hidden="true" />
               </span>
               <input
-                type="text"
+                type="search"
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
+                aria-label={ar ? "البحث في المحادثات" : "Rechercher une discussion"}
                 placeholder={
                   ar ? "البحث بالاسم أو الطفل..." : "Rechercher par nom, enfant..."
                 }
-                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-1.5 ps-8 pe-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0056D2] focus:outline-none"
+                className="w-full min-h-[44px] rounded-[8px] border border-[#DFE5EE] bg-[#F6F8FB] py-2 ps-10 pe-3 text-sm text-[#0B172A] placeholder:text-[#68758A] focus:border-[#2559D6] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2559D6]/15"
               />
             </div>
           </div>
 
           {/* Conversations Scroll Area */}
-          <div className="flex-1 overflow-y-auto divide-y divide-[#E2E8F0]">
+          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#DFE5EE]">
             {filteredConversations.length === 0 ? (
-              <div className="p-8 text-center text-[#94A3B8] space-y-2">
-                <MessageSquare size={28} className="mx-auto text-[#94A3B8]" />
-                <p className="text-xs">
-                  {conversations.length === 0
-                    ? ar
-                      ? "لا توجد محادثات نشطة بعد."
-                      : "Aucune conversation pour le moment."
-                    : ar
-                    ? "لا توجد نتائج مطابقة."
-                    : "Aucune discussion trouvée."}
-                </p>
+              <div className="p-4">
+                <EmptyState
+                  locale={locale}
+                  icon={MessageSquare}
+                  compact
+                  title={
+                    conversations.length === 0
+                      ? ar
+                        ? "لا توجد محادثات نشطة بعد"
+                        : "Aucune conversation pour le moment"
+                      : ar
+                        ? "لا توجد نتائج مطابقة"
+                        : "Aucune discussion trouvée"
+                  }
+                  description={
+                    conversations.length === 0
+                      ? ar
+                        ? "تفتح المحادثات تلقائيًا عند قبول طلب متابعة."
+                        : "Les échanges s’ouvrent dès qu’une demande de suivi est active."
+                      : ar
+                        ? "جرّب البحث باسم آخر."
+                        : "Essayez un autre mot-clé."
+                  }
+                />
               </div>
             ) : (
               filteredConversations.map((c) => {
@@ -284,8 +303,8 @@ export function CareMessagingWorkspace({
                     key={c.id}
                     type="button"
                     onClick={() => handleSelectConversation(c.id)}
-                    className={`w-full text-start p-4 transition flex items-start gap-3 hover:bg-[#F1F5F9]/50 ${
-                      isSelected ? "bg-white border-s-4 border-s-[#0056D2]" : ""
+                    className={`w-full min-h-[64px] text-start p-3.5 transition-colors flex items-start gap-3 hover:bg-white/80 active:bg-white ${
+                      isSelected ? "bg-white border-s-4 border-s-[#2559D6]" : ""
                     }`}
                   >
                     {c.counterparty.avatarUrl ? (
@@ -294,21 +313,21 @@ export function CareMessagingWorkspace({
                         alt={c.counterparty.name}
                         width={42}
                         height={42}
-                        className="h-10 w-10 rounded-full object-cover border border-[#E2E8F0] flex-none"
+                        className="h-10 w-10 rounded-full object-cover border border-[#DFE5EE] flex-none"
                       />
                     ) : (
-                      <div className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-[#F0F6FF] text-xs font-bold text-[#0056D2]">
+                      <div className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-[#EEF4FF] text-xs font-bold text-[#2559D6]">
                         {c.counterparty.name.charAt(0).toUpperCase()}
                       </div>
                     )}
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
-                        <strong className="truncate text-xs font-semibold text-[#0F172A]">
+                        <strong className="truncate text-sm font-semibold text-[#0B172A]">
                           {c.counterparty.name}
                         </strong>
                         {c.lastMessageAt && (
-                          <span className="text-[10px] text-[#94A3B8] flex-none">
+                          <span className="text-[11px] text-[#68758A] flex-none tabular-nums">
                             {new Date(c.lastMessageAt).toLocaleDateString(
                               ar ? "ar-TN" : "fr-TN",
                               { month: "short", day: "numeric" },
@@ -318,25 +337,30 @@ export function CareMessagingWorkspace({
                       </div>
 
                       <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
-                        <span className="rounded-md bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-medium text-[#64748B]">
+                        <span className="rounded-md bg-[#EEF2F7] px-1.5 py-0.5 text-[11px] font-medium text-[#475569]">
                           {c.child.firstName}
-                          {c.child.age !== null ? ` (${c.child.age}a)` : ""}
+                          {c.child.age !== null ? (
+                            <span dir="ltr"> ({c.child.age})</span>
+                          ) : null}
                         </span>
                         {c.counterparty.specialty && (
-                          <span className="truncate text-[10px] text-[#0056D2]">
+                          <span className="truncate text-[11px] text-[#2559D6]">
                             {c.counterparty.specialty}
                           </span>
                         )}
                       </div>
 
                       <div className="mt-1.5 flex items-center justify-between gap-2">
-                        <p className="truncate text-xs text-[#64748B]">
+                        <p className="truncate text-xs text-[#68758A]">
                           {c.lastMessagePreview ||
                             (ar ? "بدء المحادثة..." : "Nouvel échange...")}
                         </p>
 
                         {c.unreadCount > 0 && (
-                          <span className="flex-none grid h-4 w-4 place-items-center rounded-full bg-[#0056D2] text-[10px] font-bold text-white">
+                          <span
+                            dir="ltr"
+                            className="flex-none grid h-5 min-w-5 px-1 place-items-center rounded-full bg-[#2559D6] text-[10px] font-bold text-white tabular-nums"
+                          >
                             {c.unreadCount}
                           </span>
                         )}
@@ -344,9 +368,9 @@ export function CareMessagingWorkspace({
                         {c.status === "READ_ONLY" && (
                           <span
                             title={ar ? "المتابعة منتهية" : "Suivi clôturé"}
-                            className="flex-none text-[#94A3B8]"
+                            className="flex-none text-[#68758A]"
                           >
-                            <Lock size={12} />
+                            <Lock size={12} aria-hidden="true" />
                           </span>
                         )}
                       </div>
@@ -360,21 +384,21 @@ export function CareMessagingWorkspace({
 
         {/* Right Pane: Active Thread */}
         <main
-          className={`md:col-span-8 lg:col-span-8 flex flex-col h-full bg-white ${
+          className={`md:col-span-8 lg:col-span-8 flex flex-col h-full min-h-0 bg-white ${
             selectedId ? "flex" : "hidden md:flex"
           }`}
         >
           {selectedConversation ? (
             <>
               {/* Thread Header */}
-              <div className="p-3.5 border-b border-[#E2E8F0] bg-white flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div className="shrink-0 p-3 sm:p-3.5 border-b border-[#DFE5EE] bg-white flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   {/* Mobile Back Button */}
                   <button
                     type="button"
                     onClick={handleBackToList}
-                    className="md:hidden p-1.5 rounded-lg text-[#64748B] hover:bg-[#F1F5F9]"
-                    aria-label={ar ? "رجوع" : "Retour"}
+                    className="md:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[8px] text-[#0B172A] hover:bg-[#F6F8FB] active:scale-[0.97] transition-all"
+                    aria-label={ar ? "العودة إلى قائمة المحادثات" : "Retour aux discussions"}
                   >
                     <DirectionalIcon icon={ArrowLeft} size={18} />
                   </button>
@@ -385,48 +409,48 @@ export function CareMessagingWorkspace({
                       alt={selectedConversation.counterparty.name}
                       width={38}
                       height={38}
-                      className="h-9 w-9 rounded-full object-cover border border-[#E2E8F0] flex-none"
+                      className="h-9 w-9 rounded-full object-cover border border-[#DFE5EE] flex-none"
                     />
                   ) : (
-                    <div className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[#F0F6FF] text-xs font-bold text-[#0056D2]">
+                    <div className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[#EEF4FF] text-xs font-bold text-[#2559D6]">
                       {selectedConversation.counterparty.name.charAt(0).toUpperCase()}
                     </div>
                   )}
 
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <strong className="truncate text-sm font-semibold text-[#0F172A]">
+                      <strong className="truncate text-sm font-semibold text-[#0B172A]">
                         {selectedConversation.counterparty.name}
                       </strong>
                       {selectedConversation.counterparty.specialty && (
-                        <span className="hidden sm:inline-block text-xs text-[#0056D2]">
+                        <span className="hidden sm:inline-block text-xs text-[#2559D6]">
                           ({selectedConversation.counterparty.specialty})
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5 text-xs text-[#64748B]">
+                    <div className="flex items-center gap-1.5 text-xs text-[#68758A]">
                       <span>{ar ? "متابعة:" : "Suivi :"}</span>
-                      <strong className="text-[#0F172A]">
+                      <strong className="text-[#0B172A]">
                         {selectedConversation.child.firstName}
                       </strong>
                       {selectedConversation.child.age !== null && (
                         <span>
-                          ({selectedConversation.child.age} {ar ? "سنوات" : "ans"})
+                          (<span dir="ltr">{selectedConversation.child.age}</span> {ar ? "سنوات" : "ans"})
                         </span>
                       )}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   {selectedConversation.status === "READ_ONLY" ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                      <Lock size={11} />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#F6F8FB] border border-[#DFE5EE] px-2.5 py-0.5 text-[11px] font-medium text-[#475569]">
+                      <Lock size={11} aria-hidden="true" />
                       {ar ? "للقراءة فقط" : "Lecture seule"}
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-0.5 text-[11px] font-medium text-[#14765A]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#14765A]" />
                       {ar ? "نشط" : "Actif"}
                     </span>
                   )}
@@ -435,12 +459,13 @@ export function CareMessagingWorkspace({
                     type="button"
                     onClick={handleManualRefresh}
                     disabled={refreshing}
-                    className="p-1.5 rounded-lg text-[#64748B] hover:bg-[#F1F5F9] transition"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[8px] text-[#68758A] hover:bg-[#F6F8FB] active:scale-[0.97] transition-all"
+                    aria-label={ar ? "تحديث الرسائل" : "Actualiser les messages"}
                     title={ar ? "تحديث" : "Actualiser"}
                   >
                     <RotateCw
-                      size={15}
-                      className={refreshing ? "animate-spin text-[#0056D2]" : ""}
+                      size={16}
+                      className={refreshing ? "motion-safe:animate-spin text-[#2559D6]" : ""}
                     />
                   </button>
                 </div>
@@ -448,8 +473,8 @@ export function CareMessagingWorkspace({
 
               {/* Read-Only Banner */}
               {selectedConversation.status === "READ_ONLY" && (
-                <div className="bg-slate-50 border-b border-slate-200 p-2.5 text-center text-xs text-slate-700 flex items-center justify-center gap-1.5">
-                  <Lock size={13} className="flex-none text-slate-500" />
+                <div className="shrink-0 bg-[#F6F8FB] border-b border-[#DFE5EE] p-2.5 text-center text-xs text-[#475569] flex items-center justify-center gap-1.5">
+                  <Lock size={13} className="flex-none text-[#68758A]" aria-hidden="true" />
                   <span>
                     {ar
                       ? "تم إنهاء علاقة المتابعة هذه. المحادثة محفوظة في الأرشيف للقراءة فقط لضمان التوثيق."
@@ -459,24 +484,22 @@ export function CareMessagingWorkspace({
               )}
 
               {/* Messages Area */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F8FAFC]">
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-[#F6F8FB]">
                 {loadingMessages ? (
-                  <div className="flex items-center justify-center h-full text-xs text-[#64748B]">
-                    {ar ? "جارٍ تحميل الرسائل..." : "Chargement des messages..."}
-                  </div>
+                  <SpaceListSkeleton rows={3} withFilterBar={false} columns={1} />
                 ) : messages.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center h-full text-center p-6 space-y-2">
-                    <div className="h-12 w-12 rounded-full bg-[#F0F6FF] grid place-items-center text-[#0056D2]">
-                      <MessageSquare size={22} />
-                    </div>
-                    <h4 className="font-semibold text-xs text-[#0F172A]">
-                      {ar ? "بداية المحادثة الآمنة" : "Espace d'échange confidentiel"}
-                    </h4>
-                    <p className="text-[11px] text-[#64748B] max-w-xs">
-                      {ar
-                        ? "يمكنكم هنا تبادل الملاحظات والتقدم التربوي لطفلكم بكل أمان."
-                        : "Échangez vos observations et le suivi pédagogique de l'enfant en toute sécurité."}
-                    </p>
+                  <div className="flex h-full items-center justify-center">
+                    <EmptyState
+                      locale={locale}
+                      icon={MessageSquare}
+                      compact
+                      title={ar ? "بداية المحادثة الآمنة" : "Espace d'échange confidentiel"}
+                      description={
+                        ar
+                          ? "يمكنكم هنا تبادل الملاحظات والتقدم التربوي لطفلكم بكل أمان."
+                          : "Échangez vos observations et le suivi pédagogique de l'enfant en toute sécurité."
+                      }
+                    />
                   </div>
                 ) : (
                   messages.map((m) => {
@@ -493,26 +516,26 @@ export function CareMessagingWorkspace({
                         }`}
                       >
                         <div
-                          className={`max-w-[85%] sm:max-w-[70%] rounded-2xl p-3.5 text-xs leading-relaxed shadow-2xs ${
+                          className={`max-w-[85%] sm:max-w-[70%] rounded-[14px] p-3.5 text-sm leading-relaxed ${
                             m.isMine
-                              ? "bg-[#0056D2] text-white rounded-ee-none"
-                              : "bg-white border border-[#E2E8F0] text-[#0F172A] rounded-es-none"
+                              ? "bg-[#2559D6] text-white rounded-ee-none"
+                              : "bg-white border border-[#DFE5EE] text-[#0B172A] rounded-es-none"
                           }`}
                         >
                           <p className="whitespace-pre-wrap break-words">{m.content}</p>
 
                           <div
-                            className={`mt-1.5 flex items-center justify-end gap-1 text-[10px] ${
-                              m.isMine ? "text-white/70" : "text-[#94A3B8]"
+                            className={`mt-1.5 flex items-center justify-end gap-1 text-[10px] tabular-nums ${
+                              m.isMine ? "text-white/75" : "text-[#68758A]"
                             }`}
                           >
-                            <span>{timeStr}</span>
+                            <span dir="ltr">{timeStr}</span>
                             {m.isMine && (
                               <span>
                                 {m.status === "READ" ? (
-                                  <CheckCheck size={13} className="text-blue-200" />
+                                  <CheckCheck size={13} className="text-blue-200" aria-hidden="true" />
                                 ) : (
-                                  <Check size={13} />
+                                  <Check size={13} aria-hidden="true" />
                                 )}
                               </span>
                             )}
@@ -526,10 +549,10 @@ export function CareMessagingWorkspace({
               </div>
 
               {/* Composer */}
-              <div className="p-3 border-t border-[#E2E8F0] bg-white">
+              <div className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-[#DFE5EE] bg-white">
                 {selectedConversation.status === "READ_ONLY" ? (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-                    <Lock size={14} />
+                  <div className="rounded-[10px] border border-[#DFE5EE] bg-[#F6F8FB] p-3 text-center text-xs text-[#475569] flex items-center justify-center gap-2">
+                    <Lock size={14} aria-hidden="true" />
                     <span>
                       {ar
                         ? "المحادثة مغلقة ولا يمكن إرسال رسائل جديدة."
@@ -538,7 +561,7 @@ export function CareMessagingWorkspace({
                   </div>
                 ) : (
                   <form onSubmit={handleSend} className="space-y-1.5">
-                    <div className="relative rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] focus-within:border-[#0056D2] focus-within:ring-1 focus-within:ring-[#0056D2]">
+                    <div className="relative rounded-[10px] border border-[#DFE5EE] bg-[#F6F8FB] focus-within:border-[#2559D6] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#2559D6]/15">
                       <textarea
                         ref={textareaRef}
                         rows={2}
@@ -546,25 +569,26 @@ export function CareMessagingWorkspace({
                         onChange={(e) => setInputText(e.target.value)}
                         onKeyDown={handleKeyDown}
                         maxLength={4000}
+                        aria-label={ar ? "رسالتك" : "Votre message"}
                         placeholder={
                           ar
-                            ? "اكتب رسالتك هنا... (اضغط Enter للإرسال، Shift+Enter لسطر جديد)"
-                            : "Écrivez votre message... (Entrée pour envoyer, Maj+Entrée pour saut de ligne)"
+                            ? "اكتب رسالتك هنا..."
+                            : "Écrivez votre message..."
                         }
-                        className="w-full resize-none border-0 bg-transparent p-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none"
+                        className="w-full resize-none border-0 bg-transparent p-3 text-sm text-[#0B172A] placeholder:text-[#68758A] focus:outline-none"
                       />
 
-                      <div className="flex items-center justify-between border-t border-[#E2E8F0]/60 px-3 py-1.5">
-                        <span className="text-[10px] text-[#94A3B8]">
+                      <div className="flex items-center justify-between border-t border-[#DFE5EE] px-3 py-1.5">
+                        <span className="text-[11px] text-[#68758A] tabular-nums" dir="ltr">
                           {inputText.length}/4000
                         </span>
 
                         <button
                           type="submit"
                           disabled={!inputText.trim() || sending}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0056D2] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#00419E] disabled:opacity-40 transition"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[8px] bg-[#2559D6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1745B8] active:scale-[0.97] disabled:opacity-40 transition-all duration-150"
                         >
-                          <DirectionalIcon icon={Send} size={12} />
+                          <DirectionalIcon icon={Send} size={13} />
                           <span>{ar ? "إرسال" : "Envoyer"}</span>
                         </button>
                       </div>
@@ -574,19 +598,17 @@ export function CareMessagingWorkspace({
               </div>
             </>
           ) : (
-            /* Empty State when no conversation selected */
-            <div className="flex flex-col items-center justify-center h-full text-center p-8 space-y-3">
-              <div className="h-16 w-16 rounded-full bg-[#F0F6FF] grid place-items-center text-[#0056D2]">
-                <MessageSquare size={32} />
-              </div>
-              <h3 className="text-lg font-bold text-[#0F172A]">
-                {ar ? "مساحة الرسائل الآمنة" : "Messagerie sécurisée"}
-              </h3>
-              <p className="text-xs text-[#64748B] max-w-sm leading-relaxed">
-                {ar
-                  ? "اختر محادثة من القائمة للتواصل المباشر والآمن مع أولياء الأمور أو المختصين."
-                  : "Sélectionnez une discussion dans la liste pour démarrer vos échanges professionnels et bienveillants."}
-              </p>
+            <div className="flex h-full items-center justify-center p-6">
+              <EmptyState
+                locale={locale}
+                icon={MessageSquare}
+                title={ar ? "مساحة الرسائل الآمنة" : "Messagerie sécurisée"}
+                description={
+                  ar
+                    ? "اختر محادثة من القائمة للتواصل المباشر والآمن مع أولياء الأمور أو المختصين."
+                    : "Sélectionnez une discussion dans la liste pour démarrer vos échanges professionnels et bienveillants."
+                }
+              />
             </div>
           )}
         </main>

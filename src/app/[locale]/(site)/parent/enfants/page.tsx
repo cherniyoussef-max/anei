@@ -31,6 +31,7 @@ export default async function ParentChildrenPage({
   return (
     <div className="space-y-6">
       <PageHeader
+        locale={locale}
         eyebrow={ar ? "مساحة الوالدين" : "Espace parent"}
         title={ar ? "أبنائي ومسار المتابعة" : "Mes enfants & suivi"}
         description={
@@ -41,7 +42,7 @@ export default async function ParentChildrenPage({
         primaryAction={
           <AddChildButton
             locale={locale}
-            label={ar ? "+ إضافة طفل" : "+ Ajouter un enfant"}
+            label={ar ? "إضافة طفل" : "Ajouter un enfant"}
           />
         }
       />

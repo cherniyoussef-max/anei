@@ -2,10 +2,8 @@
 
 import React, { useState, useMemo } from "react";
 import {
-  Stethoscope,
   Inbox,
   Calendar,
-  Building2,
   Lightbulb,
   Send,
   AlertTriangle,
@@ -18,6 +16,9 @@ import {
 import type { Locale } from "@/types";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
+import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
+import { EmptyState } from "@/components/ui/EmptyState";
 import {
   DIFFICULTIES,
   SERVICE_TYPES,
@@ -91,7 +92,7 @@ export function SpecialistWorkspace({
   specialistName,
 }: SpecialistWorkspaceProps) {
   const ar = locale === "ar";
-  const [activeTab, setActiveTab] = useState<"home" | "req" | "ag" | "et" | "tip">("home");
+  const [activeTab, setActiveTab] = useState<"home" | "req" | "ag" | "et" | "tip" | "pro">("home");
   const [requests, setRequests] = useState<SpecialistRequestItem[]>(initialRequests);
   const [establishments] = useState<PartnerSchoolItem[]>(initialEstablishments);
   const [tips, setTips] = useState<SpecialistTipItem[]>(initialTips);
@@ -331,93 +332,65 @@ export function SpecialistWorkspace({
     }
   };
 
+  const availabilityOptions = [
+    { key: "Disponible", label: ar ? "متاح" : "Disponible" },
+    { key: "Peu disponible", label: ar ? "متاح جزئيًا" : "Peu disponible" },
+    { key: "En congé", label: ar ? "في عطلة" : "En congé" },
+  ] as const;
+  const localizedAvailability =
+    availabilityOptions.find((o) => o.key === availability)?.label ?? availability;
+
+  const serviceLabel = (sk: string) => {
+    const entry = SERVICE_TYPES[sk as ServiceRequestType];
+    if (!entry) return sk;
+    return ar ? entry.labelAr || entry.labelFr : entry.labelFr;
+  };
+
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
       <PageHeader
         locale={locale}
-        eyebrow={ar ? "فضاء الأخصائي · التدخلات المؤسساتية" : "Espace Spécialiste · Interventions"}
+        eyebrow={ar ? "مساحة الأخصائي · التدخلات المؤسساتية" : "Espace Spécialiste · Interventions"}
         title={ar ? "التدخلات والتوجيه المؤسساتي" : "Interventions & Conseil pédagogique"}
         description={
           ar
-            ? `الممارس : ${specialistName} · الحالة : ${availability} · شبكة المؤسسات الشريكة ANEI`
-            : `${specialistName} · Statut : ${availability} · Réseau institutionnel et interventions scolaires.`
+            ? `الممارس: ${specialistName} · الحالة: ${localizedAvailability}`
+            : `${specialistName} · Statut : ${localizedAvailability} · Interventions en établissement.`
         }
-        primaryAction={
-          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
-            {(["Disponible", "Peu disponible", "En congé"] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setAvailability(st)}
-                className={`min-h-9 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all ${
-                  availability === st
-                    ? "bg-[#0A192F] text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {st}
-              </button>
-            ))}
-          </div>
+        secondaryAction={
+          <SegmentedFilter
+            items={[...availabilityOptions]}
+            activeKey={availability}
+            onSelect={(k) => setAvailability(k as typeof availability)}
+            ariaLabel={ar ? "حالة التوفر" : "Statut de disponibilité"}
+            mobileMode="scroll"
+          />
         }
       />
 
       {/* Navigation Sub-Tabs */}
-      <div
-        role="tablist"
-        aria-label={ar ? "أقسام التدخلات" : "Sections d'interventions"}
-        className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2"
-      >
-        {[
-          { key: "home", icon: Stethoscope, fr: "Synthèse", ar: "ملخص التدخلات" },
-          {
-            key: "req",
-            icon: Inbox,
-            fr: "Demandes reçues",
-            ar: "الطلبات الواردة",
-            badge: countNew > 0 ? String(countNew) : undefined,
-          },
-          {
-            key: "ag",
-            icon: Calendar,
-            fr: "Agenda & RDV",
-            ar: "المواعيد والجدول",
-            badge: countRdv > 0 ? String(countRdv) : undefined,
-          },
-          { key: "et", icon: Building2, fr: "Établissements suivis", ar: "المؤسسات المتابعة" },
-          { key: "tip", icon: Lightbulb, fr: "Conseils à publier", ar: "نشر التوصيات والنصائح" },
-        ].map((tab) => {
-          const active = activeTab === tab.key;
-          const Icon = tab.icon;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setActiveTab(tab.key as typeof activeTab)}
-              className={`flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
-                active
-                  ? "bg-[#0A192F] text-white shadow-xs"
-                  : "border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5 stroke-[1.8]" aria-hidden="true" />
-              <span>{ar ? tab.ar : tab.fr}</span>
-              {tab.badge && (
-                <span className="rounded-full bg-red-600 px-1.5 py-0.5 font-mono text-[10px] text-white">
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedFilter
+        items={[
+          { key: "home", label: ar ? "نظرة عامة" : "Vue d'ensemble" },
+          { key: "req", label: ar ? "الطلبات الواردة" : "Demandes reçues", count: countNew },
+          { key: "ag", label: ar ? "المواعيد والجدول" : "Agenda & RDV", count: countRdv },
+          { key: "et", label: ar ? "المؤسسات المتابعة" : "Établissements suivis", count: establishments.length },
+          { key: "tip", label: ar ? "نشر التوصيات والنصائح" : "Conseils à publier", count: tips.length },
+          { key: "pro", label: ar ? "ملفي المهني" : "Mon profil" },
+        ]}
+        activeKey={activeTab}
+        onSelect={(k) => setActiveTab(k as typeof activeTab)}
+        ariaLabel={ar ? "أقسام التدخلات" : "Navigation des interventions"}
+        mobileMode="select"
+      />
 
       {/* Feedback Toast */}
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs px-4 py-2.5 rounded-xl flex items-center gap-2 font-medium animate-fadeIn">
-          <Check className="w-4 h-4 text-emerald-600 stroke-[2]" />
+        <div
+          role="status"
+          className="bg-[#ECFDF5] border border-[#A7F3D0] text-[#14765A] text-xs px-4 py-2.5 rounded-[10px] flex items-center gap-2 font-medium"
+        >
+          <Check className="w-4 h-4 text-[#14765A] stroke-[2]" aria-hidden="true" />
           <span>{feedback}</span>
         </div>
       )}
@@ -427,35 +400,51 @@ export function SpecialistWorkspace({
       ========================================================================= */}
       {activeTab === "home" && (
         <div className="space-y-6">
-          {/* 4 KPIs Row */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 text-center shadow-xs">
-              <div className="text-2xl font-bold text-red-600">{countNew}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{ar ? "طلبات جديدة واردة" : "Nouvelles demandes"}</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 text-center shadow-xs">
-              <div className="text-2xl font-bold text-[#0056D2]">{countInProgress}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{ar ? "طلبات قيد المتابعة" : "Dossiers en cours"}</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 text-center shadow-xs">
-              <div className="text-2xl font-bold text-amber-600">{countRdv}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{ar ? "مواعيد مبرمجة" : "Rendez-vous fixés"}</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 text-center shadow-xs">
-              <div className="text-2xl font-bold text-emerald-600">{countDone}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{ar ? "تدخلات منجزة" : "Traitées ce mois"}</div>
-            </div>
-          </div>
+          <SpaceStatRow
+            stats={[
+              {
+                key: "new",
+                icon: AlertTriangle,
+                label: ar ? "طلبات جديدة واردة" : "Nouvelles demandes",
+                value: countNew,
+              },
+              {
+                key: "prog",
+                icon: Inbox,
+                label: ar ? "طلبات قيد المتابعة" : "Dossiers en cours",
+                value: countInProgress,
+              },
+              {
+                key: "rdv",
+                icon: Calendar,
+                label: ar ? "مواعيد مبرمجة" : "Rendez-vous fixés",
+                value: countRdv,
+              },
+              {
+                key: "done",
+                icon: Check,
+                label: ar ? "تدخلات منجزة" : "Traitées ce mois",
+                value: countDone,
+              },
+            ]}
+            emptyHint={{
+              text: ar
+                ? "لا توجد طلبات تدخل من المؤسسات حاليًا."
+                : "Aucune demande d’intervention des établissements pour le moment.",
+            }}
+          />
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Priority New Requests */}
-            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 className="text-sm font-bold text-[#0A192F] flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-red-500" />
+            <div className="lg:col-span-7 bg-white border border-[#DFE5EE] rounded-[12px] p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#DFE5EE] pb-3">
+                <h3 className="text-sm font-bold text-[#0B172A] flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-[#B91C1C]" aria-hidden="true" />
                   <span>{ar ? "طلبات ذات أولوية بحاجة للرد" : "Demandes prioritaires à traiter"}</span>
                 </h3>
-                <span className="text-xs text-slate-400 font-mono">{priorityRequests.length}</span>
+                <span dir="ltr" className="text-xs text-[#68758A] font-mono tabular-nums">
+                  {priorityRequests.length}
+                </span>
               </div>
 
               <div className="space-y-3">
@@ -463,19 +452,19 @@ export function SpecialistWorkspace({
                   priorityRequests.slice(0, 4).map((req) => (
                     <div
                       key={req.id}
-                      className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="p-3.5 rounded-[10px] border border-[#DFE5EE] bg-[#F6F8FB] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
-                      <div>
-                        <div className="text-xs font-bold text-slate-900 flex items-center gap-2">
-                          <span>{SERVICE_TYPES[req.serviceType as ServiceRequestType]?.labelFr || req.serviceType}</span>
-                          <span className="text-slate-400 font-normal">· {req.establishmentName}</span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#0B172A] flex flex-wrap items-center gap-2">
+                          <span>{serviceLabel(req.serviceType)}</span>
+                          <span className="text-[#68758A] font-normal">· {req.establishmentName}</span>
                           {req.urgency !== "Normale" && (
-                            <span className="text-[10px] bg-red-100 text-red-700 font-bold px-1.5 py-0.2 rounded">
+                            <span className="text-[10px] bg-[#FEF2F2] text-[#B91C1C] font-bold px-2 py-0.5 rounded-full">
                               {req.urgency}
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-slate-600 mt-0.5 truncate max-w-md">
+                        <p className="text-xs text-[#68758A] mt-0.5 truncate max-w-md">
                           {req.situationDescription}
                         </p>
                       </div>
@@ -487,25 +476,33 @@ export function SpecialistWorkspace({
                           setOpenRequestId(req.id);
                           setActiveTab("req");
                         }}
-                        className="bg-white hover:bg-slate-100 text-[#0056D2] border border-[#0056D2]/30 text-xs font-bold px-3 py-1.5 rounded-lg whitespace-nowrap self-start sm:self-auto transition-colors"
+                        className="min-h-[44px] bg-white hover:bg-[#EEF4FF] text-[#2559D6] border border-[#2559D6]/30 text-xs font-semibold px-3.5 py-2 rounded-[8px] whitespace-nowrap self-start sm:self-auto transition-colors"
                       >
                         {ar ? "فتح الطلب" : "Ouvrir"}
                       </button>
                     </div>
                   ))
                 ) : (
-                  <div className="py-6 text-center text-xs text-slate-400 italic">
-                    {ar ? "لا توجد طلبات جديدة عاجلة حالياً." : "Aucune nouvelle demande en attente."}
-                  </div>
+                  <EmptyState
+                    locale={locale}
+                    icon={Inbox}
+                    compact
+                    title={ar ? "لا توجد طلبات جديدة عاجلة حالياً" : "Aucune nouvelle demande en attente"}
+                    description={
+                      ar
+                        ? "ستظهر هنا الطلبات الواردة من المؤسسات التعليمية الشريكة."
+                        : "Les demandes d’intervention des établissements apparaîtront ici."
+                    }
+                  />
                 )}
               </div>
             </div>
 
             {/* Upcoming Agenda / Prochains RDV */}
-            <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 className="text-sm font-bold text-[#0A192F] flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-[#0056D2]" />
+            <div className="lg:col-span-5 bg-white border border-[#DFE5EE] rounded-[12px] p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#DFE5EE] pb-3">
+                <h3 className="text-sm font-bold text-[#0B172A] flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-[#2559D6]" aria-hidden="true" />
                   <span>{ar ? "المواعيد القادمة" : "Prochains rendez-vous"}</span>
                 </h3>
               </div>
@@ -515,31 +512,41 @@ export function SpecialistWorkspace({
                   scheduledAgenda.slice(0, 3).map((req) => (
                     <div
                       key={req.id}
-                      className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-1"
+                      className="p-3 rounded-[10px] border border-[#DFE5EE] bg-[#F6F8FB] space-y-1"
                     >
-                      <div className="text-xs font-bold text-[#0A192F] flex items-center justify-between">
-                        <span>{req.scheduledRdvJson?.d} à {req.scheduledRdvJson?.h}</span>
-                        <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.2 rounded-full">
+                      <div className="text-xs font-bold text-[#0B172A] flex items-center justify-between">
+                        <span dir="ltr" className="tabular-nums">
+                          {req.scheduledRdvJson?.d} · {req.scheduledRdvJson?.h}
+                        </span>
+                        <span className="text-[11px] font-semibold bg-[#ECFDF5] text-[#14765A] px-2 py-0.5 rounded-full">
                           {req.scheduledRdvJson?.mo}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-700">
-                        {SERVICE_TYPES[req.serviceType as ServiceRequestType]?.labelFr} · {req.establishmentName}
+                      <div className="text-xs text-[#475569]">
+                        {serviceLabel(req.serviceType)} · {req.establishmentName}
                       </div>
                     </div>
                   ))
                 ) : (
-                  <div className="py-6 text-center text-xs text-slate-400 italic">
-                    {ar ? "لا توجد مواعيد مبرمجة حالياً." : "Aucun rendez-vous planifié."}
-                  </div>
+                  <EmptyState
+                    locale={locale}
+                    icon={Calendar}
+                    compact
+                    title={ar ? "لا توجد مواعيد مبرمجة حالياً" : "Aucun rendez-vous planifié"}
+                    description={
+                      ar
+                        ? "ستظهر هنا الجلسات والزيارات الميدانية المؤكدة."
+                        : "Vos prochains créneaux confirmés apparaîtront ici."
+                    }
+                  />
                 )}
               </div>
             </div>
           </div>
 
           {/* Activity Breakdown by Service Type */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-            <h3 className="text-sm font-bold text-[#0A192F]">
+          <div className="bg-white border border-[#DFE5EE] rounded-[12px] p-5 space-y-4">
+            <h3 className="text-sm font-bold text-[#0B172A]">
               {ar ? "توزيع الطلبات والتدخلات حسب نوع الخدمة" : "Volume d'activité par type de prestation"}
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -547,14 +554,14 @@ export function SpecialistWorkspace({
                 const count = serviceStats[sk] || 0;
                 const pct = Math.max((count / maxServiceCount) * 100, 4);
                 return (
-                  <div key={sk} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-semibold">
-                      <span className="text-slate-800">{SERVICE_TYPES[sk].labelFr}</span>
-                      <span className="font-mono text-slate-700">{count}</span>
+                  <div key={sk} className="p-3.5 rounded-[10px] border border-[#DFE5EE] bg-[#F6F8FB] space-y-2">
+                    <div className="flex items-center justify-between text-xs font-semibold gap-2">
+                      <span className="text-[#0B172A]">{serviceLabel(sk)}</span>
+                      <span dir="ltr" className="font-mono text-[#475569] tabular-nums">{count}</span>
                     </div>
-                    <div className="h-2 w-full bg-slate-200/70 rounded-full overflow-hidden">
+                    <div className="h-2 w-full bg-[#DFE5EE] rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-[#0056D2] rounded-full transition-all duration-500"
+                        className="h-full bg-[#2559D6] rounded-full transition-all duration-300"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -572,39 +579,26 @@ export function SpecialistWorkspace({
       {activeTab === "req" && (
         <div className="space-y-4">
           {/* Filter Chips Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl p-3 shadow-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[
-                { key: "all", labelFr: "Toutes", count: requests.length },
-                { key: "new", labelFr: "Nouvelles", count: countNew },
-                { key: "prog", labelFr: "En cours", count: countInProgress },
-                { key: "rdv", labelFr: "Rendez-vous fixé", count: countRdv },
-                { key: "done", labelFr: "Traitées", count: countDone },
-              ].map((f) => {
-                const active = stageFilter === f.key;
-                return (
-                  <button
-                    key={f.key}
-                    type="button"
-                    onClick={() => setStageFilter(f.key as typeof stageFilter)}
-                    className={`text-xs px-3 py-1.5 rounded-xl font-semibold transition-all ${
-                      active
-                        ? "bg-[#0A192F] text-white shadow-xs"
-                        : "bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100"
-                    }`}
-                  >
-                    <span>{f.labelFr}</span>
-                    <span className="text-[10px] opacity-75 font-mono ms-1.5">({f.count})</span>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white border border-[#DFE5EE] rounded-[12px] p-3">
+            <SegmentedFilter
+              items={[
+                { key: "all", label: ar ? "الكل" : "Toutes", count: requests.length },
+                { key: "new", label: ar ? "جديدة" : "Nouvelles", count: countNew },
+                { key: "prog", label: ar ? "قيد المتابعة" : "En cours", count: countInProgress },
+                { key: "rdv", label: ar ? "موعد محدد" : "Rendez-vous fixé", count: countRdv },
+                { key: "done", label: ar ? "منجزة" : "Traitées", count: countDone },
+              ]}
+              activeKey={stageFilter}
+              onSelect={(k) => setStageFilter(k as typeof stageFilter)}
+              ariaLabel={ar ? "تصفية الطلبات" : "Filtrer par statut"}
+              mobileMode="scroll"
+            />
 
             {establishmentFilter && (
               <button
                 type="button"
                 onClick={() => setEstablishmentFilter(null)}
-                className="text-xs bg-blue-100 text-blue-800 px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1"
+                className="min-h-[44px] text-xs bg-[#EEF4FF] text-[#2559D6] px-3 py-1.5 rounded-[8px] font-semibold inline-flex items-center gap-1 shrink-0"
               >
                 <span>✕ {establishmentFilter}</span>
               </button>
@@ -842,12 +836,12 @@ export function SpecialistWorkspace({
           TAB 3: AGENDA & RDV
       ========================================================================= */}
       {activeTab === "ag" && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
-          <div className="border-b border-slate-100 pb-3">
-            <h3 className="text-base font-bold text-[#0A192F]">
+        <div className="bg-white border border-[#DFE5EE] rounded-[12px] p-5 sm:p-6 space-y-4">
+          <div className="border-b border-[#DFE5EE] pb-3">
+            <h3 className="text-base font-bold text-[#0B172A]">
               {ar ? "جدول المواعيد وجلسات التدخل المؤكدة" : "Agenda des interventions confirmées"}
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-[#68758A] mt-0.5">
               {ar
                 ? "مواعيد الاستشارات عن بعد والزيارات الميدانية المبرمجة مع المؤسسات الشريكة."
                 : "Calendrier des séances de conseil, diagnostics et visites sur site."}
@@ -859,32 +853,40 @@ export function SpecialistWorkspace({
               scheduledAgenda.map((req) => (
                 <div
                   key={req.id}
-                  className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="p-4 rounded-[10px] border border-[#DFE5EE] bg-[#F6F8FB] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-4">
-                    <div className="text-center p-2 bg-[#0056D2]/10 rounded-xl min-w-[70px]">
-                      <div className="text-xs font-bold text-[#0056D2]">{req.scheduledRdvJson?.d}</div>
-                      <div className="text-[11px] font-mono text-slate-600">{req.scheduledRdvJson?.h}</div>
+                    <div className="text-center p-2 bg-[#EEF4FF] rounded-[10px] min-w-[74px]">
+                      <div dir="ltr" className="text-xs font-bold text-[#2559D6] tabular-nums">{req.scheduledRdvJson?.d}</div>
+                      <div dir="ltr" className="text-[11px] font-mono text-[#475569] tabular-nums">{req.scheduledRdvJson?.h}</div>
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-[#0A192F]">
-                        {SERVICE_TYPES[req.serviceType as ServiceRequestType]?.labelFr}
+                      <div className="text-xs font-bold text-[#0B172A]">
+                        {serviceLabel(req.serviceType)}
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {req.establishmentName} · {req.scheduledRdvJson?.mo} · Dossier {req.referenceCode}
+                      <div className="text-xs text-[#68758A] mt-0.5">
+                        {req.establishmentName} · {req.scheduledRdvJson?.mo} · <span dir="ltr">{req.referenceCode}</span>
                       </div>
                     </div>
                   </div>
 
-                  <span className="text-xs bg-emerald-100 text-emerald-800 font-bold px-3 py-1 rounded-full self-start sm:self-auto">
+                  <span className="text-xs bg-[#ECFDF5] text-[#14765A] font-semibold px-3 py-1 rounded-full self-start sm:self-auto">
                     {ar ? "مؤكد" : "Confirmé"}
                   </span>
                 </div>
               ))
             ) : (
-              <div className="py-8 text-center text-xs text-slate-400 italic">
-                {ar ? "لا توجد مواعيد مبرمجة حالياً." : "Aucun rendez-vous planifié."}
-              </div>
+              <EmptyState
+                locale={locale}
+                icon={Calendar}
+                compact
+                title={ar ? "لا توجد مواعيد مبرمجة حالياً" : "Aucun rendez-vous planifié"}
+                description={
+                  ar
+                    ? "ستظهر هنا المواعيد وجلسات التدخل المبرمجة."
+                    : "Les rendez-vous planifiés avec les établissements apparaîtront ici."
+                }
+              />
             )}
           </div>
         </div>
@@ -896,8 +898,8 @@ export function SpecialistWorkspace({
       {activeTab === "et" && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-[#0A192F]">
-              {ar ? "المؤسسات التربوية الشريكة في الدائرة" : "Établissements partenaires suivis"} ({establishments.length})
+            <h3 className="text-base font-bold text-[#0B172A]">
+              {ar ? "المؤسسات التربوية الشريكة في الدائرة" : "Établissements partenaires suivis"} (<span dir="ltr" className="tabular-nums">{establishments.length}</span>)
             </h3>
           </div>
 
@@ -907,20 +909,19 @@ export function SpecialistWorkspace({
               return (
                 <div
                   key={est.id}
-                  className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3 flex flex-col justify-between"
+                  className="bg-white border border-[#DFE5EE] rounded-[12px] p-5 space-y-3 flex flex-col justify-between"
                 >
                   <div>
-                    <div className="flex items-center justify-between">
-                      <h4 className="text-sm font-bold text-[#0A192F]">{est.name}</h4>
-                      <span className="text-[10px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full font-semibold">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-sm font-bold text-[#0B172A]">{est.name}</h4>
+                      <span className="text-[11px] bg-[#F6F8FB] text-[#475569] px-2.5 py-0.5 rounded-full font-semibold shrink-0">
                         {est.level}
                       </span>
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5">
-                      Région {est.region} · Convention {est.partnershipStage >= 3 ? "Active" : "En cours"}
+                    <div className="text-xs text-[#68758A] mt-0.5">
+                      {est.region} · {est.partnershipStage >= 3 ? (ar ? "اتفاقية نشطة" : "Convention active") : (ar ? "قيد التفعيل" : "En cours")}
                     </div>
 
-                    {/* Needs badges */}
                     <div className="flex flex-wrap gap-1.5 mt-3">
                       {(Object.keys(DIFFICULTIES) as DifficultyKey[]).map((dk) => {
                         const count = est.needsBreakdownJson?.[dk] || 0;
@@ -930,17 +931,19 @@ export function SpecialistWorkspace({
                           <span
                             key={dk}
                             style={{ backgroundColor: `${color}15`, color }}
-                            className="text-[10px] font-bold px-2 py-0.5 rounded-md"
+                            className="text-[11px] font-semibold px-2 py-0.5 rounded-md"
                           >
-                            {DIFFICULTIES[dk].labelFr} : {count}
+                            {ar ? DIFFICULTIES[dk].labelAr : DIFFICULTIES[dk].labelFr} : <span dir="ltr" className="tabular-nums">{count}</span>
                           </span>
                         );
                       })}
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                    <span className="text-xs text-slate-500 font-mono">{reqCount} demande(s)</span>
+                  <div className="pt-3 border-t border-[#DFE5EE] flex items-center justify-between gap-2">
+                    <span className="text-xs text-[#68758A] font-mono tabular-nums" dir="ltr">
+                      {reqCount} {ar ? "طلبات" : "demande(s)"}
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
@@ -948,7 +951,7 @@ export function SpecialistWorkspace({
                         setStageFilter("all");
                         setActiveTab("req");
                       }}
-                      className="text-xs text-[#0056D2] font-semibold hover:underline inline-flex items-center gap-1"
+                      className="min-h-[44px] text-xs text-[#2559D6] font-semibold hover:underline inline-flex items-center gap-1"
                     >
                       <span>{ar ? "عرض الطلبات" : "Voir ses demandes"}</span>
                       <DirectionalIcon icon={ChevronRight} className="w-3.5 h-3.5" />
@@ -966,14 +969,13 @@ export function SpecialistWorkspace({
       ========================================================================= */}
       {activeTab === "tip" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Publication Form */}
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
-            <div className="border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-[#0A192F] flex items-center gap-2">
-                <Lightbulb className="w-4 h-4 text-[#0056D2]" />
+          <div className="lg:col-span-5 bg-white border border-[#DFE5EE] rounded-[12px] p-5 sm:p-6 space-y-4">
+            <div className="border-b border-[#DFE5EE] pb-3">
+              <h3 className="text-sm font-bold text-[#0B172A] flex items-center gap-2">
+                <Lightbulb className="w-4 h-4 text-[#2559D6]" aria-hidden="true" />
                 <span>{ar ? "نشر توجيه صفّي للأساتذة" : "Publier un conseil pour la classe"}</span>
               </h3>
-              <p className="text-[11.5px] text-slate-500 mt-0.5">
+              <p className="text-xs text-[#68758A] mt-0.5">
                 {ar
                   ? "تظهر هذه النصائح والتوجيهات مباشرة في فضاء الأساتذة (ماذا أفعل في القسم) بحسب نوع الصعوبة."
                   : "Ces fiches réflexes enrichissent la base de connaissances partagée de l'Académie."}
@@ -982,24 +984,24 @@ export function SpecialistWorkspace({
 
             <form onSubmit={handlePublishTip} className="space-y-3.5">
               <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">
+                <label className="text-xs font-semibold text-[#0B172A] block mb-1.5">
                   {ar ? "الصعوبة المستهدفة" : "Difficulté ciblée"}
                 </label>
                 <select
                   value={tipDiff}
                   onChange={(e) => setTipDiff(e.target.value as DifficultyKey)}
-                  className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-[#0056D2]"
+                  className="w-full min-h-[44px] text-sm bg-white border border-[#C9D2DF] rounded-[8px] px-3 py-2 text-[#0B172A] font-medium focus:outline-none focus:border-[#2559D6] focus:ring-2 focus:ring-[#2559D6]/15"
                 >
                   {(Object.keys(DIFFICULTIES) as DifficultyKey[]).map((dk) => (
                     <option key={dk} value={dk}>
-                      {DIFFICULTIES[dk].labelFr}
+                      {ar ? DIFFICULTIES[dk].labelAr : DIFFICULTIES[dk].labelFr}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">
+                <label className="text-xs font-semibold text-[#0B172A] block mb-1.5">
                   {ar ? "عنوان الموقف الملاحظ في القسم" : "Situation observée en classe"}
                 </label>
                 <input
@@ -1008,12 +1010,12 @@ export function SpecialistWorkspace({
                   value={tipTitle}
                   onChange={(e) => setTipTitle(e.target.value)}
                   placeholder={ar ? "مثال : التلميذ يرفض الكتابة عند بداية الحصة..." : "Ex. : L'élève refuse d'écrire en début d'exercice..."}
-                  className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0056D2]"
+                  className="w-full min-h-[44px] text-sm bg-white border border-[#C9D2DF] rounded-[8px] px-3 py-2 text-[#0B172A] focus:outline-none focus:border-[#2559D6] focus:ring-2 focus:ring-[#2559D6]/15"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">
+                <label className="text-xs font-semibold text-[#0B172A] block mb-1.5">
                   {ar ? "ما يجب فعله (تدخل عملي ومباشر)" : "Que faire (action concrète recommandée)"}
                 </label>
                 <textarea
@@ -1022,12 +1024,12 @@ export function SpecialistWorkspace({
                   value={tipWhatToDo}
                   onChange={(e) => setTipWhatToDo(e.target.value)}
                   placeholder={ar ? "الإجراءات الموصى بها للأستاذ..." : "Alléger la quantité, proposer la dictée vocale..."}
-                  className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0056D2]"
+                  className="w-full text-sm bg-white border border-[#C9D2DF] rounded-[8px] p-3 text-[#0B172A] focus:outline-none focus:border-[#2559D6] focus:ring-2 focus:ring-[#2559D6]/15"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">
+                <label className="text-xs font-semibold text-[#0B172A] block mb-1.5">
                   {ar ? "ما يجب تجنبه (أخطاء شائعة)" : "À éviter (pièges fréquents)"}
                 </label>
                 <textarea
@@ -1035,54 +1037,54 @@ export function SpecialistWorkspace({
                   value={tipWhatToAvoid}
                   onChange={(e) => setTipWhatToAvoid(e.target.value)}
                   placeholder={ar ? "سلوكيات ينصح بالابتعاد عنها..." : "Forcer la copie ou punir le manque de travail..."}
-                  className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0056D2]"
+                  className="w-full text-sm bg-white border border-[#C9D2DF] rounded-[8px] p-3 text-[#0B172A] focus:outline-none focus:border-[#2559D6] focus:ring-2 focus:ring-[#2559D6]/15"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={isPublishingTip || !tipTitle.trim() || !tipWhatToDo.trim()}
-                className="w-full bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-2 transition-colors shadow-xs"
+                className="w-full min-h-[44px] bg-[#2559D6] hover:bg-[#1745B8] active:scale-[0.97] disabled:opacity-50 text-white text-sm font-semibold py-2.5 rounded-[8px] flex items-center justify-center gap-2 transition-all duration-150"
               >
-                {isPublishingTip ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                {isPublishingTip ? <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Plus className="w-4 h-4" aria-hidden="true" />}
                 <span>{ar ? "نشر التوجيه رسمياً" : "Publier le conseil"}</span>
               </button>
             </form>
           </div>
 
-          {/* Right: Published Tips Feed */}
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
-            <h3 className="text-sm font-bold text-[#0A192F]">
-              {ar ? "التوجيهات المنشورة والمتاحة للأساتذة" : "Conseils actuellement publiés"} ({tips.length})
+          <div className="lg:col-span-7 bg-white border border-[#DFE5EE] rounded-[12px] p-5 sm:p-6 space-y-4">
+            <h3 className="text-sm font-bold text-[#0B172A]">
+              {ar ? "التوجيهات المنشورة والمتاحة للأساتذة" : "Conseils actuellement publiés"} (<span dir="ltr" className="tabular-nums">{tips.length}</span>)
             </h3>
 
             <div className="space-y-3">
               {tips.map((t) => {
                 const color = getDifficultyColor(t.difficultyKey as DifficultyKey, "Classique");
+                const diffDef = DIFFICULTIES[t.difficultyKey as DifficultyKey];
                 return (
                   <div
                     key={t.id}
                     style={{ borderInlineStartColor: color }}
-                    className="p-4 rounded-xl border border-slate-200 border-s-4 bg-slate-50/60 space-y-2"
+                    className="p-4 rounded-[10px] border border-[#DFE5EE] border-s-4 bg-[#F6F8FB] space-y-2"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span
                         style={{ backgroundColor: `${color}15`, color }}
-                        className="text-[10px] font-bold px-2 py-0.5 rounded-md"
+                        className="text-[11px] font-semibold px-2 py-0.5 rounded-md"
                       >
-                        {DIFFICULTIES[t.difficultyKey as DifficultyKey]?.labelFr || t.difficultyKey}
+                        {diffDef ? (ar ? diffDef.labelAr : diffDef.labelFr) : t.difficultyKey}
                       </span>
-                      <span className="text-[10px] text-slate-400 italic">{t.authorName}</span>
+                      <span className="text-[11px] text-[#68758A]">{t.authorName}</span>
                     </div>
 
-                    <div className="text-xs font-bold text-slate-900">{t.situationTitle}</div>
-                    <div className="text-xs text-slate-700">
-                      <span className="font-semibold text-emerald-700 me-1">Que faire :</span>
+                    <div className="text-xs font-bold text-[#0B172A]">{t.situationTitle}</div>
+                    <div className="text-xs text-[#334155]">
+                      <span className="font-semibold text-[#14765A] me-1">{ar ? "ما يجب فعله:" : "Que faire :"}</span>
                       {t.whatToDo}
                     </div>
                     {t.whatToAvoid && (
-                      <div className="text-xs text-slate-600">
-                        <span className="font-semibold text-red-600 me-1">À éviter :</span>
+                      <div className="text-xs text-[#475569]">
+                        <span className="font-semibold text-[#B91C1C] me-1">{ar ? "يُتجنب:" : "À éviter :"}</span>
                         {t.whatToAvoid}
                       </div>
                     )}
@@ -1094,6 +1096,50 @@ export function SpecialistWorkspace({
         </div>
       )}
 
+      {/* =========================================================================
+          TAB 6: MON PROFIL SPÉCIALISTE
+      ========================================================================= */}
+      {activeTab === "pro" && (
+        <div className="max-w-2xl mx-auto bg-white border border-[#DFE5EE] rounded-[12px] p-6 space-y-5">
+          <div className="border-b border-[#DFE5EE] pb-3">
+            <h3 className="text-base font-bold text-[#0B172A]">
+              {ar ? "الملف المهني للأخصائي المستشار" : "Profil professionnel du spécialiste"}
+            </h3>
+            <p className="text-xs text-[#68758A] mt-0.5">
+              {ar
+                ? "بيانات الاعتماد والرتبة المهنية ومجالات التدخل المعتمدة."
+                : "Informations d'agrément auprès de l'Académie nationale de l'éducation inclusive."}
+            </p>
+          </div>
+
+          <div className="space-y-3 text-xs">
+            <div className="flex justify-between py-2 border-b border-[#DFE5EE] gap-4">
+              <span className="font-semibold text-[#68758A]">{ar ? "الاسم واللقب :" : "Nom complet :"}</span>
+              <span className="font-semibold text-[#0B172A]">{specialistName}</span>
+            </div>
+            <div className="flex justify-between py-2 border-b border-[#DFE5EE] gap-4">
+              <span className="font-semibold text-[#68758A]">{ar ? "الصفة المهنية :" : "Spécialité :"}</span>
+              <span className="font-semibold text-[#2559D6]">
+                {ar ? "أخصائي نفسي مدرسي ومستشار إدماج" : "Psychologue scolaire & Conseiller d’inclusion"}
+              </span>
+            </div>
+            <div className="flex justify-between py-2 border-b border-[#DFE5EE] gap-4">
+              <span className="font-semibold text-[#68758A]">{ar ? "حالة التوفر الحالية :" : "Disponibilité :"}</span>
+              <span className="font-semibold text-[#14765A]">{localizedAvailability}</span>
+            </div>
+            <div className="flex justify-between py-2 border-b border-[#DFE5EE] gap-4">
+              <span className="font-semibold text-[#68758A]">{ar ? "نطاق التدخل :" : "Modalités :"}</span>
+              <span className="text-[#0B172A]">
+                {ar ? "استشارات عن بعد وزيارات ميدانية" : "Téléconsultation en ligne & Visites sur site"}
+              </span>
+            </div>
+            <div className="flex justify-between py-2 gap-4">
+              <span className="font-semibold text-[#68758A]">{ar ? "المؤسسات التابعة للمتابعة :" : "Établissements suivis :"}</span>
+              <span dir="ltr" className="font-mono font-bold text-[#0B172A] tabular-nums">{establishments.length}</span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

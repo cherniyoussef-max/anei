@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { CalendarDays } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
+import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
+import { EmptyState } from "@/components/ui/EmptyState";
 import type { Locale } from "@/types";
 import type { AvsProfileRow, AvsBookingRequestRow } from "@/server/db/schema";
 
@@ -248,98 +251,66 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
 
   return (
     <div className="space-y-6">
-      {bookingError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{bookingError}</p>}
-      {/* Tabs navigation */}
-      <div className="flex border-b border-slate-200">
-        <button
-          type="button"
-          onClick={() => setActiveTab("bookings")}
-          className={`py-3 px-5 text-sm font-bold border-b-2 flex items-center gap-2 transition-all ${
-            activeTab === "bookings"
-              ? "border-[#0056D2] text-[#0056D2]"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <Icon name="calendar" size={16} />
-          <span>{ar ? "طلبات المواعيد الواردة" : "Demandes de rendez-vous"}</span>
-          {pendingCount > 0 && (
-            <span className="px-2 py-0.5 rounded-full text-xs bg-[#0056D2] text-white font-bold">
-              {pendingCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("calendar")}
-          className={`py-3 px-5 text-sm font-bold border-b-2 flex items-center gap-2 transition-all ${
-            activeTab === "calendar"
-              ? "border-[#0056D2] text-[#0056D2]"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <Icon name="clock" size={16} />
-          <span>{ar ? "إدارة الأجندة والمواعيد المتاحة" : "Calendrier & Créneaux de RDV"}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("profile")}
-          className={`py-3 px-5 text-sm font-bold border-b-2 flex items-center gap-2 transition-all ${
-            activeTab === "profile"
-              ? "border-[#0056D2] text-[#0056D2]"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <Icon name="user" size={16} />
-          <span>{ar ? "إدارة ملفي في الدليل العام" : "Mon profil dans l'annuaire public"}</span>
-        </button>
-      </div>
+      {bookingError && (
+        <p role="alert" className="rounded-[10px] border border-[#FECACA] bg-[#FEF2F2] p-3 text-sm text-[#B91C1C]">
+          {bookingError}
+        </p>
+      )}
+      <SegmentedFilter
+        items={[
+          {
+            key: "bookings",
+            label: ar ? "طلبات المواعيد الواردة" : "Demandes de rendez-vous",
+            count: pendingCount,
+          },
+          {
+            key: "calendar",
+            label: ar ? "إدارة الأجندة والمواعيد" : "Calendrier & Créneaux",
+          },
+          {
+            key: "profile",
+            label: ar ? "ملفي في الدليل العام" : "Mon profil annuaire",
+          },
+        ]}
+        activeKey={activeTab}
+        onSelect={(k) => setActiveTab(k as "bookings" | "calendar" | "profile")}
+        ariaLabel={ar ? "إدارة فضاء المرافق" : "Gestion AVS"}
+        mobileMode="scroll"
+      />
 
       {/* TAB 1: Booking requests management */}
       {activeTab === "bookings" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-500">{ar ? "تصفية:" : "Filtrer :"}</span>
-              {[
-                { key: "ALL", fr: "Toutes", ar: "الكل" },
-                { key: "PENDING", fr: "En attente", ar: "قيد الانتظار" },
-                { key: "CONFIRMED", fr: "Confirmées", ar: "مؤكدة" },
-                { key: "DECLINED", fr: "Déclinées", ar: "ملغاة" },
-              ].map((f) => (
-                <button
-                  key={f.key}
-                  type="button"
-                  onClick={() => setBookingFilter(f.key as "ALL" | "PENDING" | "CONFIRMED" | "DECLINED")}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold border transition-all ${
-                    bookingFilter === f.key
-                      ? "bg-[#0056D2] text-white border-[#0056D2]"
-                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                  }`}
-                >
-                  {ar ? f.ar : f.fr}
-                </button>
-              ))}
-            </div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <SegmentedFilter
+              items={[
+                { key: "ALL", label: ar ? "الكل" : "Toutes" },
+                { key: "PENDING", label: ar ? "قيد الانتظار" : "En attente" },
+                { key: "CONFIRMED", label: ar ? "مؤكدة" : "Confirmées" },
+                { key: "DECLINED", label: ar ? "ملغاة" : "Déclinées" },
+              ]}
+              activeKey={bookingFilter}
+              onSelect={(k) => setBookingFilter(k as "ALL" | "PENDING" | "CONFIRMED" | "DECLINED")}
+              ariaLabel={ar ? "تصفية الطلبات" : "Filtrer les demandes"}
+              mobileMode="scroll"
+            />
 
-            <div className="text-xs text-slate-500">
+            <div className="text-xs font-medium text-[#68758A] tabular-nums shrink-0" dir="ltr">
               {filteredBookings.length} {ar ? "طلب" : "demande(s)"}
             </div>
           </div>
 
           {filteredBookings.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
-              <Icon name="calendar" size={32} className="text-slate-300 mx-auto" />
-              <h4 className="text-sm font-bold text-slate-700">
-                {ar ? "لا توجد طلبات مواعيد في هذا القسم." : "Aucune demande de rendez-vous pour le moment."}
-              </h4>
-              <p className="text-xs text-slate-500">
-                {ar
+            <EmptyState
+              locale={locale}
+              icon={CalendarDays}
+              title={ar ? "لا توجد طلبات مواعيد في هذا القسم" : "Aucune demande de rendez-vous pour le moment"}
+              description={
+                ar
                   ? "تظهر هنا طلبات الأولياء والمؤسسات عند حجز موعد من صفحة الدليل العام."
-                  : "Les demandes des parents apparaîtront ici dès qu'ils planifient une rencontre."}
-              </p>
-            </div>
+                  : "Les demandes des parents apparaîtront ici dès qu'ils planifient une rencontre."
+              }
+            />
           ) : (
             <div className="space-y-3">
               {filteredBookings.map((b) => {
@@ -1113,11 +1084,11 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
             </div>
           </div>
 
-          <div className="pt-4 border-t border-slate-100 flex items-center justify-end">
+          <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] sm:static z-10 -mx-2 px-2 py-3 sm:mx-0 sm:px-0 sm:py-0 sm:pt-4 border-t border-[#DFE5EE] bg-white/95 backdrop-blur-sm sm:bg-transparent flex items-center justify-end">
             <button
               type="submit"
               disabled={isSavingProfile}
-              className="btn btn-primary px-8 py-2.5 rounded-xl font-bold text-sm shadow-md hover:shadow-lg disabled:opacity-50 flex items-center gap-2"
+              className="min-h-[44px] w-full sm:w-auto px-6 py-2.5 rounded-[8px] bg-[#2559D6] hover:bg-[#1745B8] active:scale-[0.97] text-white font-semibold text-sm transition-all duration-150 disabled:opacity-50 flex items-center justify-center gap-2"
             >
               {isSavingProfile ? (
                 <span>{ar ? "جاري الحفظ..." : "Enregistrement..."}</span>

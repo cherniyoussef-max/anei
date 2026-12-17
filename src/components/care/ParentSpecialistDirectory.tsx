@@ -9,6 +9,8 @@ import type { Locale } from "@/types";
 import type { SpecialistDirectoryItem } from "@/server/queries/care-relationships";
 import { TUNISIA_LOCATIONS } from "@/lib/tunisia/locations";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 type LinkedChild = {
   id: string;
@@ -195,54 +197,41 @@ export function ParentSpecialistDirectory({
         }
       />
 
-      <div
-        role="tablist"
-        aria-label={ar ? "دليل المختصين أو الطلبات" : "Annuaire ou demandes"}
-        className="inline-flex flex-wrap rounded-lg border border-[#E2E8F0] bg-white p-1 shadow-xs"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "directory"}
-          onClick={() => setActiveTab("directory")}
-          className={`min-h-10 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-            activeTab === "directory"
-              ? "bg-[#0056D2] text-white shadow-xs"
-              : "text-[#64748B] hover:text-[#0F172A]"
-          }`}
-        >
-          {ar ? "دليل المختصين" : "Annuaire"} ({filteredSpecialists.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "requests"}
-          onClick={() => setActiveTab("requests")}
-          className={`min-h-10 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-            activeTab === "requests"
-              ? "bg-[#0056D2] text-white shadow-xs"
-              : "text-[#64748B] hover:text-[#0F172A]"
-          }`}
-        >
-          {ar ? "طلبات المتابعة" : "Mes demandes"} ({existingRequests.length})
-        </button>
-      </div>
+      <SegmentedFilter
+        items={[
+          {
+            key: "directory",
+            label: ar ? "دليل المختصين" : "Annuaire",
+            count: filteredSpecialists.length,
+          },
+          {
+            key: "requests",
+            label: ar ? "طلبات المتابعة" : "Mes demandes",
+            count: existingRequests.length,
+          },
+        ]}
+        activeKey={activeTab}
+        onSelect={(key) => setActiveTab(key === "requests" ? "requests" : "directory")}
+        ariaLabel={ar ? "التنقل في المختصين" : "Navigation spécialistes"}
+        mobileMode="scroll"
+      />
 
       {activeTab === "directory" ? (
         <>
           {/* Filters Bar */}
-          <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-xs space-y-3">
+          <div className="rounded-[12px] border border-[#DFE5EE] bg-white p-4 space-y-3">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="relative">
-                <span className="pointer-events-none absolute inset-y-0 start-3 flex items-center text-[#94A3B8]">
-                  <Search size={16} />
+                <span className="pointer-events-none absolute inset-y-0 start-3.5 flex items-center text-[#68758A]">
+                  <Search size={16} aria-hidden="true" />
                 </span>
                 <input
-                  type="text"
+                  type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label={ar ? "البحث بالاسم أو المدينة" : "Recherche par nom ou ville"}
                   placeholder={ar ? "البحث بالاسم أو المدينة..." : "Recherche par nom, ville..."}
-                  className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] py-2 ps-9 pe-3 text-sm text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0056D2] focus:bg-white focus:outline-hidden"
+                  className="w-full min-h-[44px] rounded-[8px] border border-[#DFE5EE] bg-[#F6F8FB] py-2 ps-10 pe-3 text-sm text-[#0B172A] placeholder:text-[#68758A] focus:border-[#2559D6] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2559D6]/15"
                 />
               </div>
 
@@ -250,7 +239,8 @@ export function ParentSpecialistDirectory({
                 <select
                   value={selectedSpecialty}
                   onChange={(e) => setSelectedSpecialty(e.target.value)}
-                  className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] focus:border-[#0056D2] focus:bg-white focus:outline-hidden"
+                  aria-label={ar ? "التخصص" : "Spécialité"}
+                  className="w-full min-h-[44px] rounded-[8px] border border-[#DFE5EE] bg-[#F6F8FB] px-3 py-2 text-sm text-[#0B172A] focus:border-[#2559D6] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2559D6]/15"
                 >
                   <option value="ALL">{ar ? "كل التخصصات" : "Toutes les spécialités"}</option>
                   {availableSpecialties.map((s) => (
@@ -265,12 +255,13 @@ export function ParentSpecialistDirectory({
                 <select
                   value={selectedGovernorate}
                   onChange={(e) => setSelectedGovernorate(e.target.value)}
-                  className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] focus:border-[#0056D2] focus:bg-white focus:outline-hidden"
+                  aria-label={ar ? "الولاية" : "Gouvernorat"}
+                  className="w-full min-h-[44px] rounded-[8px] border border-[#DFE5EE] bg-[#F6F8FB] px-3 py-2 text-sm text-[#0B172A] focus:border-[#2559D6] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2559D6]/15"
                 >
                   <option value="ALL">{ar ? "كل الولايات" : "Tous les gouvernorats"}</option>
                   {TUNISIA_LOCATIONS.map((g) => (
                     <option key={g.code} value={g.nameFr}>
-                      {g.nameFr}
+                      {ar ? g.nameAr : g.nameFr}
                     </option>
                   ))}
                 </select>
@@ -280,21 +271,26 @@ export function ParentSpecialistDirectory({
 
           {/* Specialists Grid */}
           {filteredSpecialists.length === 0 ? (
-            <div className="rounded-xl border border-[#E2E8F0] bg-white p-12 text-center shadow-xs">
-              <UserCheck size={36} className="mx-auto text-[#94A3B8]" />
-              <h3 className="mt-3 text-lg font-semibold text-[#0F172A]">
-                {ar ? "لا يوجد أخصائي يطابق معايير البحث" : "Aucun spécialiste ne correspond à vos critères"}
-              </h3>
-              <p className="mt-1 text-sm text-[#64748B]">
-                {ar ? "جرب تعديل خيارات التصفية." : "Essayez de modifier vos filtres de recherche."}
-              </p>
-            </div>
+            <EmptyState
+              locale={locale}
+              icon={UserCheck}
+              title={ar ? "لا يوجد أخصائي يطابق معايير البحث" : "Aucun spécialiste ne correspond à vos critères"}
+              description={ar ? "جرب تعديل خيارات التصفية." : "Essayez de modifier vos filtres de recherche."}
+              action={{
+                label: ar ? "إعادة ضبط الفلاتر" : "Réinitialiser les filtres",
+                onClick: () => {
+                  setSearchQuery("");
+                  setSelectedSpecialty("ALL");
+                  setSelectedGovernorate("ALL");
+                },
+              }}
+            />
           ) : (
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
               {filteredSpecialists.map((s) => (
                 <div
                   key={s.userId}
-                  className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-5 shadow-xs transition hover:border-[#0056D2]/40 hover:shadow-sm"
+                  className="flex flex-col justify-between rounded-[12px] border border-[#DFE5EE] bg-white p-5 transition-colors hover:border-[#2559D6]/40"
                 >
                   <div>
                     <div className="flex items-start gap-4">
@@ -304,32 +300,32 @@ export function ParentSpecialistDirectory({
                           alt={s.name}
                           width={56}
                           height={56}
-                          className="h-14 w-14 rounded-full object-cover border border-[#E2E8F0]"
+                          className="h-14 w-14 rounded-full object-cover border border-[#DFE5EE]"
                         />
                       ) : (
-                        <div className="flex h-14 w-14 flex-none items-center justify-center rounded-full bg-[#F0F6FF] text-lg font-bold text-[#0056D2]">
+                        <div className="flex h-14 w-14 flex-none items-center justify-center rounded-full bg-[#EEF4FF] text-lg font-bold text-[#2559D6]">
                           {s.name.charAt(0).toUpperCase()}
                         </div>
                       )}
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <h3 className="truncate font-semibold text-[#0F172A]">{s.name}</h3>
+                          <h3 className="truncate font-semibold text-[#0B172A]">{s.name}</h3>
                           <span
                             title={ar ? "حساب معتمد" : "Profil vérifié"}
-                            className="text-[#0056D2]"
+                            className="text-[#2559D6]"
                           >
-                            <ShieldCheck size={16} />
+                            <ShieldCheck size={16} aria-hidden="true" />
                           </span>
                         </div>
                         {s.specialty && (
-                          <span className="inline-block mt-1 rounded-full bg-[#F0F6FF] px-2.5 py-0.5 text-xs font-semibold text-[#0056D2]">
+                          <span className="inline-block mt-1 rounded-full bg-[#EEF4FF] px-2.5 py-0.5 text-xs font-semibold text-[#2559D6]">
                             {s.specialty}
                           </span>
                         )}
                         {(s.governorate || s.city) && (
-                          <p className="mt-1.5 flex items-center gap-1 text-xs text-[#64748B]">
-                            <MapPin size={13} className="flex-none" />
+                          <p className="mt-1.5 flex items-center gap-1 text-xs text-[#68758A]">
+                            <MapPin size={13} className="flex-none" aria-hidden="true" />
                             <span>
                               {s.city ? `${s.city}, ` : ""}
                               {s.governorate}
@@ -340,26 +336,26 @@ export function ParentSpecialistDirectory({
                     </div>
 
                     {s.qualification && (
-                      <p className="mt-3 text-xs text-[#64748B] line-clamp-1">
-                        <strong className="font-semibold text-[#0F172A]">
-                          {ar ? "المؤهل:" : "Qualification:"}
+                      <p className="mt-3 text-xs text-[#68758A] line-clamp-1">
+                        <strong className="font-semibold text-[#0B172A]">
+                          {ar ? "المؤهل:" : "Qualification :"}
                         </strong>{" "}
                         {s.qualification}
                       </p>
                     )}
 
                     {(s.bioFr || s.bioAr) && (
-                      <p className="mt-2 text-xs text-[#64748B] line-clamp-3 leading-relaxed">
+                      <p className="mt-2 text-xs text-[#68758A] line-clamp-3 leading-relaxed">
                         {ar && s.bioAr ? s.bioAr : s.bioFr || s.bioAr}
                       </p>
                     )}
 
                     {s.consultationModes && s.consultationModes.length > 0 && (
-                      <div className="mt-3 flex flex-wrap gap-1">
+                      <div className="mt-3 flex flex-wrap gap-1.5">
                         {s.consultationModes.map((m) => (
                           <span
                             key={m}
-                            className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                            className="rounded-md bg-[#F6F8FB] px-2 py-0.5 text-[11px] font-medium text-[#475569]"
                           >
                             {m === "IN_PERSON"
                               ? ar
@@ -374,14 +370,14 @@ export function ParentSpecialistDirectory({
                     )}
                   </div>
 
-                  <div className="mt-5 pt-3 border-t border-[#E2E8F0]">
+                  <div className="mt-5 pt-3 border-t border-[#DFE5EE]">
                     <button
                       type="button"
                       onClick={() => {
                         setSelectedSpecialist(s);
                         setErrorMessage(null);
                       }}
-                      className="w-full rounded-lg bg-[#0056D2] px-4 py-2.5 text-center text-xs font-semibold text-white transition hover:bg-[#00419E] shadow-xs"
+                      className="min-h-[44px] w-full rounded-[8px] bg-[#2559D6] px-4 py-2.5 text-center text-sm font-semibold text-white transition-all duration-150 hover:bg-[#1745B8] active:scale-[0.97]"
                     >
                       {ar ? "طلب متابعة" : "Demander un suivi"}
                     </button>
@@ -395,17 +391,20 @@ export function ParentSpecialistDirectory({
         /* Requests Tab */
         <div className="space-y-4">
           {existingRequests.length === 0 ? (
-            <div className="rounded-xl border border-[#E2E8F0] bg-white p-12 text-center shadow-xs">
-              <Clock size={36} className="mx-auto text-[#94A3B8]" />
-              <h3 className="mt-3 text-lg font-semibold text-[#0F172A]">
-                {ar ? "لا توجد طلبات متابعة حتى الآن" : "Aucune demande de suivi pour le moment"}
-              </h3>
-              <p className="mt-1 text-sm text-[#64748B]">
-                {ar
+            <EmptyState
+              locale={locale}
+              icon={Clock}
+              title={ar ? "لا توجد طلبات متابعة حتى الآن" : "Aucune demande de suivi pour le moment"}
+              description={
+                ar
                   ? "اختر أخصائياً من الدليل لطلب المتابعة."
-                  : "Consultez l'annuaire pour faire une première demande de prise en charge."}
-              </p>
-            </div>
+                  : "Consultez l'annuaire pour faire une première demande de prise en charge."
+              }
+              action={{
+                label: ar ? "عرض دليل المختصين" : "Consulter l'annuaire",
+                onClick: () => setActiveTab("directory"),
+              }}
+            />
           ) : (
             <div className="divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0] bg-white shadow-xs overflow-hidden">
               {existingRequests.map((req) => {
