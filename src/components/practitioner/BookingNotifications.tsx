@@ -12,6 +12,23 @@ export async function BookingNotifications({ userId, locale, workspace }: {
   workspace: "avs" | "specialist" | "requester";
 }) {
   const path = workspace === "avs" ? "/avs/espace" : workspace === "specialist" ? "/specialist/consultations" : "/mes-rendez-vous";
+  const notificationTypes =
+    workspace === "requester"
+      ? [
+          "booking_status",
+          "booking_cancelled_family",
+          "booking_cancelled_practitioner",
+          "booking_refund",
+          "booking_no_show",
+        ]
+      : [
+          "booking_requested",
+          "booking_paid",
+          "booking_cancelled_family",
+          "booking_cancelled_practitioner",
+          "booking_no_show",
+        ];
+
   const recent = await db.select({
     id: notifications.id,
     type: notifications.type,
@@ -20,7 +37,7 @@ export async function BookingNotifications({ userId, locale, workspace }: {
     createdAt: notifications.createdAt,
   }).from(notifications)
     .where(and(eq(notifications.userId, userId),
-      eq(notifications.type, workspace === "requester" ? "booking_status" : "booking_requested"),
+      inArray(notifications.type, notificationTypes),
       inArray(notifications.href, [`/fr${path}`, `/ar${path}`])))
     .orderBy(desc(notifications.createdAt)).limit(4);
   if (!recent.length) return null;

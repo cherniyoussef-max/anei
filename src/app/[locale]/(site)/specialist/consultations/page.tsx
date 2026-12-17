@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { isLocale } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
 import { db } from "@/server/db";
@@ -98,10 +98,16 @@ export default async function PractitionerDashboardPage({
       netPractitionerPayoutMillimes: avsBookingRequests.netPractitionerPayoutMillimes,
       status: avsBookingRequests.status,
       practitionerNotes: avsBookingRequests.practitionerNotes,
+      cancellationReason: avsBookingRequests.cancellationReason,
+      cancelledAt: avsBookingRequests.cancelledAt,
+      cancelledByRole: avsBookingRequests.cancelledByRole,
+      refundAmountMillimes: avsBookingRequests.refundAmountMillimes,
+      practitionerKeptMillimes: avsBookingRequests.practitionerKeptMillimes,
+      platformKeptMillimes: avsBookingRequests.platformKeptMillimes,
       createdAt: avsBookingRequests.createdAt,
     })
     .from(avsBookingRequests)
-    .where(eq(avsBookingRequests.avsProfileId, profile.id))
+    .where(and(eq(avsBookingRequests.avsProfileId, profile.id), ne(avsBookingRequests.status, "AWAITING_PAYMENT")))
     .orderBy(desc(avsBookingRequests.requestedDate));
 
   const initialBookings: PractitionerBookingItem[] = rawBookings.map((b) => ({
@@ -123,6 +129,12 @@ export default async function PractitionerDashboardPage({
     netPractitionerPayoutMillimes: b.netPractitionerPayoutMillimes,
     status: b.status,
     practitionerNotes: b.practitionerNotes,
+    cancellationReason: b.cancellationReason,
+    cancelledAt: b.cancelledAt,
+    cancelledByRole: b.cancelledByRole,
+    refundAmountMillimes: b.refundAmountMillimes,
+    practitionerKeptMillimes: b.practitionerKeptMillimes,
+    platformKeptMillimes: b.platformKeptMillimes,
     createdAt: b.createdAt,
   }));
 

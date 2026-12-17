@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { Users, User, CalendarDays, Mail, ClipboardCheck } from "lucide-react";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { isLocale } from "@/lib/i18n";
 import { selectArabicNounForm } from "@/lib/arabic-locale";
 import { getFirstName } from "@/lib/formatters";
@@ -34,7 +34,7 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
     ? await db
         .select()
         .from(avsBookingRequests)
-        .where(eq(avsBookingRequests.avsProfileId, publicProfile.id))
+        .where(and(eq(avsBookingRequests.avsProfileId, publicProfile.id), ne(avsBookingRequests.status, "AWAITING_PAYMENT")))
         .orderBy(desc(avsBookingRequests.createdAt))
     : [];
 

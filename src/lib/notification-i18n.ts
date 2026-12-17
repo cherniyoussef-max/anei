@@ -5,6 +5,26 @@ const KNOWN_NOTIFICATION_TITLES: Record<string, { fr: string; ar: string }> = {
     fr: "Nouvelle demande de rendez-vous",
     ar: "طلب موعد جديد",
   },
+  booking_paid: {
+    fr: "Nouvelle demande de rendez-vous payée",
+    ar: "طلب موعد جديد مدفوع",
+  },
+  booking_cancelled_family: {
+    fr: "Rendez-vous annulé par la famille",
+    ar: "تم إلغاء الموعد من طرف الولي",
+  },
+  booking_cancelled_practitioner: {
+    fr: "Rendez-vous annulé par le praticien",
+    ar: "تم إلغاء الموعد من طرف الممارس",
+  },
+  booking_refund: {
+    fr: "Remboursement du rendez-vous",
+    ar: "استرداد مبلغ الموعد",
+  },
+  booking_no_show: {
+    fr: "Absence signalée au rendez-vous",
+    ar: "تم تسجيل عدم حضور الموعد",
+  },
   booking_status: {
     fr: "Mise à jour de votre rendez-vous",
     ar: "تحديث بخصوص موعدك",
@@ -79,6 +99,7 @@ const BOOKING_STATUS_TITLES: Array<{ fr: string; ar: string }> = [
   { fr: "Rendez-vous confirmé", ar: "تم تأكيد الموعد" },
   { fr: "Demande de rendez-vous refusée", ar: "تم رفض طلب الموعد" },
   { fr: "Rendez-vous terminé", ar: "اكتمل الموعد" },
+  { fr: "Absence signalée au rendez-vous", ar: "تم تسجيل عدم حضور الموعد" },
 ];
 
 export function localizeNotificationTitle(

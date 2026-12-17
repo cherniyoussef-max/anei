@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { z } from "zod";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import { avsBookingRequests, avsProfiles, notifications, personaMembership, user } from "@/server/db/schema";
 import { hasActivePersona } from "@/server/queries/personas";
@@ -289,7 +289,7 @@ export async function GET() {
         createdAt: avsBookingRequests.createdAt,
       })
       .from(avsBookingRequests)
-      .where(eq(avsBookingRequests.avsProfileId, avsProfile.id))
+      .where(and(eq(avsBookingRequests.avsProfileId, avsProfile.id), ne(avsBookingRequests.status, "AWAITING_PAYMENT")))
       .orderBy(desc(avsBookingRequests.createdAt));
 
     return NextResponse.json({ ok: true, role: avsProfile.directoryType, requests });
