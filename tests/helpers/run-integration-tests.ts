@@ -52,10 +52,7 @@ const allFiles = collectTests("tests/integration");
 const parallelFiles = allFiles.filter((file) => !SERIAL_ONLY_FILES.has(file));
 const serialFiles = allFiles.filter((file) => SERIAL_ONLY_FILES.has(file));
 
+// Run both batches even if the first fails, so CI reports every failure in one run.
 const serialStatus = runBatch(serialFiles, true);
-if (serialStatus !== 0) {
-  process.exit(serialStatus);
-}
-
 const parallelStatus = runBatch(parallelFiles, false);
-process.exit(parallelStatus);
+process.exit(serialStatus !== 0 ? serialStatus : parallelStatus);
