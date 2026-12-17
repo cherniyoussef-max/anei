@@ -24,24 +24,3 @@ export const ALL_MCP_SCOPES = [
 ] as const;
 
 export type McpScope = (typeof ALL_MCP_SCOPES)[number];
-
-/**
- * Scopes for the n8n -> ANEI internal automation API. These are distinct from
- * MCP tool scopes: they authorize the out-of-band service endpoints that
- * automations call, never end-user tooling.
- */
-export const AUTOMATION_KNOWLEDGE_INGEST = "automation:knowledge:ingest";
-export const AUTOMATION_APPOINTMENTS_READ = "automation:appointments:read";
-export const AUTOMATION_ONBOARDING_READ = "automation:onboarding:read";
-export const AUTOMATION_NOTIFICATIONS_REQUEST = "automation:notifications:request";
-export const AUTOMATION_EXECUTIONS_UPDATE = "automation:executions:update";
-
-export const ALL_AUTOMATION_SCOPES = [
-  AUTOMATION_KNOWLEDGE_INGEST,
-  AUTOMATION_APPOINTMENTS_READ,
-  AUTOMATION_ONBOARDING_READ,
-  AUTOMATION_NOTIFICATIONS_REQUEST,
-  AUTOMATION_EXECUTIONS_UPDATE,
-] as const;
-
-export type AutomationScope = (typeof ALL_AUTOMATION_SCOPES)[number];
