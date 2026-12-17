@@ -41,35 +41,58 @@ for (const locale of ["fr", "ar"] as const) {
   });
 
   test(`booking shows the chosen appointment and supports keyboard dismissal [${locale}]`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/${locale}/avs`);
     const profileLinks = page.locator(".anei-avs-card-link");
     await expect(profileLinks.first()).toBeVisible();
-    const hrefs = await profileLinks.evaluateAll(links => links.map(link => (link as HTMLAnchorElement).href));
+    const hrefs = await profileLinks.evaluateAll((links) =>
+      links.map((link) => (link as HTMLAnchorElement).getAttribute("href")).filter((h): h is string => Boolean(h)),
+    );
     const widget = page.locator(".avs-booking-widget");
     for (const href of hrefs) {
       await page.goto(href);
       await expect(widget).toBeVisible();
-      if (await widget.locator(".anei-avs-date-options button:enabled").count()) break;
+      if (
+        (await widget.locator(".anei-avs-date-options button:enabled").count()) > 0 &&
+        (await widget.getByTestId("booking-desktop-cta").count()) > 0
+      ) {
+        break;
+      }
     }
-    await expect(widget.locator(".anei-avs-date-options button:enabled").first()).toBeVisible();
-    await page.locator(".anei-avs-booking-link").click();
-    await expect(page).toHaveURL(/#avs-rendezvous$/);
+    const dateBtn = widget.locator(".anei-avs-date-options button:enabled").first();
+    await expect(dateBtn).toBeVisible();
+    await dateBtn.click();
+    await expect(dateBtn).toHaveAttribute("aria-pressed", "true");
 
-    const date = widget.locator(".anei-avs-date-options button:enabled").first();
-    await date.click();
-    await expect(date).toHaveAttribute("aria-pressed", "true");
-    const slot = widget.locator(".anei-avs-time-options button").last();
-    await slot.click();
-    const slotText = await slot.innerText();
+    const slotBtn = widget.locator(".anei-avs-time-options button").last();
+    await slotBtn.click();
+    const slotText = (await slotBtn.innerText()).trim();
     await expect(widget.locator(".anei-avs-selected-slot")).toContainText(slotText);
 
-    const book = widget.locator(".anei-avs-booking-review button");
-    await book.click();
+    const bookBtn = widget.getByTestId("booking-desktop-cta");
+    await bookBtn.click();
+
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading", { name: ar ? "يرجى تسجيل الدخول أو إنشاء حساب" : "Connexion obligatoire pour réserver" })).toBeVisible();
-    await expect(dialog.locator(".anei-avs-modal-selection")).toContainText(slotText);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("booking-step-auth")).toBeVisible();
+    await expect(dialog.getByTestId("booking-step-auth")).toContainText(slotText);
+
+    // Check sign-in redirect link preserves mode, date, slot, and book=1 via ?next=
+    const loginHref = await dialog.getByTestId("booking-auth-login").getAttribute("href");
+    expect(loginHref).toBeTruthy();
+    const outerUrl = new URL(loginHref!, "http://localhost");
+    const nextParam = outerUrl.searchParams.get("next");
+    expect(nextParam).toBeTruthy();
+    const nextUrl = new URL(nextParam!, "http://localhost");
+    expect(nextUrl.pathname).toMatch(new RegExp(`^/${locale}/avs/`));
+    expect(nextUrl.searchParams.get("mode")).toMatch(/^(IN_PERSON|ONLINE)$/);
+    expect(nextUrl.searchParams.get("date")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(nextUrl.searchParams.get("slot")).toBe(slotText);
+    expect(nextUrl.searchParams.get("book")).toBe("1");
+
+    // Keyboard dismissal closes the sheet and restores focus to the trigger button
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
-    await expect(book).toBeFocused();
+    await expect(bookBtn).toBeFocused();
   });
 }

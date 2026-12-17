@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, Clock3, MapPin, Video } from "lucide-react";
-import { Icon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 import { formatAccessiblePrice } from "@/lib/formatters";
+import { computeBookingAmounts, getBookingCommissionPercent } from "@/lib/booking-pricing";
 import { useSession } from "@/lib/auth-client";
 import {
   AvsBookingModal,
@@ -16,7 +16,12 @@ import type { FreeSlot } from "@/server/practitioners/availability-math";
 export type AvsProfileBookingSectionProps = {
   locale: Locale;
   isExample?: boolean;
-  specialist?: { inPersonMillimes: number; onlineMillimes: number; durationMinutes: number };
+  specialist?: {
+    inPersonMillimes: number;
+    onlineMillimes: number;
+    durationMinutes: number;
+    commissionPercent?: number;
+  };
   freeSlots?: FreeSlot[];
   nextAvailableSlot?: FreeSlot | null;
   linkedChildren?: LinkedChildOption[];
@@ -206,7 +211,18 @@ export function AvsProfileBookingSection({
     : avs.hourlyRateTnd && avs.hourlyRateTnd > 0
       ? avs.hourlyRateTnd * 1000
       : 0;
-  const activePriceText = formatAccessiblePrice(activeRateMillimes, locale);
+  const commissionPercent = specialist
+    ? specialist.commissionPercent ?? getBookingCommissionPercent(true)
+    : getBookingCommissionPercent(false);
+  const activePricing = computeBookingAmounts(activeRateMillimes, commissionPercent);
+  const inPersonPricing = specialist
+    ? computeBookingAmounts(specialist.inPersonMillimes, commissionPercent)
+    : null;
+  const onlinePricing = specialist
+    ? computeBookingAmounts(specialist.onlineMillimes, commissionPercent)
+    : null;
+  const activePriceText = formatAccessiblePrice(activePricing.totalAmountMillimes, locale);
+  const activeFeeText = formatAccessiblePrice(activePricing.platformFeeMillimes, locale);
 
   const canBook =
     hasAnyBookableSlot &&
@@ -344,10 +360,21 @@ export function AvsProfileBookingSection({
                         <MapPin size={16} aria-hidden="true" />
                         {ar ? "على عين المكان" : en ? "In person" : "Sur place (Présentiel)"}
                       </span>
-                      {specialist && (
-                        <small className="text-[11px] opacity-85">
-                          {formatAccessiblePrice(specialist.inPersonMillimes, locale)}
-                        </small>
+                      {inPersonPricing && (
+                        <>
+                          <strong className="text-xs font-bold">
+                            {formatAccessiblePrice(inPersonPricing.totalAmountMillimes, locale)}
+                          </strong>
+                          {inPersonPricing.platformFeeMillimes > 0 && (
+                            <small className="text-[11px] opacity-80 leading-tight">
+                              {ar
+                                ? `منها ${formatAccessiblePrice(inPersonPricing.platformFeeMillimes, locale)} رسوم المنصة`
+                                : en
+                                  ? `incl. ${formatAccessiblePrice(inPersonPricing.platformFeeMillimes, locale)} platform fee`
+                                  : `dont ${formatAccessiblePrice(inPersonPricing.platformFeeMillimes, locale)} de frais de plateforme`}
+                            </small>
+                          )}
+                        </>
                       )}
                     </button>
                   )}
@@ -366,10 +393,21 @@ export function AvsProfileBookingSection({
                         <Video size={16} aria-hidden="true" />
                         {ar ? "عن بعد (فيديو)" : en ? "Online (Video)" : "En ligne (Visioconférence)"}
                       </span>
-                      {specialist && (
-                        <small className="text-[11px] opacity-85">
-                          {formatAccessiblePrice(specialist.onlineMillimes, locale)}
-                        </small>
+                      {onlinePricing && (
+                        <>
+                          <strong className="text-xs font-bold">
+                            {formatAccessiblePrice(onlinePricing.totalAmountMillimes, locale)}
+                          </strong>
+                          {onlinePricing.platformFeeMillimes > 0 && (
+                            <small className="text-[11px] opacity-80 leading-tight">
+                              {ar
+                                ? `منها ${formatAccessiblePrice(onlinePricing.platformFeeMillimes, locale)} رسوم المنصة`
+                                : en
+                                  ? `incl. ${formatAccessiblePrice(onlinePricing.platformFeeMillimes, locale)} platform fee`
+                                  : `dont ${formatAccessiblePrice(onlinePricing.platformFeeMillimes, locale)} de frais de plateforme`}
+                            </small>
+                          )}
+                        </>
                       )}
                     </button>
                   )}
@@ -452,7 +490,18 @@ export function AvsProfileBookingSection({
                         </strong>
                       </div>
                       {activeRateMillimes > 0 && (
-                        <strong className="text-[#082D55] text-base shrink-0">{activePriceText}</strong>
+                        <div className="text-end shrink-0">
+                          <strong className="block text-[#082D55] text-base">{activePriceText}</strong>
+                          {activePricing.platformFeeMillimes > 0 && (
+                            <span className="block text-[11px] text-[#556377]">
+                              {ar
+                                ? `منها ${activeFeeText} رسوم المنصة`
+                                : en
+                                  ? `incl. ${activeFeeText} fee`
+                                  : `dont ${activeFeeText} frais`}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
 
@@ -465,6 +514,7 @@ export function AvsProfileBookingSection({
                     ) : (
                       <button
                         type="button"
+                        data-testid="booking-desktop-cta"
                         className="anei-practitioner-btn-primary w-full"
                         disabled={!canBook}
                         onClick={() =>
@@ -479,11 +529,17 @@ export function AvsProfileBookingSection({
                             ? ar
                               ? "إكمال التجربة"
                               : "Terminer la simulation"
-                            : ar
-                              ? "متابعة الحجز"
-                              : en
-                                ? "Book appointment"
-                                : "Prendre ce rendez-vous"}
+                            : activePricing.totalAmountMillimes > 0
+                              ? ar
+                                ? `حجز موعد · ${activePriceText}`
+                                : en
+                                  ? `Book appointment · ${activePriceText}`
+                                  : `Prendre rendez-vous · ${activePriceText}`
+                              : ar
+                                ? "حجز موعد"
+                                : en
+                                  ? "Book appointment"
+                                  : "Prendre rendez-vous"}
                         </span>
                       </button>
                     )}

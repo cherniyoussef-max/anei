@@ -101,7 +101,7 @@ test("specialist request persists with accurate payment state and rejects a dupl
         await widget.getByRole("button", { name: /En ligne \(Visioconférence\)/ }).click();
         await widget.locator(".anei-avs-time-options button").last().click();
       }
-      await widget.getByRole("button", { name: /Prendre ce rendez-vous/ }).click();
+      await widget.getByTestId("booking-desktop-cta").click();
       const dialog = page.getByRole("dialog");
       await expect(dialog.getByTestId("booking-step-child")).toBeVisible();
       await dialog.locator("#avs-booking-child-name").fill("Élève exemple");

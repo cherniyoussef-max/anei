@@ -8,6 +8,7 @@ import { Icon } from "@/components/ui/Icon";
 import type { Locale } from "@/types";
 import { formatDate } from "@/lib/i18n";
 import { formatAccessiblePrice } from "@/lib/formatters";
+import { computeBookingAmounts, getBookingCommissionPercent } from "@/lib/booking-pricing";
 import { useSession } from "@/lib/auth-client";
 import type { FreeSlot } from "@/server/practitioners/availability-math";
 
@@ -48,7 +49,12 @@ export type AvsBookingModalProps = {
   initialTimeSlot?: string;
   initialMeetingType?: "IN_PERSON" | "ONLINE" | "HOME";
   specialistRateMillimes?: number;
-  specialistRates?: { inPersonMillimes: number; onlineMillimes: number; durationMinutes: number };
+  specialistRates?: {
+    inPersonMillimes: number;
+    onlineMillimes: number;
+    durationMinutes: number;
+    commissionPercent?: number;
+  };
   wizardMode?: "full" | "compact";
   initialStep?: BookingStep;
   isOpen: boolean;
@@ -227,8 +233,19 @@ export function AvsBookingModal({
     : specialistRateMillimes ?? (avs.hourlyRateTnd && avs.hourlyRateTnd > 0 ? avs.hourlyRateTnd : 35) * 1000;
 
   const paysOnSite = !isSpecialist;
-  const feeMillimes = paysOnSite ? 0 : Math.round(baseMillimes * 0.15);
-  const totalMillimes = baseMillimes + feeMillimes;
+  const commissionPercent = specialistRates?.commissionPercent ?? getBookingCommissionPercent(isSpecialist);
+  const { platformFeeMillimes: feeMillimes, totalAmountMillimes: totalMillimes } = computeBookingAmounts(
+    baseMillimes,
+    commissionPercent,
+  );
+  const inPersonPricing = computeBookingAmounts(
+    specialistRates ? specialistRates.inPersonMillimes : baseMillimes,
+    commissionPercent,
+  );
+  const onlinePricing = computeBookingAmounts(
+    specialistRates ? specialistRates.onlineMillimes : baseMillimes,
+    commissionPercent,
+  );
   const baseText = formatAccessiblePrice(baseMillimes, locale);
   const feeText = formatAccessiblePrice(feeMillimes, locale);
   const totalText = formatAccessiblePrice(totalMillimes, locale);
@@ -503,7 +520,7 @@ export function AvsBookingModal({
                 <bdi>{avs.name}</bdi>
               </h2>
               <p className="text-xs sm:text-sm text-blue-100 truncate">
-                {avs.specialty} · <bdi>{baseText}</bdi>
+                {avs.specialty} · <bdi>{totalText}</bdi>
               </p>
             </div>
           </div>
@@ -587,21 +604,25 @@ export function AvsBookingModal({
                         : "bg-white text-[#0B172A] border-[#C8D0DC] hover:border-[#082D55]"
                     }`}
                   >
-                    <div className="flex items-center justify-between w-full">
+                    <div className="flex items-center justify-between w-full gap-2">
                       <span className="inline-flex items-center gap-2 font-bold text-sm">
                         <MapPin size={17} aria-hidden="true" />
                         {ar ? "على عين المكان" : "Sur place (Présentiel)"}
                       </span>
-                      <span className="font-bold text-sm">
-                        {formatAccessiblePrice(
-                          specialistRates ? specialistRates.inPersonMillimes : baseMillimes,
-                          locale,
-                        )}
+                      <span className="font-bold text-sm shrink-0">
+                        {formatAccessiblePrice(inPersonPricing.totalAmountMillimes, locale)}
                       </span>
                     </div>
                     <span className={`text-xs ${meetingType === "IN_PERSON" ? "text-blue-100" : "text-[#556377]"}`}>
                       {ar ? "مقابلة حضورية في العيادة أو المقر" : "Consultation ou rencontre en présentiel"}
                     </span>
+                    {inPersonPricing.platformFeeMillimes > 0 && (
+                      <span className={`text-[11px] ${meetingType === "IN_PERSON" ? "text-blue-100/90" : "text-[#556377]"}`}>
+                        {ar
+                          ? `منها ${formatAccessiblePrice(inPersonPricing.platformFeeMillimes, locale)} رسوم المنصة`
+                          : `dont ${formatAccessiblePrice(inPersonPricing.platformFeeMillimes, locale)} de frais de plateforme`}
+                      </span>
+                    )}
                   </button>
                 )}
 
@@ -616,21 +637,25 @@ export function AvsBookingModal({
                         : "bg-white text-[#0B172A] border-[#C8D0DC] hover:border-[#082D55]"
                     }`}
                   >
-                    <div className="flex items-center justify-between w-full">
+                    <div className="flex items-center justify-between w-full gap-2">
                       <span className="inline-flex items-center gap-2 font-bold text-sm">
                         <Video size={17} aria-hidden="true" />
                         {ar ? "عن بعد (فيديو)" : "En ligne (Visioconférence)"}
                       </span>
-                      <span className="font-bold text-sm">
-                        {formatAccessiblePrice(
-                          specialistRates ? specialistRates.onlineMillimes : baseMillimes,
-                          locale,
-                        )}
+                      <span className="font-bold text-sm shrink-0">
+                        {formatAccessiblePrice(onlinePricing.totalAmountMillimes, locale)}
                       </span>
                     </div>
                     <span className={`text-xs ${meetingType === "ONLINE" ? "text-blue-100" : "text-[#556377]"}`}>
                       {ar ? "جلسة عن بعد عبر الفيديو" : "Téléconsultation vidéo sécurisée"}
                     </span>
+                    {onlinePricing.platformFeeMillimes > 0 && (
+                      <span className={`text-[11px] ${meetingType === "ONLINE" ? "text-blue-100/90" : "text-[#556377]"}`}>
+                        {ar
+                          ? `منها ${formatAccessiblePrice(onlinePricing.platformFeeMillimes, locale)} رسوم المنصة`
+                          : `dont ${formatAccessiblePrice(onlinePricing.platformFeeMillimes, locale)} de frais de plateforme`}
+                      </span>
+                    )}
                   </button>
                 )}
               </div>
@@ -720,7 +745,17 @@ export function AvsBookingModal({
                 <div className="text-[#34465A]">
                   {formatDate(effectiveDate, locale)} · <bdi dir="ltr">{effectiveSlot}</bdi>
                 </div>
-                <div className="text-xs font-semibold text-[#7A4F12]">{baseText}</div>
+                <div className="text-xs font-semibold text-[#7A4F12]">
+                  {totalText}
+                  {feeMillimes > 0 && (
+                    <span className="font-normal text-[#556377]">
+                      {" · "}
+                      {ar
+                        ? `منها ${feeText} رسوم المنصة`
+                        : `dont ${feeText} de frais de plateforme`}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
@@ -901,7 +936,9 @@ export function AvsBookingModal({
                 </div>
                 {!paysOnSite && (
                   <div className="flex justify-between text-xs sm:text-sm">
-                    <span>{ar ? "رسوم الخدمة المؤمنة (15%)" : "Frais de plateforme (15%)"}</span>
+                    <span>
+                      {ar ? `رسوم الخدمة المؤمنة (${commissionPercent}%)` : `Frais de plateforme (${commissionPercent}%)`}
+                    </span>
                     <strong>{feeText}</strong>
                   </div>
                 )}
@@ -1073,7 +1110,7 @@ export function AvsBookingModal({
             ) : (
               <div className="text-xs text-[#556377]">
                 <Clock3 size={14} className="inline me-1" aria-hidden="true" />
-                <span>{baseText}</span>
+                <span>{totalText}</span>
               </div>
             )}
 

@@ -20,6 +20,7 @@ export type SpecialistProfileItem = {
   specialtyFr: string;
   specialtyAr: string;
   certified: boolean;
+  hasBookableSlots?: boolean;
 };
 
 export function SpecialistFilter({
@@ -229,6 +230,11 @@ export function SpecialistFilter({
                       </span>
                     ) : null}
                   </div>
+                  {profile.hasBookableSlots === false && (
+                    <p data-testid="card-no-slots" className="text-xs font-medium text-[var(--text-muted-warm)] m-0">
+                      {ar ? "لا توجد مواعيد متاحة" : en ? "No slots available" : "Pas de créneau disponible"}
+                    </p>
+                  )}
                   <Link
                     className="anei-avs-card-link btn btn-secondary mt-auto w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px]"
                     href={href}

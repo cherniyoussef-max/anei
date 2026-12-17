@@ -272,7 +272,7 @@ test.describe.serial("ClicToPay end-to-end checkout, AVS booking payment, and ad
         const widget = pageFr.locator(".specialist-booking-widget");
         await widget.getByRole("button", { name: /En ligne \(Visioconférence\)/ }).click();
         await widget.locator(".anei-avs-time-options button").first().click();
-        await widget.getByRole("button", { name: /Prendre ce rendez-vous/ }).click();
+        await widget.getByTestId("booking-desktop-cta").click();
 
         const dialog = pageFr.getByRole("dialog");
         await expect(dialog.getByTestId("booking-step-child")).toBeVisible();

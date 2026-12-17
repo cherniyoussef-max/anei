@@ -109,23 +109,32 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       await page.getByRole("link", { name: /Consulter le profil/i }).first().click();
       await page.waitForURL(/\/fr\/specialistes\/dr-amina-trabelsi/);
 
-      // Verify initials skip "Dr." ("AT"), single discipline label ("Orthophoniste"), consistent DT pricing, no TND / no 0% commission copy
+      // Verify initials skip "Dr." ("AT"), single discipline label ("Orthophoniste"), price card fee note, no TND / no 0% commission copy
       await expect(page.locator(".anei-practitioner-avatar")).toHaveText("AT");
       await expect(page.locator(".anei-practitioner-chip-discipline").first()).toHaveText("Orthophoniste");
       await expect(page.getByText("50 DT").first()).toBeVisible();
+      await expect(page.getByText(/\+ 15% frais de plateforme/i).first()).toBeVisible();
       await expect(page.getByText(/50\s*TND|zéro commission|Paiement direct sur place/i)).toHaveCount(0);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
 
-      // 2. Pick format, day, and time as visitor
+      // 2. Pick format, day, and time as visitor; desktop button shows real fee-inclusive total (57,5 DT)
       const widget = page.locator(".specialist-booking-widget");
-      await widget.getByRole("button", { name: /Sur place/i }).click();
+      const inPersonBtn = widget.getByRole("button", { name: /Sur place/i });
+      await expect(inPersonBtn).toContainText("57,5 DT");
+      await expect(inPersonBtn).toContainText("dont 7,5 DT de frais de plateforme");
+      await inPersonBtn.click();
       const firstEnabledDay = widget.locator(".anei-avs-date-options button:enabled").first();
       await firstEnabledDay.click();
       const firstTimeBtn = widget.locator(".anei-avs-time-options button").first();
       const pickedTime = (await firstTimeBtn.innerText()).trim();
       await firstTimeBtn.click();
 
-      await widget.getByRole("button", { name: /Prendre ce rendez-vous/i }).click();
+      const desktopCta = widget.getByTestId("booking-desktop-cta");
+      await expect(desktopCta).toContainText("Prendre rendez-vous · 57,5 DT");
+      const ctaText = await desktopCta.innerText();
+      const buttonAmount = parseFloat((ctaText.match(/([\d.,]+)\s*DT/i)?.[1] ?? "0").replace(",", "."));
+      expect(buttonAmount).toBe(57.5);
+      await desktopCta.click();
       const dialog = page.getByRole("dialog");
       await expect(dialog.getByTestId("booking-step-auth")).toBeVisible();
 
@@ -145,7 +154,7 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       await returnedDialog.locator("#avs-booking-child-needs").fill("Bilan orthophonique complet pour trouble du langage.");
       await returnedDialog.getByTestId("booking-next-btn").click();
 
-      // 5. Pay step -> ClicToPay DECLINE first
+      // 5. Pay step -> ClicToPay DECLINE first (and assert ClicToPay Montant matches button total)
       await expect(returnedDialog.getByTestId("booking-step-pay")).toBeVisible();
       await returnedDialog.locator("#avs-booking-parent-phone").fill("+21622111333");
 
@@ -159,6 +168,10 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       createdBookingIds.push(bookingId);
 
       await page.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
+      const clictopayAmountText = await page.locator("body").innerText();
+      const clictopayAmount = parseFloat(clictopayAmountText.match(/([\d.,]+)\s*TND/i)?.[1]?.replace(",", ".") ?? "0");
+      expect(clictopayAmount).toBe(buttonAmount);
+
       await page.getByTestId("fake-clictopay-decline").click();
       await page.waitForURL(/\/fr\/paiement\/echec\?order=/, { timeout: 20_000 });
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -261,14 +274,18 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       await expect(page.locator(".anei-practitioner-chip-discipline").first()).toHaveText("أخصائي نفسي");
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 
-      // Sticky bottom bar visible on phone
+      // Sticky bottom bar visible on phone with real fee-inclusive total (60 DT + 15% = 69 DT on default IN_PERSON, then ONLINE = 57,5 د.ت)
       const stickyBar = page.getByTestId("booking-sticky-bar");
       await expect(stickyBar).toBeVisible();
+      await expect(stickyBar).toContainText("69");
       await stickyBar.getByRole("button").click();
 
       const sheet = page.getByRole("dialog");
       await expect(sheet.getByTestId("booking-step-format")).toBeVisible();
-      await sheet.getByRole("button", { name: /عن بعد/ }).click();
+      const onlineChoice = sheet.getByRole("button", { name: /عن بعد/ });
+      await expect(onlineChoice).toContainText("57,5");
+      await expect(onlineChoice).toContainText("7,5");
+      await onlineChoice.click();
       await sheet.getByTestId("booking-next-btn").click();
 
       await expect(sheet.getByTestId("booking-step-day")).toBeVisible();
@@ -287,7 +304,13 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       await sheet.getByTestId("booking-close-btn").click();
       await expect(sheet).not.toBeVisible();
 
-      // Reopen sticky bar -> verify chosen format & time were kept
+      // Reopen sticky bar -> sticky bar now reflects updated ONLINE total (57,5 د.ت)
+      await expect(stickyBar).toContainText("57,5");
+      const stickyAmountText = await stickyBar.getByRole("button").innerText();
+      const mobileButtonAmount = parseFloat(
+        (stickyAmountText.match(/([\d.,]+)\s*(?:د\.ت|DT)/i)?.[1] ?? "0").replace(",", "."),
+      );
+      expect(mobileButtonAmount).toBe(57.5);
       await stickyBar.getByRole("button").click();
       await expect(sheet.getByTestId("booking-step-format")).toBeVisible();
       await expect(sheet.getByRole("button", { name: /عن بعد/ })).toHaveAttribute("aria-pressed", "true");
@@ -296,7 +319,7 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       await expect(sheet.getByRole("button", { name: chosenTime })).toHaveAttribute("aria-pressed", "true");
       await sheet.getByTestId("booking-next-btn").click();
 
-      // Child -> Pay -> Fake ClicToPay Pay
+      // Child -> Pay -> Fake ClicToPay Pay (amount matches mobile sticky bar total)
       await expect(sheet.getByTestId("booking-step-child")).toBeVisible();
       await sheet.locator("#avs-booking-child-name").fill("ياسين");
       await sheet.locator("#avs-booking-child-needs").fill("استشارة نفسية عصبية عن بعد.");
@@ -313,16 +336,26 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       createdBookingIds.push((await specRes.json()).booking.id as string);
 
       await page.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
+      const mobileClictopayText = await page.locator("body").innerText();
+      const mobileClictopayAmount = parseFloat(
+        mobileClictopayText.match(/([\d.,]+)\s*TND/i)?.[1]?.replace(",", ".") ?? "0",
+      );
+      expect(mobileClictopayAmount).toBe(mobileButtonAmount);
+
       await page.getByTestId("fake-clictopay-pay").click();
       await page.waitForURL(/\/ar\/paiement\/succes\?order=/, { timeout: 20_000 });
       await expect(page.getByRole("heading", { name: "تم تأكيد دفع الموعد" })).toBeVisible();
 
-      // 2. No-slot profiles show NO booking button and calm message
+      // 2. Directory cards & no-slot profiles show calm messages without booking buttons
+      await page.goto("/fr/specialistes?q=Mehdi");
+      await expect(page.getByTestId("card-no-slots").first()).toContainText("Pas de créneau disponible");
       await page.goto("/ar/specialistes/dr-mehdi-jaziri");
       await expect(page.getByTestId("no-slots-notice")).toBeVisible();
       await expect(page.getByTestId("booking-sticky-bar")).toHaveCount(0);
       await expect(page.getByRole("button", { name: /حجز موعد|متابعة الحجز|Prendre/ })).toHaveCount(0);
 
+      await page.goto("/ar/avs?q=Aymen");
+      await expect(page.getByTestId("card-no-slots").first()).toContainText("لا توجد مواعيد متاحة");
       await page.goto("/ar/avs/aymen-chaabane");
       await expect(page.getByTestId("no-slots-notice")).toBeVisible();
       await expect(page.getByTestId("booking-sticky-bar")).toHaveCount(0);
@@ -333,7 +366,7 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       await page.goto("/fr/avs/salma-karray");
       await expect(page.locator(".anei-practitioner-avatar")).toHaveText("SK");
       const avsWidget = page.locator(".avs-booking-widget");
-      await avsWidget.getByRole("button", { name: /Prendre ce rendez-vous/i }).click();
+      await avsWidget.getByTestId("booking-desktop-cta").click();
       const avsDialog = page.getByRole("dialog");
       await expect(avsDialog.getByTestId("booking-step-child")).toBeVisible();
       await avsDialog.locator("#avs-booking-child-name").fill("Nour");

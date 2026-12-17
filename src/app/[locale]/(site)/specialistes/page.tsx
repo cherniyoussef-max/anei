@@ -93,6 +93,7 @@ export default async function SpecialistesPage({
     specialtyFr: item.specialtyFr,
     specialtyAr: item.specialtyAr,
     certified: item.certified && item.verificationStatus === "CERTIFIED_ACTIVE",
+    hasBookableSlots: item.hasBookableSlots,
   }));
 
   const breadcrumbs = [

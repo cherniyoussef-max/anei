@@ -16,6 +16,7 @@ import {
   getPractitionerProfile,
 } from "@/server/practitioners/profile";
 import { getTunisNowParts } from "@/server/practitioners/availability-math";
+import { computeBookingAmounts, getBookingCommissionPercent } from "@/lib/booking-pricing";
 
 const bookingSchema = z.object({
   avsProfileId: z.string().min(1).max(64),
@@ -132,9 +133,10 @@ export async function POST(request: Request) {
   const listedRate = isOnline ? profile.onlineVisioPriceMillimes : profile.inPersonPriceMillimes;
   const fallbackRate = profile.hourlyRateMillimes > 0 ? profile.hourlyRateMillimes : isOnline ? 35000 : 40000;
   const avsPayoutMillimes = isSpecialist && listedRate > 0 ? listedRate : fallbackRate;
-  const platformCommissionPercent = onSite ? 0 : 15;
-  const platformFeeMillimes = Math.round(avsPayoutMillimes * platformCommissionPercent / 100);
-  const totalAmountMillimes = avsPayoutMillimes + platformFeeMillimes;
+  const { platformCommissionPercent, platformFeeMillimes, totalAmountMillimes } = computeBookingAmounts(
+    avsPayoutMillimes,
+    getBookingCommissionPercent(isSpecialist),
+  );
   const paymentMode = onSite ? "PAY_ON_SITE" : "PLATFORM_ESCROW";
   const paymentStatus = onSite ? "PAY_ON_SITE" : "PENDING_PAYMENT";
 

@@ -72,7 +72,7 @@ test.describe("AVS Directory and Booking Platform (FR & AR)", () => {
       await page.goto(href);
       await expect(bookingWidget).toBeVisible();
       const hasSlots = (await bookingWidget.locator(".anei-avs-date-options button:enabled").count()) > 0;
-      const hasModalTrigger = (await bookingWidget.locator('button:has-text("Prendre ce rendez-vous")').count()) > 0;
+      const hasModalTrigger = (await bookingWidget.getByTestId("booking-desktop-cta").count()) > 0;
       if (hasSlots && hasModalTrigger) {
         foundBookable = true;
         break;
@@ -85,8 +85,8 @@ test.describe("AVS Directory and Booking Platform (FR & AR)", () => {
       bookingWidget.locator('button:has-text("Sur place"), button:has-text("En ligne")').first(),
     ).toBeVisible();
 
-    // Click "Prendre ce rendez-vous"
-    const bookBtn = bookingWidget.locator('button:has-text("Prendre ce rendez-vous")');
+    // Click booking CTA button
+    const bookBtn = bookingWidget.getByTestId("booking-desktop-cta");
     await expect(bookBtn).toBeVisible();
     await bookBtn.click();
 

@@ -125,6 +125,7 @@ export default async function AvsPage({
       experienceYears: profile.experienceYears,
       interventionDomains: (profile.interventionDomains ?? translated?.interventionDomains ?? []).map((dom) => localizeDomain(dom, locale)),
       bio,
+      hasBookableSlots: profile.hasBookableSlots,
     };
   });
 

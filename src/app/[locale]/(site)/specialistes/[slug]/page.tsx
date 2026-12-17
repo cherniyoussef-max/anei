@@ -11,6 +11,7 @@ import { getPractitionerPublicStatus } from "@/server/practitioner-applications/
 import { listCompletedTracks } from "@/server/tracks/public";
 import { isLocale } from "@/lib/i18n";
 import { formatAccessiblePrice, formatCityGovernorate, getInitials } from "@/lib/formatters";
+import { computeBookingAmounts, getBookingCommissionPercent } from "@/lib/booking-pricing";
 import { getSpecialistCategoryMeta } from "@/lib/specialist-categories";
 import { getSpecialistExample } from "@/lib/specialist-examples";
 import { localizeDomain, localizeMethod } from "@/lib/arabic-locale";
@@ -157,28 +158,33 @@ export default async function SpecialistDetailPage({
       : []),
   ];
 
+  const commissionPercent = getBookingCommissionPercent(true);
+  const inPersonPricing = computeBookingAmounts(inPersonMillimes, commissionPercent);
+  const onlinePricing = computeBookingAmounts(onlineMillimes, commissionPercent);
   const modalities = profile.acceptedModalities || "BOTH";
   const pricingItems: Array<{ label: string; priceText: string; note: string }> = [];
   if (modalities !== "ONLINE_ONLY") {
+    const inPersonTotalText = formatAccessiblePrice(inPersonPricing.totalAmountMillimes, locale);
     pricingItems.push({
       label: ar ? "استشارة حضورية (بالعيادة)" : en ? "In-person consultation" : "Au cabinet (Présentiel)",
       priceText: formatAccessiblePrice(inPersonMillimes, locale),
       note: ar
-        ? "دفع إلكتروني آمن عبر ClicToPay عند تأكيد الحجز."
+        ? `+ ${commissionPercent}% رسوم المنصة · الإجمالي ${inPersonTotalText} (دفع إلكتروني مؤمّن عبر ClicToPay).`
         : en
-          ? "Secure online payment via ClicToPay at booking."
-          : "Règlement sécurisé en ligne via ClicToPay lors de la réservation.",
+          ? `+ ${commissionPercent}% platform fee · Total ${inPersonTotalText} via ClicToPay.`
+          : `+ ${commissionPercent}% frais de plateforme · Total ${inPersonTotalText} via ClicToPay.`,
     });
   }
   if (modalities !== "IN_PERSON_ONLY") {
+    const onlineTotalText = formatAccessiblePrice(onlinePricing.totalAmountMillimes, locale);
     pricingItems.push({
       label: ar ? "استشارة مرئية (عن بعد)" : en ? "Online consultation" : "Téléconsultation (Visio)",
       priceText: formatAccessiblePrice(onlineMillimes, locale),
       note: ar
-        ? "جلسة مرئية عن بعد · دفع إلكتروني آمن عبر ClicToPay."
+        ? `+ ${commissionPercent}% رسوم المنصة · الإجمالي ${onlineTotalText} (جلسة مرئية · ClicToPay).`
         : en
-          ? "Video session · secure online payment via ClicToPay."
-          : "Séance en visioconférence · règlement sécurisé en ligne via ClicToPay.",
+          ? `+ ${commissionPercent}% platform fee · Total ${onlineTotalText} (video session via ClicToPay).`
+          : `+ ${commissionPercent}% frais de plateforme · Total ${onlineTotalText} (visioconférence · ClicToPay).`,
     });
   }
 
@@ -259,7 +265,7 @@ export default async function SpecialistDetailPage({
           slot: query.slot,
           book: query.book,
         },
-        specialist: { inPersonMillimes, onlineMillimes, durationMinutes },
+        specialist: { inPersonMillimes, onlineMillimes, durationMinutes, commissionPercent },
         avs: {
           id: profile.id,
           name: profile.displayName,

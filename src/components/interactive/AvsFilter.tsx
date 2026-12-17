@@ -21,6 +21,7 @@ export type AvsDirectoryProfile = {
   experienceYears?: number;
   interventionDomains?: string[];
   bio?: string;
+  hasBookableSlots?: boolean;
 };
 
 export type AvsFilterProps = {
@@ -238,7 +239,7 @@ export function AvsFilter({
                         {profile.city}
                       </span>
                     )}
-                    {profile.availability && (
+                    {profile.availability && profile.hasBookableSlots !== false && (
                       <span className="inline-flex items-center gap-1.5">
                         <Clock3 size={15} aria-hidden="true" />
                         {profile.availability}
@@ -277,12 +278,28 @@ export function AvsFilter({
                     </p>
                   )}
 
+                  {profile.hasBookableSlots === false && (
+                    <p data-testid="card-no-slots" className="text-xs font-medium text-[var(--text-muted-warm)] m-0">
+                      {ar ? "لا توجد مواعيد متاحة" : en ? "No slots available" : "Pas de créneau disponible"}
+                    </p>
+                  )}
+
                   <Link
                     href={href}
                     className="anei-avs-card-link btn btn-secondary mt-auto w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px]"
                   >
                     <span>
-                      {ar ? "عرض الملف وحجز موعد" : en ? "View profile and book" : "Consulter le profil & réserver"}
+                      {profile.hasBookableSlots === false
+                        ? ar
+                          ? "عرض الملف"
+                          : en
+                            ? "View profile"
+                            : "Consulter le profil"
+                        : ar
+                          ? "عرض الملف وحجز موعد"
+                          : en
+                            ? "View profile and book"
+                            : "Consulter le profil & réserver"}
                     </span>
                     <Icon name="arrow" directional size={16} />
                   </Link>

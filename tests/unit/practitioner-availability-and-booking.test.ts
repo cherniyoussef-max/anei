@@ -222,3 +222,26 @@ test("Pricing & commission calculations: specialists always pay online (15% fee)
   assert.equal(avsRequest.platformCommissionPercent, 0);
   assert.equal(avsRequest.platformFeeMillimes, 0);
 });
+
+test("Shared booking-pricing rule computes 15% specialist fee on top and 0% for AVS", async () => {
+  const { computeBookingAmounts, getBookingCommissionPercent } = await import("../../src/lib/booking-pricing");
+  const specialistPercent = getBookingCommissionPercent(true);
+  assert.equal(specialistPercent, 15);
+
+  const spec50 = computeBookingAmounts(50000, specialistPercent);
+  assert.deepEqual(spec50, {
+    baseMillimes: 50000,
+    platformCommissionPercent: 15,
+    platformFeeMillimes: 7500,
+    totalAmountMillimes: 57500,
+  });
+
+  const avsPercent = getBookingCommissionPercent(false);
+  assert.equal(avsPercent, 0);
+  assert.deepEqual(computeBookingAmounts(28000, avsPercent), {
+    baseMillimes: 28000,
+    platformCommissionPercent: 0,
+    platformFeeMillimes: 0,
+    totalAmountMillimes: 28000,
+  });
+});
