@@ -8,6 +8,7 @@ import { requireActivePersona } from "@/server/auth/session";
 import { getAssignedStudentsForAvs } from "@/server/queries/relationships";
 import { getUpcomingAppointmentsForAssignee } from "@/server/queries/appointments";
 import { getPractitionerProfile } from "@/server/practitioners/profile";
+import { isPractitionerPendingBookingStatus } from "@/server/practitioners/availability-math";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
@@ -37,9 +38,7 @@ export default async function AvsPortalPage({ params }: { params: Promise<{ loca
         .orderBy(desc(avsBookingRequests.createdAt))
     : [];
 
-  const pendingBookingsCount = bookingRequests.filter(
-    (b) => b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION",
-  ).length;
+  const pendingBookingsCount = bookingRequests.filter((b) => isPractitionerPendingBookingStatus(b.status)).length;
 
   const pendingBookingLabelAr = selectArabicNounForm(pendingBookingsCount, {
     singular: "طلب موعد واحد",

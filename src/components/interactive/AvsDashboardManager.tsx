@@ -8,6 +8,7 @@ import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
 import { EmptyState } from "@/components/ui/EmptyState";
 import type { Locale } from "@/types";
 import type { AvsProfileRow, AvsBookingRequestRow } from "@/server/db/schema";
+import { isPractitionerPendingBookingStatus } from "@/server/practitioners/availability-math";
 
 export type AvsDashboardManagerProps = {
   locale: Locale;
@@ -110,7 +111,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
           hourlyRateTnd: Number(hourlyRateTnd) || 25,
           experienceYears: Number(experienceYears) || 3,
           phone,
-          email,
+          email: email.trim() || undefined,
           bioFr,
           bioAr,
         }),
@@ -221,7 +222,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
           hourlyRateTnd: Number(hourlyRateTnd) || 25,
           experienceYears: Number(experienceYears) || 3,
           phone,
-          email,
+          email: email.trim() || undefined,
           bioFr,
           bioAr,
         }),
@@ -243,9 +244,10 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
     }
   }
 
-  const pendingCount = bookings.filter((b) => b.status === "PENDING").length;
+  const pendingCount = bookings.filter((b) => isPractitionerPendingBookingStatus(b.status)).length;
   const filteredBookings = bookings.filter((b) => {
     if (bookingFilter === "ALL") return true;
+    if (bookingFilter === "PENDING") return isPractitionerPendingBookingStatus(b.status);
     return b.status === bookingFilter;
   });
 
@@ -314,8 +316,10 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
           ) : (
             <div className="space-y-3">
               {filteredBookings.map((b) => {
-                const isPending = b.status === "PENDING";
+                const isPending = isPractitionerPendingBookingStatus(b.status);
                 const isConfirmed = b.status === "CONFIRMED";
+                const isAwaitingPayment = b.status === "AWAITING_PAYMENT";
+                const isCancelled = b.status === "CANCELLED";
                 return (
                   <div
                     key={b.id}
@@ -347,6 +351,8 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                               ? "bg-red-100 text-red-800"
                               : b.status === "COMPLETED"
                               ? "bg-blue-100 text-blue-800"
+                              : isAwaitingPayment || isCancelled
+                              ? "bg-slate-100 text-slate-700 border border-slate-200"
                               : "bg-amber-100 text-amber-900 border border-amber-300"
                           }`}
                         >
@@ -356,6 +362,10 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                             ? ar ? "ملغى" : "Décliné"
                             : b.status === "COMPLETED"
                             ? ar ? "مكتمل" : "Terminé"
+                            : isAwaitingPayment
+                            ? ar ? "في انتظار الدفع" : "En attente de paiement"
+                            : isCancelled
+                            ? ar ? "ملغى" : "Annulé"
                             : ar ? "في الانتظار" : "En attente"}
                         </span>
                       </div>

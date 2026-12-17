@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
-import { z } from "zod";
 import { db } from "@/server/db";
 import { auditLogs } from "@/server/db/schema";
 import { getSession } from "@/server/auth/session";
@@ -10,36 +9,14 @@ import { consumeRateLimit, requestFingerprint } from "@/server/security/rate-lim
 import { isTrustedMutation } from "@/server/security/origin";
 import { readLimitedJson } from "@/server/security/request-body";
 import {
+  avsProfilePatchSchema,
+  normalizeAvsProfileEmail,
+} from "@/server/practitioners/avs-profile-schema";
+import {
   getPractitionerProfile,
   updatePractitionerProfile,
   upsertPractitionerProfileForUserTx,
 } from "@/server/practitioners/profile";
-
-const profileSchema = z
-  .object({
-    displayName: z.string().trim().min(2).max(120).optional(),
-    cityFr: z.string().trim().min(2).max(120),
-    cityAr: z.string().trim().min(2).max(120),
-    governorateFr: z.string().trim().min(2).max(100),
-    governorateAr: z.string().trim().min(2).max(100),
-    specialtyFr: z.string().trim().min(2).max(180),
-    specialtyAr: z.string().trim().min(2).max(180),
-    availabilityFr: z.string().trim().min(2).max(180),
-    availabilityAr: z.string().trim().min(2).max(180),
-    interventionDomains: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
-    pedagogicalMethods: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
-    schoolsCoveredFr: z.string().trim().max(300).optional(),
-    schoolsCoveredAr: z.string().trim().max(300).optional(),
-    hourlyRateTnd: z.coerce.number().min(5).max(300).optional(),
-    experienceYears: z.coerce.number().int().min(0).max(50).optional(),
-    phone: z.string().trim().max(30).optional(),
-    email: z.string().trim().email().max(200).optional(),
-    bioFr: z.string().trim().max(3000).optional(),
-    bioAr: z.string().trim().max(3000).optional(),
-    addressFr: z.string().trim().max(200).optional(),
-    addressAr: z.string().trim().max(200).optional(),
-  })
-  .strict();
 
 export async function GET() {
   const session = await getSession();
@@ -82,7 +59,7 @@ export async function PATCH(request: Request) {
   }
 
   const body = await readLimitedJson(request).catch(() => null);
-  const parsed = profileSchema.safeParse(body);
+  const parsed = avsProfilePatchSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       { ok: false, error: "INVALID_INPUT", issues: parsed.error.flatten() },
@@ -97,6 +74,7 @@ export async function PATCH(request: Request) {
 
   const hourlyRateMillimes =
     parsed.data.hourlyRateTnd !== undefined ? Math.round(parsed.data.hourlyRateTnd * 1000) : undefined;
+  const normalizedEmail = normalizeAvsProfileEmail(parsed.data.email);
 
   const dataToSave = {
     displayName: parsed.data.displayName || session.user.name,
@@ -115,7 +93,7 @@ export async function PATCH(request: Request) {
     hourlyRateMillimes: hourlyRateMillimes ?? 25000,
     experienceYears: parsed.data.experienceYears ?? 3,
     phone: parsed.data.phone || null,
-    email: parsed.data.email || session.user.email,
+    ...(normalizedEmail !== undefined ? { email: normalizedEmail } : {}),
     bioFr: parsed.data.bioFr ?? "",
     bioAr: parsed.data.bioAr ?? "",
     addressFr: parsed.data.addressFr ?? "",
@@ -141,6 +119,7 @@ export async function PATCH(request: Request) {
       directoryType: "AVS",
       values: {
         ...dataToSave,
+        email: normalizedEmail ?? session.user.email,
         certified: false,
         visible: false,
       },
