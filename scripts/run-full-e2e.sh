@@ -57,7 +57,9 @@ BASE_PG_URL="$(node --input-type=module -e '
   console.log(parsed.toString());
 ')"
 
-MINIO_IMAGE="${ANEI_E2E_MINIO_IMAGE:-minio/minio:RELEASE.2025-09-07T16-13-09Z}"
+# MinIO no longer publishes community images on Docker Hub or quay.io (minio/minio tags now return
+# "pull access denied"). Chainguard's maintained MinIO image, pinned by digest so it cannot change under us.
+MINIO_IMAGE="${ANEI_E2E_MINIO_IMAGE:-cgr.dev/chainguard/minio@sha256:3614fc2e165a6ac257b6481a0ce244522e3caeff331dae97ce80620cf1720486}"
 REDIS_IMAGE="${ANEI_E2E_REDIS_IMAGE:-redis:8-alpine}"
 JSON_OUT_DIR="${ANEI_E2E_JSON_DIR:-$(mktemp -d /tmp/anei-e2e-results.XXXXXX)}"
 OWNED_JSON_DIR=0
