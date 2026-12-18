@@ -1106,7 +1106,10 @@ export function LessonStageWorkspace({
 
   const isFullscreenVideo = isFullscreen && resolvedStage === "video";
   const showPrimaryBar =
-    resolvedStage !== "video" || (!isFullscreen && (videoNearEnd || videoHasEnded));
+    resolvedStage === "quiz" ||
+    resolvedStage === "document" ||
+    (resolvedStage === "recall" && !hasPractice) ||
+    (resolvedStage === "video" && !isFullscreen && (videoNearEnd || videoHasEnded));
 
   return (
     <LessonStageContext.Provider value={contextValue}>

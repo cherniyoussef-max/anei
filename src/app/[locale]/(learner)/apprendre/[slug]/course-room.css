@@ -2591,113 +2591,27 @@ html[data-lesson-fullscreen="true"] .course-focus-floating-exit {
 .course-objectives { margin-block-start:1.25rem }
 .course-objectives ul { list-style:disc; padding-inline-start:1.25rem }
 
-.lesson-recall { padding:clamp(14px,1.8vw,20px); scroll-margin-block-start:5rem; background:#fff; display:grid; grid-template-columns:minmax(0,1fr); min-width:0; gap:.65rem; min-height:100%; align-content:start }
+.lesson-recall {
+  padding: clamp(16px, 2.2vw, 24px);
+  scroll-margin-block-start: 5rem;
+  background: var(--coursera-bg, #F8FAFC);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 14px;
+  min-height: 100%;
+  align-content: start;
+}
 .lesson-recall.is-stage-fullscreen {
   width: 100%;
   max-width: 720px;
   margin-inline: auto;
+  background: transparent;
 }
-
-.lesson-recall-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:.5rem .85rem }
-.lesson-recall-eyebrow { display:inline-block; font-size:.72rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:#2559D6; margin-block-end:.15rem }
-[dir="rtl"] .lesson-recall-eyebrow { text-transform:none; letter-spacing:0 }
-.lesson-recall-head h2 { font-size:clamp(1.08rem,1.7vw,1.3rem); color:#0B172A; margin:0 0 .15rem }
-.lesson-recall-head p { color:var(--coursera-slate); margin:0; max-width:60ch; font-size:.86rem; line-height:1.4 }
-.lesson-recall-meta { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem }
-.lesson-recall-counter { display:inline-flex; align-items:center; gap:.35rem; min-block-size:36px; padding:.25rem .65rem; border-radius:999px; background:#EAF6F1; border:1px solid #B7E1D0; color:#14765A; font-size:.78rem; font-weight:700; font-variant-numeric:tabular-nums }
-.lesson-recall-mode-btn { display:inline-flex; align-items:center; gap:.4rem; min-block-size:44px; padding:.35rem .8rem; border-radius:8px; border:1px solid #C9D2DF; background:#F6F8FB; color:#0B172A; font-size:.82rem; font-weight:650; cursor:pointer; transition:background-color .15s ease, border-color .15s ease, transform .14s ease }
-.lesson-recall-mode-btn:hover { background:#EEF3FA; border-color:#2559D6 }
-.lesson-recall-mode-btn:active { transform:scale(0.97) }
-.lesson-recall-mode-btn:focus-visible { outline:2px solid #2559D6; outline-offset:2px }
-
-.lesson-recall-deck { display:grid; gap:.6rem }
-.lesson-recall-progress-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem }
-.lesson-recall-step { font-size:.88rem; font-weight:700; color:#1E293B; font-variant-numeric:tabular-nums }
-.lesson-recall-dots { display:flex; flex-wrap:wrap; align-items:center; gap:.15rem }
-.lesson-recall-dot { position:relative; inline-size:28px; block-size:28px; border-radius:999px; border:0; background:transparent; cursor:pointer; padding:0; display:inline-grid; place-items:center; transition:inline-size .15s ease }
-.lesson-recall-dot::after { content:""; inline-size:10px; block-size:10px; border-radius:999px; border:1px solid #C9D2DF; background:#F1F4F8; transition:inline-size .15s ease, background-color .15s ease, border-color .15s ease }
-.lesson-recall-dot.is-active { inline-size:32px }
-.lesson-recall-dot.is-active::after { inline-size:22px; background:#2559D6; border-color:#2559D6 }
-.lesson-recall-dot.is-understood::after { background:#14765A; border-color:#14765A }
-.lesson-recall-dot.is-review::after { background:#B45309; border-color:#B45309 }
-.lesson-recall-dot:focus-visible { outline:2px solid #2559D6; outline-offset:2px }
-
-.lesson-recall-stage { perspective:1200px; touch-action:pan-y }
-.lesson-recall-flipcard { width:100%; padding:0; border:0; background:transparent; text-align:start; cursor:pointer; display:block; transition:transform 160ms ease-out }
-.lesson-recall-flipcard.is-dragging { transition:none }
-.lesson-recall-flipcard:focus-visible { outline:2px solid #2559D6; outline-offset:4px; border-radius:14px }
-.lesson-recall-flipcard-inner { display:grid; transform-style:preserve-3d; transition:transform .24s cubic-bezier(.22,1,.36,1) }
-.lesson-recall-flipcard.is-flipped .lesson-recall-flipcard-inner { transform:rotateY(180deg) }
-.lesson-recall-face { grid-area:1 / 1; backface-visibility:hidden; border-radius:12px; border:1px solid #DFE5EE; padding:clamp(14px,1.8vw,20px); min-block-size:146px; display:flex; flex-direction:column; justify-content:space-between; gap:.65rem }
-.lesson-recall-front { background:linear-gradient(180deg,#FFFFFF 0%,#F6F8FB 100%); border-color:#C9D2DF }
-.lesson-recall-flipcard:hover .lesson-recall-front { border-color:#2559D6 }
-.lesson-recall-back { transform:rotateY(180deg); background:#F0F6FF; border-color:#93C5FD }
-
-.lesson-recall-face-top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem }
-.lesson-recall-face-badge { display:inline-flex; align-items:center; padding:.2rem .6rem; border-radius:999px; font-size:.74rem; font-weight:700; background:#EAF0FA; color:#1745B8; border:1px solid #C7D7F6 }
-.lesson-recall-face-badge.is-back { background:#FFFFFF; color:#0B172A; border-color:#BFDBFE }
-.lesson-recall-status-pill { display:inline-flex; align-items:center; padding:.2rem .55rem; border-radius:999px; font-size:.72rem; font-weight:700 }
-.lesson-recall-status-pill.is-understood { background:#EAF6F1; color:#14765A; border:1px solid #B7E1D0 }
-.lesson-recall-status-pill.is-review { background:#FEF3C7; color:#92400E; border:1px solid #FDE68A }
-
-.lesson-recall-question { font-size:clamp(1.02rem,1.5vw,1.22rem); font-weight:700; color:#0B172A; line-height:1.4 }
-.lesson-recall-flip-cue { display:inline-flex; align-items:center; gap:.45rem; color:#2559D6; font-size:.84rem; font-weight:650 }
-.lesson-recall-flip-cue-inline { display:inline-flex; align-items:center; gap:.35rem; color:#425670; font-size:.78rem; font-weight:600 }
-.lesson-recall-answer { margin:0; font-size:.98rem; color:#0B172A; line-height:1.62; font-weight:500 }
-.lesson-recall .recall-example { padding:.65rem .8rem; border-radius:8px; background:#FFFFFF; border:1px solid #DFE5EE; color:#2D3A4F; font-size:.88rem; line-height:1.55; margin:0 }
-
-/* Non-jumping single-row flashcard controls */
-.lesson-recall-controls { display:flex; flex-wrap:nowrap; align-items:center; justify-content:space-between; gap:8px; min-block-size:48px }
-.lesson-recall-right-slot { display:flex; align-items:center; justify-content:flex-end; gap:8px; min-block-size:44px }
-.lesson-recall-selfcheck { display:flex; flex-wrap:nowrap; align-items:center; gap:8px }
-.lesson-recall-nav-btn, .lesson-recall-check-btn { display:inline-flex; align-items:center; justify-content:center; gap:.35rem; min-block-size:44px; min-inline-size:44px; padding:.45rem .85rem; border-radius:8px; font-size:.84rem; font-weight:650; white-space:nowrap; cursor:pointer; transition:background-color .15s ease, border-color .15s ease, transform .14s ease }
-.lesson-recall-nav-btn { border:1px solid #C9D2DF; background:#fff; color:#0B172A }
-.lesson-recall-nav-btn:hover:not(:disabled) { background:#F1F4F8; border-color:#2559D6 }
-.lesson-recall-nav-btn:active:not(:disabled), .lesson-recall-check-btn:active { transform:scale(0.97) }
-.lesson-recall-nav-btn:disabled { opacity:.45; cursor:not-allowed }
-.lesson-recall-check-btn.is-review { border:1px solid #F59E0B; background:#FFFBEB; color:#92400E }
-.lesson-recall-check-btn.is-review:hover { background:#FEF3C7 }
-.lesson-recall-check-btn.is-understood { border:1px solid #14765A; background:#14765A; color:#fff }
-.lesson-recall-check-btn.is-understood:hover { background:#0F5D46 }
-
-.lesson-recall-grid { display:grid; gap:.65rem; list-style:none; margin:0; padding:0 }
-.lesson-recall-mini-card { width:100%; min-block-size:84px; padding:.9rem 1rem; border-radius:10px; border:1px solid #DFE5EE; background:#F6F8FB; text-align:start; cursor:pointer; display:grid; gap:.5rem; transition:border-color .15s ease, background-color .15s ease }
-.lesson-recall-mini-card:hover { border-color:#2559D6 }
-.lesson-recall-mini-card.is-flipped { background:#F0F6FF; border-color:#93C5FD }
-.lesson-recall-mini-question { font-size:.98rem; color:#0B172A; font-weight:700 }
-.lesson-recall-mini-answer p { margin:0; color:#0B172A; font-size:.92rem; line-height:1.55 }
-.lesson-recall-mini-answer .recall-example { margin-block-start:.45rem }
-
-.lesson-recall-next-cta { display:flex; justify-content:flex-end; padding-block-start:.15rem }
-.lesson-recall-quiz-link { display:inline-flex; align-items:center; gap:.45rem; min-block-size:44px; padding:.45rem .95rem; border-radius:8px; background:#F0F6FF; border:1px solid #BFDBFE; color:#1745B8; font-size:.86rem; font-weight:700; text-decoration:none; transition:background-color .15s ease, transform .14s ease }
-.lesson-recall-quiz-link:hover { background:#E0EDFF }
-.lesson-recall-quiz-link:active { transform:scale(0.97) }
 
 @media (max-width: 640px) {
   .course-focus-toggle { min-block-size: 44px; padding-inline: 10px; font-size: 0.78rem; }
-  .lesson-recall { padding: 10px 12px; gap: 8px; max-width: 100%; overflow-x: clip; }
-  .lesson-recall-eyebrow,
-  .lesson-recall-head p { display: none; }
-  .lesson-recall-head { gap: 6px; align-items: center; min-width: 0; }
-  .lesson-recall-head h2 { font-size: 0.96rem; margin: 0; }
-  .lesson-recall-meta { width: 100%; max-width: 100%; justify-content: flex-start; gap: 6px; flex-wrap: wrap; min-width: 0; }
-  .lesson-recall-counter { min-block-size: 32px; padding: 4px 8px; font-size: 0.74rem; gap: 4px; white-space: nowrap; }
-  .lesson-recall-counter svg { width: 13px; height: 13px; flex: none; }
-  .lesson-recall-mode-btn { min-block-size: 44px; padding: 6px 10px; font-size: 0.76rem; gap: 5px; white-space: nowrap; }
-  .lesson-recall-mode-btn svg { width: 14px; height: 14px; flex: none; }
-  .lesson-recall-deck { gap: 8px; min-width: 0; }
-  .lesson-recall-face { min-block-size: 120px; padding: 12px; gap: 8px; }
-  .lesson-recall-question { font-size: 0.98rem; line-height: 1.4; }
-  .lesson-recall-flip-cue { font-size: 0.8rem; }
-  .lesson-recall-controls { flex-wrap: wrap; gap: 8px; }
-  .lesson-recall-right-slot { flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
-  .lesson-recall-selfcheck { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-  .lesson-recall-nav-btn,
-  .lesson-recall-check-btn { padding: 6px 10px; font-size: 0.8rem; }
-}
-
-@media (max-width: 420px) {
-  .lesson-recall-prev-btn .lesson-recall-nav-label { display: none; }
+  .lesson-recall { padding: 12px; gap: 10px; max-width: 100%; overflow-x: clip; }
 }
 
 /* Loading skeleton matching .course-top-strip + .course-workspace-grid */
