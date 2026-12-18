@@ -176,12 +176,12 @@ export default async function AdminOverview({
     <div className="space-y-6">
       <AdminPageHeader
         locale={locale}
-        eyebrow={ar ? "القيادة التنفيذية والأكاديمية" : "Cockpit Exécutif & Décisionnel"}
-        title={ar ? "لوحة القيادة والمؤشرات" : "Cockpit Plateforme & Pilotage"}
+        eyebrow={ar ? "لوحة الإدارة" : "Administration"}
+        title={ar ? "نظرة عامة" : "Vue d'ensemble"}
         description={
           ar
-            ? "مؤشرات حقيقية ومحدثة تغطي مبيعات التكوين، الضمان المالي، مسار الاعتماد المهني، وتوزيع الممارسين."
-            : "Indicateurs réels : Ventes formations, Séquestre hybride, Pipeline d'agrément et cartographie des praticiens."
+            ? "مؤشرات حقيقية ومحدثة تغطي مبيعات التكوين، المدفوعات في انتظار الصرف، طلبات الاعتماد المهني، وتوزيع الممارسين."
+            : "Indicateurs réels : ventes de formations, paiements en attente de versement, demandes d'agrément et répartition des praticiens."
         }
         actions={
           <div className="flex items-center gap-2.5 flex-wrap">
@@ -192,7 +192,7 @@ export default async function AdminOverview({
                 href={`/${locale}/admin/marketing`}
                 className="h-9 px-3.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors shadow-2xs"
               >
-                <TrendingUp className="h-4 w-4 text-[var(--admin-primary,#082D55)]" />
+                <TrendingUp className="h-4 w-4 text-[var(--admin-primary)]" />
                 <span>{ar ? "تحليل الجمهور والتسويق" : "Marketing & Audience"}</span>
               </Link>
             ) : null}
@@ -205,7 +205,7 @@ export default async function AdminOverview({
                 id="period"
                 name="period"
                 defaultValue={period}
-                className="h-9 px-3 rounded-md border border-slate-300 bg-white text-[13px] font-medium text-[#0A192F] focus:border-[var(--admin-primary,#082D55)] focus:ring-1 focus:ring-[var(--admin-primary,#082D55)] outline-none shadow-2xs"
+                className="h-9 px-3 rounded-md border border-slate-300 bg-white text-[13px] font-medium text-[#0A192F] focus:border-[var(--admin-primary)] focus:ring-1 focus:ring-[var(--admin-primary)] outline-none shadow-2xs"
               >
                 <option value="7d">{ar ? "7 أيام" : "7 derniers jours"}</option>
                 <option value="30d">{ar ? "30 يوم" : "30 derniers jours"}</option>
@@ -214,7 +214,7 @@ export default async function AdminOverview({
               </select>
               <button
                 type="submit"
-                className="h-9 px-3.5 rounded-md bg-[var(--admin-primary,#082D55)] hover:bg-[var(--admin-primary-hover,#061F3D)] text-white text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer"
+                className="h-9 px-3.5 rounded-md bg-[var(--admin-primary)] hover:bg-[var(--admin-primary-hover)] text-white text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer"
               >
                 {ar ? "تطبيق" : "Appliquer"}
               </button>
@@ -361,7 +361,7 @@ export default async function AdminOverview({
             canReadUsers ? (
               <Link
                 href={`/${locale}/admin/users`}
-                className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
+                className="text-[12px] font-semibold text-[var(--admin-primary)] hover:underline inline-flex items-center gap-1"
               >
                 <span>{ar ? "إدارة" : "Gérer"}</span>
                 <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
@@ -379,7 +379,7 @@ export default async function AdminOverview({
             </div>
             <div className="bg-[#F8FAFC] p-3 rounded-md border border-slate-200">
               <span className="text-[11px] text-slate-500 block">{ar ? "مقابلات ناجحة" : "Entretiens OK"}</span>
-              <strong className="text-lg font-bold text-[#0056D2] block mt-1">
+              <strong className="text-lg font-bold text-[var(--admin-primary)] block mt-1">
                 {formatMetricInt(overview?.passedInterviewsCount)}
               </strong>
               <small className="text-[10px] text-slate-400">{ar ? "جاهزون للاعتماد" : "Prêts"}</small>
@@ -402,7 +402,7 @@ export default async function AdminOverview({
             canReadPayments ? (
               <Link
                 href={`/${locale}/admin/payments`}
-                className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
+                className="text-[12px] font-semibold text-[var(--admin-primary)] hover:underline inline-flex items-center gap-1"
               >
                 <span>{ar ? "تفاصيل" : "Paiements"}</span>
                 <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
@@ -444,7 +444,7 @@ export default async function AdminOverview({
             canManageLive ? (
               <Link
                 href={`/${locale}/admin/live`}
-                className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
+                className="text-[12px] font-semibold text-[var(--admin-primary)] hover:underline inline-flex items-center gap-1"
               >
                 <span>{ar ? "الندوات" : "Webinaires"}</span>
                 <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
@@ -462,7 +462,7 @@ export default async function AdminOverview({
             </div>
             <div className="bg-[#F8FAFC] p-3 rounded-md border border-slate-200">
               <span className="text-[11px] text-slate-500 block">{ar ? "تحويل" : "Convertis"}</span>
-              <strong className="text-lg font-bold text-[#0056D2] block mt-1">
+              <strong className="text-lg font-bold text-[var(--admin-primary)] block mt-1">
                 {formatMetricInt(overview?.webinarToCourseConversionsCount)}
               </strong>
               <small className="text-[10px] text-slate-400">{ar ? "في الدورات" : "Formations"}</small>
@@ -486,7 +486,7 @@ export default async function AdminOverview({
           canReadUsers ? (
             <Link
               href={`/${locale}/admin/users`}
-              className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
+              className="text-[12px] font-semibold text-[var(--admin-primary)] hover:underline inline-flex items-center gap-1"
             >
               <span>{ar ? "عرض المستخدمين" : "Consulter utilisateurs"}</span>
               <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
@@ -575,12 +575,12 @@ export default async function AdminOverview({
                     <div className="flex justify-between mb-1">
                       <span className="font-medium text-slate-700">{patho.name}</span>
                       <span className="text-[10.5px] text-slate-500">
-                        {ar ? "طلب:" : "Demande:"} <b className="text-[#0A192F]">{patho.learnersDemand}</b> • {ar ? "عرض:" : "Offre:"} <b className="text-[#0056D2]">{patho.practitionersSupply}</b>
+                        {ar ? "طلب:" : "Demande:"} <b className="text-[#0A192F]">{patho.learnersDemand}</b> • {ar ? "عرض:" : "Offre:"} <b className="text-[var(--admin-primary)]">{patho.practitionersSupply}</b>
                       </span>
                     </div>
                     <div className="h-1.5 w-full bg-slate-200 rounded-full flex overflow-hidden">
                       <div
-                        className="h-full bg-[#0056D2]"
+                        className="h-full bg-[var(--admin-primary)]"
                         style={{ width: `${patho.learnersDemand > 0 ? Math.min(100, Math.max(10, patho.learnersDemand * 10)) : 0}%` }}
                       />
                       <div
