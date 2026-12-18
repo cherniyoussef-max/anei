@@ -50,4 +50,4 @@ docs/archive/CLAUDE_LEGACY_*.md
 *.docx
 *.pptx
 *.xlsx
-reports/
+/reports/
