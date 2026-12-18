@@ -1,7 +1,16 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { getHealthReport } from "@/server/observability/health";
 import { GET } from "@/app/api/health/route";
+import { pool } from "@/server/db";
+import { redis } from "@/server/cache/redis";
+
+after(async () => {
+  await Promise.allSettled([
+    pool.end(),
+    redis?.isOpen ? redis.quit() : Promise.resolve(),
+  ]);
+});
 
 test("health service reports ok when database and Redis are reachable without leaking secrets or versions", async () => {
   const startedAt = Date.now();
