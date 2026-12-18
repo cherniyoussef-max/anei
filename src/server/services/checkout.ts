@@ -591,8 +591,30 @@ export async function verifyAndApplyByOrderId(orderId: string) {
   return { order: row.order, payment: row.payment, result };
 }
 
+/**
+ * Booking orders: take the practitioner-day advisory lock before any row lock. Booking creation,
+ * cancellation and the hold sweep all lock the day first and then update `orders`. Locking the
+ * order row first here would invert that order and can deadlock with them. The lock is
+ * transaction-scoped and re-entrant, so taking it again later in the same transaction is harmless.
+ */
+async function lockBookingDayForOrderTx(tx: Transaction, orderId: string) {
+  const [orderKey] = await tx
+    .select({ itemType: orders.itemType, itemId: orders.itemId, userId: orders.userId })
+    .from(orders)
+    .where(eq(orders.id, orderId))
+    .limit(1);
+  if (!orderKey || orderKey.itemType !== "booking") return;
+  const [bookingKey] = await tx
+    .select({ avsProfileId: avsBookingRequests.avsProfileId, requestedDate: avsBookingRequests.requestedDate })
+    .from(avsBookingRequests)
+    .where(and(eq(avsBookingRequests.id, orderKey.itemId), eq(avsBookingRequests.parentUserId, orderKey.userId)))
+    .limit(1);
+  if (bookingKey) await lockPractitionerDay(tx, bookingKey.avsProfileId, String(bookingKey.requestedDate));
+}
+
 async function applyVerification(paymentId: string, orderId: string, result: VerificationResult) {
   await db.transaction(async (tx) => {
+    await lockBookingDayForOrderTx(tx, orderId);
     const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update").limit(1);
     if (!order) throw new Error("ORDER_NOT_FOUND");
 
@@ -1214,6 +1236,7 @@ export async function retryPendingRefund(input: {
 export async function markMockOrderPaid(orderId: string) {
   if (await isPreviewModeActive()) throw new Error("PREVIEW_READ_ONLY");
   await db.transaction(async (tx) => {
+    await lockBookingDayForOrderTx(tx, orderId);
     const [order] = await tx
       .select()
       .from(orders)
