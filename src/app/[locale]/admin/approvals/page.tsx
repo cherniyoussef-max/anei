@@ -26,8 +26,8 @@ export default async function AdminApprovalsPage({
         title={ar ? "موافقات الإجراءات الحساسة" : "Approbations d’actions sensibles"}
         description={
           ar
-            ? "إنشاء ومراجعة وتأكيد أو رفض الإجراءات الحساسة المرتبطة بمؤسستك مع ربط الموافقة ببصمة الحمولة ومطابقة سجل التدقيق."
-            : "Préparez, inspectez et validez ou rejetez explicitement les actions sensibles de votre organisation, avec liaison cryptographique et réconciliation d'audit."
+            ? "إنشاء ومراجعة وتأكيد أو رفض الإجراءات الحساسة المرتبطة بمؤسستك مع توثيق كامل في سجل المراجعة."
+            : "Préparez, vérifiez et validez ou refusez explicitement les demandes sensibles de votre organisation, avec traçabilité complète dans le journal d’audit."
         }
       />
       <AdminSensitiveApprovalsConsole locale={locale} />

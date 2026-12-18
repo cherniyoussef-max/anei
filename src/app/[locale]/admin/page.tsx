@@ -192,7 +192,7 @@ export default async function AdminOverview({
                 href={`/${locale}/admin/marketing`}
                 className="h-9 px-3.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors shadow-2xs"
               >
-                <TrendingUp className="h-4 w-4 text-[#0056D2]" />
+                <TrendingUp className="h-4 w-4 text-[var(--admin-primary,#082D55)]" />
                 <span>{ar ? "تحليل الجمهور والتسويق" : "Marketing & Audience"}</span>
               </Link>
             ) : null}
@@ -205,7 +205,7 @@ export default async function AdminOverview({
                 id="period"
                 name="period"
                 defaultValue={period}
-                className="h-9 px-3 rounded-md border border-slate-300 bg-white text-[13px] font-medium text-[#0A192F] focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2] outline-none shadow-2xs"
+                className="h-9 px-3 rounded-md border border-slate-300 bg-white text-[13px] font-medium text-[#0A192F] focus:border-[var(--admin-primary,#082D55)] focus:ring-1 focus:ring-[var(--admin-primary,#082D55)] outline-none shadow-2xs"
               >
                 <option value="7d">{ar ? "7 أيام" : "7 derniers jours"}</option>
                 <option value="30d">{ar ? "30 يوم" : "30 derniers jours"}</option>
@@ -214,7 +214,7 @@ export default async function AdminOverview({
               </select>
               <button
                 type="submit"
-                className="h-9 px-3.5 rounded-md bg-[#0056D2] hover:bg-[#00419E] text-white text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer"
+                className="h-9 px-3.5 rounded-md bg-[var(--admin-primary,#082D55)] hover:bg-[var(--admin-primary-hover,#061F3D)] text-white text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer"
               >
                 {ar ? "تطبيق" : "Appliquer"}
               </button>
@@ -227,14 +227,14 @@ export default async function AdminOverview({
       {snapshot.degradedSections.length > 0 ? (
         <AdminInfoBanner variant="error">
           {ar
-            ? `تنبيه موثوقية البيانات: تعذّر تحميل بعض مؤشرات لوحة القيادة من قاعدة البيانات (${degradedLabels}). لا يتم عرض أرقام تقديرية بدلاً من البيانات المفقودة.`
-            : `Alerte intégrité des données : certaines requêtes PostgreSQL ont échoué (${degradedLabels}). Aucune valeur fictive n'est affichée à la place des données indisponibles.`}
+            ? `تنبيه موثوقية البيانات: تعذّر تحميل بعض مؤشرات لوحة القيادة (${degradedLabels}). لا يتم عرض أرقام تقديرية بدلاً من البيانات المفقودة.`
+            : `Alerte de fiabilité des données : certaines données n'ont pas pu être chargées (${degradedLabels}). Aucune valeur estimée n'est affichée à la place des données indisponibles.`}
         </AdminInfoBanner>
       ) : (
         <AdminInfoBanner>
           {ar
-            ? "وحدة تحكم الإدارة متصلة بقاعدة البيانات الحية. جميع المؤشرات والعمليات يتم تحديثها فوريًا على الخادم."
-            : "Console d'administration connectée à la base de production PostgreSQL. Toutes les métriques opérationnelles sont calculées en temps réel."}
+            ? "وحدة تحكم الإدارة متصلة بالبيانات الحية للمنصة. جميع المؤشرات والعمليات يتم تحديثها فوريًا."
+            : "Espace d'administration connecté aux données en direct de la plateforme. Toutes les métriques opérationnelles sont calculées en temps réel."}
         </AdminInfoBanner>
       )}
 
@@ -497,8 +497,8 @@ export default async function AdminOverview({
         {!onboardingAnalytics ? (
           <p className="text-[13px] font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-md px-3 py-2" role="alert">
             {ar
-              ? "تعذّر تحميل التحليلات الديموغرافية من قاعدة البيانات."
-              : "Impossible de charger les indicateurs démographiques depuis PostgreSQL."}
+              ? "تعذّر تحميل المؤشرات الديموغرافية حالياً."
+              : "Impossible de charger les indicateurs démographiques pour le moment."}
           </p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">

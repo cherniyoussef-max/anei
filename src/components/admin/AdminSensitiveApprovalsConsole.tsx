@@ -575,19 +575,19 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
       <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-1 basis-[280px] items-start gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#2559D6]/20 bg-[#2559D6]/10 text-[#2559D6]">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--admin-primary,#082D55)]/20 bg-[var(--admin-blue-light,#EEF3F8)] text-[var(--admin-primary,#082D55)]">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <p className="text-sm font-semibold text-[#0B172A]">
                 {ar
-                  ? "سير عمل الموافقة المزدوجة على الإجراءات الحساسة"
+                  ? "مسار الموافقة المزدوجة على الإجراءات الحساسة"
                   : "Workflow de validation explicite des actions sensibles"}
               </p>
               <p className="mt-1 text-xs leading-relaxed text-slate-600">
                 {ar
-                  ? "تبقى الأدوات الحساسة محجوبة عن التنفيذ التلقائي للذكاء الاصطناعي وMCP. يُربط كل تأكيد بالمعرف والملخص المفحوصين وبصمة الحمولة الثابتة."
-                  : "Les outils sensibles restent bloqués en exécution autonome (IA/MCP). Chaque confirmation est strictement liée à la proposition examinée et à son empreinte cryptographique."}
+                  ? "تبقى الإجراءات الحساسة محمية ولا تُنفّذ تلقائياً بالذكاء الاصطناعي. كل موافقة مرتبطة مباشرة بالطلب الذي تمت مراجعته وبسجل التحقق."
+                  : "Les actions sensibles ne peuvent jamais être exécutées automatiquement par un assistant. Chaque validation est liée uniquement à la demande que vous venez d’examiner."}
               </p>
             </div>
           </div>
@@ -875,18 +875,18 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
 
         {/* Right: Review & Explicit Confirmation Panel */}
         <AdminSectionCard
-          title={ar ? "مراجعة المقترح والقرار" : "Révision & Décision"}
+          title={ar ? "مراجعة الطلب والقرار" : "Révision & Décision"}
           subtitle={
             ar
-              ? "يُلغى التأكيد إذا انتهت المهلة، تغيرت الصلاحية، أو تغيرت البصمة."
-              : "La confirmation échoue si le délai expire, les permissions changent ou l'empreinte diffère."
+              ? "يُلغى التأكيد إذا انتهت المهلة، تغيرت الصلاحية، أو تم تعديل الطلب."
+              : "La validation échoue si le délai expire, les permissions changent ou le contenu est modifié."
           }
         >
           {!activeDetail ? (
             <p className="py-8 text-center text-sm text-slate-500">
               {ar
-                ? "اختر مقترحًا من القائمة لمعاينة التفاصيل واتخاذ القرار."
-                : "Sélectionnez une proposition dans la file pour l'inspecter."}
+                ? "اختر طلباً من القائمة لمعاينة التفاصيل واتخاذ القرار."
+                : "Sélectionnez une demande dans la file pour l'inspecter."}
             </p>
           ) : (
             <div className="space-y-4 min-w-0" data-testid="proposal-review-panel">
@@ -906,13 +906,13 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
 
               {reviewLoading && (
                 <p className="text-xs text-slate-500">
-                  {ar ? "جاري التحقق من أحدث حالة للمقترح..." : "Vérification de l'état serveur..."}
+                  {ar ? "جاري التحقق من أحدث حالة للطلب..." : "Vérification de l'état serveur..."}
                 </p>
               )}
 
               <dl className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-[#F6F8FB] p-4 text-xs sm:grid-cols-2">
                 <div className="min-w-0">
-                  <dt className="font-semibold text-slate-500">{ar ? "الأداة" : "Outil"}</dt>
+                  <dt className="font-semibold text-slate-500">{ar ? "الإجراء" : "Action"}</dt>
                   <dd className="mt-0.5 font-mono text-[#0B172A] break-all">{activeDetail.toolName}</dd>
                 </div>
                 <div className="min-w-0">
@@ -931,7 +931,7 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
                 </div>
                 <div className="min-w-0 sm:col-span-2">
                   <dt className="font-semibold text-slate-500">
-                    {ar ? "بصمة الحمولة (SHA-256)" : "Empreinte de charge utile (SHA-256)"}
+                    {ar ? "رمز التحقق من الطلب" : "Code de vérification de la demande"}
                   </dt>
                   <dd
                     data-testid="proposal-input-hash"
@@ -944,11 +944,11 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
 
               {activeDetail.actionSummary?.hasRedactedNotes && (
                 <div className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-600">
-                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#2559D6]" />
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--admin-primary,#082D55)]" />
                   <span>
                     {ar
-                      ? "تم التحقق من وجود ملاحظة نصية سرية ومرتبطة بالبصمة دون كشف نصها الخام في الواجهة."
-                      : "Une note textuelle confidentielle est incluse dans l'empreinte mais masquée dans cette prévisualisation."}
+                      ? "توجد ملاحظة نصية سرية مرفقة بهذا الطلب ولكنها مخفية في هذه المعاينة."
+                      : "Une note confidentielle est incluse dans la demande mais masquée dans cet aperçu."}
                   </span>
                 </div>
               )}
