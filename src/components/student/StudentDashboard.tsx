@@ -430,18 +430,18 @@ export function StudentDashboard({
         )}
       </section>
 
-      {/* 2.5 DAILY MEMORY ANCHOR BANNER */}
-      <div id="daily-review" className="daily-review-banner rounded-[12px] border border-[#DFE5EE] bg-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+      {/* 2.5 DAILY REVIEW BANNER */}
+      <div id="daily-review" className="daily-review-banner rounded-[12px] border border-[var(--coursera-hairline,#DFE5EE)] bg-[var(--surface-card,#ffffff)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
-          <div className="h-10 w-10 sm:h-11 sm:w-11 rounded-[10px] bg-[#EEF4FF] border border-[#D8E5FD] text-[#2559D6] flex items-center justify-center flex-none">
+          <div className="h-10 w-10 sm:h-11 sm:w-11 rounded-[10px] bg-[var(--coursera-blue-tint,#EEF4FF)] border border-[var(--coursera-blue-border,#D8E5FD)] text-[var(--coursera-blue,#2559D6)] flex items-center justify-center flex-none">
             <Brain size={20} />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold text-[#2559D6]">
-                {ar ? "التثبيت الذهني اليومي (SM-2)" : "Ancrage mémoriel quotidien (SM-2)"}
+              <span className="text-xs font-bold text-[var(--coursera-blue,#2559D6)]">
+                {ar ? "مراجعة اليوم" : en ? "Daily review" : "Révision du jour"}
               </span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EEF4FF] text-[#1745B8]">
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--coursera-blue-tint,#EEF4FF)] text-[var(--coursera-blue-active,#1745B8)]">
                 {dailyReview && dailyReview.dueCount > 0 ? (
                   ar ? (
                     <>~<bdi dir="ltr">{dailyReview.estimatedMinutes}</bdi> د</>
@@ -450,12 +450,14 @@ export function StudentDashboard({
                   )
                 ) : ar ? (
                   "مكتمل"
+                ) : en ? (
+                  "Up to date"
                 ) : (
                   "À jour"
                 )}
               </span>
             </div>
-            <strong className="text-sm sm:text-base text-[#0B172A] font-bold block mt-0.5">
+            <strong className="text-sm sm:text-base text-[var(--text-primary-warm,#0B172A)] font-bold block mt-0.5">
               {dailyReview && dailyReview.dueCount > 0
                 ? ar
                   ? (
@@ -469,10 +471,14 @@ export function StudentDashboard({
                       مستحقة للمراجعة اليوم{" "}
                     </>
                   )
-                  : `${dailyReview.dueCount} notion(s) prêtes pour révision aujourd'hui `
+                  : en
+                    ? `${dailyReview.dueCount} concept(s) ready for review today`
+                    : `${dailyReview.dueCount} notion(s) prêtes pour révision aujourd’hui `
                 : ar
                 ? "جميع مراجعاتك لليوم مكتملة بنجاح "
-                : "Toutes vos révisions du jour sont à jour "}
+                : en
+                  ? "All your daily reviews are up to date"
+                  : "Toutes vos révisions du jour sont à jour "}
             </strong>
           </div>
         </div>
@@ -480,13 +486,13 @@ export function StudentDashboard({
         <button
           type="button"
           onClick={() => setReviewModalOpen(true)}
-          className="min-h-[44px] px-4 rounded-[8px] bg-[#2559D6] hover:bg-[#1745B8] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] w-full sm:w-auto"
+          className="min-h-[44px] px-4 rounded-[8px] bg-[var(--coursera-blue,#2559D6)] hover:bg-[var(--coursera-blue-hover,#1745B8)] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] w-full sm:w-auto"
         >
           <Sparkles size={15} />
           <span>
             {dailyReview && dailyReview.dueCount > 0
-              ? ar ? "بدء المراجعة السريعة" : "Démarrer la session"
-              : ar ? "مراجعة إضافية" : "Lancer une révision"}
+              ? ar ? "بدء مراجعة اليوم" : en ? "Start daily review" : "Démarrer la révision"
+              : ar ? "مراجعة إضافية" : en ? "Extra review" : "Lancer une révision"}
           </span>
         </button>
       </div>

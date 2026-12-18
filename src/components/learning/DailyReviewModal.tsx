@@ -1,8 +1,23 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { X, Sparkles, Brain, Check, Lightbulb } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
+import { BookOpen, Check, X } from "lucide-react";
 import type { Locale } from "@/types";
+import {
+  mapDecisionToSm2Grade,
+  summarizeDeckStatuses,
+  type FlashcardCardStatus,
+  type FlashcardDecision,
+} from "@/lib/flashcard-grading";
+import {
+  StudyFlashcardControls,
+  StudyFlashcardStage,
+  StudyFlashcardSummary,
+  type StudyCardData,
+} from "./StudyFlashcard";
+import "./flashcards.css";
 
 export type DailyReviewCard = {
   cardId: string;
@@ -28,20 +43,43 @@ export function DailyReviewModal({
   isOpen,
   onClose,
   locale,
-  initialCards = [],
+  initialCards,
 }: DailyReviewModalProps) {
+  if (!isOpen || typeof document === "undefined") return null;
+  return createPortal(
+    <DailyReviewModalSession
+      onClose={onClose}
+      locale={locale}
+      initialCards={initialCards}
+    />,
+    document.body,
+  );
+}
+
+function DailyReviewModalSession({
+  onClose,
+  locale,
+  initialCards,
+}: Omit<DailyReviewModalProps, "isOpen">) {
+  const router = useRouter();
   const isAr = locale === "ar";
-  const [cards, setCards] = useState<DailyReviewCard[]>(initialCards);
+  const isEn = locale === "en";
+
+  const [cards, setCards] = useState<DailyReviewCard[]>(initialCards ?? []);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [sessionCompleted, setSessionCompleted] = useState(false);
   const [reviewedCount, setReviewedCount] = useState(0);
-  const [loading, setLoading] = useState(initialCards.length === 0);
+  const [statuses, setStatuses] = useState<Record<string, FlashcardCardStatus>>({});
+  const [failedSaves, setFailedSaves] = useState<Record<string, FlashcardDecision>>({});
+  const [retryingSaves, setRetryingSaves] = useState(false);
+  const [loading, setLoading] = useState(initialCards === undefined);
 
-  // Fetch due cards if none provided
+  const flipCardRef = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
-    if (!isOpen || cards.length > 0) return;
+    if (initialCards !== undefined) return;
 
     let mounted = true;
     fetch("/api/learning/reviews")
@@ -60,279 +98,367 @@ export function DailyReviewModal({
     return () => {
       mounted = false;
     };
-  }, [isOpen, cards.length]);
+  }, [initialCards]);
 
-  const currentCard = cards[currentIndex];
+  const handleClose = useCallback(() => {
+    if (reviewedCount > 0) {
+      router.refresh();
+    }
+    onClose();
+  }, [onClose, reviewedCount, router]);
 
-  const handleRateGrade = useCallback(async (grade: number) => {
-    if (!currentCard || submitting) return;
+  const activeIndex = Math.min(currentIndex, Math.max(0, cards.length - 1));
+  const currentCard = cards[activeIndex];
 
-    setSubmitting(true);
+  const handleMove = useCallback(
+    (delta: -1 | 1) => {
+      if (cards.length <= 1) return;
+      const nextIdx = Math.max(0, Math.min(cards.length - 1, activeIndex + delta));
+      if (nextIdx !== activeIndex) {
+        setCurrentIndex(nextIdx);
+        setIsFlipped(false);
+      }
+    },
+    [activeIndex, cards.length],
+  );
+
+  const persistReview = useCallback(async (cardId: string, decision: FlashcardDecision) => {
+    const grade = mapDecisionToSm2Grade(decision);
     try {
-      await fetch("/api/learning/reviews", {
+      const res = await fetch("/api/learning/reviews", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cardId: currentCard.cardId,
-          grade,
-        }),
+        keepalive: true,
+        body: JSON.stringify({ cardId, grade }),
       });
+      if (!res.ok) {
+        setFailedSaves((prev) => ({ ...prev, [cardId]: decision }));
+        return false;
+      }
+      setFailedSaves((prev) => {
+        if (!(cardId in prev)) return prev;
+        const next = { ...prev };
+        delete next[cardId];
+        return next;
+      });
+      return true;
+    } catch {
+      setFailedSaves((prev) => ({ ...prev, [cardId]: decision }));
+      return false;
+    }
+  }, []);
 
+  const retryFailedSaves = useCallback(async () => {
+    const entries = Object.entries(failedSaves);
+    if (!entries.length || retryingSaves) return;
+    setRetryingSaves(true);
+    try {
+      await Promise.all(entries.map(([cardId, decision]) => persistReview(cardId, decision)));
+    } finally {
+      setRetryingSaves(false);
+    }
+  }, [failedSaves, persistReview, retryingSaves]);
+
+  const handleGrade = useCallback(
+    async (decision: FlashcardDecision) => {
+      if (!currentCard || submitting) return;
+
+      const cardId = currentCard.cardId;
+      const nextStatus: FlashcardCardStatus = decision === "known" ? "understood" : "review";
+
+      setSubmitting(true);
+      setStatuses((prev) => ({ ...prev, [cardId]: nextStatus }));
       setReviewedCount((prev) => prev + 1);
 
-      if (currentIndex + 1 < cards.length) {
-        setCurrentIndex((prev) => prev + 1);
+      if (activeIndex + 1 < cards.length) {
+        setCurrentIndex(activeIndex + 1);
         setIsFlipped(false);
       } else {
+        setIsFlipped(false);
         setSessionCompleted(true);
       }
-    } finally {
-      setSubmitting(false);
-    }
-  }, [currentCard, submitting, currentIndex, cards.length]);
 
-  // Keyboard navigation: Space to flip, 1/2/3/4 to rate, Esc to close
+      try {
+        await persistReview(cardId, decision);
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [activeIndex, cards.length, currentCard, persistReview, submitting],
+  );
+
+  // Keyboard navigation: Space = flip, ArrowLeft / ArrowRight = move or grade, Esc = close
   useEffect(() => {
-    if (!isOpen || sessionCompleted) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        onClose();
-      } else if (e.key === " " && !isFlipped) {
         e.preventDefault();
-        setIsFlipped(true);
-      } else if (isFlipped && !submitting) {
-        if (e.key === "1") {
-          e.preventDefault();
-          void handleRateGrade(1);
-        } else if (e.key === "2") {
-          e.preventDefault();
-          void handleRateGrade(2);
-        } else if (e.key === "3") {
-          e.preventDefault();
-          void handleRateGrade(3);
-        } else if (e.key === "4") {
-          e.preventDefault();
-          void handleRateGrade(4);
+        handleClose();
+        return;
+      }
+      if (sessionCompleted || loading || !currentCard) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+      const target = e.target as HTMLElement | null;
+      if (e.key === " " || e.code === "Space") {
+        if (target && (target.tagName === "BUTTON" || target.tagName === "A")) return;
+        e.preventDefault();
+        setIsFlipped((prev) => !prev);
+        return;
+      }
+
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        const wantsForward = e.key === "ArrowRight" ? !isAr : isAr;
+        if (isFlipped && !submitting) {
+          void handleGrade(wantsForward ? "known" : "review");
+        } else if (!isFlipped) {
+          handleMove(wantsForward ? 1 : -1);
         }
       }
     };
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isFlipped, submitting, sessionCompleted, handleRateGrade, onClose]);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    currentCard,
+    handleClose,
+    handleGrade,
+    handleMove,
+    isAr,
+    isFlipped,
+    loading,
+    sessionCompleted,
+    submitting,
+  ]);
 
-  if (!isOpen) return null;
+  const deckCards = cards.map((c) => ({ id: c.cardId }));
+  const { knownCount, reviewCount } = summarizeDeckStatuses(deckCards, statuses);
+
+  const studyCard: StudyCardData | null = currentCard
+    ? {
+        id: currentCard.cardId,
+        question: isAr ? currentCard.conceptAr : currentCard.conceptFr,
+        answer: isAr ? currentCard.definitionAr : currentCard.definitionFr,
+        scenario: isAr ? currentCard.contextScenarioAr : currentCard.contextScenarioFr,
+        contextLabel: isAr ? currentCard.lessonTitleAr : currentCard.lessonTitleFr,
+        status: statuses[currentCard.cardId] ?? "unseen",
+      }
+    : null;
+
+  const progressPercent = sessionCompleted
+    ? 100
+    : cards.length > 0
+      ? Math.round(((activeIndex + 1) / cards.length) * 100)
+      : 0;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-3 sm:p-4 bg-[var(--brand-navy,#0b1f4b)]/55 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="daily-review-modal-title"
     >
-      <div className="relative w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="relative my-auto w-full max-w-2xl bg-[var(--surface-card,#ffffff)] rounded-2xl shadow-2xl border border-[var(--border-warm,#e5dfd3)] overflow-hidden flex flex-col max-h-[calc(100dvh-24px)] sm:max-h-[92dvh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
-          <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-lg bg-[#0056D2] text-white flex items-center justify-center shadow-2xs">
-              <Brain size={18} />
+        <div className="flex flex-none items-center justify-between px-4 sm:px-5 py-3 sm:py-3.5 border-b border-[var(--coursera-hairline,#e2e8f0)] bg-[var(--coursera-bg,#f8fafc)]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="h-9 w-9 rounded-[10px] bg-[var(--brand-primary-soft)] border border-[var(--coursera-blue-border,#c1cbdb)] text-[var(--brand-primary)] flex items-center justify-center flex-none">
+              <BookOpen size={18} aria-hidden="true" />
             </div>
-            <div>
-              <h2 id="daily-review-modal-title" className="text-sm font-bold text-[#0A192F]">
-                {isAr ? "المراجعة المتباعدة اليومية" : "Révision active quotidienne"}
+            <div className="min-w-0">
+              <h2
+                id="daily-review-modal-title"
+                className="text-sm sm:text-base font-bold text-[var(--text-primary-warm,#0b1f4b)] truncate"
+              >
+                {isAr ? "مراجعة اليوم" : isEn ? "Daily review" : "Révision du jour"}
               </h2>
-              <span className="text-[11px] text-slate-500">
-                {isAr ? "خوارزمية التثبيت العصبي SM-2" : "Algorithme d&apos;ancrage mémoriel SM-2"}
-              </span>
+              <p className="text-xs text-[var(--text-muted-warm,#586375)] truncate m-0">
+                {isAr
+                  ? "ثبّت المفاهيم الأساسية لدروسك"
+                  : isEn
+                    ? "Consolidate key concepts from your lessons"
+                    : "Consolidez les notions clés de vos leçons"}
+              </p>
             </div>
           </div>
 
           <button
             type="button"
-            onClick={onClose}
-            className="h-8 w-8 rounded-full grid place-items-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
-            aria-label={isAr ? "إغلاق" : "Fermer"}
+            onClick={handleClose}
+            className="min-h-[44px] min-w-[44px] rounded-full grid place-items-center text-[var(--text-muted-warm,#586375)] hover:text-[var(--text-primary-warm,#0b1f4b)] hover:bg-[var(--coursera-hairline,#e2e8f0)]/60 transition-colors flex-none"
+            aria-label={isAr ? "إغلاق" : isEn ? "Close" : "Fermer"}
           >
-            <X size={16} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        {/* Modal Body */}
-        <div className="p-6 overflow-y-auto flex-1 space-y-6">
+        {/* Body */}
+        <div className="p-4 sm:p-6 overflow-y-auto flex-1">
           {loading ? (
-            <div className="py-16 text-center text-slate-500 space-y-2">
-              <Brain className="mx-auto h-8 w-8 animate-pulse text-[#0056D2]" />
-              <p className="text-sm">{isAr ? "جارٍ تحضير بطاقات اليوم..." : "Préparation de vos cartes du jour..."}</p>
+            <div className="py-16 text-center text-[var(--text-muted-warm,#586375)] space-y-2">
+              <BookOpen className="mx-auto h-8 w-8 animate-pulse text-[var(--brand-primary)]" />
+              <p className="text-sm">
+                {isAr
+                  ? "جارٍ تحضير بطاقات اليوم..."
+                  : isEn
+                    ? "Preparing today's cards..."
+                    : "Préparation de vos cartes du jour..."}
+              </p>
             </div>
-          ) : sessionCompleted || cards.length === 0 ? (
-            /* Completed / Empty State */
-            <div className="py-12 text-center space-y-4">
-              <div className="h-16 w-16 mx-auto rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200 grid place-items-center shadow-xs">
-                <Check size={32} strokeWidth={2.5} />
+          ) : cards.length === 0 ? (
+            <div className="py-10 text-center space-y-4">
+              <div className="h-14 w-14 mx-auto rounded-xl bg-[var(--coursera-green-tint,#e0f4dc)] text-[var(--coursera-green,#197d12)] border border-[var(--coursera-green-border,#bce6b5)] grid place-items-center">
+                <Check size={28} strokeWidth={2.5} aria-hidden="true" />
               </div>
-              <div className="space-y-1">
-                <h3 className="text-lg font-bold text-slate-900">
-                  {cards.length === 0
-                    ? isAr
-                      ? "لا توجد بطاقات مستحقة للمراجعة اليوم !"
-                      : "Aucune carte en attente de révision aujourd&apos;hui !"
-                    : isAr
-                    ? "أحسنت ! اكتملت جلسة اليوم بنجاح"
-                    : "Félicitations ! Session quotidienne terminée"}
+              <div className="space-y-1.5">
+                <h3 className="text-lg font-bold text-[var(--text-primary-warm,#0b1f4b)]">
+                  {isAr
+                    ? "لا توجد بطاقات للمراجعة اليوم"
+                    : isEn
+                      ? "No cards due for review today"
+                      : "Aucune carte à revoir aujourd’hui"}
                 </h3>
-                <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
-                  {cards.length === 0
-                    ? isAr
-                      ? "جميع مفاهيمك التدريبية محدثة ومثبتة. واصل دراسة دروسك لإضافة بطاقات جديدة."
-                      : "Toutes vos notions sont parfaitement ancrées. Poursuivez vos leçons pour enrichir votre mémoire à long terme."
-                    : isAr
-                    ? `راجعت بنجاح ${reviewedCount} بطاقة مفهوم. سيتم جدولة المراجعات القادمة تلقائياً وفق أدائك.`
-                    : `Vous avez consolidé ${reviewedCount} notion(s) clé(s). Vos prochains rappels sont programmés automatiquement.`}
+                <p className="text-sm text-[var(--text-muted-warm,#586375)] max-w-md mx-auto leading-relaxed">
+                  {isAr
+                    ? "جميع مفاهيمك التدريبية محدثة. واصل دراسة دروسك لإضافة بطاقات جديدة."
+                    : isEn
+                      ? "All your concepts are up to date. Continue your lessons to unlock more cards."
+                      : "Toutes vos notions sont à jour. Poursuivez vos leçons pour débloquer de nouvelles cartes."}
                 </p>
               </div>
-
               <div className="pt-2">
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="h-10 px-6 rounded-xl bg-[#0056D2] hover:bg-[#00419e] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
+                  onClick={handleClose}
+                  className="lesson-recall-summary-cta"
                 >
-                  <span>{isAr ? "تم، العودة إلى لوحة المتابعة" : "Fermer et continuer"}</span>
+                  <span>
+                    {isAr ? "العودة إلى لوحة المتابعة" : isEn ? "Close and continue" : "Fermer et continuer"}
+                  </span>
                 </button>
               </div>
             </div>
           ) : (
-            /* Active Flashcard Review */
-            <div className="space-y-6">
-              {/* Progress and Course context */}
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span className="font-semibold text-[#0056D2] truncate max-w-[260px]">
-                  {isAr ? currentCard.lessonTitleAr : currentCard.lessonTitleFr}
-                </span>
-                <span className="font-mono">
-                  {currentIndex + 1} / {cards.length}
-                </span>
-              </div>
-
-              {/* Progress bar */}
-              <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-[#0056D2] transition-all duration-300"
-                  style={{ width: `${((currentIndex + 1) / cards.length) * 100}%` }}
-                />
-              </div>
-
-              {/* The Interactive Card */}
-              <div
-                onClick={() => !isFlipped && setIsFlipped(true)}
-                className={`min-h-[220px] p-6 rounded-2xl border transition-all flex flex-col justify-between ${
-                  isFlipped
-                    ? "bg-[#F0F6FF]/60 border-[#BFDBFE] shadow-sm"
-                    : "bg-white border-slate-200 hover:border-[#0056D2] shadow-2xs cursor-pointer group"
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="text-[11px] font-bold text-[#0056D2] uppercase tracking-wider">
-                      {isAr ? "مفهوم رئيسي" : "Notion clé"}
-                    </span>
-                    {!isFlipped && (
-                      <span className="text-[11px] text-slate-400 group-hover:text-[#0056D2] transition-colors hidden sm:inline">
-                        {isAr ? "اضغط مسافة للإظهار" : "Espace pour révéler"}
-                      </span>
-                    )}
+            <div className="flashcard-deck-root">
+              <div className="flashcard-deck-column is-modal">
+                <div className="lesson-recall-progress-row">
+                  <div className="lesson-recall-progress-track" aria-hidden="true">
+                    <span
+                      className="lesson-recall-progress-fill"
+                      style={{ width: `${progressPercent}%` }}
+                    />
                   </div>
-
-                  <h3 className="text-lg sm:text-xl font-bold text-[#0A192F] leading-snug">
-                    {isAr ? currentCard.conceptAr : currentCard.conceptFr}
-                  </h3>
-
-                  {(isAr ? currentCard.contextScenarioAr : currentCard.contextScenarioFr) && (
-                    <div className="mt-3 p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs text-slate-600 leading-relaxed flex items-start gap-2">
-                      <Lightbulb size={14} className="text-[#C9913F] flex-none mt-0.5" />
-                      <span>{isAr ? currentCard.contextScenarioAr : currentCard.contextScenarioFr}</span>
-                    </div>
-                  )}
+                  <span
+                    className="lesson-recall-step"
+                    dir="ltr"
+                    aria-label={
+                      isAr
+                        ? `البطاقة ${activeIndex + 1} من ${cards.length}`
+                        : isEn
+                          ? `Card ${activeIndex + 1} of ${cards.length}`
+                          : `Carte ${activeIndex + 1} sur ${cards.length}`
+                    }
+                  >
+                    {activeIndex + 1} / {cards.length}
+                  </span>
                 </div>
 
-                {/* Back side revealed */}
-                {isFlipped ? (
-                  <div className="mt-5 pt-4 border-t border-blue-200/80 animate-in fade-in duration-200 space-y-2">
-                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                      {isAr ? "التعريف والترسيخ السريري :" : "Définition & Démarche pédagogique :"}
+                {Object.keys(failedSaves).length > 0 && (
+                  <div
+                    className="lesson-recall-save-warning"
+                    role="status"
+                    aria-live="polite"
+                    data-recall-save-warning
+                  >
+                    <span>
+                      {isAr
+                        ? Object.keys(failedSaves).length > 1
+                          ? `لم يتم حفظ ${Object.keys(failedSaves).length} بطاقات، أعد المحاولة`
+                          : "لم يتم الحفظ، أعد المحاولة"
+                        : isEn
+                          ? Object.keys(failedSaves).length > 1
+                            ? `${Object.keys(failedSaves).length} cards not saved, try again`
+                            : "Not saved, try again"
+                          : Object.keys(failedSaves).length > 1
+                            ? `${Object.keys(failedSaves).length} cartes non enregistrées, réessayez`
+                            : "Non enregistré, réessayez"}
                     </span>
-                    <p className="text-sm text-slate-800 leading-relaxed font-medium">
-                      {isAr ? currentCard.definitionAr : currentCard.definitionFr}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="mt-6 text-center">
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsFlipped(true);
-                      }}
-                      className="px-4 py-2 rounded-xl bg-slate-100 group-hover:bg-[#0056D2] group-hover:text-white text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-all shadow-2xs"
+                      className="lesson-recall-save-retry"
+                      data-recall-save-retry
+                      disabled={retryingSaves}
+                      onClick={() => void retryFailedSaves()}
                     >
-                      <Sparkles size={13} />
-                      <span>{isAr ? "إظهار الإجابة والشرح" : "Révéler la réponse"}</span>
+                      {isAr
+                        ? retryingSaves
+                          ? "جارٍ الحفظ..."
+                          : "إعادة المحاولة"
+                        : isEn
+                          ? retryingSaves
+                            ? "Saving..."
+                            : "Retry"
+                          : retryingSaves
+                            ? "Enregistrement..."
+                            : "Réessayer"}
                     </button>
                   </div>
                 )}
+
+                {sessionCompleted ? (
+                  <StudyFlashcardSummary
+                    locale={locale}
+                    knownCount={knownCount}
+                    reviewCount={reviewCount}
+                    onRestart={() => {
+                      setSessionCompleted(false);
+                      setCurrentIndex(0);
+                      setIsFlipped(false);
+                    }}
+                    primaryAction={
+                      <button
+                        type="button"
+                        onClick={handleClose}
+                        className="lesson-recall-summary-cta"
+                      >
+                        <span>
+                          {isAr
+                            ? "العودة إلى لوحة المتابعة"
+                            : isEn
+                              ? "Close and continue"
+                              : "Fermer et continuer"}
+                        </span>
+                      </button>
+                    }
+                  />
+                ) : studyCard ? (
+                  <>
+                    <StudyFlashcardStage
+                      card={studyCard}
+                      cardIndex={activeIndex}
+                      totalCards={cards.length}
+                      flipped={isFlipped}
+                      onToggleFlip={() => setIsFlipped((prev) => !prev)}
+                      onMove={handleMove}
+                      onGrade={(decision) => void handleGrade(decision)}
+                      locale={locale}
+                      flipCardRef={flipCardRef}
+                      submitting={submitting}
+                    />
+
+                    <StudyFlashcardControls
+                      locale={locale}
+                      flipped={isFlipped}
+                      canGoPrevious={activeIndex > 0}
+                      canGoNext={activeIndex < cards.length - 1}
+                      onPrevious={() => handleMove(-1)}
+                      onNext={() => handleMove(1)}
+                      onGrade={(decision) => void handleGrade(decision)}
+                      submitting={submitting}
+                    />
+                  </>
+                ) : null}
               </div>
-
-              {/* Rating buttons (Visible when card is flipped) */}
-              {isFlipped && (
-                <div className="space-y-2 pt-2 animate-in fade-in duration-150">
-                  <span className="text-xs text-slate-500 font-medium block text-center">
-                    {isAr ? "كيف كان استرجاعك لهذه المعلومة ؟" : "Comment évaluez-vous votre rappel ?"}
-                  </span>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => void handleRateGrade(1)}
-                      className="p-2.5 rounded-xl border border-red-200 bg-red-50/70 hover:bg-red-100 text-red-900 text-xs font-bold transition-colors cursor-pointer text-center"
-                    >
-                      <span className="block">{isAr ? "أحتاج مراجعة" : "À revoir"}</span>
-                      <small className="text-[10px] text-red-600 font-normal">1 (Demain)</small>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => void handleRateGrade(2)}
-                      className="p-2.5 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-colors cursor-pointer text-center"
-                    >
-                      <span className="block">{isAr ? "صعب" : "Difficile"}</span>
-                      <small className="text-[10px] text-amber-600 font-normal">2 (~3j)</small>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => void handleRateGrade(3)}
-                      className="p-2.5 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-900 text-xs font-bold transition-colors cursor-pointer text-center"
-                    >
-                      <span className="block">{isAr ? "جيّد" : "Bien"}</span>
-                      <small className="text-[10px] text-blue-600 font-normal">3 (~6j)</small>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => void handleRateGrade(4)}
-                      className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 text-xs font-bold transition-colors cursor-pointer text-center"
-                    >
-                      <span className="block">{isAr ? "سهل ومتقن" : "Facile"}</span>
-                      <small className="text-[10px] text-emerald-600 font-normal">4 (+14j)</small>
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
           )}
         </div>

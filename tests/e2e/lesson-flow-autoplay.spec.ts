@@ -293,7 +293,7 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
     await flipCard.click();
     await expect(flipCard).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(".lesson-recall-next-btn")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Compris", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Je savais", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "À revoir", exact: true })).toBeVisible();
     await page.evaluate(
       () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),

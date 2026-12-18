@@ -444,7 +444,7 @@ export function LessonValidationQuiz({
               {/* Question title */}
               <div className="flex items-start justify-between gap-2.5 sm:gap-3 mb-2.5 sm:mb-3">
                 <div className="flex items-start gap-2.5">
-                  <span className="flex-none h-6 w-6 rounded-md bg-[#0056D2] text-white text-xs font-bold grid place-items-center mt-0.5">
+                  <span className="flex-none h-6 w-6 rounded-md bg-[var(--brand-primary)] text-white text-xs font-bold grid place-items-center mt-0.5">
                     {qIdx + 1}
                   </span>
                   <h4 className="text-sm sm:text-base font-bold text-[#0A192F] leading-snug">
@@ -476,7 +476,7 @@ export function LessonValidationQuiz({
                   const isChecked = userSelectedOptions.includes(opt.id);
                   const isThisCorrect = qResult?.correctOptionIds.includes(opt.id);
 
-                  let optionBorder = "border-slate-200 hover:border-[#0056D2] bg-white";
+                  let optionBorder = "border-slate-200 hover:border-[var(--brand-primary)] bg-white";
 
                   if (result) {
                     if (isThisCorrect) {
@@ -501,7 +501,7 @@ export function LessonValidationQuiz({
                         checked={isChecked}
                         onChange={() => handleSelectOption(question, opt.id)}
                         disabled={Boolean(result) || submitting}
-                        className="size-5 flex-none accent-[#0056D2]"
+                        className="size-5 flex-none accent-[var(--brand-primary)]"
                       />
                       <span className="flex-1">{optText}</span>
                     </label>
@@ -523,9 +523,9 @@ export function LessonValidationQuiz({
                     <button
                       type="button"
                       onClick={() => handleSeekVideo(question.timestampSeconds!)}
-                      className="text-xs font-semibold text-[#0056D2] hover:text-[#00419e] inline-flex items-center gap-1.5 transition-colors cursor-pointer group"
+                      className="text-xs font-semibold text-[var(--brand-primary)] hover:text-[var(--brand-primary-hover)] inline-flex items-center gap-1.5 transition-colors cursor-pointer group"
                     >
-                      <Play size={12} className="fill-[#0056D2]" />
+                      <Play size={12} className="fill-[var(--brand-primary)]" />
                       <span>
                         {isAr ? "شاهد هذا المقطع في الفيديو مجدداً" : en ? "Rewatch this video segment" : "Revoir le passage vidéo explicatif"} (
                         <span dir="ltr">{formatSeconds(question.timestampSeconds)}</span>)
@@ -549,7 +549,7 @@ export function LessonValidationQuiz({
             <button
               type="submit"
               disabled={!allAnswered || submitting}
-              className="min-h-11 py-2.5 px-5 rounded-xl bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer shadow-2xs"
+              className="min-h-11 py-2.5 px-5 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer shadow-2xs"
             >
               <span>{submitting ? (isAr ? "جارٍ التحقق..." : en ? "Checking..." : "Vérification...") : (isAr ? "تأكيد إجاباتي" : en ? "Submit answers" : "Valider mes réponses")}</span>
               <ArrowRight size={15} className="rtl:-scale-x-100" />

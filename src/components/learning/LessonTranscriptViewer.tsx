@@ -131,7 +131,7 @@ export function LessonTranscriptViewer({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={isAr ? "بحث في التفريغ النصي..." : "Rechercher dans la transcription..."}
-            className="w-full h-11 ps-9 pe-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-hidden focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
+            className="w-full h-11 ps-9 pe-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-hidden focus:border-[var(--brand-primary)] focus:ring-1 focus:ring-[var(--brand-primary)]"
           />
         </div>
 
@@ -174,7 +174,7 @@ export function LessonTranscriptViewer({
               ref={isCurrent ? activeCueRef : undefined}
               className={`group flex items-start gap-3 p-2.5 rounded-xl transition-colors select-text ${
                 isCurrent
-                  ? "bg-[#F0F6FF] border-s-4 border-s-[#0056D2] text-[#0A192F] font-medium shadow-2xs"
+                  ? "bg-[var(--brand-primary-soft)] border-s-4 border-s-[var(--brand-primary)] text-[#0A192F] font-medium shadow-2xs"
                   : "hover:bg-slate-50 text-slate-700 border-s-4 border-s-transparent"
               }`}
             >
@@ -184,12 +184,12 @@ export function LessonTranscriptViewer({
                 aria-current={isCurrent ? "time" : undefined}
                 className={`flex-none font-mono text-[11px] min-h-11 px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors ${
                   isCurrent
-                    ? "bg-[#0056D2] text-white font-bold"
-                    : "bg-slate-100 text-slate-600 group-hover:bg-[#E2E8F0] group-hover:text-[#0056D2]"
+                    ? "bg-[var(--brand-primary)] text-white font-bold"
+                    : "bg-slate-100 text-slate-600 group-hover:bg-[#E2E8F0] group-hover:text-[var(--brand-primary)]"
                 }`}
                 aria-label={`${isAr ? "الانتقال إلى" : "Aller à"} ${formatSeconds(cue.start)}`}
               >
-                <Play size={10} className={isCurrent ? "fill-white" : "group-hover:fill-[#0056D2]"} />
+                <Play size={10} className={isCurrent ? "fill-white" : "group-hover:fill-[var(--brand-primary)]"} />
                 <span dir="ltr">{formatSeconds(cue.start)}</span>
               </button> : <span className="text-xs tabular-nums" dir="ltr">{formatSeconds(cue.start)}</span>}
 

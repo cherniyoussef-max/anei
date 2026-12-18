@@ -180,7 +180,7 @@ export function LessonNotesDrawer({
       {/* Header with Export CTA */}
       <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
         <div className="flex items-center gap-2">
-          <PenLine size={18} className="text-[#0056D2]" />
+          <PenLine size={18} className="text-[var(--brand-primary)]" />
           <h3 className="text-sm font-bold text-[#0A192F]">
             {isAr ? "ملاحظاتي الشخصية" : "Mes notes personnelles"}
           </h3>
@@ -204,7 +204,7 @@ export function LessonNotesDrawer({
       {/* Note Taking Input Box */}
       <form onSubmit={handleSaveNote} className="space-y-2.5 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
         <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-          <span className="inline-flex items-center gap-1 text-[#0056D2] font-semibold">
+          <span className="inline-flex items-center gap-1 text-[var(--brand-primary)] font-semibold">
             <Clock size={13} />
             <span>
               {isAr ? "لقطة زمنية عند" : "Note liée au minutage"}{" "}
@@ -226,7 +226,7 @@ export function LessonNotesDrawer({
               : "Notez une réflexion, une stratégie pour votre classe, une question..."
           }
           rows={2}
-          className="w-full text-xs p-2.5 bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-hidden focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2] resize-y"
+          className="w-full text-xs p-2.5 bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-hidden focus:border-[var(--brand-primary)] focus:ring-1 focus:ring-[var(--brand-primary)] resize-y"
         />
 
         <div className="flex items-center justify-end gap-2">
@@ -239,7 +239,7 @@ export function LessonNotesDrawer({
           <button
             type="submit"
             disabled={!newNoteContent.trim() || saving}
-            className="h-8 px-3 rounded-lg bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+            className="h-8 px-3 rounded-lg bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
           >
             <Plus size={14} />
             <span>{saving ? (isAr ? "جارٍ الحفظ..." : "Enregistrement...") : (isAr ? "حفظ الملاحظة" : "Ajouter la note")}</span>
@@ -258,7 +258,7 @@ export function LessonNotesDrawer({
               <button
                 type="button"
                 onClick={() => handleSeek(note.timestampSeconds)}
-                className="font-mono text-xs px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#0056D2] hover:bg-[#0056D2] hover:text-white font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                className="font-mono text-xs px-2 py-0.5 rounded-md bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] hover:bg-[var(--brand-primary)] hover:text-white font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
                 title={isAr ? "الانتقال إلى المقطع" : "Aller à ce passage"}
               >
                 <Play size={10} className="fill-current" />
@@ -307,7 +307,7 @@ export function LessonNotesDrawer({
                   <button
                     type="button"
                     onClick={() => handleUpdateNote(note.id)}
-                    className="h-7 px-2.5 text-xs bg-[#0056D2] text-white rounded font-medium"
+                    className="h-7 px-2.5 text-xs bg-[var(--brand-primary)] text-white rounded font-medium"
                   >
                     {isAr ? "حفظ التعديل" : "Enregistrer"}
                   </button>
