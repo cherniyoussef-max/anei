@@ -57,7 +57,7 @@ export const metadata: Metadata = {
     siteName: "ANEI",
     images: [
       {
-        url: "/brand/anei-logo-4x-on-white.png",
+        url: "/brand/anei-og-1200x630.png",
         width: 1200,
         height: 630,
         alt: "Académie Nationale de l’Éducation Inclusive",
