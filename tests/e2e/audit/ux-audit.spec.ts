@@ -5,6 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { createIsolatedUser, signInWithIsolatedUser } from "../fixtures/isolated-auth";
 
 const OUT = process.env.ANEI_AUDIT_DIR?.trim() || "test-results/journeys-report/audit";
+const CAPTURE_SHOTS = Boolean(process.env.ANEI_AUDIT_DIR?.trim());
 const COURSE_SLUG = "trouble-spectre-autisme-accompagnement-scolaire";
 
 type SpaceName =
@@ -360,8 +361,9 @@ for (const spaceCfg of SELECTED_SPACES) {
     test.skip(testInfo.project.name !== "chromium", "UX audit runs in desktop chromium context with explicit viewport sizes.");
     test.setTimeout(900_000);
 
-    const shotsDir = path.join(OUT, "shots");
-    fs.mkdirSync(shotsDir, { recursive: true });
+    if (CAPTURE_SHOTS) {
+      fs.mkdirSync(path.join(OUT, "shots"), { recursive: true });
+    }
 
     const isoUser =
       spaceCfg.space === "PUBLIC"
@@ -429,19 +431,48 @@ for (const spaceCfg of SELECTED_SPACES) {
                 httpErrors.length = 0;
 
                 const url = `/${locale}${route === "/" ? "" : route}`;
-                const resp = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => null);
-                await page.waitForLoadState("networkidle", { timeout: 6_000 }).catch(() => undefined);
-                await page.waitForTimeout(400);
+                const resp = await page.goto(url, { waitUntil: "load", timeout: 30_000 }).catch(() => null);
+
+                let metrics: PageMetrics | undefined;
+                for (let attempt = 0; attempt < 4; attempt += 1) {
+                  try {
+                    await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
+                    await page
+                      .locator("main, [role='main'], h1")
+                      .first()
+                      .waitFor({ state: "visible", timeout: 5_000 })
+                      .catch(() => undefined);
+                    await page.evaluate(async () => {
+                      if (document.fonts) {
+                        await document.fonts.ready;
+                      }
+                      await new Promise<void>((resolve) =>
+                        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+                      );
+                    });
+                    metrics = await collectPageMetrics(page);
+                    break;
+                  } catch (error) {
+                    const msg = error instanceof Error ? error.message : String(error);
+                    if (!msg.includes("Execution context was destroyed") || attempt === 3) {
+                      throw error;
+                    }
+                  }
+                }
+                if (!metrics) {
+                  throw new Error(`Failed to collect metrics for ${url} @ ${activeVp.name}`);
+                }
 
                 const routeSlug = route.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "home";
                 const slug = `${spaceCfg.space}_${locale}_${activeVp.name}_${routeSlug}`;
-                const shotRel = path.join("shots", `${slug}.png`);
-                const fullShotRel = path.join("shots", `${slug}_full.png`);
+                const shotRel = CAPTURE_SHOTS ? path.join("shots", `${slug}.png`) : "";
+                const fullShotRel = CAPTURE_SHOTS ? path.join("shots", `${slug}_full.png`) : "";
 
-                await page.screenshot({ path: path.join(OUT, shotRel) }).catch(() => undefined);
-                await page.screenshot({ path: path.join(OUT, fullShotRel), fullPage: true }).catch(() => undefined);
+                if (CAPTURE_SHOTS) {
+                  await page.screenshot({ path: path.join(OUT, shotRel) }).catch(() => undefined);
+                  await page.screenshot({ path: path.join(OUT, fullShotRel), fullPage: true }).catch(() => undefined);
+                }
 
-                const metrics = await collectPageMetrics(page);
                 const httpStatus = resp?.status() ?? null;
                 const filteredConsole = [...new Set(consoleErrors)].filter(
                   (msg) =>

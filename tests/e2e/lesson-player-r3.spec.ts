@@ -163,6 +163,8 @@ test.describe.serial("Lesson Player Round 3 Ergonomics & Arabic RTL", () => {
     });
 
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.clock.install();
+    await page.clock.resume();
     await page.goto("/fr/apprendre/trouble-spectre-autisme-accompagnement-scolaire");
 
     const shell = page.locator(".lesson-stage-shell");
@@ -294,7 +296,7 @@ test.describe.serial("Lesson Player Round 3 Ergonomics & Arabic RTL", () => {
     expect(fsSheetBox).not.toBeNull();
     expect(fsSheetBox!.y).toBeGreaterThanOrEqual(0);
     expect(fsSheetBox!.y + fsSheetBox!.height).toBeLessThanOrEqual(900);
-    await page.waitForTimeout(3300);
+    await page.clock.fastForward(3300);
     await expect(shell).not.toHaveClass(/is-overlay-hidden/);
     await expect(fsTop).toHaveCSS("opacity", "1");
     await settingsSheet.locator(".lesson-player-settings-close").click();
@@ -305,7 +307,7 @@ test.describe.serial("Lesson Player Round 3 Ergonomics & Arabic RTL", () => {
       v.loop = false;
       v.pause();
     });
-    await page.waitForTimeout(3200);
+    await page.clock.fastForward(3200);
     await expect(shell).not.toHaveClass(/is-overlay-hidden/);
 
     // Keyboard focus inside overlay -> stays visible while playing
@@ -316,7 +318,7 @@ test.describe.serial("Lesson Player Round 3 Ergonomics & Arabic RTL", () => {
     });
     await page.keyboard.press("Tab");
     await page.locator("[data-stage-compact-menu-trigger]").focus();
-    await page.waitForTimeout(3200);
+    await page.clock.fastForward(3200);
     await expect(shell).not.toHaveClass(/is-overlay-hidden/);
 
     // Video ended overlay stays visible and displays next step preview without spinner

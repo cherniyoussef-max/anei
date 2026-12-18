@@ -256,8 +256,12 @@ test.describe("Journey 02: Phase 2 track -> practical hours (Mailpit) -> exam ->
           buffer: pdfBuffer,
         });
         await expect(trackPage.getByText("track-id.pdf")).toBeVisible();
+        const submitTrackPromise = trackPage.waitForResponse(
+          (res) => res.url().includes("/submit") && res.request().method() === "POST",
+        );
         await trackPage.getByRole("button", { name: "تقديم طلبي" }).click();
-        await expect(trackPage.getByText("تم تقديم طلبكم بنجاح")).toBeVisible();
+        expect((await submitTrackPromise).ok()).toBe(true);
+        await expect(trackPage.getByText("تم تقديم طلبكم بنجاح")).toBeVisible({ timeout: 15_000 });
         await assertNoHorizontalOverflow(trackPage, "candidature-track-ar-375");
         await saveJourneyShot(trackPage, "j02-candidature-track-ar-375.png");
 
@@ -288,8 +292,12 @@ test.describe("Journey 02: Phase 2 track -> practical hours (Mailpit) -> exam ->
           buffer: pdfBuffer,
         });
         await expect(eqPage.getByText("equivalence-diploma.pdf")).toBeVisible();
+        const submitAppPromise = eqPage.waitForResponse(
+          (res) => res.url().includes("/submit") && res.request().method() === "POST",
+        );
         await eqPage.getByRole("button", { name: "Soumettre ma candidature" }).click();
-        await expect(eqPage.getByText(/Votre candidature a bien été soumise/)).toBeVisible();
+        expect((await submitAppPromise).ok()).toBe(true);
+        await expect(eqPage.getByText(/Votre candidature a bien été soumise/)).toBeVisible({ timeout: 15_000 });
         await saveJourneyShot(eqPage, "j02-candidature-eq-fr-1440.png");
 
         // -------------------------------------------------------------------

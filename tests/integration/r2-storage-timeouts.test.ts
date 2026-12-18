@@ -385,7 +385,18 @@ test(
         stub.setStallMode(null);
       });
       await new Promise((resolve) => setTimeout(resolve, 40));
-      const headWaiter = completeR2VideoUpload({ assetId: headCase.session.assetId, adminId });
+      const headWaiter = completeR2VideoUpload({
+        assetId: headCase.session.assetId,
+        adminId,
+        storageOps: {
+          headPrivateObjectMetadata(key) {
+            // headWaiter only reaches storage after headStallPromise's transaction rolls back and releases FOR UPDATE;
+            // clearing stallMode here avoids racing headStallPromise's post-rollback DELETE cleanup.
+            stub.setStallMode(null);
+            return headPrivateObjectMetadata(key);
+          },
+        },
+      });
 
       const [headFirstOutcome, headSecondOutcome] = await Promise.allSettled([headStallPromise, headWaiter]);
       assert.equal(headFirstOutcome.status, "rejected");

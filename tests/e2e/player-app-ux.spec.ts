@@ -237,6 +237,8 @@ test.describe.serial("Round 4 App-Quality Player, Focus Mode, Flashcards & Asses
       }).catch(() => undefined);
     }
 
+    await page.clock.install();
+    await page.clock.resume();
     await page.goto("/ar/apprendre/trouble-spectre-autisme-accompagnement-scolaire");
     await waitForVideoReady(page);
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
@@ -351,12 +353,12 @@ test.describe.serial("Round 4 App-Quality Player, Focus Mode, Flashcards & Asses
     await expect(page.getByTestId("fs-center-controls")).toBeVisible();
     await saveOptionalReportShot(page, "after-ar-landscape-fullscreen-controls.png");
 
-    await page.waitForTimeout(360);
+    await page.clock.fastForward(400);
     await page.touchscreen.tap(tapX, tapY);
     await expect(shell).toHaveClass(/is-overlay-hidden/);
 
     // 3c. Wake controls -> open Settings in landscape fullscreen -> rendered as side-panel completely inside safe bounds!
-    await page.waitForTimeout(360);
+    await page.clock.fastForward(400);
     await page.touchscreen.tap(tapX, tapY);
     await expect(shell).not.toHaveClass(/is-overlay-hidden/);
     await page.locator("[data-player-settings-toggle]").click();
@@ -376,15 +378,17 @@ test.describe.serial("Round 4 App-Quality Player, Focus Mode, Flashcards & Asses
     await videoEl.evaluate((el) => {
       const v = el as HTMLVideoElement;
       v.loop = false;
+      v.playbackRate = 0.25;
       v.currentTime = 0;
       v.dispatchEvent(new Event("timeupdate"));
     });
+    const upNext = page.getByTestId("video-upnext-card");
+    await expect(upNext).toHaveCount(0);
     await videoEl.evaluate((el) => {
       const v = el as HTMLVideoElement;
-      v.currentTime = Math.max(0.5, (v.duration || 5) - 1.5);
+      v.currentTime = Math.max(1, (v.duration || 5) - 1.8);
       v.dispatchEvent(new Event("timeupdate"));
     });
-    const upNext = page.getByTestId("video-upnext-card");
     await expect(upNext).toBeVisible();
     await expect(upNext).toContainText("التالي:");
     await expect(upNext.locator(".lesson-countdown-num")).toHaveText(/^[1-5]$/);
@@ -397,7 +401,11 @@ test.describe.serial("Round 4 App-Quality Player, Focus Mode, Flashcards & Asses
     await expect(upNext.locator(".lesson-countdown-num")).toHaveCount(0);
 
     // At video end without action -> calm Replay/Continue end screen (no spinner)
-    await videoEl.evaluate((el) => el.dispatchEvent(new Event("ended")));
+    await videoEl.evaluate((el) => {
+      const v = el as HTMLVideoElement;
+      v.playbackRate = 1;
+      v.dispatchEvent(new Event("ended"));
+    });
     const endScreen = page.getByTestId("video-ended-next-prompt");
     await expect(endScreen).toBeVisible();
     await expect(endScreen.locator(".lesson-countdown-num")).toHaveCount(0);

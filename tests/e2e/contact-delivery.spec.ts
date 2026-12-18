@@ -79,8 +79,16 @@ test("contact persists once, sends both emails through SMTP, and retries only th
     const row = page.getByRole("row").filter({ hasText: subject });
     await row.getByRole("button", { name: "Lire le message" }).click();
     await expect(page.getByText("Nouvelle tentative prévue")).toBeVisible();
-    await page.getByRole("button", { name: "Relancer les e-mails en échec" }).click();
-    await expect(page.getByText("Accepté par le serveur mail", { exact: true })).toHaveCount(2);
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes(`/api/admin/contacts/${id}`) &&
+          res.request().method() === "PATCH" &&
+          res.status() === 200,
+      ),
+      page.getByRole("button", { name: "Relancer les e-mails en échec" }).click(),
+    ]);
+    await expect(page.getByText("Accepté par le serveur mail", { exact: true })).toHaveCount(2, { timeout: 15_000 });
     await expect.poll(async () => (await delivery()).rows.map(item => item.status)).toEqual(["SUCCEEDED", "SUCCEEDED"]);
     const mail = await captureMessages(id);
     expect(mail.map(item => item.recipient).sort()).toEqual([input.email, "support@example.test"]);
