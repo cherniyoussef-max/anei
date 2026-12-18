@@ -5,6 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   createIsolatedUser,
   getTestDbUrl,
+  isolateRateLimitFingerprint,
   verifyIsolatedRunDatabaseOwnership,
 } from "../fixtures/isolated-auth";
 import {
@@ -329,6 +330,7 @@ test.describe("Journey 01: Learner sign-up/sign-in -> buy course (fake ClicToPay
     test.skip(testInfo.project.name === "mobile-chromium", "Runs explicit 1440px FR viewport.");
     test.setTimeout(240_000);
 
+    await isolateRateLimitFingerprint(page);
     const tracker = attachRuntimeErrorTracker(page);
     const db = new Client({ connectionString: getTestDbUrl() });
     await db.connect();
@@ -435,6 +437,7 @@ test.describe("Journey 01: Learner sign-up/sign-in -> buy course (fake ClicToPay
     test.skip(testInfo.project.name === "mobile-chromium", "Runs explicit 375px AR viewport.");
     test.setTimeout(240_000);
 
+    await isolateRateLimitFingerprint(page);
     const tracker = attachRuntimeErrorTracker(page);
     const db = new Client({ connectionString: getTestDbUrl() });
     await db.connect();

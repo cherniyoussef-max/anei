@@ -158,7 +158,9 @@ test("Phase 05 Isolated Browser Outage & Empty Zeroes: /admin/learning bilingual
       page.waitForResponse((res) => res.url().includes("/api/auth/sign-in") && res.status() === 200),
       page.locator('button[type="submit"]').first().click(),
     ]);
-    await page.waitForTimeout(300);
+    await expect
+      .poll(async () => (await page.context().cookies()).some((c) => c.name.includes("session_token")))
+      .toBe(true);
     await assureCurrentTestSession(page, client);
 
     // 1. Learning reporting outage BEFORE memory cache warms: rename `enrollments` temporarily

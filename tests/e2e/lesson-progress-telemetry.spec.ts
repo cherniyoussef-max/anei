@@ -675,6 +675,8 @@ test("Chromium stops background retries on non-retryable 4xx, shows accessible r
     );
 
     // Lesson 1: 400 halts automatic retries; visible recovery alert lets learner manually retry cleanly.
+    await page.clock.install();
+    await page.clock.resume();
     await page.goto(`/fr/apprendre/${slug}?lesson=${lesson1Id}`);
     const video1 = page.locator("video");
     await expect.poll(() => video1.evaluate((el) => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
@@ -714,7 +716,10 @@ test("Chromium stops background retries on non-retryable 4xx, shows accessible r
     await expect(alertBanner).toContainText("Le serveur a refusé cet envoi de progression.");
 
     // Prove automatic retries remain stopped (>1.8s > 1.5s retry delay).
-    await page.waitForTimeout(1800);
+    await page.clock.fastForward(2000);
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
     expect(rejectedRequests).toBe(1);
 
     reject400 = false;

@@ -1,6 +1,10 @@
 import "dotenv/config";
 import { test, expect } from "@playwright/test";
-import { createIsolatedUser, signInWithIsolatedUser } from "./fixtures/isolated-auth";
+import {
+  createIsolatedUser,
+  isolateRateLimitFingerprint,
+  signInWithIsolatedUser,
+} from "./fixtures/isolated-auth";
 
 test.describe("Phase 3 — Email Verification & Channel Security Journey", () => {
   test("FR: verify-email pending page displays modern verification card and tips", async ({ page }, testInfo) => {
@@ -63,6 +67,7 @@ test.describe("Phase 3 — Email Verification & Channel Security Journey", () =>
     });
 
     try {
+      await isolateRateLimitFingerprint(page);
       await signInWithIsolatedUser(page, teacher, "DemoLearner!2026", { locale: "fr", assureSession: false });
       await page.goto("/fr/verification-channel");
 
@@ -96,6 +101,7 @@ test.describe("Phase 3 — Email Verification & Channel Security Journey", () =>
     });
 
     try {
+      await isolateRateLimitFingerprint(page);
       await signInWithIsolatedUser(page, teacher, "DemoLearner!2026", { locale: "ar", assureSession: false });
       await page.goto("/ar/verification-channel");
 

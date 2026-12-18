@@ -178,7 +178,6 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     const searchInput = transcriptSection.getByPlaceholder("Rechercher dans la transcription...");
     await expect(searchInput).toBeVisible();
     await searchInput.fill("dyade");
-    await page.waitForTimeout(300);
     await expect(transcriptSection.getByText(/dyade/i).first()).toBeVisible();
     await searchInput.clear();
 
@@ -239,8 +238,12 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
 
     // Mobile Viewport FR
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.waitForTimeout(300);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      .toBe(true);
     await page.screenshot({
       path: testInfo.outputPath("lesson-fr-mobile.png"),
       fullPage: true,
@@ -277,8 +280,12 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
 
     // Mobile Viewport AR (375px)
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.waitForTimeout(300);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      .toBe(true);
     await page.screenshot({
       path: testInfo.outputPath("lesson-ar-mobile.png"),
       fullPage: true,
