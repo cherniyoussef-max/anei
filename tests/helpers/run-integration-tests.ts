@@ -16,10 +16,14 @@ const SERIAL_ONLY_FILES = new Set([
   "tests/integration/contact-cron.test.ts",
   // Runs DDL ALTER TABLE DROP/ADD CONSTRAINT and rollback 0033 on public.webinar_registrations.
   "tests/integration/migrations-safety.test.ts",
+  // Seeds & deletes 50,000 crm_contact rows; concurrent writes/snapshots on unindexed FK children (crm_threads, crm_automation_run) degrade cleanup from ~15s to >5m.
+  "tests/integration/phase12-advanced-crm.test.ts",
   // Creates and drops a PostgreSQL BEFORE INSERT OR UPDATE trigger on public.lesson_progress.
   "tests/integration/progress-telemetry-integrity.test.ts",
   // Creates/drops a trigger on public.video_assets and runs global /api/cron/media-cleanup sweeps.
   "tests/integration/r2-cron-cleanup-budget.test.ts",
+  // Uses tight 200-250ms wall-clock S3 timeout deadlines and <1500ms latency bounds that flake under parallel CPU contention.
+  "tests/integration/r2-storage-timeouts.test.ts",
   // Creates and drops a PostgreSQL BEFORE INSERT OR UPDATE trigger on public.video_assets.
   "tests/integration/r2-video-pipeline.test.ts",
 ]);
