@@ -1,11 +1,23 @@
 "use client";
 
+import { useEffect } from "react";
 import { usePathname } from "next/navigation";
+import { captureClientException } from "@/server/observability/client";
 
-export default function AdminError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function AdminError({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
   const pathname = usePathname();
   const ar = pathname?.startsWith("/ar") ?? false;
   const locale = ar ? "ar" : "fr";
+
+  useEffect(() => {
+    captureClientException(error, "admin-error");
+  }, [error]);
 
   return (
     <section className="admin-status-page" role="alert">

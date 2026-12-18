@@ -46,6 +46,15 @@ export function proxy(request: NextRequest) {
     connectSources.push("https://accounts.google.com");
     styleSources.push("https://accounts.google.com/gsi/style");
   }
+  const sentryDsn = process.env.NEXT_PUBLIC_SENTRY_DSN?.trim() || process.env.SENTRY_DSN?.trim();
+  if (sentryDsn) {
+    try {
+      const sentryOrigin = new URL(sentryDsn).origin;
+      if (!connectSources.includes(sentryOrigin)) connectSources.push(sentryOrigin);
+    } catch {
+      // Invalid Sentry DSN is ignored so CSP stays strict.
+    }
+  }
   const imgSources = ["'self'", "blob:", "data:", "https:"];
   const mediaSources = ["'self'", "blob:", "https:"];
   if (process.env.STORAGE_PROVIDER === "s3-compatible") {
