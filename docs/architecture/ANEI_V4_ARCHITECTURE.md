@@ -2,7 +2,7 @@
 
 ## System context and trust boundaries
 
-ANEI is a modular monolith. Next.js owns the browser experience and HTTP boundary; Better Auth plus ANEI assurance owns identity; domain services own authorization and business transitions; PostgreSQL owns durable state. Redis is an optional bounded accelerator. The outbox worker is the only asynchronous delivery authority. n8n, MCP, the LLM, and RAG are adapters and never business authorities.
+ANEI is a modular monolith. Next.js owns the browser experience and HTTP boundary; Better Auth plus ANEI assurance owns identity; domain services own authorization and business transitions; PostgreSQL owns durable state. Redis is an optional bounded accelerator. The outbox worker is the only asynchronous delivery authority. MCP, the LLM, and RAG are adapters and never business authorities (automations through n8n were removed in round 7).
 
 ```mermaid
 flowchart TD
@@ -24,12 +24,10 @@ flowchart TD
   D --> OB[(Transactional outbox)]
   OB --> W[ANEI worker]
   W --> WA[WhatsApp]
-  W --> N8N[n8n]
-  N8N --> EXT[Approved integrations]
   WD[Automation watchdog] --> AX[(automation_execution / outbox health)]
 ```
 
-Trust is re-established at every HTTP, MCP, worker, and n8n boundary. Browser identifiers select a target only; server-side membership, entitlement, role, persona, and assurance checks grant access. Provider errors and secrets never cross the client boundary.
+Trust is re-established at every HTTP, MCP, and worker boundary. Browser identifiers select a target only; server-side membership, entitlement, role, persona, and assurance checks grant access. Provider errors and secrets never cross the client boundary.
 
 ## Frontend route architecture
 
@@ -68,14 +66,12 @@ The internal chat calls RAG and ToolRegistry directly, never MCP. ToolRegistry r
 
 MCP is an external adapter to the same canonical ToolRegistry, with service/browser authentication, origin validation, scopes, rate limits, and tool allowlists. The former parallel `mcp/registry.ts` has been removed and an import-path guard prevents its return. MCP has no SQL, shell, arbitrary HTTP, role mutation, or workflow-selection authority.
 
-## Outbox, n8n, and failure boundaries
+## Outbox and failure boundaries
 
-Business transactions insert a minimal allowlisted outbox event atomically. The worker claims events with leases and `SKIP LOCKED`, applies bounded retries, and records terminal failure. Automation execution is authoritative in ANEI: n8n must atomically claim before work and can only finalize `RUNNING` executions. Duplicate delivery is expected and guarded by idempotency keys and conditional transitions.
-
-n8n uses a separate database and credentials, a localhost-only editor in development, pinned version, protected webhooks, and a dangerous-node denylist. It never accesses ANEI or Better Auth tables directly. External side effects are not assumed exactly-once unless the provider supplies idempotency.
+Business transactions insert a minimal allowlisted outbox event atomically. The worker claims events with leases and `SKIP LOCKED`, applies bounded retries, and records terminal failure. Automations through n8n were removed in round 7; legacy `AUTOMATION_TRIGGER` outbox events close cleanly via the retired handler (`NON_RETRYABLE` / `AUTOMATION_RETIRED`). External side effects are not assumed exactly-once unless the provider supplies idempotency.
 
 ## Deployment and runtime
 
-CI and development target Node 22. Next derives tracing and Turbopack roots from `process.cwd()`. PostgreSQL, Redis, Mailpit, and optional MinIO/n8n run as local dependencies. Production uses managed/private equivalents, TLS termination, secret injection, migrations before app rollout, a separate outbox worker, and health-based startup.
+CI and development target Node 22. Next derives tracing and Turbopack roots from `process.cwd()`. PostgreSQL, Redis, Mailpit, and optional MinIO run as local dependencies (automations through n8n were removed in round 7). Production uses managed/private equivalents, TLS termination, secret injection, migrations before app rollout, a separate outbox worker, and health-based startup.
 
-Mandatory failures (database, invalid environment) fail clearly. Redis degradation retains a stricter bounded in-process fallback for OTP, recovery, MCP service authentication, and internal automation authentication. Provider failures are isolated behind timeouts and safe errors. The worker's ANEI-side watchdog uses configurable DISPATCHED/RUNNING SLAs, moves stale executions monotonically to `WORKFLOW_FAILED`, and distinguishes operator-retryable unclaimed dispatches from uncertain running outcomes that must never be blindly retried.
+Mandatory failures (database, invalid environment) fail clearly. Redis degradation retains a stricter bounded in-process fallback for OTP, recovery, and MCP service authentication. Provider failures are isolated behind timeouts and safe errors. The worker's ANEI-side watchdog uses configurable DISPATCHED/RUNNING SLAs and moves any stale legacy `automation_execution` rows monotonically to `WORKFLOW_FAILED`, distinguishing operator-retryable unclaimed dispatches from uncertain running outcomes that must never be blindly retried.

@@ -3,13 +3,13 @@ import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "@/server/db";
 import { automationServiceCredential } from "@/server/db/schema";
-import { ALL_AUTOMATION_SCOPES, type AutomationScope } from "@/server/mcp/scopes";
+import { ALL_MCP_SCOPES, type McpScope } from "@/server/mcp/scopes";
 
 export interface ServiceCredentialRecord {
   id: string;
   name: string;
   organizationId: string | null;
-  scopes: AutomationScope[];
+  scopes: McpScope[];
   status: "ACTIVE" | "REVOKED";
   expiresAt: Date | null;
 }
@@ -25,7 +25,7 @@ function generateRawToken(): string {
 export interface CreateServiceCredentialInput {
   name: string;
   organizationId?: string | null;
-  scopes: AutomationScope[];
+  scopes: McpScope[];
   expiresInDays?: number;
 }
 
@@ -33,7 +33,7 @@ export interface CreateServiceCredentialResult {
   id: string;
   name: string;
   organizationId: string | null;
-  scopes: AutomationScope[];
+  scopes: McpScope[];
   expiresAt: Date | null;
   /** The only copy of the raw token. Stored hashed; it is returned exactly once. */
   token: string;
@@ -41,12 +41,12 @@ export interface CreateServiceCredentialResult {
 
 /**
  * Creates a service credential. Only a SHA-256 hash of the raw token is ever
- * persisted; the raw token is returned once and must be placed in n8n's
- * encrypted credential store (or an equivalent secret manager). Scopes are
- * validated against the bounded allowlist.
+ * persisted; the raw token is returned once and must be placed in the
+ * caller's secret manager. Scopes are validated against the bounded MCP
+ * allowlist.
  */
 export async function createAutomationCredential(input: CreateServiceCredentialInput): Promise<CreateServiceCredentialResult> {
-  const invalid = input.scopes.filter((scope) => !(ALL_AUTOMATION_SCOPES as readonly string[]).includes(scope));
+  const invalid = input.scopes.filter((scope) => !(ALL_MCP_SCOPES as readonly string[]).includes(scope));
   if (invalid.length > 0) {
     throw new Error(`UNKNOWN_AUTOMATION_SCOPE:${invalid.join(",")}`);
   }
@@ -76,7 +76,7 @@ export async function createAutomationCredential(input: CreateServiceCredentialI
     id: created.id,
     name: created.name,
     organizationId: created.organizationId,
-    scopes: created.scopes as AutomationScope[],
+    scopes: created.scopes as McpScope[],
     expiresAt: created.expiresAt,
     token: rawToken,
   };
@@ -122,11 +122,11 @@ export async function verifyServiceToken(token: string): Promise<ServiceCredenti
 
   return {
     ...credential,
-    scopes: credential.scopes as AutomationScope[],
+    scopes: credential.scopes as McpScope[],
     status: credential.status as "ACTIVE" | "REVOKED",
   };
 }
 
-export async function isCredentialScoped(credential: ServiceCredentialRecord, scope: AutomationScope): Promise<boolean> {
+export async function isCredentialScoped(credential: ServiceCredentialRecord, scope: McpScope): Promise<boolean> {
   return credential.scopes.includes(scope);
 }

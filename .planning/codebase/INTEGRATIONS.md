@@ -21,9 +21,8 @@
   - Webhooks with HMAC SHA-256 constant-time challenge and signature verification (`src/server/social/meta-webhooks.ts`).
   - Auth: Meta webhook verification tokens and app secrets.
 - n8n Automation Engine:
-  - Base URL: `N8N_WEBHOOK_BASE_URL`
-  - Auth tokens: `ANEI_N8N_DISPATCH_TOKEN`, `N8N_ANEI_SERVICE_TOKEN`
-  - Dispatch SLAs: Managed watchdog and outbox queue (`src/server/automation/`).
+  - Automations through n8n were removed in round 7 (`N8N_WEBHOOK_BASE_URL`, `ANEI_N8N_DISPATCH_TOKEN`, `N8N_ANEI_SERVICE_TOKEN`, `N8N_TIMEOUT_MS`, `N8N_ENCRYPTION_KEY`, `n8n/`, and `/api/internal/automation/*` deleted).
+  - Legacy `AUTOMATION_TRIGGER` outbox rows close cleanly via the retired handler (`NON_RETRYABLE` / `AUTOMATION_RETIRED`), and the worker retains `reconcileStaleAutomationExecutions` for any pre-existing `automation_execution` rows.
 
 **Email Delivery:**
 - Nodemailer SMTP client (`src/server/services/email.ts`, `src/server/services/mailer.ts`):
@@ -87,8 +86,8 @@
 - Payment Provider Webhooks: `/api/payments/webhook/flouci`, `/api/payments/webhook/clicktopay`.
 
 **Outgoing:**
-- n8n Automation Dispatch: outbound event triggers via secure bearer tokens.
+- Automations through n8n were removed in round 7.
 
 ---
 
-*Integration audit: 2026-10-09*
+*Integration audit: 2026-10-09 (updated 2026-12-17 for round 7 n8n removal)*
