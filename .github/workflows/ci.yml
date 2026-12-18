@@ -79,7 +79,7 @@ jobs:
           persist-credentials: false
       - name: Require lockfile
         run: test -f package-lock.json || (echo "Commit package-lock.json before enabling CI" && exit 1)
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -122,7 +122,7 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
       - name: Generate CycloneDX SBOM
         run: npm run security:sbom
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sbom-cyclonedx
           path: sbom.cdx.json
@@ -165,7 +165,7 @@ jobs:
           persist-credentials: false
       - name: Require lockfile
         run: test -f package-lock.json || (echo "Commit package-lock.json before enabling CI" && exit 1)
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -173,7 +173,7 @@ jobs:
       - name: Prepare database service
         run: sudo systemctl stop postgresql || true
       - name: Cache Next.js build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .next/cache
           key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
@@ -182,7 +182,7 @@ jobs:
       - run: npm run build
       - name: Cache Playwright browsers
         id: pw-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -199,14 +199,14 @@ jobs:
           PLAYWRIGHT_REPORTER: list,json
           ANEI_E2E_JSON_DIR: ${{ github.workspace }}/e2e-json
         run: bash scripts/run-full-e2e.sh --project ${{ matrix.project }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: e2e-json-${{ matrix.project }}-${{ matrix.shard }}
           path: e2e-json/
           retention-days: 7
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: e2e-failures-${{ matrix.project }}-${{ matrix.shard }}
@@ -234,7 +234,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -242,7 +242,7 @@ jobs:
       - name: Prepare database service
         run: sudo systemctl stop postgresql || true
       - name: Cache Next.js build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .next/cache
           key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
@@ -252,7 +252,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Run isolated reporting outage E2E suite
         run: npm run test:e2e:reporting-degraded
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: e2e-reporting-degraded-failures
@@ -267,7 +267,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: e2e-json-*
           path: e2e-json
