@@ -250,22 +250,46 @@ export async function assureCurrentTestSession(page: Page): Promise<void> {
   }
 }
 
+function syntheticTestIp(): string {
+  const hex = randomUUID().replace(/-/g, "");
+  return `2001:db8:${hex.slice(0, 4)}:${hex.slice(4, 8)}::1`;
+}
+
+export async function isolateRateLimitFingerprint(page: Page, tag: string = randomUUID()): Promise<void> {
+  await page.context().setExtraHTTPHeaders({
+    "user-agent": `ANEI-E2E-Playwright/${tag}`,
+    "x-forwarded-for": syntheticTestIp(),
+  });
+}
+
 export async function signInWithIsolatedUser(
   page: Page,
   user: Pick<IsolatedUser, "email">,
   password: string,
   options?: { locale?: "fr" | "ar"; assureSession?: boolean },
 ): Promise<void> {
-  const locale = options?.locale ?? "fr";
-  await page.goto(`/${locale}/connexion`);
-  await page.locator("#login-email-input").fill(user.email);
-  await page.locator("#login-password-input").fill(password);
-  await page.locator('form.auth-form button[type="submit"]').click();
+  void options?.locale;
+  const origin = page.url().startsWith("http")
+    ? new URL(page.url()).origin
+    : new URL(process.env.PLAYWRIGHT_BASE_URL?.trim() || "http://localhost:3000").origin;
+  const response = await page.request.post("/api/auth/sign-in/email", {
+    headers: {
+      origin,
+      "x-forwarded-for": syntheticTestIp(),
+    },
+    data: {
+      email: user.email,
+      password,
+    },
+  });
+  if (!response.ok()) {
+    const body = await response.text().catch(() => "");
+    throw new Error(`signInWithIsolatedUser failed (${response.status()}): ${body}`);
+  }
   await waitForSessionCookie(page, 20_000);
-  await Promise.race([
-    page.locator('[data-login-step="2"]').waitFor({ state: "visible", timeout: 20_000 }),
-    page.waitForURL((url) => !url.pathname.endsWith("/connexion"), { timeout: 20_000 }),
-  ]);
+  if (!page.url().startsWith("http")) {
+    await page.goto("/api/health", { waitUntil: "commit" });
+  }
   if (options?.assureSession !== false) {
     await assureCurrentTestSession(page);
   }

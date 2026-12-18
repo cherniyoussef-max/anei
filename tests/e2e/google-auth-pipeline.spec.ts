@@ -5,6 +5,7 @@ import { Client } from "pg";
 import {
   createIsolatedUser,
   getTestDbUrl,
+  isolateRateLimitFingerprint,
   verifyIsolatedRunDatabaseOwnership,
   type IsolatedUser,
 } from "./fixtures/isolated-auth";
@@ -68,7 +69,10 @@ test.describe.serial("Google OAuth & Normal Auth Unified Pipeline", () => {
   test("post-login preserves persona + next, completes unified CompleteProfileForm for AVS, persists analytics, and opens unified OTP UI", async ({
     page,
   }) => {
-    const uniquePhone = String(Math.floor(20000000 + Math.random() * 79999999));
+    await isolateRateLimitFingerprint(page);
+    const validPrefixes = ["2", "4", "5", "7", "9"];
+    const prefix = validPrefixes[Math.floor(Math.random() * validPrefixes.length)];
+    const uniquePhone = `${prefix}${String(Math.floor(1000000 + Math.random() * 8999999)).slice(0, 7)}`;
     const user = oauthLikeUser!;
 
     // Establish authenticated session (simulating Better Auth session created by Google callback)

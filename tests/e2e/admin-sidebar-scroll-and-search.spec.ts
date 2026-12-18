@@ -39,7 +39,16 @@ test("admin sidebar navigation groups and fixed sidebar scrolling", async ({ pag
 
     // Scroll down the page by 800px
     await page.evaluate(() => window.scrollTo(0, 800));
-    await page.waitForTimeout(200);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollHeight <= window.innerHeight || window.scrollY > 0,
+        ),
+      )
+      .toBe(true);
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
 
     // Verify sidebar is STILL at viewport top 0
     const scrolledSidebarBox = await sidebar.boundingBox();

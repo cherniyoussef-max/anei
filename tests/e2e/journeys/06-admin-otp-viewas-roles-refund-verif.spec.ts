@@ -5,6 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   createIsolatedUser,
   getTestDbUrl,
+  isolateRateLimitFingerprint,
   signInWithIsolatedUser,
   verifyIsolatedRunDatabaseOwnership,
 } from "../fixtures/isolated-auth";
@@ -21,6 +22,7 @@ async function signInWithMailpitOtp(
   locale: "fr" | "ar",
   expectedUrlRegex: RegExp,
 ) {
+  await isolateRateLimitFingerprint(page);
   const ar = locale === "ar";
   await page.goto(`/${locale}/connexion`);
   await page.locator("#login-email-input").fill(email);

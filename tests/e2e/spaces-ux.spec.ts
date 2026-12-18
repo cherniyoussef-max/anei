@@ -8,7 +8,14 @@ async function assertCleanViewport(page: Page, locale: Locale, route: string) {
   const res = await page.goto(`/${locale}${route}`, { waitUntil: "domcontentloaded" });
   expect(res?.status() ?? 500, `Expected < 400 on /${locale}${route}`).toBeLessThan(400);
   await page.waitForLoadState("load");
-  await page.waitForTimeout(250);
+  await page.evaluate(async () => {
+    if (document.fonts) {
+      await document.fonts.ready;
+    }
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  });
 
   if (locale === "ar") {
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");

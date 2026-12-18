@@ -135,6 +135,8 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
     await page.setViewportSize({ width: 1440, height: 900 });
     await signInWithIsolatedUser(page, learner!, "DemoLearner!2026");
 
+    await page.clock.install();
+    await page.clock.resume();
     await page.goto("/fr/apprendre/trouble-spectre-autisme-accompagnement-scolaire");
     await waitForVideoHydrated(page);
 
@@ -168,7 +170,10 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
     const endOverlay = page.getByTestId("video-ended-next-prompt");
     await expect(endOverlay).toBeVisible();
     await expect(endOverlay.locator(".lesson-countdown-num")).toHaveCount(0);
-    await page.waitForTimeout(1200);
+    await page.clock.fastForward(1500);
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "video");
     await endOverlay.getByRole("button", { name: /Annuler/ }).click();
     await expect(endOverlay).toHaveCount(0);
@@ -214,7 +219,10 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
     await expect(upNextCard.locator(".lesson-countdown-num")).toHaveText(/^[1-5]$/);
     await upNextCard.getByRole("button", { name: /Annuler/ }).click();
     await expect(upNextCard).toHaveCount(0);
-    await page.waitForTimeout(1200);
+    await page.clock.fastForward(5500);
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "video");
 
     // 5. Scrub back then enter last 10s without interacting -> 5s countdown completes -> auto-advances to flashcards
@@ -268,7 +276,15 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
         }),
       )
       .toBe(true);
-    await page.waitForTimeout(300);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const vp = document.querySelector(".lesson-stage-viewport")?.getBoundingClientRect();
+          const panel = document.querySelector(".lesson-stage-panel-recall")?.getBoundingClientRect();
+          return vp && panel ? Math.abs(panel.x - vp.x) <= 1.5 : false;
+        }),
+      )
+      .toBe(true);
 
     // Flashcard flip does not move Previous button, and Know it / Review again replaces Next
     const prevBtn = page.locator(".lesson-recall-prev-btn");
@@ -276,13 +292,15 @@ test.describe.serial("Lesson Flow, Autoplay, Unified Fullscreen & Mobile-First U
     const flipCard = page.locator("#lesson-recall [data-recall-flip]").first();
     await flipCard.click();
     await expect(flipCard).toHaveAttribute("aria-pressed", "true");
-    await page.waitForTimeout(300);
-    const prevBoxAfter = await prevBtn.boundingBox();
-    expect(Math.abs(prevBoxAfter!.y - prevBoxBefore!.y)).toBeLessThanOrEqual(2);
-    expect(Math.abs(prevBoxAfter!.x - prevBoxBefore!.x)).toBeLessThanOrEqual(2);
     await expect(page.locator(".lesson-recall-next-btn")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Compris", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "À revoir", exact: true })).toBeVisible();
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+    const prevBoxAfter = await prevBtn.boundingBox();
+    expect(Math.abs(prevBoxAfter!.y - prevBoxBefore!.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(prevBoxAfter!.x - prevBoxBefore!.x)).toBeLessThanOrEqual(2);
 
     // Move to Quiz -> still in native stage fullscreen!
     await page.locator("[data-stage-primary-cta]").click();

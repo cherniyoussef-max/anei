@@ -409,10 +409,17 @@ test("guided course studio works end-to-end on 375px AR (RTL) and 1440px FR (LTR
 
     const savedTitleFr = await page.locator('[name="titleFr"]').inputValue();
     await page.locator('[name="titleFr"]').fill("");
-    await page.locator('#admin-course-information-form button[type="submit"]').click();
+    await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.url().endsWith(`/api/admin/courses/${courseId}`) &&
+          r.request().method() === "PATCH" &&
+          r.status() === 400,
+      ),
+      page.locator('#admin-course-information-form button[type="submit"]').click(),
+    ]);
     await expect(page.locator("#admin-course-information-form").getByText(/3 caractères/)).toBeVisible();
     await expect(page.locator('[name="titleFr"]')).toBeFocused();
-    await page.waitForTimeout(150);
     consoleErrors.length = 0;
 
     // Restore title & add learning objectives
