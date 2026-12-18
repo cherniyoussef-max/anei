@@ -31,7 +31,7 @@ export function PersonaSpaceSwitcher({
           ar ? "" : "uppercase tracking-wider"
         }`}
       >
-        <DirectionalIcon icon={ArrowLeftRight} size={13} strokeWidth={2} className="shrink-0 text-[#0056D2]" />
+        <DirectionalIcon icon={ArrowLeftRight} size={13} strokeWidth={2} className="shrink-0 text-[var(--brand-gold-text,#855718)]" />
         <span>{ar ? "مساحاتي" : en ? "My spaces" : "Mes espaces"}</span>
       </div>
       <div className="flex flex-col gap-1">
@@ -42,10 +42,10 @@ export function PersonaSpaceSwitcher({
               <span
                 key={space.persona}
                 aria-current="true"
-                className="flex min-h-[38px] items-center justify-between gap-2 rounded-lg border border-[#2559D6]/30 border-s-4 border-s-[#0056D2] bg-[#DBEAFE]/75 px-2.5 py-1.5 text-xs font-bold text-[#082D55] shadow-2xs"
+                className="flex min-h-[38px] items-center justify-between gap-2 rounded-lg border border-[var(--brand-gold,#C9913F)]/45 border-s-4 border-s-[var(--brand-gold,#C9913F)] bg-[var(--brand-gold-soft,#FAF4EA)] px-2.5 py-1.5 text-xs font-bold text-[var(--brand-primary,#082D55)] shadow-2xs"
               >
                 <span className="truncate">{label}</span>
-                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#0056D2] text-white" aria-hidden="true">
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[var(--brand-primary,#082D55)] text-white" aria-hidden="true">
                   <Check size={12} strokeWidth={2.6} />
                 </span>
               </span>
@@ -55,7 +55,7 @@ export function PersonaSpaceSwitcher({
             <Link
               key={space.persona}
               href={space.href}
-              className="flex min-h-[38px] items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-medium text-[#334155] transition-colors hover:border-[#CBD5E1] hover:bg-white hover:text-[#0056D2]"
+              className="flex min-h-[38px] items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-medium text-[#334155] transition-colors hover:border-[#CBD5E1] hover:bg-white hover:text-[var(--brand-primary,#082D55)]"
             >
               <span className="truncate">{label}</span>
               <Icon name="arrow" directional size={14} className="text-[#64748B] shrink-0" />

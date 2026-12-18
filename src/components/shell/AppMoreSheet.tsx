@@ -99,7 +99,7 @@ export function AppMoreSheet({
         <div className="flex items-center justify-between gap-3 border-b border-[#E2E8F0] px-4 py-3.5">
           <div className="flex min-w-0 items-center gap-3">
             <span
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#2559D6] text-sm font-bold text-white"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--brand-primary,#082D55)] text-sm font-bold text-white"
               aria-hidden="true"
             >
               {initial}
@@ -111,7 +111,7 @@ export function AppMoreSheet({
               >
                 {user.name}
               </h2>
-              <p className="truncate text-xs font-medium text-[#2559D6]">
+              <p className="truncate text-xs font-semibold text-[var(--brand-gold-text,#855718)]">
                 {roleLabel}
               </p>
             </div>
@@ -149,10 +149,10 @@ export function AppMoreSheet({
                   href={item.href}
                   onClick={() => dialogRef.current?.close()}
                   aria-current={active ? "page" : undefined}
-                  className={`flex min-h-[48px] items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none ${
+                  className={`flex min-h-[48px] items-center justify-between gap-3 rounded-xl border-s-[3px] px-3 py-2.5 text-sm font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none ${
                     active
-                      ? "bg-[#F0F6FF] text-[#2559D6]"
-                      : "text-[#2D3A4F] hover:bg-[#F6F8FB] hover:text-[#0B172A]"
+                      ? "border-[var(--brand-gold,#C9913F)] bg-[var(--brand-gold-soft,#FAF4EA)] text-[var(--brand-primary,#082D55)]"
+                      : "border-transparent text-[#2D3A4F] hover:bg-[#F6F8FB] hover:text-[#0B172A]"
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-3">
@@ -160,7 +160,7 @@ export function AppMoreSheet({
                       name={item.icon}
                       size={19}
                       strokeWidth={active ? 2.1 : 1.75}
-                      className={active ? "shrink-0 text-[#2559D6]" : "shrink-0 text-[#68758A]"}
+                      className={active ? "shrink-0 text-[var(--brand-gold-text,#855718)]" : "shrink-0 text-[#68758A]"}
                     />
                     <span className="truncate">{label}</span>
                   </span>
@@ -179,10 +179,10 @@ export function AppMoreSheet({
                 href={profileHref}
                 onClick={() => dialogRef.current?.close()}
                 aria-current={pathname === profileHref ? "page" : undefined}
-                className={`flex min-h-[48px] items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none ${
+                className={`flex min-h-[48px] items-center justify-between gap-3 rounded-xl border-s-[3px] px-3 py-2.5 text-sm font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none ${
                   pathname === profileHref
-                    ? "bg-[#F0F6FF] text-[#2559D6]"
-                    : "text-[#2D3A4F] hover:bg-[#F6F8FB] hover:text-[#0B172A]"
+                    ? "border-[var(--brand-gold,#C9913F)] bg-[var(--brand-gold-soft,#FAF4EA)] text-[var(--brand-primary,#082D55)]"
+                    : "border-transparent text-[#2D3A4F] hover:bg-[#F6F8FB] hover:text-[#0B172A]"
                 }`}
               >
                 <span className="flex min-w-0 items-center gap-3">

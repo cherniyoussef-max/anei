@@ -60,9 +60,9 @@ export function PageHeader({
 }) {
   const isRtl = locale === "ar";
   const secondaryCls =
-    "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#C9D2DF] bg-white px-4 py-2 text-sm font-semibold text-[#0B172A] transition-[border-color,color,background-color,transform] duration-150 ease-out hover:border-[#2559D6] hover:bg-[#F8FAFC] hover:text-[#2559D6] active:scale-[0.98] motion-reduce:transition-none";
+    "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#C9D2DF] bg-white px-4 py-2 text-sm font-semibold text-[#0B172A] transition-[border-color,color,background-color,transform] duration-150 ease-out hover:border-[var(--brand-primary,#082D55)] hover:bg-[#F8FAFC] hover:text-[var(--brand-primary,#082D55)] active:scale-[0.98] motion-reduce:transition-none";
   const primaryCls =
-    "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#2559D6] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-[background-color,transform] duration-150 ease-out hover:bg-[#1745B8] active:scale-[0.98] motion-reduce:transition-none";
+    "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary,#082D55)] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-[background-color,transform] duration-150 ease-out hover:bg-[var(--brand-primary-hover,#061F3D)] active:scale-[0.98] motion-reduce:transition-none";
 
   return (
     <header
@@ -73,7 +73,7 @@ export function PageHeader({
           <div className="mb-1.5 flex flex-wrap items-center gap-2">
             {eyebrow ? (
               <span
-                className={`text-xs font-bold text-[#0056D2] ${
+                className={`text-xs font-bold text-[var(--brand-gold-text,#855718)] ${
                   isRtl ? "" : "uppercase tracking-wider"
                 }`}
               >
