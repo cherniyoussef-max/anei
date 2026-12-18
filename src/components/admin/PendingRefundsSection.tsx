@@ -105,11 +105,11 @@ export function PendingRefundsSection({
           <tbody>
             {items.map((item) => (
               <tr key={item.id} data-testid={`pending-refund-row-${item.id}`}>
-                <td className="whitespace-nowrap">
+                <td data-label={ar ? "المرجع" : "Réf."} className="whitespace-nowrap">
                   <span className="mono text-xs bg-slate-100 px-2 py-0.5 rounded">#{item.id.slice(0, 8)}</span>
                   <div className="text-[11px] text-slate-500 mt-0.5">{formatDate(item.created_at, locale)}</div>
                 </td>
-                <td className="max-w-[180px]">
+                <td data-label={ar ? "المستفيد" : "Client"} className="max-w-[180px]">
                   <strong className="block truncate text-sm text-slate-900" title={item.user_name ?? undefined}>
                     {item.user_name ?? "—"}
                   </strong>
@@ -119,13 +119,13 @@ export function PendingRefundsSection({
                     </small>
                   ) : null}
                 </td>
-                <td className="max-w-[175px] text-xs text-slate-700">
+                <td data-label={ar ? "الطلب / الموعد" : "Objet"} className="max-w-[175px] text-xs text-slate-700">
                   <span className="block truncate" title={item.item_label ?? item.order_id ?? item.booking_id ?? undefined}>
                     {item.item_label ?? item.order_id ?? item.booking_id ?? "—"}
                   </span>
                 </td>
-                <td className="whitespace-nowrap font-bold text-slate-900">{formatMillimes(item.amount_millimes, locale)}</td>
-                <td className="max-w-[210px]">
+                <td data-label={ar ? "المبلغ" : "Montant"} className="whitespace-nowrap font-bold text-slate-900">{formatMillimes(item.amount_millimes, locale)}</td>
+                <td data-label={ar ? "السبب / الحالة" : "Motif & statut"} className="max-w-[210px]">
                   <span className="inline-block whitespace-nowrap rounded-full bg-amber-100 text-amber-900 px-2 py-0.5 text-[11px] font-bold">
                     {item.status === "refund_pending_no_row"
                       ? ar
@@ -137,7 +137,7 @@ export function PendingRefundsSection({
                     {item.reason}
                   </div>
                 </td>
-                <td className="whitespace-nowrap text-end">
+                <td data-label={ar ? "إجراء" : "Action"} className="whitespace-nowrap text-end">
                   {canReconcile ? (
                     <button
                       type="button"

@@ -74,7 +74,7 @@ export function SegmentedFilter({
         >
           {items.map((item) => {
             const active = item.key === activeKey;
-            const classes = `inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] px-3 py-1.5 text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brand-primary)] sm:text-sm ${
+            const classes = `inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] px-3 py-1.5 text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2559D6] sm:text-sm ${
               active
                 ? "bg-[var(--brand-primary)] text-white"
                 : "text-[#68758A] hover:bg-[#F1F4F8] hover:text-[#0B172A]"

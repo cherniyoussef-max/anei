@@ -80,12 +80,12 @@ export default async function AdminCrmAdmissionsPage({ params, searchParams }: {
           <tbody>
             {data.items.map((item) => (
               <tr key={item.id}>
-                <td><strong>{item.contactFirstName ?? "—"} {item.contactLastName ?? ""}</strong></td>
-                <td>{item.decision}</td>
-                <td>{item.decidedByName ?? "—"}</td>
-                <td>{item.reason ?? "—"}</td>
-                <td>{formatDate(item.createdAt, locale)}</td>
-                <td><Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/admissions/${item.id}`}>{ar ? "فتح" : "Ouvrir"}</Link></td>
+                <td data-label={ar ? "جهة الاتصال" : "Contact"}><strong>{item.contactFirstName ?? "—"} {item.contactLastName ?? ""}</strong></td>
+                <td data-label={ar ? "القرار" : "Décision"}>{item.decision}</td>
+                <td data-label={ar ? "البّت بواسطة" : "Décidé par"}>{item.decidedByName ?? "—"}</td>
+                <td data-label={ar ? "السبب" : "Motif"}>{item.reason ?? "—"}</td>
+                <td data-label={ar ? "التاريخ" : "Date"}>{formatDate(item.createdAt, locale)}</td>
+                <td data-label={ar ? "إجراءات" : "Actions"}><Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/admissions/${item.id}`}>{ar ? "فتح" : "Ouvrir"}</Link></td>
               </tr>
             ))}
           </tbody>

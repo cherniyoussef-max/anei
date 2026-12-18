@@ -28,7 +28,7 @@ test.describe.serial("ANEI contact and appointment administration", () => {
       await expect(page.locator("h1")).toContainText("Annuaire & Réservations AVS");
 
       // Switch to Tab 2: Bookings & Escrow
-      const bookingsTab = page.locator('button:has-text("Suivi des rendez-vous & réservations")');
+      const bookingsTab = page.getByRole("tab", { name: /Rendez-vous/ });
       await bookingsTab.click();
 
       // Verify 4 Escrow KPI summary cards

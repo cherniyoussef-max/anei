@@ -191,10 +191,10 @@ export default async function AdminCrmReportsPage({
                 <tbody>
                   {report.stages.map((stage) => (
                     <tr key={stage.stageId}>
-                      <td>{stage.pipelineName}</td>
-                      <td><strong>{stage.stageName}</strong></td>
-                      <td>{stage.position}</td>
-                      <td>{stage.activeContactCount}</td>
+                      <td data-label={ar ? "المسار" : "Pipeline"}>{stage.pipelineName}</td>
+                      <td data-label={ar ? "المرحلة" : "Étape"}><strong>{stage.stageName}</strong></td>
+                      <td data-label={ar ? "الترتيب" : "Position"}>{stage.position}</td>
+                      <td data-label={ar ? "جهات الاتصال النشطة" : "Contacts actifs"}>{stage.activeContactCount}</td>
                     </tr>
                   ))}
                 </tbody>

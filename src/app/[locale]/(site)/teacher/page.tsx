@@ -117,8 +117,6 @@ export default async function TeacherPortalPage({ params }: { params: Promise<{ 
           text: ar
             ? "ستظهر هنا إحصاءات دوراتك ومجموعاتك فور إسناد أول مجموعة إليك."
             : "Vos statistiques de cours et cohortes apparaîtront ici dès votre première affectation.",
-          actionLabel: ar ? "فتح القسم الدامج" : "Ma classe inclusive",
-          actionHref: `/${locale}/teacher/classe-inclusive`,
         }}
       />
 

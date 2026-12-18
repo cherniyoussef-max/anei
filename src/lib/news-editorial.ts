@@ -8,9 +8,46 @@ const categoryPhotos: Record<string, string> = {
   COMMUNIQUE: "library",
 };
 
-export function newsPhoto(cover: string | null, category: string) {
+const fallbackPhotoPool = [
+  "workshop",
+  "certification",
+  "classroom-team",
+  "online-learning",
+  "library",
+  "schoolwork",
+  "tutoring",
+] as const;
+
+export function newsPhoto(cover: string | null, category: string, hint?: string | null) {
   const localCover = cover?.replace(/^https:\/\/anei-six\.vercel\.app(?=\/)/, "");
-  return (/^\/(?:media|api\/storage\/files)\/[a-z0-9/._-]+$/i.test(localCover ?? "") ? localCover : null) || `/media/home-photography/${categoryPhotos[category] ?? "library"}.webp`;
+  const verifiedCover = /^\/(?:media|api\/storage\/files)\/[a-z0-9/._-]+$/i.test(localCover ?? "")
+    ? localCover
+    : null;
+  if (verifiedCover) return verifiedCover;
+
+  const normalizeKey = (raw: string) =>
+    raw
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim()
+      .toUpperCase();
+
+  const catKey = normalizeKey(category);
+  const hintKey = hint ? normalizeKey(hint) : "";
+  const matched =
+    (hintKey ? categoryPhotos[hintKey] : undefined) ||
+    categoryPhotos[catKey];
+
+  if (matched) {
+    return `/media/home-photography/${matched}.webp`;
+  }
+
+  const seed = hint || category || "news";
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return `/media/home-photography/${fallbackPhotoPool[hash % fallbackPhotoPool.length]}.webp`;
 }
 
 export function newsBodyText(content: string) {

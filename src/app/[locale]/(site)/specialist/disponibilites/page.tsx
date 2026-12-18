@@ -58,15 +58,19 @@ export default async function SpecialistAvailabilityPage({
         <EmptyState
           locale={locale}
           icon="calendar"
-          title={ar ? "ملف الأخصائي غير مكتمل بعد" : "Profil praticien non associé"}
+          title={ar ? "ملف الأخصائي في الدليل الوطني قيد التفعيل" : "Fiche annuaire praticien en attente d’activation"}
           description={
             ar
-              ? "هذا الفضاء مخصص للأخصائيين المعتمدين في الدليل الوطني."
-              : "Votre fiche annuaire praticien sera disponible après activation par l’équipe ANEI."
+              ? "لتفعيل جدول المواعيد، يجب ربط حسابك بملف ممارس معتمد: أرسل طلب اعتمادك أو تتبّع حالته، أو تواصل مع فريق ANEI لإتمام الربط."
+              : "Pour ouvrir vos créneaux de disponibilité, votre compte doit être rattaché à une fiche praticien validée : déposez ou suivez votre candidature, ou contactez l’équipe ANEI pour associer votre fiche."
           }
           action={{
-            label: ar ? "العودة إلى لوحة التحكم" : "Retour à l’espace spécialiste",
-            href: `/${locale}/specialist`,
+            label: ar ? "تقديم أو تتبّع طلب الاعتماد" : "Déposer / suivre ma candidature",
+            href: `/${locale}/candidature`,
+          }}
+          secondaryAction={{
+            label: ar ? "التواصل مع فريق ANEI" : "Contacter l’équipe ANEI",
+            href: `/${locale}/contact`,
           }}
         />
       </div>

@@ -166,7 +166,7 @@ export function StudentLiveRoom({
   const description = ar ? session.descriptionAr : session.descriptionFr;
 
   return (
-    <div className="student-live-room max-w-6xl mx-auto space-y-6">
+    <div className="student-live-room space-y-6">
       {/* Top Breadcrumb & Status */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] pb-4">
         <div>
@@ -265,7 +265,7 @@ export function StudentLiveRoom({
                   type="button"
                   onClick={handleJoinMeeting}
                   disabled={joining}
-                  className="inline-flex items-center gap-2.5 rounded-lg bg-[var(--brand-primary)] px-6 py-3 font-bold text-white shadow-md transition-all hover:bg-[#00419e] hover:shadow-lg active:scale-95 text-sm"
+                  className="inline-flex items-center gap-2.5 rounded-lg bg-[var(--brand-primary)] px-6 py-3 font-bold text-white shadow-md transition-all hover:bg-[var(--brand-primary-hover)] hover:shadow-lg active:scale-95 text-sm"
                 >
                   <span>
                     {joining
@@ -345,7 +345,7 @@ export function StudentLiveRoom({
                 </p>
                 <Link
                   href={`/${locale}/dashboard`}
-                  className="rounded-md bg-[var(--brand-primary)] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#00419e]"
+                  className="rounded-md bg-[var(--brand-primary)] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[var(--brand-primary-hover)]"
                 >
                   {ar ? "العودة للوحة التحكم" : "Retour au tableau de bord"}
                 </Link>

@@ -457,10 +457,10 @@ export function AdminCrmAutomationsClient({
                   : rule.triggerEventType;
                 return (
                   <tr key={rule.id}>
-                    <td>
+                    <td data-label={ar ? "الاسم" : "Règle"}>
                       <strong>{rule.name}</strong>
                     </td>
-                    <td>
+                    <td data-label={ar ? "المُشغّل والشرط" : "Déclencheur & condition"}>
                       <span>{triggerLabel}</span>
                       {rule.conditionStageName ? (
                         <div className="text-xs text-[#64748B]">
@@ -473,7 +473,7 @@ export function AdminCrmAutomationsClient({
                         </div>
                       ) : null}
                     </td>
-                    <td>
+                    <td data-label={ar ? "الإجراء" : "Action"}>
                       {rule.actionType === "SEND_WHATSAPP_TEMPLATE" ? (
                         <div>
                           <span>
@@ -489,7 +489,7 @@ export function AdminCrmAutomationsClient({
                         </span>
                       )}
                     </td>
-                    <td>
+                    <td data-label={ar ? "الحالة" : "Statut"}>
                       <span
                         className={`admin-stat-tag ${
                           rule.status === "ACTIVE" ? "is-success" : rule.status === "PAUSED" ? "is-failed" : ""
@@ -498,14 +498,14 @@ export function AdminCrmAutomationsClient({
                         {rule.status}
                       </span>
                     </td>
-                    <td>
+                    <td data-label={ar ? "التحكم" : "Contrôle"}>
                       <div className="admin-row-actions">
                         {rule.status !== "ACTIVE" ? (
                           <button
                             type="button"
                             disabled={busyRuleId === rule.id}
                             onClick={() => toggleRuleStatus(rule, "ACTIVE")}
-                            className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[var(--admin-primary)]"
+                            className="min-h-[44px] rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-xs font-semibold text-[var(--brand-primary)]"
                           >
                             {ar ? "تفعيل" : "Activer"}
                           </button>
@@ -514,7 +514,7 @@ export function AdminCrmAutomationsClient({
                             type="button"
                             disabled={busyRuleId === rule.id}
                             onClick={() => toggleRuleStatus(rule, "PAUSED")}
-                            className="rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#334155]"
+                            className="min-h-[44px] rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#334155]"
                           >
                             {ar ? "إيقاف مؤقت" : "Mettre en pause"}
                           </button>
@@ -554,12 +554,12 @@ export function AdminCrmAutomationsClient({
             <tbody>
               {initialRuns.map((run) => (
                 <tr key={run.id}>
-                  <td>{run.ruleName}</td>
-                  <td>
+                  <td data-label={ar ? "القاعدة" : "Règle"}>{run.ruleName}</td>
+                  <td data-label={ar ? "جهة الاتصال" : "Contact"}>
                     {run.contactFirstName} {run.contactLastName}
                   </td>
-                  <td>{run.triggerEventType}</td>
-                  <td>
+                  <td data-label={ar ? "الحدث" : "Événement"}>{run.triggerEventType}</td>
+                  <td data-label={ar ? "الحالة" : "Statut"}>
                     <span
                       className={`admin-stat-tag ${
                         run.status === "SUCCEEDED" ? "is-success" : run.status === "FAILED" ? "is-failed" : ""
@@ -568,7 +568,7 @@ export function AdminCrmAutomationsClient({
                       {run.status}
                     </span>
                   </td>
-                  <td>{run.skipReason ?? run.lastErrorCode ?? "—"}</td>
+                  <td data-label={ar ? "السبب / الخطأ" : "Détail / Motif"}>{run.skipReason ?? run.lastErrorCode ?? "—"}</td>
                 </tr>
               ))}
             </tbody>

@@ -56,7 +56,7 @@ export default async function NewsPage({ params, searchParams }: {
       <Link href={`${base}/${post.slug}`} className="anei-news-story">
         <div className="anei-news-image">
           <Image
-            src={newsPhoto(post.coverImageUrl, post.category)}
+            src={newsPhoto(post.coverImageUrl, post.category, post.tagFr || post.slug)}
             alt=""
             fill
             priority={featured}

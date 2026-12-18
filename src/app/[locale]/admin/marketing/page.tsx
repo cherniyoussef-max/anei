@@ -23,6 +23,7 @@ import {
 } from "@/modules/admin/queries/admin-analytics";
 import { AdminPageHeader } from "@/modules/admin/components/AdminPageHeader";
 import { AdminFooter } from "@/modules/admin/components/AdminFooter";
+import { AdminFilterSheet } from "@/components/admin/AdminFilterSheet";
 
 export const dynamic = "force-dynamic";
 
@@ -479,59 +480,74 @@ export default async function AdminMarketingPage({
       </div>
 
       {/* Search & Filter Panel */}
-      <form className="admin-filter-panel" method="get" role="search">
-        <label>
-          <span>{ar ? "البحث" : "Recherche"}</span>
-          <input
-            name="q"
-            defaultValue={directoryData.filters.q}
-            placeholder={ar ? "الاسم، البريد، الهاتف، الكود" : "Nom, e-mail, téléphone, code..."}
-          />
-        </label>
-        <label>
-          <span>{ar ? "الولاية" : "Gouvernorat"}</span>
-          <select name="governorate" defaultValue={directoryData.filters.governorate ?? ""}>
-            <option value="">{ar ? "جميع الولايات" : "Tous les gouvernorats"}</option>
-            {marketingData.governorates.map((g) => (
-              <option key={g.label} value={g.label}>
-                {g.label} ({g.count})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>{ar ? "الشخصية" : "Persona"}</span>
-          <select name="persona" defaultValue={directoryData.filters.persona ?? ""}>
-            <option value="">{ar ? "جميع الشرائح" : "Tous les personas"}</option>
-            <option value="STUDENT">STUDENT (Apprenant)</option>
-            <option value="PARENT">PARENT (Parent)</option>
-            <option value="TEACHER">TEACHER (Enseignant)</option>
-            <option value="AVS">AVS (Accompagnant)</option>
-            <option value="SPECIALIST">SPECIALIST (Spécialiste)</option>
-            <option value="ORGANIZATION">ORGANIZATION (Établissement)</option>
-          </select>
-        </label>
-        <label>
-          <span>{ar ? "الحالة" : "Activité"}</span>
-          <select name="status" defaultValue={directoryData.filters.status ?? ""}>
-            <option value="">{ar ? "الكل" : "Tous"}</option>
-            <option value="active">{ar ? "نشط (آخر 30 يوم)" : "Actif (30j)"}</option>
-            <option value="dormant">{ar ? "خامل (لإعادة التنشيط)" : "Dormant (à réactiver)"}</option>
-          </select>
-        </label>
-        <label>
-          <span>{ar ? "الهاتف" : "Téléphone"}</span>
-          <select name="hasPhone" defaultValue={directoryData.filters.hasPhone ?? ""}>
-            <option value="">{ar ? "الكل" : "Tous"}</option>
-            <option value="yes">{ar ? "هاتف متوفر" : "Numéro présent"}</option>
-            <option value="no">{ar ? "بدون هاتف" : "Sans numéro"}</option>
-          </select>
-        </label>
-        <button type="submit" className="admin-primary-button">
-          <Search size={14} />
-          <span>{ar ? "تطبيق" : "Filtrer"}</span>
-        </button>
-      </form>
+      <div className="mb-4">
+        <AdminFilterSheet
+          locale={locale}
+          activeCount={
+            (directoryData.filters.q ? 1 : 0) +
+            (directoryData.filters.governorate ? 1 : 0) +
+            (directoryData.filters.persona ? 1 : 0) +
+            (directoryData.filters.status ? 1 : 0) +
+            (directoryData.filters.hasPhone ? 1 : 0)
+          }
+          resetHref={`/${locale}/admin/marketing`}
+          title={ar ? "البحث والتصفية" : "Filtres audience"}
+        >
+          <form className="admin-filter-panel" method="get" role="search">
+            <label>
+              <span>{ar ? "البحث" : "Recherche"}</span>
+              <input
+                name="q"
+                defaultValue={directoryData.filters.q}
+                placeholder={ar ? "الاسم، البريد، الهاتف، الكود" : "Nom, e-mail, téléphone, code..."}
+              />
+            </label>
+            <label>
+              <span>{ar ? "الولاية" : "Gouvernorat"}</span>
+              <select name="governorate" defaultValue={directoryData.filters.governorate ?? ""}>
+                <option value="">{ar ? "جميع الولايات" : "Tous les gouvernorats"}</option>
+                {marketingData.governorates.map((g) => (
+                  <option key={g.label} value={g.label}>
+                    {g.label} ({g.count})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>{ar ? "الشخصية" : "Persona"}</span>
+              <select name="persona" defaultValue={directoryData.filters.persona ?? ""}>
+                <option value="">{ar ? "جميع الشرائح" : "Tous les personas"}</option>
+                <option value="STUDENT">STUDENT (Apprenant)</option>
+                <option value="PARENT">PARENT (Parent)</option>
+                <option value="TEACHER">TEACHER (Enseignant)</option>
+                <option value="AVS">AVS (Accompagnant)</option>
+                <option value="SPECIALIST">SPECIALIST (Spécialiste)</option>
+                <option value="ORGANIZATION">ORGANIZATION (Établissement)</option>
+              </select>
+            </label>
+            <label>
+              <span>{ar ? "الحالة" : "Activité"}</span>
+              <select name="status" defaultValue={directoryData.filters.status ?? ""}>
+                <option value="">{ar ? "الكل" : "Tous"}</option>
+                <option value="active">{ar ? "نشط (آخر 30 يوم)" : "Actif (30j)"}</option>
+                <option value="dormant">{ar ? "خامل (لإعادة التنشيط)" : "Dormant (à réactiver)"}</option>
+              </select>
+            </label>
+            <label>
+              <span>{ar ? "الهاتف" : "Téléphone"}</span>
+              <select name="hasPhone" defaultValue={directoryData.filters.hasPhone ?? ""}>
+                <option value="">{ar ? "الكل" : "Tous"}</option>
+                <option value="yes">{ar ? "هاتف متوفر" : "Numéro présent"}</option>
+                <option value="no">{ar ? "بدون هاتف" : "Sans numéro"}</option>
+              </select>
+            </label>
+            <button type="submit" className="admin-primary-button">
+              <Search size={14} />
+              <span>{ar ? "تطبيق" : "Filtrer"}</span>
+            </button>
+          </form>
+        </AdminFilterSheet>
+      </div>
 
       {/* Audience Leads Table */}
       <div className="admin-table-surface">
@@ -553,7 +569,7 @@ export default async function AdminMarketingPage({
             <tbody>
               {directoryData.items.map((item) => (
                 <tr key={item.id}>
-                  <td>
+                  <td data-label={ar ? "المستخدم" : "Utilisateur"}>
                     <Link className="admin-user-cell" href={`/${locale}/admin/users/${item.id}`}>
                       <span>{item.name.slice(0, 2).toUpperCase()}</span>
                       <div>
@@ -562,7 +578,7 @@ export default async function AdminMarketingPage({
                       </div>
                     </Link>
                   </td>
-                  <td>
+                  <td data-label={ar ? "الهاتف" : "Téléphone"}>
                     {item.phoneNumber ? (
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono text-xs">{item.phoneNumber}</span>
@@ -576,28 +592,28 @@ export default async function AdminMarketingPage({
                       <span className="text-[#94A3B8] text-xs">—</span>
                     )}
                   </td>
-                  <td>
+                  <td data-label={ar ? "الولاية والمدينة" : "Localisation"}>
                     <span className="text-xs font-medium text-[#0F172A]">{item.governorate}</span>
                     {item.city ? <small className="text-[#64748B] block text-xs">{item.city}</small> : null}
                   </td>
-                  <td>
-                    <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-[#EFF6FF] text-[var(--admin-primary)] border border-[#BFDBFE]">
+                  <td data-label={ar ? "الشخصية" : "Persona"}>
+                    <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-[#EFF6FF] text-[var(--brand-primary)] border border-[#BFDBFE]">
                       {item.persona}
                     </span>
                   </td>
-                  <td>
+                  <td data-label={ar ? "المستوى" : "Niveau"}>
                     <span className="text-xs text-[#475569]">{item.educationLevel}</span>
                   </td>
-                  <td className="numeric">
+                  <td data-label={ar ? "الاشتراكات" : "Formations"} className="numeric">
                     <span className="font-semibold text-xs">{item.enrollmentsCount}</span>
                   </td>
-                  <td>
+                  <td data-label={ar ? "كود الإحالة" : "Parrain"}>
                     <span className="font-mono text-xs text-[#64748B]">{item.referredByCode || "DIRECT"}</span>
                   </td>
-                  <td>
+                  <td data-label={ar ? "التاريخ" : "Inscription"}>
                     <span className="text-xs text-[#64748B]">{formatDate(item.joinedAt, locale)}</span>
                   </td>
-                  <td>
+                  <td data-label={ar ? "الحالة" : "Statut"}>
                     <span
                       className={`inline-block px-2 py-0.5 rounded text-xs font-bold ${
                         item.status === "ACTIVE"

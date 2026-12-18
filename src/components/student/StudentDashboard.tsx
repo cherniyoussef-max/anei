@@ -190,7 +190,11 @@ export function StudentDashboard({
     ? displayedCourses.filter((c) => c.slug !== continueItem.slug)
     : displayedCourses;
 
-  const hasAnyMetrics = courses.length > 0 || completedLessonsTotal > 0 || certificates.length > 0;
+  const hasAnyMetrics =
+    averageProgress > 0 ||
+    inProgressCourses.length > 0 ||
+    completedLessonsTotal > 0 ||
+    certificates.length > 0;
 
   return (
     <div className="student-dashboard-home">
@@ -316,8 +320,8 @@ export function StudentDashboard({
               </div>
             </div>
 
-            {/* Media side (hidden on compact phone so primary CTA stays in first viewport) */}
-            <div className="student-hero-media hidden sm:block">
+            {/* Course visual */}
+            <div className="student-hero-media">
               <Image
                 src={getCourseVisual(continueItem.slug)}
                 alt=""
@@ -510,7 +514,7 @@ export function StudentDashboard({
             </span>
             <Link
               href={`/${locale}/formations`}
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 text-xs font-semibold text-[#2559D6] hover:underline"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 text-xs font-semibold text-[#2559D6] hover:underline"
             >
               <span>{ar ? "استكشف الدورات" : "Explorer le catalogue"}</span>
               <DirectionalIcon icon={ArrowRight} size={13} />
@@ -519,45 +523,49 @@ export function StudentDashboard({
         ) : (
           <div
             data-testid="space-stat-row"
-            className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
+            className="grid gap-2.5 sm:gap-3 grid-cols-2 lg:grid-cols-4"
           >
-            {/* Metric 1: Progression globale */}
-            <div className="student-metric-card">
-              <div className="student-metric-top">
-                <span className="student-metric-kicker">{ar ? "التقدم الإجمالي" : "Progression générale"}</span>
-                <ProgressRing value={averageProgress} size={42} strokeWidth={4} />
+            {/* Metric 1: Progression globale (only if > 0) */}
+            {averageProgress > 0 ? (
+              <div className="student-metric-card !p-3 sm:!p-5">
+                <div className="student-metric-top !mb-1.5 sm:!mb-3">
+                  <span className="student-metric-kicker">{ar ? "التقدم الإجمالي" : "Progression générale"}</span>
+                  <span className="hidden sm:inline-flex">
+                    <ProgressRing value={averageProgress} size={42} strokeWidth={4} />
+                  </span>
+                </div>
+                <div className="student-metric-main">
+                  <span className="student-metric-num !text-xl sm:!text-[1.75rem]" dir="ltr">{averageProgress}%</span>
+                  <p className="student-metric-caption">
+                    {ar ? (
+                      <>
+                        متوسط الإنجاز على <bdi dir="ltr">{courses.length}</bdi>{" "}
+                        {selectArabicNounForm(courses.length, {
+                          singular: "مسار",
+                          dual: "مسارين",
+                          plural: "مسارات",
+                          many: "مسار",
+                        })}
+                      </>
+                    ) : (
+                      `Moyenne sur ${courses.length} formation(s)`
+                    )}
+                  </p>
+                </div>
               </div>
-              <div className="student-metric-main">
-                <span className="student-metric-num" dir="ltr">{averageProgress}%</span>
-                <p className="student-metric-caption">
-                  {ar ? (
-                    <>
-                      متوسط الإنجاز على <bdi dir="ltr">{courses.length}</bdi>{" "}
-                      {selectArabicNounForm(courses.length, {
-                        singular: "مسار",
-                        dual: "مسارين",
-                        plural: "مسارات",
-                        many: "مسار",
-                      })}
-                    </>
-                  ) : (
-                    `Moyenne sur ${courses.length} formation(s)`
-                  )}
-                </p>
-              </div>
-            </div>
+            ) : null}
 
             {/* Metric 2: Formations actives */}
-            {inProgressCourses.length > 0 || courses.length > 0 ? (
-              <div className="student-metric-card">
-                <div className="student-metric-top">
+            {inProgressCourses.length > 0 ? (
+              <div className="student-metric-card !p-3 sm:!p-5">
+                <div className="student-metric-top !mb-1.5 sm:!mb-3">
                   <span className="student-metric-kicker">{ar ? "الدورات النشطة" : "Formations actives"}</span>
-                  <span className="student-metric-icon-wrap is-navy" aria-hidden="true">
+                  <span className="hidden sm:grid student-metric-icon-wrap is-navy" aria-hidden="true">
                     <BookOpen size={18} strokeWidth={1.8} />
                   </span>
                 </div>
                 <div className="student-metric-main">
-                  <span className="student-metric-num" dir="ltr">{inProgressCourses.length}</span>
+                  <span className="student-metric-num !text-xl sm:!text-[1.75rem]" dir="ltr">{inProgressCourses.length}</span>
                   <p className="student-metric-caption">
                     {ar
                       ? <><bdi dir="ltr">{completedCourses.length}</bdi> مكتملة · <bdi dir="ltr">{inProgressCourses.length}</bdi> قيد المتابعة</>
@@ -568,16 +576,16 @@ export function StudentDashboard({
             ) : null}
 
             {/* Metric 3: Leçons validées */}
-            {completedLessonsTotal > 0 || courses.length > 0 ? (
-              <div className="student-metric-card">
-                <div className="student-metric-top">
+            {completedLessonsTotal > 0 ? (
+              <div className="student-metric-card !p-3 sm:!p-5">
+                <div className="student-metric-top !mb-1.5 sm:!mb-3">
                   <span className="student-metric-kicker">{ar ? "الدروس المنجزة" : "Leçons validées"}</span>
-                  <span className="student-metric-icon-wrap is-gold" aria-hidden="true">
+                  <span className="hidden sm:grid student-metric-icon-wrap is-gold" aria-hidden="true">
                     <CheckCircle2 size={18} strokeWidth={1.8} />
                   </span>
                 </div>
                 <div className="student-metric-main">
-                  <span className="student-metric-num" dir="ltr">{completedLessonsTotal}</span>
+                  <span className="student-metric-num !text-xl sm:!text-[1.75rem]" dir="ltr">{completedLessonsTotal}</span>
                   <Link href={`/${locale}/dashboard/formations`} className="student-metric-action-link">
                     <span>{ar ? "متابعة المنهاج" : "Voir mes cours"}</span>
                     <DirectionalIcon icon={ChevronRight} size={13} />
@@ -587,16 +595,16 @@ export function StudentDashboard({
             ) : null}
 
             {/* Metric 4: Certifications */}
-            {certificates.length > 0 || courses.length > 0 ? (
-              <div className="student-metric-card">
-                <div className="student-metric-top">
+            {certificates.length > 0 ? (
+              <div className="student-metric-card !p-3 sm:!p-5">
+                <div className="student-metric-top !mb-1.5 sm:!mb-3">
                   <span className="student-metric-kicker">{ar ? "الشهادات المحصلة" : "Certifications obtenues"}</span>
-                  <span className="student-metric-icon-wrap is-emerald" aria-hidden="true">
+                  <span className="hidden sm:grid student-metric-icon-wrap is-emerald" aria-hidden="true">
                     <Award size={18} strokeWidth={1.8} />
                   </span>
                 </div>
                 <div className="student-metric-main">
-                  <span className="student-metric-num" dir="ltr">{certificates.length}</span>
+                  <span className="student-metric-num !text-xl sm:!text-[1.75rem]" dir="ltr">{certificates.length}</span>
                   <Link href={`/${locale}/dashboard/certificats`} className="student-metric-action-link">
                     <span>{ar ? "شهادات قابلة للتحقق" : "Consulter mes certificats"}</span>
                     <DirectionalIcon icon={ChevronRight} size={13} />

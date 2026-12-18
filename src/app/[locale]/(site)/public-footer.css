@@ -79,10 +79,10 @@ html:not([lang="ar"]) .anei-footer-brand-names [lang="fr"] {
 
 .anei-footer-directory {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   column-gap: clamp(1rem, 4vw, 3.5rem);
-  row-gap: 1.25rem;
-  padding-block: clamp(1.5rem, 3vw, 2.5rem);
+  row-gap: .5rem;
+  padding-block: clamp(1.25rem, 3vw, 2.5rem);
 }
 
 .public-experience .anei-footer-directory h2 {
@@ -91,6 +91,69 @@ html:not([lang="ar"]) .anei-footer-brand-names [lang="fr"] {
   font-family: inherit;
   font-size: 1rem;
   font-weight: 700;
+}
+
+.anei-footer-nav-heading {
+  margin: 0;
+}
+
+.anei-footer-accordion-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: .5rem 0;
+  border: 0;
+  border-block-end: 1px solid var(--footer-line);
+  background: transparent;
+  color: var(--footer-accent);
+  font: inherit;
+  font-weight: 700;
+  text-align: start;
+  cursor: pointer;
+}
+
+.anei-footer-accordion-btn:focus-visible {
+  outline: 2px solid var(--footer-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.anei-footer-accordion-chevron {
+  flex: none;
+  transition: transform .18s ease;
+}
+
+.anei-footer-accordion-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anei-footer-accordion-chevron {
+    transition: none;
+  }
+}
+
+.anei-footer-desktop-heading {
+  display: none;
+}
+
+.anei-footer-group-list:not(.is-open) {
+  display: none;
+}
+
+@media (min-width: 48rem) {
+  .anei-footer-accordion-btn {
+    display: none;
+  }
+  .anei-footer-desktop-heading {
+    display: block;
+  }
+  .anei-footer-group-list:not(.is-open) {
+    display: block;
+  }
 }
 
 .anei-footer-links,
@@ -128,6 +191,7 @@ html:not([lang="ar"]) .anei-footer-brand-names [lang="fr"] {
 
 .anei-footer-contact {
   grid-column: 1 / -1;
+  padding-block-start: .5rem;
 }
 
 .anei-footer-address {

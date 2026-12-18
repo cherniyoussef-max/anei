@@ -275,7 +275,7 @@ export function CareNotificationPreferencesForm({
         <button
           type="submit"
           disabled={isPending}
-          className="rounded-xl bg-[var(--brand-primary)] px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#00419E] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)] disabled:opacity-50 transition"
+          className="rounded-xl bg-[var(--brand-primary)] px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[var(--brand-primary-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)] disabled:opacity-50 transition"
         >
           {isPending
             ? (ar ? "جارٍ الحفظ..." : "Enregistrement...")

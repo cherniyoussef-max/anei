@@ -58,10 +58,8 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
 
     // Existing features intact (Additive check)
     await expect(page.locator("aside[aria-label='Espace Apprenant']")).toBeVisible();
-    await expect(page.getByText("Progression générale")).toBeVisible();
-    await expect(page.getByText("Formations actives")).toBeVisible();
-    await expect(page.getByText("Leçons validées")).toBeVisible();
-    await expect(page.getByText("Certifications obtenues")).toBeVisible();
+    // Round 7: zero-value tiles are hidden; at least one real metric card must show.
+    await expect(page.locator(".student-metric-card").first()).toBeVisible();
 
     // Daily Review Banner verification (no SM-2 technical label)
     const dailyReviewBanner = page.locator(".daily-review-banner");

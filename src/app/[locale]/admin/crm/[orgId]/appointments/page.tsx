@@ -86,13 +86,13 @@ export default async function AdminCrmAppointmentsPage({ params, searchParams }:
           <tbody>
             {data.items.map((item) => (
               <tr key={item.id}>
-                <td><strong>{item.contactFirstName ?? "—"} {item.contactLastName ?? ""}</strong></td>
-                <td>{item.type}</td>
-                <td>{formatDate(item.startAt, locale)}</td>
-                <td>{formatDate(item.endAt, locale)}</td>
-                <td>{item.status}</td>
-                <td>{item.assigneeName ?? "—"}</td>
-                <td><Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/appointments/${item.id}`}>{ar ? "فتح" : "Ouvrir"}</Link></td>
+                <td data-label={ar ? "جهة الاتصال" : "Contact"}><strong>{item.contactFirstName ?? "—"} {item.contactLastName ?? ""}</strong></td>
+                <td data-label={ar ? "النوع" : "Type"}>{item.type}</td>
+                <td data-label={ar ? "البداية" : "Début"}>{formatDate(item.startAt, locale)}</td>
+                <td data-label={ar ? "النهاية" : "Fin"}>{formatDate(item.endAt, locale)}</td>
+                <td data-label={ar ? "الحالة" : "Statut"}>{item.status}</td>
+                <td data-label={ar ? "المسؤول" : "Assigné"}>{item.assigneeName ?? "—"}</td>
+                <td data-label={ar ? "إجراءات" : "Actions"}><Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/appointments/${item.id}`}>{ar ? "فتح" : "Ouvrir"}</Link></td>
               </tr>
             ))}
           </tbody>

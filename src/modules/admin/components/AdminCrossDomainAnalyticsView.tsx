@@ -303,10 +303,10 @@ export function AdminCrossDomainAnalyticsView({
                   const meta = FUNNEL_STEP_LABELS[step.key];
                   return (
                     <tr key={step.key}>
-                      <td><strong>{ar ? meta.ar : meta.fr}</strong></td>
-                      <td className="text-xs text-[#68758A] whitespace-normal max-w-md">{ar ? meta.ruleAr : meta.ruleFr}</td>
-                      <td className="numeric tabular-nums">{fmtInt(step.count)}</td>
-                      <td className="numeric tabular-nums">{fmtPct(step.rateOfCreatedPercent)}</td>
+                      <td data-label={ar ? "المرحلة المرجعية" : "Jalon persisté"}><strong>{ar ? meta.ar : meta.fr}</strong></td>
+                      <td data-label={ar ? "التعريف" : "Règle d’inclusion"} className="text-xs text-[#68758A] whitespace-normal max-w-md">{ar ? meta.ruleAr : meta.ruleFr}</td>
+                      <td data-label={ar ? "العدد" : "Contacts"} className="numeric tabular-nums">{fmtInt(step.count)}</td>
+                      <td data-label={ar ? "النسبة من المنشأين" : "% de la cohorte"} className="numeric tabular-nums">{fmtPct(step.rateOfCreatedPercent)}</td>
                     </tr>
                   );
                 })}
@@ -441,11 +441,11 @@ export function AdminCrossDomainAnalyticsView({
                   <tbody>
                     {funnel.currentStageSnapshot.stages.map((stage) => (
                       <tr key={stage.stageId}>
-                        {scope === "global" ? <td>{stage.organizationName}</td> : null}
-                        <td>{stage.pipelineName}</td>
-                        <td><strong>{stage.stageName}</strong></td>
-                        <td className="numeric tabular-nums">{fmtInt(stage.position)}</td>
-                        <td className="numeric tabular-nums">{fmtInt(stage.activeContactCount)}</td>
+                        {scope === "global" ? <td data-label={ar ? "المؤسسة" : "Organisation"}>{stage.organizationName}</td> : null}
+                        <td data-label={ar ? "المسار" : "Pipeline"}>{stage.pipelineName}</td>
+                        <td data-label={ar ? "المرحلة" : "Étape"}><strong>{stage.stageName}</strong></td>
+                        <td data-label={ar ? "الترتيب" : "Position"} className="numeric tabular-nums">{fmtInt(stage.position)}</td>
+                        <td data-label={ar ? "جهات الاتصال النشطة حاليًا" : "Contacts actifs actuels"} className="numeric tabular-nums">{fmtInt(stage.activeContactCount)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -539,22 +539,22 @@ export function AdminCrossDomainAnalyticsView({
                     const statusLabel = COHORT_STATUS_LABELS[row.status];
                     return (
                       <tr key={row.cohortId}>
-                        <td><strong>{row.cohortName}</strong></td>
-                        {scope === "global" ? <td>{row.organizationName ?? "—"}</td> : null}
-                        <td>{ar ? row.courseTitleAr : row.courseTitleFr}</td>
-                        <td>
+                        <td data-label={ar ? "المجموعة" : "Cohorte"}><strong>{row.cohortName}</strong></td>
+                        {scope === "global" ? <td data-label={ar ? "المؤسسة" : "Organisation"}>{row.organizationName ?? "—"}</td> : null}
+                        <td data-label={ar ? "الدورة" : "Formation"}>{ar ? row.courseTitleAr : row.courseTitleFr}</td>
+                        <td data-label={ar ? "الحالة" : "Statut"}>
                           <span className="inline-flex rounded-full bg-[#F1F4F8] px-2.5 py-0.5 text-[11px] font-semibold text-[#2D3A4F]">
                             {statusLabel ? (ar ? statusLabel.ar : statusLabel.fr) : row.status}
                           </span>
                         </td>
-                        <td className="numeric tabular-nums">
+                        <td data-label={ar ? "المنتسبون" : "Actifs"} className="numeric tabular-nums">
                           {fmtInt(row.activeMembers)}
                           {row.capacity ? ` / ${fmtInt(row.capacity)}` : ""}
                         </td>
-                        <td className="numeric tabular-nums">{fmtInt(row.completedMembers)}</td>
-                        <td className="numeric tabular-nums">{fmtPct(row.completionRatePercent)}</td>
-                        <td className="numeric tabular-nums">{fmtPct(row.avgProgressPercent)}</td>
-                        <td className="numeric tabular-nums">{fmtInt(row.certificatesIssued)}</td>
+                        <td data-label={ar ? "مكتمل" : "Terminés"} className="numeric tabular-nums">{fmtInt(row.completedMembers)}</td>
+                        <td data-label={ar ? "نسبة الإتمام" : "Taux"} className="numeric tabular-nums">{fmtPct(row.completionRatePercent)}</td>
+                        <td data-label={ar ? "التقدم" : "Prog. moy."} className="numeric tabular-nums">{fmtPct(row.avgProgressPercent)}</td>
+                        <td data-label={ar ? "الشهادات" : "Certificats"} className="numeric tabular-nums">{fmtInt(row.certificatesIssued)}</td>
                       </tr>
                     );
                   })}
@@ -705,11 +705,11 @@ export function AdminCrossDomainAnalyticsView({
                   <tbody>
                     {usage.dailyTrend.map((point) => (
                       <tr key={point.date}>
-                        <td dir="ltr" className="font-mono tabular-nums">{point.date}</td>
-                        <td className="numeric tabular-nums">{fmtInt(point.contactsCreated)}</td>
-                        <td className="numeric tabular-nums">{fmtInt(point.crmActivities)}</td>
-                        <td className="numeric tabular-nums">{fmtInt(point.cohortEnrollments)}</td>
-                        <td className="numeric tabular-nums">{fmtInt(point.courseCompletions)}</td>
+                        <td data-label={ar ? "التاريخ" : "Date"} dir="ltr" className="font-mono tabular-nums">{point.date}</td>
+                        <td data-label={ar ? "جهات اتصال جديدة" : "Nouveaux contacts"} className="numeric tabular-nums">{fmtInt(point.contactsCreated)}</td>
+                        <td data-label={ar ? "أنشطة CRM" : "Activités CRM"} className="numeric tabular-nums">{fmtInt(point.crmActivities)}</td>
+                        <td data-label={ar ? "تسجيلات المجموعات" : "Inscriptions cohortes"} className="numeric tabular-nums">{fmtInt(point.cohortEnrollments)}</td>
+                        <td data-label={ar ? "دورات مكتملة" : "Formations terminées"} className="numeric tabular-nums">{fmtInt(point.courseCompletions)}</td>
                       </tr>
                     ))}
                   </tbody>

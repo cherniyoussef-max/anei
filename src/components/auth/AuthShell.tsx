@@ -139,7 +139,19 @@ export function AuthShell({ locale, mode, children, authenticatedEmail = null }:
       <div className="anei-auth-main">
         {mode === "login" ? (
           <div className="anei-auth-login-layout">
-            <div className="anei-auth-login-form">{children}</div>
+            <div className="anei-auth-login-form">
+              {children}
+              {!isAuthenticated ? (
+                <div className="sm:hidden mt-5 pt-4 border-t border-slate-100 text-center text-xs text-slate-600">
+                  <Link
+                    href={switchHref}
+                    className="inline-flex min-h-[44px] items-center justify-center font-semibold text-[var(--brand-primary)] hover:underline"
+                  >
+                    {switchLabel}
+                  </Link>
+                </div>
+              ) : null}
+            </div>
             <div className="anei-auth-login-photo">
               <Image src="/media/home-photography/workshop.webp" alt="" fill sizes="(min-width: 900px) 42vw, 1px" />
             </div>
@@ -149,24 +161,26 @@ export function AuthShell({ locale, mode, children, authenticatedEmail = null }:
         )}
       </div>
 
-      {/* Discreet Bottom Bar on Mobile */}
-      <footer className="sm:hidden border-t border-slate-100 py-4 px-6 text-center text-xs text-slate-500">
-        {isAuthenticated ? (
-          <button
-            type="button"
-            onClick={handleSignOut}
-            disabled={signingOut}
-            className="font-semibold text-[var(--brand-primary)] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <DirectionalIcon icon={LogOut} className="w-3.5 h-3.5" />
-            <span>{ar ? "تبديل الحساب" : "Changer de compte"}</span>
-          </button>
-        ) : (
-          <Link href={switchHref} className="font-semibold text-[var(--brand-primary)]">
-            {switchLabel}
-          </Link>
-        )}
-      </footer>
+      {/* Discreet Bottom Bar on Mobile (non-login modes; login places link right under submit) */}
+      {(mode !== "login" || isAuthenticated) && (
+        <footer className="sm:hidden border-t border-slate-100 py-4 px-6 text-center text-xs text-slate-500">
+          {isAuthenticated ? (
+            <button
+              type="button"
+              onClick={handleSignOut}
+              disabled={signingOut}
+              className="min-h-[44px] font-semibold text-[var(--brand-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <DirectionalIcon icon={LogOut} className="w-3.5 h-3.5" />
+              <span>{ar ? "تبديل الحساب" : "Changer de compte"}</span>
+            </button>
+          ) : (
+            <Link href={switchHref} className="inline-flex min-h-[44px] items-center font-semibold text-[var(--brand-primary)]">
+              {switchLabel}
+            </Link>
+          )}
+        </footer>
+      )}
     </div>
   );
 }

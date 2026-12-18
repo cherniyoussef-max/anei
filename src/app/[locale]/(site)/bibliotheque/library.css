@@ -231,23 +231,27 @@
 .anei-library-cover {
   position: relative;
   isolation: isolate;
-  justify-self: center;
+  justify-self: stretch;
   align-self: start;
-  inline-size: min(100%, 140px);
-  aspect-ratio: 1 / 1.414;
+  inline-size: 100%;
+  block-size: 96px;
   overflow: hidden;
-  border: 1px solid var(--border-warm, #e5dfd3);
   border-radius: var(--radius-control, 12px);
-  background: var(--surface-subtle-warm, #f4efe6);
+  background: var(--surface-page-warm, #fcfaf5);
+}
+@media (min-width: 40rem) {
+  .anei-library-cover {
+    justify-self: center;
+    inline-size: min(100%, 140px);
+    block-size: auto;
+    aspect-ratio: 1 / 1.414;
+  }
 }
 .anei-library-cover img { object-fit: contain; background: white; }
 .anei-library-cover-fallback {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
-  color: var(--public-brand-gold-muted);
-  background: var(--brand-navy, #0b1f4b);
+  display: block;
 }
 .anei-library-item-content { min-inline-size: 0; display: flex; flex-direction: column; }
 .anei-library-item-meta {

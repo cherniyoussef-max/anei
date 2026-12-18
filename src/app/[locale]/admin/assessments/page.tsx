@@ -89,30 +89,29 @@ export default async function AdminAssessmentsPage({ params }: { params: Promise
               <tbody>
                 {recentSubmissions.map((sub) => (
                   <tr key={sub.attempt.id}>
-                    <td>
+                    <td data-label={ar ? "المتعلم" : "Apprenant"}>
                       <strong className="text-slate-900 block">{sub.learner.name}</strong>
                       <small className="admin-cell-subtitle text-xs text-slate-500">{sub.learner.email}</small>
                     </td>
-                    <td>
+                    <td data-label={ar ? "الدورة والاختبار" : "Formation & Quiz"}>
                       <strong className="text-slate-900 block">{ar ? sub.assessment.titleAr : sub.assessment.titleFr}</strong>
                       <small className="admin-cell-subtitle text-xs text-slate-500">{ar ? sub.course.titleAr : sub.course.titleFr}</small>
                     </td>
-                    <td className="text-sm text-slate-600 font-mono">#{sub.attempt.attemptNumber}</td>
-                    <td>
+                    <td data-label={ar ? "المحاولة" : "Tentative"} className="text-sm text-slate-600 font-mono">#{sub.attempt.attemptNumber}</td>
+                    <td data-label={ar ? "النتيجة" : "Score"}>
                       <strong className="text-slate-900 tabular-nums">{sub.attempt.percentage}%</strong>
                       <small className="admin-cell-subtitle text-xs text-slate-500 ms-1">({sub.attempt.rawPoints}/{sub.attempt.maxPoints} pts)</small>
                     </td>
-                    <td>
+                    <td data-label={ar ? "الحالة" : "Résultat"}>
                       <span className={`admin-status ${sub.attempt.passed ? "is-success" : "is-danger"}`}>
                         {sub.attempt.passed ? (ar ? "ناجح" : "Réussi") : (ar ? "غير ناجح" : "Non réussi")}
                       </span>
                     </td>
-                    <td className="text-sm text-slate-600">{sub.attempt.submittedAt ? formatDate(sub.attempt.submittedAt, locale) : "—"}</td>
-                    <td>
+                    <td data-label={ar ? "تاريخ الإرسال" : "Date de soumission"} className="text-sm text-slate-600">{sub.attempt.submittedAt ? formatDate(sub.attempt.submittedAt, locale) : "—"}</td>
+                    <td data-label={ar ? "الإجراء" : "Action"}>
                       <Link
                         href={`/${locale}/admin/users/${sub.learner.id}?tab=learning`}
-                        className="admin-secondary-button"
-                        style={{ padding: "4px 8px", fontSize: 11 }}
+                        className="admin-secondary-button text-xs"
                         title={ar ? "عرض ملف المتعلم ودعمه" : "Consulter et assister l'apprenant"}
                       >
                         {ar ? "ملف المتعلم" : "Fiche apprenant"}
@@ -153,16 +152,16 @@ export default async function AdminAssessmentsPage({ params }: { params: Promise
               <tbody>
                 {data.assessments.map((row) => (
                   <tr key={row.id}>
-                    <td>
+                    <td data-label={ar ? "التقييم" : "Évaluation"}>
                       <strong className="text-slate-900 block">{ar ? row.title_ar : row.title_fr}</strong>
                       <small className="admin-cell-subtitle text-xs text-slate-500">{ar ? row.course_title_ar : row.course_title_fr} · {row.questions} {ar ? "أسئلة" : "questions"}</small>
                     </td>
-                    <td className="tabular-nums text-slate-700">{row.participants}</td>
-                    <td className="tabular-nums text-slate-700">{row.attempts}</td>
-                    <td className="tabular-nums font-medium text-slate-900">{row.attempts ? `${row.average_score}%` : "-"}</td>
-                    <td className="tabular-nums font-medium text-slate-900">{row.attempts ? `${row.pass_rate}%` : "-"}</td>
-                    <td className="tabular-nums font-medium text-slate-900">{row.attempts ? `${row.best_score}%` : "-"}</td>
-                    <td>
+                    <td data-label={ar ? "المشاركون" : "Participants"} className="tabular-nums text-slate-700">{row.participants}</td>
+                    <td data-label={ar ? "المحاولات" : "Tentatives"} className="tabular-nums text-slate-700">{row.attempts}</td>
+                    <td data-label={ar ? "المتوسط" : "Score moyen"} className="tabular-nums font-medium text-slate-900">{row.attempts ? `${row.average_score}%` : "-"}</td>
+                    <td data-label={ar ? "نسبة النجاح" : "Réussite"} className="tabular-nums font-medium text-slate-900">{row.attempts ? `${row.pass_rate}%` : "-"}</td>
+                    <td data-label={ar ? "أفضل نتيجة" : "Meilleur score"} className="tabular-nums font-medium text-slate-900">{row.attempts ? `${row.best_score}%` : "-"}</td>
+                    <td data-label={ar ? "الحالة" : "Statut"}>
                       <span className={`admin-status ${row.published ? "is-success" : "is-neutral"}`}>
                         {row.published ? (ar ? "منشور" : "Publié") : (ar ? "مسودة" : "Brouillon")}
                       </span>
@@ -202,20 +201,20 @@ export default async function AdminAssessmentsPage({ params }: { params: Promise
               <tbody>
                 {data.students.map((row) => (
                   <tr key={`${row.assessment_id}:${row.user_id}`}>
-                    <td>
+                    <td data-label={ar ? "المتعلم" : "Apprenant"}>
                       <strong className="text-slate-900 block">{row.student_name}</strong>
                       <small className="admin-cell-subtitle text-xs text-slate-500">{row.student_email}</small>
                     </td>
-                    <td className="text-slate-800">{ar ? row.assessment_title_ar : row.assessment_title_fr}</td>
-                    <td className="tabular-nums text-slate-700">{row.attempts}</td>
-                    <td className="tabular-nums font-semibold text-slate-900">{row.best_score}%</td>
-                    <td className="tabular-nums text-slate-700">{row.latest_score}%</td>
-                    <td>
+                    <td data-label={ar ? "التقييم" : "Évaluation"} className="text-slate-800">{ar ? row.assessment_title_ar : row.assessment_title_fr}</td>
+                    <td data-label={ar ? "المحاولات" : "Tentatives"} className="tabular-nums text-slate-700">{row.attempts}</td>
+                    <td data-label={ar ? "أفضل نتيجة" : "Meilleur score"} className="tabular-nums font-semibold text-slate-900">{row.best_score}%</td>
+                    <td data-label={ar ? "آخر نتيجة" : "Dernier score"} className="tabular-nums text-slate-700">{row.latest_score}%</td>
+                    <td data-label={ar ? "النتيجة" : "Résultat"}>
                       <span className={`admin-status ${row.latest_passed ? "is-success" : "is-danger"}`}>
                         {row.latest_passed ? (ar ? "ناجح" : "Réussie") : (ar ? "غير ناجح" : "Non réussie")}
                       </span>
                     </td>
-                    <td className="text-sm text-slate-600">{formatDate(row.completed_at, locale)}</td>
+                    <td data-label={ar ? "اكتمل في" : "Terminé le"} className="text-sm text-slate-600">{formatDate(row.completed_at, locale)}</td>
                   </tr>
                 ))}
               </tbody>

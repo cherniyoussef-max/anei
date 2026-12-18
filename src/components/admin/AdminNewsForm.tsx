@@ -326,7 +326,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
         <button
           type="submit"
           disabled={state === "loading"}
-          className="rounded-lg bg-[var(--admin-primary)] hover:bg-[#00419e] text-white px-5 py-2.5 text-sm font-semibold shadow-xs transition-colors disabled:opacity-50"
+          className="rounded-lg bg-[var(--admin-primary)] hover:bg-[var(--brand-primary-hover)] text-white px-5 py-2.5 text-sm font-semibold shadow-xs transition-colors disabled:opacity-50"
         >
           {state === "loading"
             ? ar

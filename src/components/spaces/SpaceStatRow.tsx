@@ -42,7 +42,7 @@ export function SpaceStatRow({
         {emptyHint.actionHref && emptyHint.actionLabel ? (
           <Link
             href={emptyHint.actionHref}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--brand-link)] hover:underline self-start sm:self-auto"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--brand-link)] hover:underline self-start sm:self-auto"
           >
             <span>{emptyHint.actionLabel}</span>
             <DirectionalIcon icon={ArrowRight} size={13} />
@@ -56,39 +56,41 @@ export function SpaceStatRow({
     nonZero.length === 1
       ? "grid-cols-1"
       : nonZero.length === 2
-        ? "grid-cols-1 sm:grid-cols-2"
-        : "grid-cols-1 sm:grid-cols-3";
+        ? "grid-cols-2"
+        : "grid-cols-3";
 
   return (
     <section aria-label={heading} data-testid="space-stat-row">
       {heading ? (
         <h2 className="mb-2.5 text-sm font-bold text-[#0B172A]">{heading}</h2>
       ) : null}
-      <div className={`grid gap-3 ${gridCols}`}>
+      <div className={`grid gap-2 sm:gap-3 ${gridCols}`}>
         {nonZero.map((stat) => {
           const StatIcon = stat.icon;
           const body = (
-            <div className="flex items-center gap-3.5 rounded-[12px] border border-[#DFE5EE] bg-white p-4 transition-[border-color,transform] duration-150 ease-out hover:border-[#C9D2DF]">
+            <div className="flex h-full items-center gap-2 sm:gap-3.5 rounded-[12px] border border-[#DFE5EE] bg-white p-2.5 sm:p-4 transition-[border-color,transform] duration-150 ease-out hover:border-[#C9D2DF]">
               <span
-                className="grid h-10 w-10 flex-none place-items-center rounded-[10px] border border-[var(--brand-gold)]/35 bg-[var(--brand-gold-soft)] text-[var(--brand-primary)]"
+                className="hidden sm:grid h-10 w-10 flex-none place-items-center rounded-[10px] border border-[var(--brand-gold)]/35 bg-[var(--brand-gold-soft)] text-[var(--brand-primary)]"
                 aria-hidden="true"
               >
                 <StatIcon size={18} strokeWidth={1.9} />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-[#68758A]">{stat.label}</p>
+                <p className="text-[11px] sm:text-xs font-semibold text-[#68758A] leading-tight line-clamp-2 sm:truncate">
+                  {stat.label}
+                </p>
                 <p
-                  className="mt-0.5 text-xl font-bold tracking-tight text-[#0B172A] tabular-nums"
+                  className="mt-1 sm:mt-0.5 text-lg sm:text-xl font-bold tracking-tight text-[#0B172A] tabular-nums"
                   dir="ltr"
                 >
                   {stat.displayValue ?? stat.value}
                 </p>
                 {stat.sub ? (
-                  <p className="mt-0.5 truncate text-xs text-[#68758A]">{stat.sub}</p>
+                  <p className="mt-0.5 truncate text-[11px] sm:text-xs text-[#68758A]">{stat.sub}</p>
                 ) : null}
               </div>
               {stat.href ? (
-                <DirectionalIcon icon={ArrowRight} size={15} className="shrink-0 text-[#68758A]" />
+                <DirectionalIcon icon={ArrowRight} size={14} className="hidden sm:block shrink-0 text-[#68758A]" />
               ) : null}
             </div>
           );
@@ -98,14 +100,14 @@ export function SpaceStatRow({
               <Link
                 key={stat.key}
                 href={stat.href}
-                className="block rounded-[12px] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
+                className="block min-h-[44px] h-full rounded-[12px] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
               >
                 {body}
               </Link>
             );
           }
 
-          return <div key={stat.key}>{body}</div>;
+          return <div key={stat.key} className="h-full">{body}</div>;
         })}
       </div>
     </section>

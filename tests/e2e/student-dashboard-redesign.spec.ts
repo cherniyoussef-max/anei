@@ -42,7 +42,8 @@ test("learner dashboard reflects light sidebar, clean logo, no wave emoji, no ba
 
     // Verify progression KPI region
     await expect(page.getByRole("heading", { name: "Indicateurs de progression" })).toBeVisible();
-    await expect(page.getByText("Progression générale")).toBeVisible();
+    // Zero-value tiles are hidden (round 7); at least one real metric card must show.
+    await expect(page.locator(".student-metric-card").first()).toBeVisible();
 
     // Verify Coursera Tabs
     const inProgressTab = page.getByRole("button", { name: /En cours/ });

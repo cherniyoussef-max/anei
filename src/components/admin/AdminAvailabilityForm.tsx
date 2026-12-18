@@ -71,7 +71,7 @@ export function AdminAvailabilityForm({ locale }: { locale: Locale }) {
           <span>{ar ? "الأيام" : "Jours"}</span>
           <div className="field-row">
             {WEEKDAYS.map((day) => (
-              <label className="checkbox-row" key={day.value}>
+              <label className="checkbox-row min-h-11 min-w-11 px-2 rounded-lg" key={day.value}>
                 <input type="checkbox" name={`weekday-${day.value}`} />
                 <span>{ar ? day.ar : day.fr}</span>
               </label>

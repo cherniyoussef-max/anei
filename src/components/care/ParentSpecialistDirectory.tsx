@@ -480,7 +480,7 @@ export function ParentSpecialistDirectory({
                       <div className="flex-none flex items-center gap-2 pt-2 sm:pt-0">
                         <Link
                           href={`/${locale}/parent/messages${req.conversationId ? `/${req.conversationId}` : ""}`}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--brand-primary-hover)] transition shadow-xs"
                         >
                           <MessageSquare size={13} />
                           <span>{ar ? "الرسائل" : "Messagerie"}</span>
@@ -618,7 +618,7 @@ export function ParentSpecialistDirectory({
                 <button
                   type="submit"
                   disabled={submitting || linkedChildren.length === 0 || !consentAccepted}
-                  className="rounded-lg bg-[var(--brand-primary)] px-5 py-2 text-xs font-semibold text-white hover:bg-[#00419E] shadow-xs disabled:opacity-50"
+                  className="rounded-lg bg-[var(--brand-primary)] px-5 py-2 text-xs font-semibold text-white hover:bg-[var(--brand-primary-hover)] shadow-xs disabled:opacity-50"
                 >
                   {submitting
                     ? ar

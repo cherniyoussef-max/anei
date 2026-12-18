@@ -624,7 +624,7 @@ export function AdminTeamManager({
               type="submit"
               disabled={submittingInvite}
               data-testid="invite-staff-submit"
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--admin-primary)] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#00419E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary)] disabled:opacity-60 cursor-pointer"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--admin-primary)] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary)] disabled:opacity-60 cursor-pointer"
             >
               <UserPlus className="h-4 w-4" aria-hidden="true" />
               <span>{submittingInvite ? t.inviting : t.inviteCta}</span>

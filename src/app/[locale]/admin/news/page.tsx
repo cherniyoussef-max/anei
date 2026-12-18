@@ -122,13 +122,13 @@ export default async function AdminNewsPage({
               name="q"
               defaultValue={q}
               placeholder={ar ? "بحث..." : "Rechercher..."}
-              className="h-9 flex-1 min-w-0 w-full sm:w-auto px-2.5 rounded border border-slate-200 text-xs focus:outline-none focus:border-[var(--admin-primary)]"
+              className="min-h-[44px] flex-1 min-w-0 w-full sm:w-auto px-3 rounded border border-slate-200 text-xs focus:outline-none focus:border-[var(--brand-primary)]"
             />
-            <button className="admin-primary-button h-9 px-3 text-xs shrink-0 w-full sm:w-auto">{ar ? "بحث" : "Filtrer"}</button>
+            <button className="admin-primary-button min-h-[44px] px-3 text-xs shrink-0 w-full sm:w-auto">{ar ? "بحث" : "Filtrer"}</button>
             {q && (
               <Link
                 href={`/${locale}/admin/news`}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline ms-1"
+                className="inline-flex min-h-[44px] items-center px-2 text-xs font-semibold text-slate-500 hover:text-slate-800 underline"
               >
                 {ar ? "إلغاء" : "Effacer"}
               </Link>
@@ -155,36 +155,36 @@ export default async function AdminNewsPage({
                 const catMeta = CATEGORY_LABELS[item.category || "FORMATION"] || CATEGORY_LABELS.FORMATION;
                 return (
                   <tr key={item.id} className={item.isFeatured ? "bg-amber-50/20" : undefined}>
-                    <td>
+                    <td data-label={ar ? "المقال" : "Article"}>
                       <div className="flex flex-col">
                         <strong className="text-slate-900 font-semibold text-sm">
                           {ar ? item.titleAr : item.titleFr}
                         </strong>
-                        <div className="flex items-center gap-2 mt-0.5">
+                        <div className="flex flex-wrap items-center gap-2 mt-1">
                           <code className="text-[11px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
                             {item.slug}
                           </code>
                           <Link
                             href={`/${locale}/actualites/${item.slug}`}
                             target="_blank"
-                            className="text-[11px] text-[var(--admin-primary)] hover:underline"
+                            className="inline-flex min-h-[44px] items-center text-xs text-[var(--brand-primary)] hover:underline"
                           >
                             {ar ? "معاينة ↗" : "Voir sur le site ↗"}
                           </Link>
                         </div>
                       </div>
                     </td>
-                    <td>
+                    <td data-label={ar ? "الفئة" : "Catégorie"}>
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${catMeta.bg} ${catMeta.text}`}
                       >
                         {ar ? catMeta.ar : catMeta.fr}
                       </span>
                     </td>
-                    <td className="text-xs text-slate-600 whitespace-nowrap">
+                    <td data-label={ar ? "التاريخ" : "Date"} className="text-xs text-slate-600 whitespace-nowrap">
                       {formatDate(item.publishedAt ?? item.createdAt, locale)}
                     </td>
-                    <td>
+                    <td data-label={ar ? "الحالة والتمييز" : "Statut & À la une"}>
                       <AdminNewsActions
                         id={item.id}
                         isFeatured={item.isFeatured}
@@ -192,11 +192,11 @@ export default async function AdminNewsPage({
                         locale={locale}
                       />
                     </td>
-                    <td>
+                    <td data-label={ar ? "إجراءات" : "Actions"}>
                       <div className="flex items-center gap-2">
                         <Link
                           href={`/${locale}/admin/news?edit=${item.id}`}
-                          className="inline-flex items-center px-2 py-1 rounded text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+                          className="inline-flex min-h-[44px] items-center px-3 py-2 rounded text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
                         >
                           {ar ? "تعديل" : "Modifier"}
                         </Link>

@@ -1,9 +1,9 @@
 import { notFound } from "next/navigation";
+import Image from "next/image";
 import Link from "next/link";
 import {
   GraduationCap,
   Clock,
-  BookOpen,
   Search,
   CheckCircle2,
   ArrowRight,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { isLocale, formatMillimes } from "@/lib/i18n";
 import { localizeCourseCategory, localizeCourseMode, localizeTrainerName } from "@/lib/arabic-locale";
+import { getCourseVisual } from "@/lib/visuals";
 import { requireActivePersona } from "@/server/auth/session";
 import { searchPublishedCourses, type CourseSearchInput } from "@/server/queries/catalog";
 import { getLearnerCoursesPage } from "@/server/queries/account";
@@ -101,30 +102,28 @@ export default async function ParentFormationsPage({
       />
 
       <SpaceStatRow
-        stats={[
-          {
-            key: "available",
-            icon: GraduationCap,
-            label: ar ? "الدورات المتاحة" : "Formations disponibles",
-            value: catalogData.total,
-          },
-          {
-            key: "enrolled",
-            icon: CheckCircle2,
-            label: ar ? "دوراتي المسجلة" : "Mes formations inscrites",
-            value: enrolledRows.length,
-          },
-          {
-            key: "categories",
-            icon: BookOpen,
-            label: ar ? "مجالات التكوين" : "Thématiques",
-            value: catalogData.categories.length,
-          },
-        ]}
+        stats={
+          enrolledRows.length > 0
+            ? [
+                {
+                  key: "enrolled",
+                  icon: CheckCircle2,
+                  label: ar ? "دوراتي المسجلة" : "Mes formations inscrites",
+                  value: enrolledRows.length,
+                },
+                {
+                  key: "available",
+                  icon: GraduationCap,
+                  label: ar ? "الدورات المتاحة" : "Formations disponibles",
+                  value: catalogData.total,
+                },
+              ]
+            : []
+        }
         emptyHint={{
           text: ar
-            ? "ابدأ باختيار دورة من الكتالوج لمرافقة طفلك."
-            : "Choisissez une première formation pour accompagner votre enfant.",
+            ? "اختر دورة من الكتالوج أدناه لبدء مسارك ومرافقة طفلك."
+            : "Choisissez une première formation ci-dessous pour accompagner votre enfant.",
         }}
       />
 
@@ -201,34 +200,44 @@ export default async function ParentFormationsPage({
             return (
               <div
                 key={course.id}
-                className="flex flex-col justify-between rounded-[12px] border border-[#DFE5EE] bg-white p-5 hover:border-[#2559D6]/40 transition-colors"
+                className="flex flex-col justify-between overflow-hidden rounded-[12px] border border-[#DFE5EE] bg-white hover:border-[#2559D6]/40 transition-colors"
               >
                 <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <span className="rounded-md bg-[#EEF4FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#2559D6]">
-                      {localizeCourseCategory(course.category, locale)}
-                    </span>
-                    {isEnrolled ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#14765A] border border-[#A7F3D0]">
-                        <CheckCircle2 size={11} aria-hidden="true" />
-                        {ar ? "مسجل" : "Inscrit"}
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-[#F6F8FB] px-2.5 py-0.5 text-[11px] font-bold text-[#0B172A] tabular-nums" dir="ltr">
-                        {formatMillimes(course.priceMillimes, locale)}
-                      </span>
-                    )}
+                  <div className="relative h-40 w-full overflow-hidden bg-[#F6F8FB]">
+                    <Image
+                      src={getCourseVisual(course.slug)}
+                      alt=""
+                      fill
+                      sizes="(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 33vw"
+                      className="object-cover"
+                    />
                   </div>
+                  <div className="p-5 pb-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                      <span className="rounded-md bg-[#EEF4FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#2559D6]">
+                        {localizeCourseCategory(course.category, locale)}
+                      </span>
+                      {isEnrolled ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#14765A] border border-[#A7F3D0]">
+                          <CheckCircle2 size={11} aria-hidden="true" />
+                          {ar ? "مسجل" : "Inscrit"}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-[#F6F8FB] px-2.5 py-0.5 text-[11px] font-bold text-[#0B172A] tabular-nums" dir="ltr">
+                          {formatMillimes(course.priceMillimes, locale)}
+                        </span>
+                      )}
+                    </div>
 
-                  <h3 className="text-sm font-semibold text-[#0B172A] line-clamp-2 leading-snug">
-                    {title}
-                  </h3>
+                    <h3 className="text-sm font-semibold text-[#0B172A] line-clamp-2 leading-snug">
+                      {title}
+                    </h3>
 
-                  <p className="mt-2 text-xs text-[#68758A] line-clamp-3 leading-relaxed">
-                    {summary}
-                  </p>
+                    <p className="mt-2 text-xs text-[#68758A] line-clamp-3 leading-relaxed">
+                      {summary}
+                    </p>
 
-                  <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#DFE5EE] pt-3 text-xs text-[#68758A]">
+                    <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#DFE5EE] pt-3 text-xs text-[#68758A]">
                     {course.trainerName && (
                       <span className="inline-flex items-center gap-1">
                         <User size={12} className="text-[#2559D6]" aria-hidden="true" />
@@ -245,10 +254,12 @@ export default async function ParentFormationsPage({
                       <Video size={12} className="text-[#2559D6]" aria-hidden="true" />
                       <span>{localizeCourseMode(course.mode, locale)}</span>
                     </span>
+                    </div>
                   </div>
                 </div>
 
-                <div className="mt-5 border-t border-[#DFE5EE] pt-4">
+                <div className="p-5 pt-0">
+                  <div className="mt-5 border-t border-[#DFE5EE] pt-4">
                   {isEnrolled ? (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-xs font-semibold text-[#0B172A]">
@@ -288,6 +299,7 @@ export default async function ParentFormationsPage({
                       }
                     />
                   )}
+                  </div>
                 </div>
               </div>
             );

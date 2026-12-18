@@ -211,7 +211,7 @@ export function SpecialistFilter({
                     {ar ? category.badgeAr : category.badgeFr}
                   </span>
                   <h3 className="text-xl font-bold text-[var(--brand-navy)] m-0 leading-snug">
-                    <Link href={href} className="hover:underline underline-offset-4">
+                    <Link href={href} className="inline-flex min-h-[44px] items-center hover:underline underline-offset-4">
                       <bdi>{profile.displayName}</bdi>
                     </Link>
                   </h3>

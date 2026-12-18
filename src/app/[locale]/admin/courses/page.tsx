@@ -36,7 +36,7 @@ export default async function AdminCoursesPage({ params }: { params: Promise<{ l
         }
         actions={
           <Link
-            className="h-9 px-4 rounded-md bg-[var(--admin-primary)] hover:bg-[#00419E] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors shadow-2xs"
+            className="min-h-[44px] px-4 rounded-md bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors shadow-2xs"
             href={`/${locale}/admin/courses/editor`}
           >
             <Plus className="h-4 w-4" />
@@ -75,25 +75,25 @@ export default async function AdminCoursesPage({ params }: { params: Promise<{ l
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id}>
-                    <td>
+                    <td data-label={ar ? "الدورة" : "Formation"}>
                       <strong className="text-slate-900 block">{ar ? row.title_ar : row.title_fr}</strong>
                       <small className="admin-cell-subtitle text-slate-400">
                         {localizeCourseCategory(row.category, locale)} · {localizeCourseMode(row.mode, locale)}
                       </small>
                     </td>
-                    <td>
+                    <td data-label={ar ? "الحالة" : "État"}>
                       <span className={`admin-status ${row.published ? "is-success" : "is-neutral"}`}>
                         {row.published ? (ar ? "منشورة" : "Publiée") : (ar ? "مسودة" : "Brouillon")}
                       </span>
                     </td>
-                    <td>{localizeCourseLevel(row.level, locale)}</td>
-                    <td className="numeric">
+                    <td data-label={ar ? "المستوى" : "Niveau"}>{localizeCourseLevel(row.level, locale)}</td>
+                    <td data-label={ar ? "السعر" : "Prix"} className="numeric">
                       {row.price_millimes ? <bdi dir="ltr">{formatMillimes(row.price_millimes, locale)}</bdi> : (ar ? "مجانية" : "Gratuite")}
                     </td>
-                    <td className="numeric"><bdi dir="ltr">{row.enrollments}</bdi></td>
-                    <td className="numeric"><bdi dir="ltr">{row.completion_rate}%</bdi></td>
-                    <td>{formatDate(row.updated_at, locale)}</td>
-                    <td>
+                    <td data-label={ar ? "المتعلمون" : "Apprenants"} className="numeric"><bdi dir="ltr">{row.enrollments}</bdi></td>
+                    <td data-label={ar ? "متوسط التقدم" : "Progression"} className="numeric"><bdi dir="ltr">{row.completion_rate}%</bdi></td>
+                    <td data-label={ar ? "التحديث" : "Mise à jour"}>{formatDate(row.updated_at, locale)}</td>
+                    <td data-label={ar ? "إجراءات" : "Action"}>
                       <div className="admin-row-actions">
                         <Link className="admin-row-link" href={`/${locale}/admin/courses/editor/${row.id}`}>
                           {ar ? "تحرير" : "Modifier"}

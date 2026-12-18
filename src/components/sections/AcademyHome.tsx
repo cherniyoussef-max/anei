@@ -139,7 +139,7 @@ export function AcademyHome({ locale, recentNews }: {
                 return (
                   <Link key={item.id} href={`/${locale}/actualites/${item.slug}`} className="academy-news-card">
                     <div className="academy-news-photo">
-                      <Image src={newsPhoto(item.coverImageUrl, item.category)} alt="" fill sizes={newsSizes} />
+                      <Image src={newsPhoto(item.coverImageUrl, item.category, item.tagFr || item.slug)} alt="" fill sizes={newsSizes} />
                       <span className="academy-news-tag">{tag}</span>
                     </div>
                     <div className="academy-news-copy">

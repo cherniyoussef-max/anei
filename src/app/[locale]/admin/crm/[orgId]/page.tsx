@@ -91,12 +91,12 @@ export default async function AdminCrmContactsPage({ params, searchParams }: {
           <tbody>
             {data.items.map((contact) => (
               <tr key={contact.id}>
-                <td><Link className="admin-user-cell" href={`/${locale}/admin/crm/${orgId}/contacts/${contact.id}`}><strong>{contact.firstName} {contact.lastName}</strong></Link></td>
-                <td>{contact.email ?? "—"}</td>
-                <td>{contact.phone ?? "—"}</td>
-                <td>{contact.status}</td>
-                <td>{(tagsByContact.get(contact.id) ?? []).map((t) => t.name).join(", ") || "—"}</td>
-                <td><Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/contacts/${contact.id}`}>{ar ? "فتح" : "Ouvrir"}</Link></td>
+                <td data-label={ar ? "الاسم" : "Nom"}><Link className="admin-user-cell" href={`/${locale}/admin/crm/${orgId}/contacts/${contact.id}`}><strong>{contact.firstName} {contact.lastName}</strong></Link></td>
+                <td data-label="Email">{contact.email ?? "—"}</td>
+                <td data-label={ar ? "الهاتف" : "Téléphone"}>{contact.phone ?? "—"}</td>
+                <td data-label={ar ? "الحالة" : "Statut"}>{contact.status}</td>
+                <td data-label={ar ? "الوسوم" : "Tags"}>{(tagsByContact.get(contact.id) ?? []).map((t) => t.name).join(", ") || "—"}</td>
+                <td data-label={ar ? "إجراءات" : "Actions"}><Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/contacts/${contact.id}`}>{ar ? "فتح" : "Ouvrir"}</Link></td>
               </tr>
             ))}
           </tbody>

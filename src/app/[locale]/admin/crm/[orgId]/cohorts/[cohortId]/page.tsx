@@ -35,9 +35,9 @@ export default async function AdminCrmCohortDetailPage({ params }: { params: Pro
           <tbody>
             {roster.map(({ membership, enrollment, student }) => (
               <tr key={membership.id}>
-                <td><strong>{student.name}</strong></td>
-                <td>{student.email}</td>
-                <td>{enrollment.source}</td>
+                <td data-label={ar ? "الطالب" : "Étudiant"}><strong>{student.name}</strong></td>
+                <td data-label={ar ? "البريد" : "E-mail"}>{student.email}</td>
+                <td data-label={ar ? "مصدر التسجيل" : "Source"}>{enrollment.source}</td>
               </tr>
             ))}
           </tbody>

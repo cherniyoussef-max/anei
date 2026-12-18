@@ -40,10 +40,12 @@ export default async function ParentChildrenPage({
             : "Équipe soignante, observations de séances et documents partagés pour vos enfants."
         }
         primaryAction={
-          <AddChildButton
-            locale={locale}
-            label={ar ? "إضافة طفل" : "Ajouter un enfant"}
-          />
+          _linkedStudents.length > 0 ? (
+            <AddChildButton
+              locale={locale}
+              label={ar ? "إضافة طفل" : "Ajouter un enfant"}
+            />
+          ) : undefined
         }
       />
 

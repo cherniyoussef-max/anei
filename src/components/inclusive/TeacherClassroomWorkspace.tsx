@@ -981,7 +981,7 @@ export function TeacherClassroomWorkspace({
               <button
                 type="button"
                 onClick={() => setTestStep(1)}
-                className="bg-[var(--brand-primary)] hover:bg-[#00419e] text-white text-xs font-semibold px-5 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-xs transition-colors"
+                className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-semibold px-5 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-xs transition-colors"
               >
                 <span>{ar ? "الانتقال إلى المعاينة والتكييف" : "Passer à l'étape 2 : Adapter"}</span>
                 <DirectionalIcon icon={ChevronRight} className="w-4 h-4" />
@@ -1167,7 +1167,7 @@ export function TeacherClassroomWorkspace({
                   type="button"
                   onClick={handleDownloadAllZip}
                   disabled={isExporting}
-                  className="bg-[var(--brand-primary)] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs font-semibold px-4 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-xs transition-colors"
+                  className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] disabled:opacity-50 text-white text-xs font-semibold px-4 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-xs transition-colors"
                 >
                   <FolderArchive className="w-4 h-4" />
                   <span>{ar ? "تنزيل أرشيف القسم (.zip)" : "Tout télécharger (.zip)"}</span>

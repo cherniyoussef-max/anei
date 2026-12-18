@@ -696,7 +696,7 @@ export function SpecialistWorkspace({
                       <button
                         type="button"
                         onClick={() => handleRequestAction(req.id, "acc")}
-                        className="bg-[var(--brand-primary)] hover:bg-[#00419e] text-white text-xs font-bold px-3.5 py-1.5 rounded-xl transition-colors shadow-xs"
+                        className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-bold px-3.5 py-1.5 rounded-xl transition-colors shadow-xs"
                       >
                         {ar ? "قبول ومتابعة الطلب" : "Accepter la demande"}
                       </button>
@@ -768,7 +768,7 @@ export function SpecialistWorkspace({
                                 mo: rdvModality,
                               })
                             }
-                            className="bg-[var(--brand-primary)] hover:bg-[#00419e] text-white text-xs font-semibold px-4 py-2 rounded-xl transition-colors"
+                            className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-semibold px-4 py-2 rounded-xl transition-colors"
                           >
                             {ar ? "تأكيد اقتراح الموعد" : "Proposer ce créneau"}
                           </button>
@@ -817,7 +817,7 @@ export function SpecialistWorkspace({
                             type="button"
                             onClick={() => handleSendMessage(req.id)}
                             disabled={!replyMessage.trim()}
-                            className="bg-[var(--brand-primary)] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs font-semibold px-3 py-2 rounded-xl transition-colors"
+                            className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] disabled:opacity-50 text-white text-xs font-semibold px-3 py-2 rounded-xl transition-colors"
                           >
                             <DirectionalIcon icon={Send} className="w-3.5 h-3.5" />
                           </button>

@@ -305,7 +305,7 @@ test("Phase 01 E2E: real-HTTP family approval, anti-enumeration, immediate revoc
     await parentPage.goto("/fr/parent", { waitUntil: "load" });
 
     // Create managed child via UI modal
-    await parentPage.getByRole("button", { name: /Ajouter un enfant/i }).first().click();
+    await parentPage.getByRole("button", { name: /Ajouter un enfant|Associer mon premier enfant/i }).first().click();
     await parentPage.getByLabel(/Prénom/i).fill("Lina");
     await parentPage.getByLabel(/Nom de famille/i).fill("Tounsi");
     const newChildRespPromise = parentPage.waitForResponse(
@@ -319,7 +319,7 @@ test("Phase 01 E2E: real-HTTP family approval, anti-enumeration, immediate revoc
     await expect(parentPage.getByText(/Lina Tounsi/)).toBeVisible({ timeout: 10_000 });
 
     // Send existing student link request via modal
-    await parentPage.getByRole("button", { name: /Ajouter un enfant/i }).first().click();
+    await parentPage.getByRole("button", { name: /Ajouter un enfant|Associer mon premier enfant/i }).first().click();
     await parentPage.getByRole("tab", { name: /Associer un compte existant/i }).click();
     await parentPage.getByLabel(/Adresse email du compte élève/i).fill(studentEmail);
     const existingRespPromise = parentPage.waitForResponse(

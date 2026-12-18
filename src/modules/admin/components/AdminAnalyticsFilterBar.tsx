@@ -139,7 +139,7 @@ export function AdminAnalyticsFilterBar({
     Math.ceil(authorizedOrganizations.total / authorizedOrganizations.pageSize),
   );
 
-  return (
+  const filterForm = (
     <form
       onSubmit={handleSubmit}
       className="rounded-[10px] border border-[#DFE5EE] bg-white p-4 mb-5"
@@ -354,4 +354,6 @@ export function AdminAnalyticsFilterBar({
       ) : null}
     </form>
   );
+
+  return filterForm;
 }

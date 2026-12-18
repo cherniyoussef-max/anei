@@ -12,6 +12,7 @@ import { CheckoutButton } from "@/components/commerce/CheckoutButton";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { FilterBottomSheet } from "@/components/ui/FilterBottomSheet";
+import { ResourceTypeCover } from "@/components/resources/ResourceTypeCover";
 
 export type CatalogResource = {
   id: string;
@@ -39,13 +40,21 @@ const TYPE_LABEL: Record<string, { en: string; fr: string; ar: string }> = {
   manual: { en: "Professional manual", fr: "Manuel professionnel", ar: "دليل مهني" },
 };
 
-function ResourceCover({ src }: { src?: string | null }) {
+function ResourceCover({
+  src,
+  type,
+  typeLabel,
+}: {
+  src?: string | null;
+  type: string;
+  typeLabel: string;
+}) {
   const [failed, setFailed] = useState(false);
 
   return (
     <div className="anei-library-cover" aria-hidden="true">
       <div className="anei-library-cover-fallback">
-        <Icon name="book" size={36} />
+        <ResourceTypeCover type={type} label={typeLabel} variant="cover" />
       </div>
       {src && !failed && (
         <Image
@@ -233,7 +242,12 @@ export function ResourceCatalog({
                   className="anei-library-item flex flex-col sm:flex-row gap-5 p-6 bg-white border border-[var(--border-warm)] rounded-[20px]"
                   key={resource.id}
                 >
-                  <ResourceCover key={resource.coverImageUrl} src={resource.coverImageUrl} />
+                  <ResourceCover
+                    key={resource.coverImageUrl}
+                    src={resource.coverImageUrl}
+                    type={resource.type}
+                    typeLabel={typeLabel}
+                  />
                   <div className="anei-library-item-content flex-1 flex flex-col min-w-0">
                     <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
                       <span className="uppercase tracking-[0.08em] rtl:tracking-normal text-[var(--brand-gold-accent)]">

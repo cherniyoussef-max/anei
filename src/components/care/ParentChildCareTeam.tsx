@@ -271,7 +271,7 @@ export function ParentChildCareTeam({
 
           <Link
             href={`/${locale}/parent/messages`}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[var(--brand-primary-hover)] transition shadow-xs"
           >
             <MessageSquare size={14} />
             <span>{ar ? "الرسائل" : "Messagerie"}</span>
@@ -650,7 +650,7 @@ export function ParentChildCareTeam({
                 <button
                   type="submit"
                   disabled={parentNoteSending || !parentNoteText.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00419E] disabled:opacity-40 transition shadow-xs"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--brand-primary-hover)] disabled:opacity-40 transition shadow-xs"
                 >
                   <DirectionalIcon icon={Send} size={13} />
                   <span>
@@ -687,7 +687,7 @@ export function ParentChildCareTeam({
               </p>
               <Link
                 href={`/${locale}/parent/specialistes`}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--brand-primary-hover)] transition shadow-xs"
               >
                 <PlusCircle size={14} />
                 <span>{ar ? "دليل الأخصائيين وAVS" : "Consulter l'annuaire"}</span>
@@ -800,7 +800,7 @@ export function ParentChildCareTeam({
                         {member.conversationId ? (
                           <Link
                             href={`/${locale}/parent/messages/${member.conversationId}`}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-2xs"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--brand-primary-hover)] transition shadow-2xs"
                           >
                             <MessageSquare size={13} />
                             <span>{ar ? "الرسائل" : "Messagerie"}</span>
@@ -808,7 +808,7 @@ export function ParentChildCareTeam({
                         ) : (
                           <Link
                             href={`/${locale}/parent/messages`}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-2xs"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--brand-primary-hover)] transition shadow-2xs"
                           >
                             <MessageSquare size={13} />
                             <span>{ar ? "الرسائل" : "Messagerie"}</span>
@@ -943,7 +943,7 @@ export function ParentChildCareTeam({
                         type="button"
                         onClick={() => handleDownloadDocument(doc.id, doc.fileName)}
                         disabled={isDownloading}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand-primary)] hover:text-[#00419E] disabled:opacity-40"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand-primary)] hover:text-[var(--brand-primary-hover)] disabled:opacity-40"
                       >
                         <Download size={13} className={isDownloading ? "animate-pulse" : ""} />
                         <span>

@@ -57,9 +57,9 @@ export default async function AdminResourcesPage({
               aria-label={ar ? "البحث في الموارد" : "Rechercher une ressource"}
               defaultValue={q}
               placeholder={ar ? "العنوان أو المعرف..." : "Titre ou référence..."}
-              className="h-9 flex-1 min-w-0 w-full sm:w-auto px-2.5 rounded border border-slate-200 text-xs focus:outline-none focus:border-[var(--admin-primary)]"
+              className="min-h-[44px] flex-1 min-w-0 w-full sm:w-auto px-3 rounded border border-slate-200 text-xs focus:outline-none focus:border-[var(--brand-primary)]"
             />
-            <button className="admin-primary-button h-9 px-3 text-xs shrink-0 w-full sm:w-auto">{ar ? "بحث" : "Filtrer"}</button>
+            <button className="admin-primary-button min-h-[44px] px-3 text-xs shrink-0 w-full sm:w-auto">{ar ? "بحث" : "Filtrer"}</button>
           </form>
         }
         bodyClassName="p-0"

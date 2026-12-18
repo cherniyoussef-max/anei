@@ -101,44 +101,38 @@ export function AdminInstitutionsTable({
       </div>
 
       {/* Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+      <div className="admin-tablist-scroll" role="tablist">
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "est"}
           onClick={() => setActiveTab("est")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-            activeTab === "est"
-              ? "bg-[#0A192F] text-white shadow-xs"
-              : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-          }`}
+          className={activeTab === "est" ? "active gap-2" : "gap-2"}
         >
-          <Building2 className="w-4 h-4 stroke-[1.8]" />
-          <span>{ar ? "المؤسسات الشريكة" : "Établissements"} ({establishments.length})</span>
+          <Building2 className="w-4 h-4 shrink-0 stroke-[1.8]" />
+          <span>{ar ? "المؤسسات" : "Établissements"} ({establishments.length})</span>
         </button>
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "req"}
           onClick={() => setActiveTab("req")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-            activeTab === "req"
-              ? "bg-[#0A192F] text-white shadow-xs"
-              : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-          }`}
+          className={activeTab === "req" ? "active gap-2" : "gap-2"}
         >
-          <Inbox className="w-4 h-4 stroke-[1.8]" />
-          <span>{ar ? "طلبات التدخل" : "Demandes d'intervention"} ({requests.length})</span>
+          <Inbox className="w-4 h-4 shrink-0 stroke-[1.8]" />
+          <span>{ar ? "طلبات التدخل" : "Interventions"} ({requests.length})</span>
         </button>
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "tips"}
           onClick={() => setActiveTab("tips")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-            activeTab === "tips"
-              ? "bg-[#0A192F] text-white shadow-xs"
-              : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-          }`}
+          className={activeTab === "tips" ? "active gap-2" : "gap-2"}
         >
-          <Lightbulb className="w-4 h-4 stroke-[1.8]" />
-          <span>{ar ? "التوجيهات المنشورة" : "Conseils de classe"} ({tips.length})</span>
+          <Lightbulb className="w-4 h-4 shrink-0 stroke-[1.8]" />
+          <span>{ar ? "التوجيهات" : "Conseils"} ({tips.length})</span>
         </button>
       </div>
 
@@ -150,7 +144,7 @@ export function AdminInstitutionsTable({
           bodyClassName="p-0"
         >
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-start">
+            <table className="admin-responsive-table w-full text-xs text-start">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[11px]">
                   <th className="py-3 px-4 text-start">{ar ? "المؤسسة" : "Établissement"}</th>
@@ -164,11 +158,11 @@ export function AdminInstitutionsTable({
               <tbody className="divide-y divide-slate-100">
                 {establishments.map((est) => (
                   <tr key={est.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4 font-bold text-slate-900">{est.name}</td>
-                    <td className="py-3 px-4 text-slate-600">{est.level}</td>
-                    <td className="py-3 px-4 text-slate-600">{est.region}</td>
-                    <td className="py-3 px-4 font-mono font-semibold text-slate-800">{est.studentCount}</td>
-                    <td className="py-3 px-4">
+                    <td data-label={ar ? "المؤسسة" : "Établissement"} className="py-3 px-4 font-bold text-slate-900">{est.name}</td>
+                    <td data-label={ar ? "المستوى" : "Niveau"} className="py-3 px-4 text-slate-600">{est.level}</td>
+                    <td data-label={ar ? "المنطقة" : "Région"} className="py-3 px-4 text-slate-600">{est.region}</td>
+                    <td data-label={ar ? "التلاميذ" : "Élèves"} className="py-3 px-4 font-mono font-semibold text-slate-800">{est.studentCount}</td>
+                    <td data-label={ar ? "الاحتياجات" : "Besoins"} className="py-3 px-4">
                       <div className="flex flex-wrap gap-1">
                         {(Object.keys(DIFFICULTIES) as DifficultyKey[]).map((dk) => {
                           const count = est.needsBreakdownJson?.[dk] || 0;
@@ -186,7 +180,7 @@ export function AdminInstitutionsTable({
                         })}
                       </div>
                     </td>
-                    <td className="py-3 px-4">
+                    <td data-label={ar ? "الاتفاقية" : "Convention"} className="py-3 px-4">
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
                           est.partnershipStage >= 3
@@ -213,7 +207,7 @@ export function AdminInstitutionsTable({
           bodyClassName="p-0"
         >
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-start">
+            <table className="admin-responsive-table w-full text-xs text-start">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[11px]">
                   <th className="py-3 px-4 text-start">{ar ? "الرمز المرجعي" : "Réf"}</th>
@@ -227,12 +221,12 @@ export function AdminInstitutionsTable({
               <tbody className="divide-y divide-slate-100">
                 {requests.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4 font-mono font-bold text-slate-700">{r.referenceCode}</td>
-                    <td className="py-3 px-4 font-semibold text-slate-900">{r.establishmentName}</td>
-                    <td className="py-3 px-4 text-slate-700">
+                    <td data-label={ar ? "المرجع" : "Réf"} className="py-3 px-4 font-mono font-bold text-slate-700">{r.referenceCode}</td>
+                    <td data-label={ar ? "المؤسسة" : "Établissement"} className="py-3 px-4 font-semibold text-slate-900">{r.establishmentName}</td>
+                    <td data-label={ar ? "الخدمة" : "Prestation"} className="py-3 px-4 text-slate-700">
                       {SERVICE_TYPES[r.serviceType as ServiceRequestType]?.labelFr || r.serviceType}
                     </td>
-                    <td className="py-3 px-4">
+                    <td data-label={ar ? "الاستعجال" : "Urgence"} className="py-3 px-4">
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded ${
                           r.urgency === "Très urgente"
@@ -245,12 +239,12 @@ export function AdminInstitutionsTable({
                         {r.urgency}
                       </span>
                     </td>
-                    <td className="py-3 px-4">
-                      <span className="text-[10.5px] font-semibold bg-[var(--admin-primary)]/10 text-[var(--admin-primary)] px-2 py-0.5 rounded-full">
+                    <td data-label={ar ? "المرحلة" : "Statut"} className="py-3 px-4">
+                      <span className="text-[10.5px] font-semibold bg-[var(--brand-primary)]/10 text-[var(--brand-primary)] px-2 py-0.5 rounded-full">
                         {SERVICE_REQUEST_STAGES[r.stage] || "En cours"}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-slate-600">
+                    <td data-label={ar ? "الموعد" : "RDV"} className="py-3 px-4 text-slate-600">
                       {r.scheduledRdvJson ? `${r.scheduledRdvJson.d} (${r.scheduledRdvJson.h})` : "—"}
                     </td>
                   </tr>
@@ -269,7 +263,7 @@ export function AdminInstitutionsTable({
           bodyClassName="p-0"
         >
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-start">
+            <table className="admin-responsive-table w-full text-xs text-start">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[11px]">
                   <th className="py-3 px-4 text-start">{ar ? "الصعوبة" : "Difficulté"}</th>
@@ -283,7 +277,7 @@ export function AdminInstitutionsTable({
                   const color = getDifficultyColor(t.difficultyKey as DifficultyKey, "Classique");
                   return (
                     <tr key={t.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-4">
+                      <td data-label={ar ? "الصعوبة" : "Difficulté"} className="py-3 px-4">
                         <span
                           style={{ backgroundColor: `${color}15`, color }}
                           className="text-[10px] font-bold px-2 py-0.5 rounded"
@@ -291,9 +285,9 @@ export function AdminInstitutionsTable({
                           {DIFFICULTIES[t.difficultyKey as DifficultyKey]?.labelFr || t.difficultyKey}
                         </span>
                       </td>
-                      <td className="py-3 px-4 font-bold text-slate-900">{t.situationTitle}</td>
-                      <td className="py-3 px-4 text-slate-700 max-w-md">{t.whatToDo}</td>
-                      <td className="py-3 px-4 text-slate-500 italic">{t.authorName}</td>
+                      <td data-label={ar ? "الموقف" : "Situation"} className="py-3 px-4 font-bold text-slate-900">{t.situationTitle}</td>
+                      <td data-label={ar ? "التدخل" : "Que faire"} className="py-3 px-4 text-slate-700 max-w-md">{t.whatToDo}</td>
+                      <td data-label={ar ? "المؤلف" : "Auteur"} className="py-3 px-4 text-slate-500 italic">{t.authorName}</td>
                     </tr>
                   );
                 })}

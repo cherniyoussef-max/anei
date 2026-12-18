@@ -80,9 +80,9 @@ export default async function AdminCertificatesPage({
             name="q"
             defaultValue={q}
             placeholder={ar ? "رمز الشهادة (مثال: ANEI-...) أو اسم المتعلم..." : "Code (ex: ANEI-...), nom ou email de l'apprenant..."}
-            className="w-full sm:flex-1 min-w-0 h-11 sm:h-9 px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[var(--admin-primary)]"
+            className="w-full sm:flex-1 min-w-0 min-h-[44px] px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[var(--brand-primary)]"
           />
-          <button type="submit" className="admin-primary-button h-11 sm:h-9 w-full sm:w-auto shrink-0">
+          <button type="submit" className="admin-primary-button min-h-[44px] w-full sm:w-auto shrink-0">
             {ar ? "بحث" : "Rechercher"}
           </button>
         </form>
@@ -107,12 +107,12 @@ export default async function AdminCertificatesPage({
             <tbody>
               {data.items.map((row) => (
                 <tr key={row.id}>
-                  <td>
+                  <td data-label={ar ? "رمز الشهادة" : "Code certificat"}>
                     <span className="mono font-semibold text-slate-800 text-xs px-2 py-1 bg-slate-100 rounded border border-slate-200 block">
                       {row.code}
                     </span>
                   </td>
-                  <td>
+                  <td data-label={ar ? "المتعلم" : "Bénéficiaire"}>
                     <Link
                       href={`/${locale}/admin/users/${row.user_id}`}
                       className="hover:underline font-semibold text-[var(--admin-primary)] block"
@@ -121,7 +121,7 @@ export default async function AdminCertificatesPage({
                     </Link>
                     <small className="admin-cell-subtitle block text-xs text-slate-500">{row.user_email}</small>
                   </td>
-                  <td>
+                  <td data-label={ar ? "الدورة التكوينية" : "Formation certifiée"}>
                     <Link
                       href={`/${locale}/admin/courses/editor/${row.course_id}`}
                       className="hover:underline text-slate-900 font-medium block"
@@ -129,8 +129,8 @@ export default async function AdminCertificatesPage({
                       {ar ? row.course_title_ar : row.course_title_fr}
                     </Link>
                   </td>
-                  <td className="text-sm text-slate-600">{formatDate(row.issued_at, locale)}</td>
-                  <td>
+                  <td data-label={ar ? "تاريخ الإصدار" : "Délivré le"} className="text-sm text-slate-600">{formatDate(row.issued_at, locale)}</td>
+                  <td data-label={ar ? "إجراءات" : "Actions"}>
                     <div className="flex items-center gap-2">
                       <Link
                         className="admin-row-link"

@@ -105,18 +105,16 @@ export function AdminCareTable({
   return (
     <div className="space-y-4" dir={ar ? "rtl" : "ltr"}>
       {/* Top tabs */}
-      <div className="flex border-b border-[#E7E0D3] gap-2">
+      <div className="admin-tablist-scroll" role="tablist">
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "relationships"}
           onClick={() => setActiveTab("relationships")}
-          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
-            activeTab === "relationships"
-              ? "border-[#082D55] text-[#082D55]"
-              : "border-transparent text-[#7a7261] hover:text-[#082D55]"
-          }`}
+          className={activeTab === "relationships" ? "active gap-2" : "gap-2"}
         >
-          <Users className="h-4 w-4" />
-          <span>{ar ? "متابعات المختصين والأولياء" : "Relations de suivi"}</span>
+          <Users className="h-4 w-4 shrink-0" />
+          <span>{ar ? "متابعات المختصين" : "Suivis spécialistes"}</span>
           <span className="rounded-full bg-[#082D55]/10 px-2 py-0.5 text-xs text-[#082D55]">
             {totalCount}
           </span>
@@ -124,15 +122,13 @@ export function AdminCareTable({
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "logs"}
           onClick={() => setActiveTab("logs")}
-          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
-            activeTab === "logs"
-              ? "border-[#082D55] text-[#082D55]"
-              : "border-transparent text-[#7a7261] hover:text-[#082D55]"
-          }`}
+          className={activeTab === "logs" ? "active gap-2" : "gap-2"}
         >
-          <ShieldCheck className="h-4 w-4" />
-          <span>{ar ? "سجل الوصول السريري (Audit Log)" : "Journal d'accès clinique"}</span>
+          <ShieldCheck className="h-4 w-4 shrink-0" />
+          <span>{ar ? "سجل الوصول السريري" : "Journal clinique"}</span>
           <span className="rounded-full bg-[#a9752f]/10 px-2 py-0.5 text-xs text-[#a9752f]">
             {accessLogs.length}
           </span>
@@ -150,7 +146,7 @@ export function AdminCareTable({
               <select
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value)}
-                className="rounded-lg border border-[#E7E0D3] bg-white px-3 py-1.5 text-xs text-[#082D55] focus:outline-none"
+                className="min-h-[44px] rounded-lg border border-[#E7E0D3] bg-white px-3 py-1.5 text-xs text-[#082D55] focus:outline-none"
               >
                 <option value="ALL">{ar ? "الكل" : "Tous"} ({totalCount})</option>
                 <option value="PENDING">{ar ? "معلق" : "En attente"}</option>
@@ -169,7 +165,7 @@ export function AdminCareTable({
 
           {/* Table */}
           <div className="overflow-x-auto rounded-xl border border-[#E7E0D3] bg-white shadow-sm">
-            <table className="w-full text-start text-xs">
+            <table className="admin-responsive-table w-full text-start text-xs">
               <thead className="border-b border-[#E7E0D3] bg-[#FCFBF8] text-[#7a7261]">
                 <tr>
                   <th className="px-4 py-3 font-semibold text-start">{ar ? "الأخصائي" : "Spécialiste"}</th>
@@ -191,18 +187,18 @@ export function AdminCareTable({
                 ) : (
                   filtered.map((r) => (
                     <tr key={r.id} className="hover:bg-[#FCFBF8]">
-                      <td className="px-4 py-3 font-medium text-[#082D55]">{r.specialist.name}</td>
-                      <td className="px-4 py-3 text-[#082D55]">{r.student.name}</td>
-                      <td className="px-4 py-3 text-[#7a7261]">{r.requestedBy?.name ?? "—"}</td>
-                      <td className="px-4 py-3">{getStatusBadge(r.status)}</td>
-                      <td className="px-4 py-3 text-[#7a7261]">
+                      <td data-label={ar ? "الأخصائي" : "Spécialiste"} className="px-4 py-3 font-medium text-[#082D55]">{r.specialist.name}</td>
+                      <td data-label={ar ? "الطفل" : "Enfant"} className="px-4 py-3 text-[#082D55]">{r.student.name}</td>
+                      <td data-label={ar ? "الطلب بواسطة" : "Demandé par"} className="px-4 py-3 text-[#7a7261]">{r.requestedBy?.name ?? "—"}</td>
+                      <td data-label={ar ? "الحالة" : "Statut"} className="px-4 py-3">{getStatusBadge(r.status)}</td>
+                      <td data-label={ar ? "التاريخ" : "Date"} className="px-4 py-3 text-[#7a7261]">
                         {new Date(r.createdAt).toLocaleDateString(ar ? "ar-TN" : "fr-FR", {
                           day: "numeric",
                           month: "short",
                           year: "numeric",
                         })}
                       </td>
-                      <td className="px-4 py-3">
+                      <td data-label={ar ? "محادثة المتابعة" : "Messagerie"} className="px-4 py-3">
                         {r.conversationId ? (
                           <span className="inline-flex items-center gap-1 rounded bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
                             {r.conversationStatus === "READ_ONLY"
@@ -213,12 +209,12 @@ export function AdminCareTable({
                           <span className="text-slate-400">—</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-end">
+                      <td data-label={ar ? "إجراءات" : "Actions"} className="px-4 py-3 text-end">
                         {r.status === "ACTIVE" && (
                           <button
                             type="button"
                             onClick={() => setEndTargetId(r.id)}
-                            className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                            className="min-h-[44px] rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
                           >
                             {ar ? "إنهاء إداري" : "Clôturer"}
                           </button>
@@ -235,7 +231,7 @@ export function AdminCareTable({
 
       {activeTab === "logs" && (
         <div className="overflow-x-auto rounded-xl border border-[#E7E0D3] bg-white shadow-sm">
-          <table className="w-full text-start text-xs">
+          <table className="admin-responsive-table w-full text-start text-xs">
             <thead className="border-b border-[#E7E0D3] bg-[#FCFBF8] text-[#7a7261]">
               <tr>
                 <th className="px-4 py-3 font-semibold text-start">{ar ? "المستخدم (الفاعل)" : "Utilisateur (Acteur)"}</th>
@@ -255,15 +251,15 @@ export function AdminCareTable({
               ) : (
                 accessLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-[#FCFBF8]">
-                    <td className="px-4 py-3 font-medium text-[#082D55]">{log.actorName}</td>
-                    <td className="px-4 py-3">
+                    <td data-label={ar ? "المستخدم" : "Acteur"} className="px-4 py-3 font-medium text-[#082D55]">{log.actorName}</td>
+                    <td data-label={ar ? "العملية" : "Action"} className="px-4 py-3">
                       <span className="inline-flex items-center gap-1 rounded bg-[#082D55]/10 px-2 py-0.5 text-[11px] font-semibold text-[#082D55]">
                         {log.action}
                       </span>
                     </td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-[#7a7261]">{log.resourceType}</td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-slate-500 truncate max-w-[150px]">{log.resourceId}</td>
-                    <td className="px-4 py-3 text-[#7a7261]">
+                    <td data-label={ar ? "نوع المورد" : "Type"} className="px-4 py-3 font-mono text-[11px] text-[#7a7261]">{log.resourceType}</td>
+                    <td data-label={ar ? "المعرّف" : "ID"} className="px-4 py-3 font-mono text-[11px] text-slate-500 truncate max-w-[150px]">{log.resourceId}</td>
+                    <td data-label={ar ? "التاريخ" : "Horodatage"} className="px-4 py-3 text-[#7a7261]">
                       {new Date(log.createdAt).toLocaleString(ar ? "ar-TN" : "fr-FR", {
                         day: "numeric",
                         month: "short",

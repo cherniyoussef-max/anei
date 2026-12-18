@@ -222,7 +222,7 @@ export function AvsFilter({
                     </span>
                     <div className="min-w-0 flex-1">
                       <h3 className="text-lg font-bold text-[var(--brand-navy)] m-0 leading-snug">
-                        <Link className="avs-card-name hover:underline underline-offset-4" href={href}>
+                        <Link className="avs-card-name inline-flex min-h-[44px] items-center hover:underline underline-offset-4" href={href}>
                           <bdi>{profile.name}</bdi>
                         </Link>
                       </h3>
