@@ -1,0 +1,190 @@
+name: Uptime check
+
+# Free GitHub Actions uptime monitor for the live /api/health endpoint.
+# Setup (repository owner):
+#   Settings > Secrets and variables > Actions > Variables
+#   - ANEI_PRODUCTION_URL  e.g. https://your-domain (no trailing slash)
+# Until ANEI_PRODUCTION_URL is set, the job is skipped.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: uptime-check
+  cancel-in-progress: false
+
+jobs:
+  healthcheck:
+    if: ${{ vars.ANEI_PRODUCTION_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check /api/health and manage uptime issue
+        uses: actions/github-script@v7
+        env:
+          BASE_URL: ${{ vars.ANEI_PRODUCTION_URL }}
+        with:
+          script: |
+            const rawBaseUrl = (process.env.BASE_URL || "").trim();
+            if (!rawBaseUrl) {
+              core.info("ANEI_PRODUCTION_URL is not set: skipping.");
+              return;
+            }
+            if (!rawBaseUrl.startsWith("https://")) {
+              core.setFailed("ANEI_PRODUCTION_URL must start with https://");
+              return;
+            }
+
+            const healthUrl = `${rawBaseUrl.replace(/\/+$/, "")}/api/health`;
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+
+            async function probeHealth() {
+              const startedAt = Date.now();
+              try {
+                const res = await fetch(healthUrl, {
+                  method: "GET",
+                  headers: { Accept: "application/json", "Cache-Control": "no-cache" },
+                  signal: AbortSignal.timeout(15_000),
+                });
+                const latencyMs = Date.now() - startedAt;
+                let data = null;
+                try {
+                  data = await res.json();
+                } catch {
+                  data = null;
+                }
+                const healthy = res.status === 200 && Boolean(data && data.ok === true);
+                return {
+                  healthy,
+                  status: res.status,
+                  latencyMs,
+                  database: data && typeof data.database === "boolean" ? data.database : null,
+                  redisAvailable:
+                    data && data.redis && typeof data.redis.available === "boolean"
+                      ? data.redis.available
+                      : null,
+                  reason: healthy
+                    ? "ok"
+                    : `HTTP ${res.status}${data && typeof data.status === "string" ? ` (${data.status})` : ""}`,
+                };
+              } catch (err) {
+                const latencyMs = Date.now() - startedAt;
+                const message = err instanceof Error ? err.name : "RequestError";
+                return {
+                  healthy: false,
+                  status: 0,
+                  latencyMs,
+                  database: null,
+                  redisAvailable: null,
+                  reason: message,
+                };
+              }
+            }
+
+            const first = await probeHealth();
+            core.info(`Probe 1: healthy=${first.healthy} status=${first.status} latencyMs=${first.latencyMs} reason=${first.reason}`);
+
+            let finalResult = first;
+            let consecutiveFailures = first.healthy ? 0 : 1;
+
+            if (!first.healthy) {
+              core.info("First probe failed; waiting 30s before second consecutive check...");
+              await new Promise((resolve) => setTimeout(resolve, 30_000));
+              const second = await probeHealth();
+              core.info(`Probe 2: healthy=${second.healthy} status=${second.status} latencyMs=${second.latencyMs} reason=${second.reason}`);
+              finalResult = second;
+              consecutiveFailures = second.healthy ? 0 : 2;
+            }
+
+            const { owner, repo } = context.repo;
+            const openIssues = await github.rest.issues.listForRepo({
+              owner,
+              repo,
+              state: "open",
+              labels: "uptime",
+              per_page: 20,
+            });
+            const existingIssue = openIssues.data.find((issue) => !issue.pull_request);
+
+            if (finalResult.healthy) {
+              if (existingIssue) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: existingIssue.number,
+                  body: [
+                    `Health check recovered at ${new Date().toISOString()}.`,
+                    `- Status: HTTP ${finalResult.status} (${finalResult.latencyMs} ms)`,
+                    `- Database reachable: ${finalResult.database}`,
+                    `- Redis available: ${finalResult.redisAvailable}`,
+                    `- Workflow run: ${runUrl}`,
+                  ].join("\n"),
+                });
+                await github.rest.issues.update({
+                  owner,
+                  repo,
+                  issue_number: existingIssue.number,
+                  state: "closed",
+                  state_reason: "completed",
+                });
+                core.info(`Closed uptime issue #${existingIssue.number}.`);
+              } else {
+                core.info("Site is healthy and no open uptime issue exists.");
+              }
+              return;
+            }
+
+            if (consecutiveFailures < 2) {
+              core.info("Single failure followed by recovery; not opening an uptime issue.");
+              return;
+            }
+
+            try {
+              await github.rest.issues.getLabel({ owner, repo, name: "uptime" });
+            } catch (err) {
+              if (err && err.status === 404) {
+                await github.rest.issues.createLabel({
+                  owner,
+                  repo,
+                  name: "uptime",
+                  color: "d93f0b",
+                  description: "Production /api/health uptime alert",
+                });
+              }
+            }
+
+            const details = [
+              `Consecutive health check failures detected (2/2) at ${new Date().toISOString()}.`,
+              `- Endpoint: \`/api/health\``,
+              `- Probe 1: ${first.reason} (${first.latencyMs} ms)`,
+              `- Probe 2: ${finalResult.reason} (${finalResult.latencyMs} ms)`,
+              `- Database reachable: ${finalResult.database}`,
+              `- Redis available: ${finalResult.redisAvailable}`,
+              `- Workflow run: ${runUrl}`,
+            ].join("\n");
+
+            if (existingIssue) {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: existingIssue.number,
+                body: details,
+              });
+              core.info(`Commented on open uptime issue #${existingIssue.number}.`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner,
+                repo,
+                title: "Production uptime alert: /api/health failing",
+                body: details,
+                labels: ["uptime"],
+              });
+              core.info(`Opened uptime issue #${created.data.number}.`);
+            }
+
+            core.setFailed(`Production health check failed twice in a row (${finalResult.reason}).`);
