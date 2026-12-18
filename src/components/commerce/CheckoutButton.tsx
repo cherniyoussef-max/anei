@@ -4,6 +4,10 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Locale } from "@/types";
 import type { PaymentProvider } from "@/server/payments/types";
+import {
+  filterConfiguredPaymentProviders,
+  isMockOnlyPaymentMode,
+} from "@/lib/payments/checkout-options";
 
 export function CheckoutButton({ itemType, itemId, locale, capabilities, label }: {
   itemType: "course" | "resource" | "booking";
@@ -15,11 +19,11 @@ export function CheckoutButton({ itemType, itemId, locale, capabilities, label }
   const router = useRouter();
   const ar = locale === "ar";
   const en = locale === "en";
-  const visibleCapabilities = useMemo(
-    () => capabilities.filter((item) => item.provider !== "mock" || item.configured),
+  const available = useMemo(
+    () => filterConfiguredPaymentProviders(capabilities),
     [capabilities],
   );
-  const available = useMemo(() => visibleCapabilities.filter((item) => item.configured), [visibleCapabilities]);
+  const mockOnly = useMemo(() => isMockOnlyPaymentMode(available), [available]);
   const preferred = available.find((item) => item.provider === "clictopay")?.provider ?? available[0]?.provider ?? "mock";
   const [provider, setProvider] = useState<PaymentProvider>(preferred);
   const [loading, setLoading] = useState(false);
@@ -48,39 +52,53 @@ export function CheckoutButton({ itemType, itemId, locale, capabilities, label }
 
   return (
     <div className="checkout-box">
-      <div className="payment-methods" role="group" aria-label={ar ? "طريقة الدفع" : en ? "Payment method" : "Mode de paiement"}>
-        {visibleCapabilities.map(({ provider: value, configured }) => (
-          <button
-            key={value}
-            type="button"
-            className={`payment-method ${provider === value ? "active" : ""}`}
-            disabled={!configured || loading}
-            onClick={() => setProvider(value)}
-            title={!configured ? (ar ? "غير مهيأ" : en ? "Not configured" : "Non configuré") : undefined}
-          >
-            <span>{value === "clictopay" ? "ClicToPay" : ar ? "تجربة محلية" : en ? "Local demo" : "Démo locale"}</span>
-            <small>
-              {configured
-                ? value === "mock"
-                  ? ar
-                    ? "للتطوير"
-                    : en
-                    ? "development"
-                    : "développement"
-                  : ar
-                  ? "بطاقة بنكية / e-Dinar"
-                  : en
-                  ? "Bank card / e-Dinar"
-                  : "Carte bancaire / e-Dinar"
-                : ar
-                ? "يتطلب عقد التاجر"
-                : en
-                ? "merchant setup required"
-                : "configuration requise"}
-            </small>
-          </button>
-        ))}
-      </div>
+      {available.length > 0 ? (
+        <div className="payment-methods" role="group" aria-label={ar ? "طريقة الدفع" : en ? "Payment method" : "Mode de paiement"}>
+          {available.map(({ provider: value }) => (
+            <button
+              key={value}
+              type="button"
+              className={`payment-method ${provider === value ? "active" : ""}`}
+              disabled={loading}
+              onClick={() => setProvider(value)}
+            >
+              <span>
+                {value === "clictopay"
+                  ? "ClicToPay"
+                  : mockOnly
+                    ? ar
+                      ? "دفع تجريبي (دون أي خصم فعلي)"
+                      : en
+                        ? "Test payment (no real charge)"
+                        : "Paiement test (aucun débit réel)"
+                    : ar
+                      ? "دفع تجريبي"
+                      : en
+                        ? "Test payment"
+                        : "Paiement test"}
+              </span>
+              {value === "clictopay" ? (
+                <small>
+                  {ar ? "بطاقة بنكية / e-Dinar" : en ? "Bank card / e-Dinar" : "Carte bancaire / e-Dinar"}
+                </small>
+              ) : !mockOnly ? (
+                <small>
+                  {ar ? "دون أي خصم فعلي" : en ? "No real charge" : "Aucun débit réel"}
+                </small>
+              ) : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {mockOnly || available.length === 0 ? (
+        <p className="text-xs leading-relaxed text-[#4A5468]">
+          {ar
+            ? "الدفع الإلكتروني عبر البطاقة البنكية سيكون متاحاً قريباً."
+            : en
+              ? "Online card payment will be available soon."
+              : "Le paiement en ligne par carte bancaire sera bientôt disponible."}
+        </p>
+      ) : null}
       <button
         className="btn btn-primary btn-block"
         type="button"
