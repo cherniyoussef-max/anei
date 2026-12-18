@@ -861,7 +861,7 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
 
     for (const locale of ["fr", "ar"] as const) {
       await learner.emulateMedia({ reducedMotion: "reduce" });
-      await learner.goto(`/${locale}/apprendre/${slug}`, { waitUntil: "networkidle" });
+      await learner.goto(`/${locale}/apprendre/${slug}`, { waitUntil: "load" });
       await expect(learner.locator("html")).toHaveAttribute("dir", locale === "ar" ? "rtl" : "ltr");
       await expect.poll(() => learner.locator("video").evaluate((el) => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
 
@@ -992,7 +992,7 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
       }
 
       // 3. Final evaluation page across all widths (top + scrolled)
-      await learner.goto(`/${locale}/apprendre/${slug}/quiz/${assessment.id}`, { waitUntil: "networkidle" });
+      await learner.goto(`/${locale}/apprendre/${slug}/quiz/${assessment.id}`, { waitUntil: "load" });
       await expect(learner.locator(".assessment-player-shell")).toBeVisible();
       for (const width of widths) {
         const height = width <= 375 ? 812 : 900;

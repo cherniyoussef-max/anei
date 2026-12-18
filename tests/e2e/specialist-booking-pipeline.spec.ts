@@ -9,7 +9,12 @@ const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const databaseUrl = process.env.ANEI_SPECIALIST_TEST_DATABASE_URL;
 
 async function signInAssured(page: Page, db: Client, origin: string, email: string, password: string) {
-  const response = await page.request.post("/api/auth/sign-in/email", { headers: { origin }, data: { email, password } });
+  const hex = randomUUID().replace(/-/g, "");
+  const testIp = `2001:db8:${hex.slice(0, 4)}:${hex.slice(4, 8)}::1`;
+  const response = await page.request.post("/api/auth/sign-in/email", {
+    headers: { origin, "x-forwarded-for": testIp },
+    data: { email, password },
+  });
   expect(response.status()).toBe(200);
   const cookie = (await page.context().cookies()).find(item => item.name.includes("session_token"));
   expect(cookie).toBeDefined();

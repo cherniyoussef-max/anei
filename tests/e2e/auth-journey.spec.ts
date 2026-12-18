@@ -1,6 +1,11 @@
 import "dotenv/config";
 import { test, expect } from "@playwright/test";
-import { createIsolatedUser, signInWithIsolatedUser, type IsolatedUser } from "./fixtures/isolated-auth";
+import {
+  createIsolatedUser,
+  isolateRateLimitFingerprint,
+  signInWithIsolatedUser,
+  type IsolatedUser,
+} from "./fixtures/isolated-auth";
 
 let pendingTeacher: IsolatedUser | null = null;
 
@@ -28,6 +33,7 @@ test.describe.serial("Phase 4 & 5 — Account Creation Journey Redesign", () => 
   });
 
   test("Phase 5: Verification Channel renders interactive channel card and OTP step", async ({ page }) => {
+    await isolateRateLimitFingerprint(page);
     await signInWithIsolatedUser(page, pendingTeacher!, "DemoLearner!2026", { assureSession: false });
     await page.goto("/fr/verification-channel");
 

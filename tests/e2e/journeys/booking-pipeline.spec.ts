@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   createIsolatedUser,
   getTestDbUrl,
+  isolateRateLimitFingerprint,
   signInWithIsolatedUser,
   verifyIsolatedRunDatabaseOwnership,
 } from "../fixtures/isolated-auth";
@@ -12,7 +13,7 @@ import { reportScreenshotDir } from "../fixtures/report-dir";
 const MAILPIT_URL = process.env.ANEI_MAILPIT_URL?.trim() || process.env.MAILPIT_URL?.trim() || "http://127.0.0.1:8025";
 
 async function fetchLatestOtpFromMailpit(recipientEmail: string): Promise<string> {
-  for (let attempt = 0; attempt < 25; attempt += 1) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
     const listRes = await fetch(`${MAILPIT_URL}/api/v1/messages?limit=20`);
     if (listRes.ok) {
       const listJson = (await listRes.json()) as {
@@ -37,6 +38,7 @@ async function fetchLatestOtpFromMailpit(recipientEmail: string): Promise<string
 }
 
 async function signInViaUi(page: Page, email: string, password: string) {
+  await isolateRateLimitFingerprint(page);
   await page.locator("#login-email-input").fill(email);
   await page.locator("#login-password-input").fill(password);
   await page.locator('form.auth-form button[type="submit"]').click();
@@ -45,7 +47,11 @@ async function signInViaUi(page: Page, email: string, password: string) {
   const sendOtpBtn = page.getByRole("button", { name: /Envoyer le code de vérification|إرسال رمز التحقق/ });
   const appeared = await sendOtpBtn.waitFor({ state: "visible", timeout: 12_000 }).then(() => true).catch(() => false);
   if (appeared) {
-    await sendOtpBtn.click();
+    const [otpRes] = await Promise.all([
+      page.waitForResponse((res) => res.url().includes("/api/auth/assurance/send-otp") && res.request().method() === "POST"),
+      sendOtpBtn.click(),
+    ]);
+    expect(otpRes.status(), await otpRes.text().catch(() => "")).toBe(200);
     const otp = await fetchLatestOtpFromMailpit(email);
     await page.locator("#auth-otp-input").waitFor({ state: "visible", timeout: 10_000 });
     await page.locator("#auth-otp-input").fill(otp);
