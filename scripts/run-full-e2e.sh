@@ -243,7 +243,6 @@ run_project() {
   CREATED_DB=1
 
   env -u TEST_DATABASE_URL -u REDIS_URL DATABASE_URL="$iso_db_url" npm run db:migrate >/dev/null
-  env -u TEST_DATABASE_URL -u REDIS_URL DATABASE_URL="$iso_db_url" npm run db:seed >/dev/null
 
   ISO_DB_URL="$iso_db_url" CREATED_DB_NAME="$CREATED_DB_NAME" RUN_ID="$run_id" PROJECT="$project" node --input-type=module -e '
     import pg from "pg";
@@ -348,6 +347,17 @@ run_project() {
     echo "Isolated Mailpit container did not become ready on port ${mailpit_http_port}." >&2
     return 1
   fi
+
+  # Seed after Mailpit is ready so any seed-triggered notifications use isolated Mailpit instead of external SMTP.
+  env -u TEST_DATABASE_URL -u REDIS_URL \
+    DATABASE_URL="$iso_db_url" \
+    SMTP_HOST="127.0.0.1" \
+    SMTP_PORT="$mailpit_smtp_port" \
+    SMTP_SECURE="false" \
+    SMTP_USER="" \
+    SMTP_PASS="" \
+    SMTP_FROM="ANEI <no-reply@anei.local>" \
+    npm run db:seed >/dev/null
 
   # Fake ClicToPay gateway (local only): specialist bookings require ClicToPay.
   FAKE_CTP_LOG="/tmp/anei-e2e-clictopay-${project}-${rand}.log"
@@ -506,6 +516,16 @@ run_project() {
       ${E2E_WORKERS:+--workers="$E2E_WORKERS"} \
       ${E2E_SHARD:+--shard="$E2E_SHARD"} \
       --output="test-results/${project}${shard_tag}" || pw_status=$?
+
+  if [ "$pw_status" -ne 0 ]; then
+    echo "=== [${project}] Server/SMTP error summary (pw_status=${pw_status}) ===" >&2
+    if [ -n "${SMTP_LOG:-}" ] && [ -f "$SMTP_LOG" ]; then
+      grep -iE "error|failed|Relay failed" "$SMTP_LOG" | tail -n 30 >&2 || true
+    fi
+    if [ -n "${SERVER_LOG:-}" ] && [ -f "$SERVER_LOG" ]; then
+      grep -iE "error|failed|Relay failed" "$SERVER_LOG" | tail -n 40 >&2 || true
+    fi
+  fi
 
   cleanup_project_resources
   if [ "$pw_status" -ne 0 ]; then
