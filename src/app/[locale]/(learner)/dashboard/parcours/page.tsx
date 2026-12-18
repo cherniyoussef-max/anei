@@ -76,7 +76,7 @@ export default async function LearnerTracksPage({
                 : `/${locale}/dashboard/parcours?field=${value}`
             }
             aria-current={fieldFilter === value ? "page" : undefined}
-            className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
               fieldFilter === value
                 ? "bg-[#0B172A] text-white"
                 : "text-[#68758A] hover:text-[#0B172A]"

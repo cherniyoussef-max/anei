@@ -27,5 +27,5 @@ export default async function AvsPublicCvPage({
   if (!isLocale(locale)) notFound();
   const session = await requireActivePersona(locale, "AVS");
 
-  return <PublicCvSettingsView locale={locale} userId={session.user.id} />;
+  return <PublicCvSettingsView locale={locale} userId={session.user.id} persona="AVS" />;
 }

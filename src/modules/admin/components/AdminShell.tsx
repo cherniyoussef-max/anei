@@ -338,7 +338,7 @@ export function AdminShell({
             </button>
 
             <nav className="flex items-center gap-1.5 text-[13px] min-w-0" aria-label={ar ? "مسار التنقل" : en ? "Breadcrumb" : "Fil d’Ariane"}>
-              <Link href={base} className="text-slate-500 hover:text-[#0A192F] transition-colors shrink-0">
+              <Link href={base} className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 items-center justify-center text-slate-500 hover:text-[#0A192F] transition-colors shrink-0">
                 {ar ? "الإدارة" : en ? "Administration" : "Administration"}
               </Link>
               <DirectionalIcon icon={ChevronRight} className="h-3.5 w-3.5 text-slate-400 shrink-0" />

@@ -31,7 +31,7 @@ export function PageHero({
                 <li key={idx} className="flex items-center gap-2">
                   {idx > 0 && <span className="text-[var(--border-control)] text-[11px]" aria-hidden="true">/</span>}
                   {crumb.href ? (
-                    <Link href={crumb.href} className="underline underline-offset-4 hover:text-[var(--brand-navy)] transition-colors">
+                    <Link href={crumb.href} className="inline-flex min-h-[44px] items-center underline underline-offset-4 hover:text-[var(--brand-navy)] transition-colors">
                       {crumb.label}
                     </Link>
                   ) : (

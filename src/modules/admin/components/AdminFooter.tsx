@@ -12,19 +12,19 @@ export function AdminFooter({ locale }: { locale: Locale }) {
         <span>•</span>
         <span>{ar ? "وحدة تحكم الإدارة الأكاديمية والتنفيذية" : "Console d’Administration Académique & Exécutive"}</span>
       </div>
-      <div className="flex flex-wrap items-center gap-4 text-slate-500">
-        <Link href={`${base}/contacts`} className="hover:text-[#0056D2] transition-colors">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-500">
+        <Link href={`${base}/contacts`} className="inline-flex min-h-[44px] items-center px-1 hover:text-[#0056D2] transition-colors">
           {ar ? "الدعم والتواصل" : "Support"}
         </Link>
-        <span>•</span>
-        <Link href={`${base}/system`} className="hover:text-[#0056D2] transition-colors">
+        <span aria-hidden="true">•</span>
+        <Link href={`${base}/system`} className="inline-flex min-h-[44px] items-center px-1 hover:text-[#0056D2] transition-colors">
           {ar ? "حالة النظام" : "État du système"}
         </Link>
-        <span>•</span>
-        <Link href={`${base}/audit`} className="hover:text-[#0056D2] transition-colors">
+        <span aria-hidden="true">•</span>
+        <Link href={`${base}/audit`} className="inline-flex min-h-[44px] items-center px-1 hover:text-[#0056D2] transition-colors">
           {ar ? "سجل العمليات" : "Journal d’audit"}
         </Link>
-        <span>•</span>
+        <span aria-hidden="true">•</span>
         <span className="text-slate-400">© 2026 ANEI</span>
       </div>
     </footer>

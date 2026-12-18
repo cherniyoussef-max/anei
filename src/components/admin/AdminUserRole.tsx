@@ -68,7 +68,8 @@ export function AdminUserRole({
         disabled={saving}
         onChange={(e) => performRoleChange(e.target.value)}
         style={{
-          padding: "4px 8px",
+          minHeight: 44,
+          padding: "8px 10px",
           borderRadius: 6,
           border: "1px solid #cbd5e1",
           fontSize: 12,

@@ -862,11 +862,12 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
 .student-metric-action-link {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
   gap: 4px;
   font-size: 0.74rem;
   font-weight: 750;
   color: var(--brand-cobalt-700);
-  margin-top: 4px;
+  margin-top: 2px;
   transition: color var(--duration-fast) ease;
 }
 

@@ -79,22 +79,22 @@ export default async function AdminAvailabilitiesPage({ params }: { params: Prom
               <tbody>
                 {rules.map((rule) => (
                   <tr key={rule.id}>
-                    <td>
+                    <td data-label={ar ? "التكرار" : "Récurrence"}>
                       {rule.weekday !== null
                         ? (ar ? `كل ${WEEKDAY_LABELS[rule.weekday].ar}` : `Chaque ${WEEKDAY_LABELS[rule.weekday].fr}`)
                         : rule.specificDate}
                     </td>
-                    <td dir="ltr" className="font-mono text-xs">
+                    <td data-label={ar ? "التوقيت" : "Horaire"} dir="ltr" className="font-mono text-xs">
                       {minuteLabel(rule.startMinute)}–{minuteLabel(rule.endMinute)} · {rule.durationMinutes} min
                     </td>
-                    <td>
+                    <td data-label={ar ? "النوع" : "Type"}>
                       <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                         {rule.sessionType === "GROUP"
                           ? (ar ? `جماعي (${rule.capacity})` : `Groupe (${rule.capacity})`)
                           : (ar ? "فردي" : "Individuel")}
                       </span>
                     </td>
-                    <td>
+                    <td data-label={ar ? "القادمة (14 يومًا)" : "Prochaines occurrences (14 j)"}>
                       {rule.instances.length ? (
                         <ul className="admin-availability-instances">
                           {rule.instances.slice(0, 6).map((instance) => (
@@ -114,7 +114,7 @@ export default async function AdminAvailabilitiesPage({ params }: { params: Prom
                         <small className="text-slate-400">{ar ? "لا توجد فتحات قادمة" : "Aucune occurrence à venir"}</small>
                       )}
                     </td>
-                    <td>
+                    <td data-label={ar ? "إجراءات" : "Actions"}>
                       <AdminAvailabilityCancelButton locale={locale} id={rule.id} />
                     </td>
                   </tr>

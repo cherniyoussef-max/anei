@@ -116,10 +116,6 @@ export default async function OrganizationPortalPage({ params }: { params: Promi
           text: ar
             ? "ابدأ عبر فضاء الشراكة لإرسال طلب تدخل أو تقييم ذاتي."
             : "Accédez à l'espace partenariat pour gérer vos demandes d'intervention et votre évaluation d'inclusion.",
-          actionLabel: hasOrganizationPersona
-            ? ar ? "فتح فضاء الشراكة" : "Espace partenariat"
-            : undefined,
-          actionHref: hasOrganizationPersona ? `/${locale}/organization/partenariat` : undefined,
         }}
       />
 

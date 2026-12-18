@@ -39,7 +39,7 @@ export default async function AdminTracksPage({
         actions={
           <Link
             href={`/${locale}/admin/tracks/new`}
-            className="h-9 px-4 rounded-md bg-[#2559D6] hover:bg-[#1745B8] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors shadow-2xs"
+            className="min-h-[44px] px-4 rounded-md bg-[#2559D6] hover:bg-[#1745B8] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors shadow-2xs"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             <span>{ar ? "إنشاء مسار جديد" : "Créer un parcours"}</span>
@@ -95,7 +95,7 @@ export default async function AdminTracksPage({
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id}>
-                    <td>
+                    <td data-label={ar ? "المسار" : "Parcours"}>
                       <strong className="text-slate-900 block">
                         {ar ? row.titleAr : row.titleFr}
                       </strong>
@@ -103,13 +103,13 @@ export default async function AdminTracksPage({
                         /{row.slug}
                       </small>
                     </td>
-                    <td>
+                    <td data-label={ar ? "المجال" : "Domaine"}>
                       <span className="text-xs font-semibold text-slate-700">
                         {row.field}
                         {row.specialistCategory ? ` · ${row.specialistCategory}` : ""}
                       </span>
                     </td>
-                    <td>
+                    <td data-label={ar ? "الحالة" : "Statut"}>
                       <span
                         className={`admin-status ${
                           row.status === "PUBLISHED"
@@ -132,22 +132,22 @@ export default async function AdminTracksPage({
                               : "Brouillon"}
                       </span>
                     </td>
-                    <td className="numeric" dir="ltr">
+                    <td data-label={ar ? "الدورات" : "Cours"} className="numeric" dir="ltr">
                       {row.requiredCount} req / {row.optionalCount} opt
                     </td>
-                    <td className="numeric" dir="ltr">
+                    <td data-label={ar ? "ساعات عملية" : "Heures"} className="numeric" dir="ltr">
                       {row.practicalHoursRequired} h
                     </td>
-                    <td>
+                    <td data-label={ar ? "الامتحان" : "Examen"}>
                       <span className="text-xs text-slate-600">
                         {row.hasExam ? (ar ? "مُعدّ" : "Configuré") : "—"}
                       </span>
                     </td>
-                    <td className="numeric" dir="ltr">
+                    <td data-label={ar ? "المسجلون" : "Inscrits"} className="numeric" dir="ltr">
                       {row.totalEnrollments} ({row.completedEnrollments} ✓)
                     </td>
-                    <td>{formatDate(row.updatedAt, locale)}</td>
-                    <td>
+                    <td data-label={ar ? "التحديث" : "Mise à jour"}>{formatDate(row.updatedAt, locale)}</td>
+                    <td data-label={ar ? "إجراءات" : "Action"}>
                       <div className="admin-row-actions">
                         <Link
                           className="admin-row-link"

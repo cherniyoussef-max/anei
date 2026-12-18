@@ -53,18 +53,18 @@ export function AdminWebinarTable({
             <tbody>
               {items.map((item) => (
                 <tr key={item.id}>
-                  <td>
+                  <td data-label={ar ? "العنوان والمعرف" : "Titre & slug"}>
                     <Link
                       href={`/${locale}/webinaires/${item.slug}`}
                       target="_blank"
-                      style={{ color: "#082d55", fontWeight: 700, textDecoration: "none" }}
+                      className="inline-flex min-h-[44px] items-center font-bold text-[#082d55] no-underline hover:underline"
                     >
                       {ar ? item.titleAr : item.titleFr} ↗
                     </Link>
                     <br />
                     <small className="mono">{item.slug}</small>
                   </td>
-                  <td>
+                  <td data-label={ar ? "المنصة" : "Plateforme"}>
                     <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", alignItems: "flex-start" }}>
                       <MeetingProviderBadge provider={item.meetingProvider} locale={locale} />
                       {item.meetingUrl ? (
@@ -72,13 +72,7 @@ export function AdminWebinarTable({
                           href={item.meetingUrl}
                           target="_blank"
                           rel="noreferrer"
-                          style={{
-                            fontSize: "0.75rem",
-                            color: "#0284c7",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "0.2rem",
-                          }}
+                          className="inline-flex min-h-[44px] items-center gap-1 text-xs text-[#0284c7]"
                         >
                           <Icon name="link" size={12} />
                           {ar ? "فتح الرابط" : "Ouvrir le lien"}
@@ -90,9 +84,9 @@ export function AdminWebinarTable({
                       )}
                     </div>
                   </td>
-                  <td>{item.trainerName}</td>
-                  <td>{formatDate(item.startsAt, locale)}</td>
-                  <td>
+                  <td data-label={ar ? "المدرب" : "Intervenant"}>{item.trainerName}</td>
+                  <td data-label={ar ? "التاريخ" : "Date"}>{formatDate(item.startsAt, locale)}</td>
+                  <td data-label={ar ? "الحالة" : "Statut"}>
                     <span
                       style={{
                         display: "inline-block",
@@ -107,7 +101,7 @@ export function AdminWebinarTable({
                       {item.published ? (ar ? "منشور" : "Publié") : (ar ? "مؤرشف" : "Archivé")}
                     </span>
                   </td>
-                  <td>
+                  <td data-label={ar ? "إجراءات" : "Actions"}>
                     <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
                       <button
                         type="button"
@@ -117,9 +111,9 @@ export function AdminWebinarTable({
                             title: ar ? item.titleAr : item.titleFr,
                           })
                         }
-                        className="btn btn-secondary"
+                        className="btn btn-secondary min-h-[44px]"
                         style={{
-                          padding: "0.3rem 0.6rem",
+                          padding: "0.5rem 0.75rem",
                           fontSize: "0.75rem",
                           display: "inline-flex",
                           alignItems: "center",
@@ -136,8 +130,8 @@ export function AdminWebinarTable({
                       <Link
                         href={`/${locale}/webinaires/${item.slug}`}
                         target="_blank"
-                        className="btn btn-secondary"
-                        style={{ padding: "0.3rem 0.6rem", fontSize: "0.75rem" }}
+                        className="btn btn-secondary inline-flex min-h-[44px] items-center"
+                        style={{ padding: "0.5rem 0.75rem", fontSize: "0.75rem" }}
                       >
                         {ar ? "معاينة" : "Voir"}
                       </Link>

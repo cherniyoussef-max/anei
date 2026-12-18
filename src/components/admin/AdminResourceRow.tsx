@@ -42,13 +42,13 @@ export function AdminResourceRow({ locale, resource }: { locale: Locale; resourc
   }
 
   if (!editing) return <tr>
-    <td><strong>{ar ? resource.titleAr : resource.titleFr}</strong><br /><small className="mono">{resource.slug}</small></td>
-    <td>{resource.type}</td>
-    <td>{resource.level}</td>
-    <td className="numeric">{formatMillimes(resource.priceMillimes, locale)}</td>
-    <td>{resource.published ? (ar ? "منشور" : "Publié") : (ar ? "مسودة" : "Brouillon")}</td>
-    <td><div className="admin-row-actions">
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>{ar ? "تعديل" : "Modifier"}</button>
+    <td data-label={ar ? "العنوان" : "Titre"}><strong>{ar ? resource.titleAr : resource.titleFr}</strong><br /><small className="mono">{resource.slug}</small></td>
+    <td data-label={ar ? "النوع" : "Type"}>{resource.type}</td>
+    <td data-label={ar ? "المستوى" : "Niveau"}>{resource.level}</td>
+    <td data-label={ar ? "السعر" : "Prix"} className="numeric">{formatMillimes(resource.priceMillimes, locale)}</td>
+    <td data-label={ar ? "الحالة" : "Statut"}>{resource.published ? (ar ? "منشور" : "Publié") : (ar ? "مسودة" : "Brouillon")}</td>
+    <td data-label={ar ? "إجراءات" : "Actions"}><div className="admin-row-actions">
+      <button type="button" className="btn btn-ghost btn-sm min-h-[44px]" onClick={() => setEditing(true)}>{ar ? "تعديل" : "Modifier"}</button>
       <AdminDeleteButton locale={locale} endpoint={`/api/admin/resources/${resource.id}`} confirmMessage={ar ? "هل تريد حذف هذا المورد؟" : "Supprimer cette ressource ?"} />
     </div></td>
   </tr>;
@@ -74,8 +74,8 @@ export function AdminResourceRow({ locale, resource }: { locale: Locale; resourc
         </div>
       </div>
       <div className="admin-row-actions">
-        <button className="btn btn-primary btn-sm" disabled={state === "loading"}>{state === "loading" ? (ar ? "جارٍ الحفظ..." : "Enregistrement...") : (ar ? "حفظ" : "Enregistrer")}</button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>{ar ? "إلغاء" : "Annuler"}</button>
+        <button className="btn btn-primary btn-sm min-h-[44px]" disabled={state === "loading"}>{state === "loading" ? (ar ? "جارٍ الحفظ..." : "Enregistrement...") : (ar ? "حفظ" : "Enregistrer")}</button>
+        <button type="button" className="btn btn-ghost btn-sm min-h-[44px]" onClick={() => setEditing(false)}>{ar ? "إلغاء" : "Annuler"}</button>
         {state === "error" ? <small className="form-error" role="alert">{ar ? "تعذر الحفظ." : "Échec de l’enregistrement."}</small> : null}
       </div>
     </form>

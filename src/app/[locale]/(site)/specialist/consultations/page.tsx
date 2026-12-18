@@ -63,15 +63,19 @@ export default async function PractitionerDashboardPage({
         <EmptyState
           locale={locale}
           icon="user"
-          title={ar ? "لم يتم العثور على ملف مهني معتمد" : "Aucun profil praticien agréé associé"}
+          title={ar ? "ملف الأخصائي في الدليل الوطني قيد التفعيل" : "Fiche annuaire praticien en attente d’activation"}
           description={
             ar
-              ? "هذا الفضاء مخصص للأخصائيين والمرافقين المعتمدين في الدليل الوطني بعد استكمال مسار التكوين والمصادقة."
-              : "Cet espace est réservé aux praticiens et AVS agréés après validation de leur parcours de formation."
+              ? "تظهر طلبات الاستشارة هنا بمجرد ربط حسابك بملف ممارس معتمد. أرسل أو تتبّع طلب الاعتماد أو تواصل مع فريق ANEI لإتمام الربط."
+              : "Vos consultations apparaîtront ici dès que votre compte sera rattaché à une fiche praticien agréée. Déposez ou suivez votre candidature, ou contactez l’équipe ANEI."
           }
           action={{
-            label: ar ? "العودة إلى لوحة التحكم" : "Retour à l’espace spécialiste",
-            href: `/${locale}/specialist`,
+            label: ar ? "تقديم أو تتبّع طلب الاعتماد" : "Déposer / suivre ma candidature",
+            href: `/${locale}/dashboard/candidature`,
+          }}
+          secondaryAction={{
+            label: ar ? "التواصل مع فريق ANEI" : "Contacter l’équipe ANEI",
+            href: `/${locale}/contact`,
           }}
         />
       </div>
@@ -141,7 +145,7 @@ export default async function PractitionerDashboardPage({
   return (
     <>
       <BookingNotifications userId={session.user.id} locale={locale} workspace="specialist" />
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+    <div className="w-full space-y-6">
       <PractitionerDashboardClient
         locale={locale}
         profile={{

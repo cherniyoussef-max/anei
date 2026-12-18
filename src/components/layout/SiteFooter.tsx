@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { INSTITUTION } from "@/lib/config/institution";
+import { FooterNavAccordion } from "@/components/layout/FooterNavAccordion";
 
 export function SiteFooter({ locale }: { locale: Locale }) {
   const ar = locale === "ar";
@@ -82,23 +83,16 @@ export function SiteFooter({ locale }: { locale: Locale }) {
         </div>
 
         <div className="anei-footer-directory">
-          <nav aria-labelledby="anei-footer-platform">
-            <h2 id="anei-footer-platform">{platformHeading}</h2>
-            <ul className="anei-footer-links">
-              {platformLinks.map((item) => (
-                <li key={item.href}><Link href={item.href}>{item.label}</Link></li>
-              ))}
-            </ul>
-          </nav>
-
-          <nav aria-labelledby="anei-footer-services">
-            <h2 id="anei-footer-services">{servicesHeading}</h2>
-            <ul className="anei-footer-links">
-              {accompanimentLinks.map((item) => (
-                <li key={item.href}><Link href={item.href}>{item.label}</Link></li>
-              ))}
-            </ul>
-          </nav>
+          <FooterNavAccordion
+            id="anei-footer-platform"
+            heading={platformHeading}
+            links={platformLinks}
+          />
+          <FooterNavAccordion
+            id="anei-footer-services"
+            heading={servicesHeading}
+            links={accompanimentLinks}
+          />
 
           <div className="anei-footer-contact">
             <h2>{contactHeading}</h2>

@@ -79,12 +79,12 @@ export default async function AdminCrmAssessmentsPage({ params, searchParams }: 
           <tbody>
             {data.items.map((item) => (
               <tr key={item.id}>
-                <td><strong>{item.contactFirstName ?? "—"} {item.contactLastName ?? ""}</strong></td>
-                <td>{item.assessorName ?? "—"}</td>
-                <td>{item.score ?? "—"}{item.maxScore ? ` / ${item.maxScore}` : ""}</td>
-                <td>{item.status}</td>
-                <td>{formatDate(item.createdAt, locale)}</td>
-                <td><Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/assessments/${item.id}`}>{ar ? "فتح" : "Ouvrir"}</Link></td>
+                <td data-label={ar ? "جهة الاتصال" : "Contact"}><strong>{item.contactFirstName ?? "—"} {item.contactLastName ?? ""}</strong></td>
+                <td data-label={ar ? "المقيّم" : "Évaluateur"}>{item.assessorName ?? "—"}</td>
+                <td data-label={ar ? "الدرجة" : "Score"}>{item.score ?? "—"}{item.maxScore ? ` / ${item.maxScore}` : ""}</td>
+                <td data-label={ar ? "الحالة" : "Statut"}>{item.status}</td>
+                <td data-label={ar ? "التاريخ" : "Date"}>{formatDate(item.createdAt, locale)}</td>
+                <td data-label={ar ? "إجراءات" : "Actions"}><Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/assessments/${item.id}`}>{ar ? "فتح" : "Ouvrir"}</Link></td>
               </tr>
             ))}
           </tbody>

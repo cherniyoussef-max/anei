@@ -10,6 +10,7 @@ import {
   type AnalyticsTimezone,
 } from "@/modules/analytics/domain/filters";
 import type { AuthorizedOrganizationsPage } from "@/server/services/admin-analytics-auth";
+import { AdminFilterSheet } from "@/components/admin/AdminFilterSheet";
 
 interface AdminAnalyticsFilterBarProps {
   locale: Locale;
@@ -139,10 +140,17 @@ export function AdminAnalyticsFilterBar({
     Math.ceil(authorizedOrganizations.total / authorizedOrganizations.pageSize),
   );
 
-  return (
+  const activeSummaryPeriod = PERIOD_LABELS[period] ? (ar ? PERIOD_LABELS[period].ar : PERIOD_LABELS[period].fr) : period;
+  const activeCount =
+    (orgValue && orgValue !== "all" ? 1 : 0) +
+    (period !== "30d" ? 1 : 0) +
+    (timezone !== "Africa/Tunis" ? 1 : 0) +
+    (orgSearch ? 1 : 0);
+
+  const filterForm = (
     <form
       onSubmit={handleSubmit}
-      className="rounded-[10px] border border-[#DFE5EE] bg-white p-4 mb-5"
+      className="rounded-[10px] sm:border sm:border-[#DFE5EE] sm:bg-white sm:p-4 sm:mb-5"
       aria-label={ar ? "مرشحات التحليلات" : "Filtres d’analyse"}
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
@@ -353,5 +361,27 @@ export function AdminAnalyticsFilterBar({
         </p>
       ) : null}
     </form>
+  );
+
+  return (
+    <>
+      <div className="sm:hidden mb-4 flex items-center justify-between gap-2 rounded-[10px] border border-[#DFE5EE] bg-white px-3.5 py-2.5">
+        <div className="min-w-0 text-xs text-[#2D3A4F]">
+          <span className="font-semibold text-[#0B172A] block truncate">
+            {selectedOrganization ? selectedOrganization.name : (ar ? "جميع المؤسسات" : "Toutes les organisations")}
+          </span>
+          <span className="text-[#68758A]">{activeSummaryPeriod}</span>
+        </div>
+        <AdminFilterSheet
+          locale={locale}
+          activeCount={activeCount}
+          resetHref={`/${locale}/admin/analytics`}
+          title={ar ? "مرشحات التحليلات" : "Filtres d’analyse"}
+        >
+          {filterForm}
+        </AdminFilterSheet>
+      </div>
+      <div className="hidden sm:block">{filterForm}</div>
+    </>
   );
 }

@@ -27,5 +27,5 @@ export default async function SpecialistPublicCvPage({
   if (!isLocale(locale)) notFound();
   const session = await requireActivePersona(locale, "SPECIALIST");
 
-  return <PublicCvSettingsView locale={locale} userId={session.user.id} />;
+  return <PublicCvSettingsView locale={locale} userId={session.user.id} persona="SPECIALIST" />;
 }

@@ -122,15 +122,16 @@ html[lang="ar"] :is(.anei-auth-progress p, .anei-auth-login-intro p) { line-heig
 }
 @media (max-width: 600px) {
   .anei-auth-shell .anei-auth-header { height: 3.75rem; }
-  .anei-auth-role-grid { grid-template-columns: minmax(0, 1fr); }
-  .anei-auth-role { grid-template-columns: clamp(5.5rem, 27vw, 8.5rem) minmax(0, 1fr); align-content: stretch; }
-  .anei-auth-role-media { block-size: 100%; min-block-size: 6.5rem; }
-  .anei-auth-role-body { padding: .65rem 2.25rem .65rem .7rem; padding-inline: .7rem 2.25rem; }
-  .anei-auth-role-body .anei-auth-role-icon { margin: 0 0 .25rem; width: 1.6rem; height: 1.6rem; border: 0; }
-  .anei-auth-role-body .anei-auth-role-icon svg { width: .93rem; height: .93rem; }
-  .anei-auth-role-title { font-size: .925rem; }
-  .anei-auth-role-description { font-size: .8rem; }
-  .anei-auth-role-indicator { inset-inline-end: .45rem; width: 1.35rem; height: 1.35rem; }
+  .anei-auth-shell[data-auth-mode="login"] .anei-auth-main { flex: 0 0 auto; padding-block: 1.15rem 1.5rem; }
+  .anei-auth-role-grid { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+  .anei-auth-role { grid-template-columns: 4.5rem minmax(0, 1fr); align-content: stretch; }
+  .anei-auth-role-media { block-size: 100%; min-block-size: 4.5rem; }
+  .anei-auth-role-body { padding: .45rem 2.1rem .45rem .65rem; padding-inline: .65rem 2.1rem; }
+  .anei-auth-role-body .anei-auth-role-icon { margin: 0 0 .15rem; width: 1.4rem; height: 1.4rem; border: 0; }
+  .anei-auth-role-body .anei-auth-role-icon svg { width: .85rem; height: .85rem; }
+  .anei-auth-role-title { font-size: .88rem; line-height: 1.25; }
+  .anei-auth-role-description { font-size: .76rem; line-height: 1.35; margin-block-start: .15rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .anei-auth-role-indicator { inset-inline-end: .45rem; inset-block-start: .5rem; width: 1.35rem; height: 1.35rem; }
   .anei-auth-role-indicator svg { width: .8rem; }
   .anei-auth-steps li { flex-direction: column; align-items: flex-start; gap: .3rem; line-height: 1.2; }
   .anei-auth-selection-actions { flex-direction: column-reverse; align-items: stretch; }
@@ -144,14 +145,15 @@ html[lang="ar"] :is(.anei-auth-progress p, .anei-auth-login-intro p) { line-heig
 }
 .anei-auth-progress h1 { scroll-margin-block-start: 6rem; }
 @media (max-width: 600px) {
+  .anei-auth-shell:has(.anei-auth-selection) .anei-auth-main { padding-block-end: calc(5.5rem + env(safe-area-inset-bottom)); }
   .anei-auth-shell:has(.anei-auth-selection) footer { padding-block-end: calc(5.25rem + env(safe-area-inset-bottom)); }
   .anei-auth-selection-continue {
     position: fixed; z-index: 20; inset-inline: 0; inset-block-end: 0;
     background: #fff; border-block-start: 1px solid var(--auth-border);
     grid-template-columns: minmax(0, 1fr) auto;
-    min-block-size: 4rem; padding: .55rem 1rem max(.55rem, env(safe-area-inset-bottom));
+    min-block-size: 4.5rem; padding: .6rem 1rem max(.6rem, env(safe-area-inset-bottom));
   }
-  html:has(.anei-auth-selection) { scroll-padding-block-end: 5.25rem; }
+  html:has(.anei-auth-selection) { scroll-padding-block-end: 5.5rem; }
 }
 
 .anei-auth-stage-form :is(p, span).text-slate-400 { color: var(--auth-muted); }

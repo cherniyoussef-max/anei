@@ -242,7 +242,7 @@ export function TeacherAssistantWorkspace({
   };
 
   return (
-    <div dir={isRtl ? "rtl" : "ltr"} className="w-full max-w-5xl mx-auto flex flex-col gap-5 py-2 sm:py-4">
+    <div dir={isRtl ? "rtl" : "ltr"} className="w-full flex flex-col gap-5 py-2 sm:py-4">
       <PageHeader
         locale={locale}
         eyebrow={isRtl ? "مساحة المكوّن · الذكاء البيداغوجي" : "Espace Enseignants · Conseiller IA"}

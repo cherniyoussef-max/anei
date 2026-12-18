@@ -554,7 +554,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
             <div className="flex flex-wrap items-center gap-2">
               <Link
                 href={`/${locale}/avs/espace/disponibilites`}
-                className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#2559D6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1745B8]"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#2559D6] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1745B8]"
               >
                 <span>{ar ? "إدارة الجدول والعطل" : "Agenda complet & jours fériés"}</span>
               </Link>
@@ -562,7 +562,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 <Link
                   href={`/${locale}/avs/${profile.slug}`}
                   target="_blank"
-                  className="btn btn-ghost text-xs text-[#0056D2] font-semibold flex items-center gap-1 border border-slate-200 px-3 py-1.5 rounded-lg hover:bg-slate-50"
+                  className="btn btn-ghost min-h-[44px] text-xs text-[#0056D2] font-semibold flex items-center gap-1 border border-slate-200 px-3.5 py-2 rounded-lg hover:bg-slate-50"
                 >
                   <span>{ar ? "معاينة صفحة الحجز" : "Voir mon formulaire public"}</span>
                   <Icon name="arrow" directional size={13} />
@@ -973,7 +973,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                         setAvailabilityFr(preset.fr);
                         setAvailabilityAr(preset.ar);
                       }}
-                      className="px-2.5 py-1 text-xs rounded-lg border border-amber-300 bg-white hover:bg-amber-100/70 text-slate-700 transition-colors font-medium shadow-2xs"
+                      className="min-h-[44px] px-3 py-2 text-xs rounded-lg border border-amber-300 bg-white hover:bg-amber-100/70 text-slate-700 transition-colors font-medium shadow-2xs"
                     >
                       {ar ? preset.ar : preset.fr}
                     </button>

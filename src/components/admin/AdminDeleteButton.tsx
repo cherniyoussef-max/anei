@@ -64,7 +64,7 @@ export function AdminDeleteButton({ locale, endpoint, confirmMessage, label }: {
 
   return <>
     <div style={{ display: "inline-grid", gap: 4 }}>
-      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={onClick}>
+      <button type="button" className="btn btn-ghost btn-sm min-h-[44px]" disabled={busy} onClick={onClick}>
         {busy ? (ar ? "جارٍ الحذف..." : "Suppression...") : label ?? (ar ? "حذف" : "Supprimer")}
       </button>
       {message ? <span className="form-error" style={{ padding: "4px 8px", fontSize: ".72rem" }}>{message}</span> : null}

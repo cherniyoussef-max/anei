@@ -166,7 +166,7 @@ export function StudentLiveRoom({
   const description = ar ? session.descriptionAr : session.descriptionFr;
 
   return (
-    <div className="student-live-room max-w-6xl mx-auto space-y-6">
+    <div className="student-live-room space-y-6">
       {/* Top Breadcrumb & Status */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] pb-4">
         <div>

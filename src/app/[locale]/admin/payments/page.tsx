@@ -9,6 +9,7 @@ import { AdminSectionCard } from "@/modules/admin/components/AdminSectionCard";
 import { AdminFooter } from "@/modules/admin/components/AdminFooter";
 import { AdminPaymentActions } from "@/components/admin/AdminPaymentActions";
 import { PendingRefundsSection } from "@/components/admin/PendingRefundsSection";
+import { AdminFilterSheet } from "@/components/admin/AdminFilterSheet";
 
 export const dynamic = "force-dynamic";
 
@@ -106,35 +107,42 @@ export default async function AdminPaymentsPage({
         subtitle={ar ? "البحث بمعرف المعاملة أو البوابة أو العميل" : "Rechercher par référence, passerelle monétique ou identifiant client"}
         bodyClassName="p-4"
       >
-        <form className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end" method="get" role="search">
-          <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-slate-600">{ar ? "البحث" : "Recherche"}</span>
-            <input
-              name="q"
-              defaultValue={q}
-              placeholder={ar ? "معرف المعاملة، معرف البوابة، أو البريد..." : "ID transaction, réf. externe ou client..."}
-              className="h-9 px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[#0056D2]"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-slate-600">{ar ? "الحالة" : "Statut"}</span>
-            <select
-              name="status"
-              defaultValue={status ?? "all"}
-              className="h-9 px-3 rounded-md border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#0056D2]"
-            >
-              <option value="all">{ar ? "جميع الحالات" : "Tous les statuts"}</option>
-              <option value="paid">{ar ? "مؤكد (مدفوع)" : "Payé (Confirmé)"}</option>
-              <option value="pending">{ar ? "قيد المعالجة" : "En attente"}</option>
-              <option value="partially_refunded">{ar ? "استرداد جزئي" : "Partiellement remboursé"}</option>
-              <option value="refunded">{ar ? "مسترد بالكامل" : "Remboursé"}</option>
-              <option value="failed">{ar ? "فاشل / ملغى" : "Échoué / Annulé"}</option>
-            </select>
-          </label>
-          <button type="submit" className="admin-primary-button h-9 justify-center">
-            {ar ? "تصفية" : "Filtrer"}
-          </button>
-        </form>
+        <AdminFilterSheet
+          locale={locale}
+          activeCount={(q ? 1 : 0) + (status && status !== "all" ? 1 : 0)}
+          resetHref={`/${locale}/admin/payments`}
+          title={ar ? "البحث والتصفية" : "Filtres des transactions"}
+        >
+          <form className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end" method="get" role="search">
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-semibold text-slate-600">{ar ? "البحث" : "Recherche"}</span>
+              <input
+                name="q"
+                defaultValue={q}
+                placeholder={ar ? "معرف المعاملة، معرف البوابة، أو البريد..." : "ID transaction, réf. externe ou client..."}
+                className="min-h-[44px] px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[#0056D2]"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-semibold text-slate-600">{ar ? "الحالة" : "Statut"}</span>
+              <select
+                name="status"
+                defaultValue={status ?? "all"}
+                className="min-h-[44px] px-3 rounded-md border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#0056D2]"
+              >
+                <option value="all">{ar ? "جميع الحالات" : "Tous les statuts"}</option>
+                <option value="paid">{ar ? "مؤكد (مدفوع)" : "Payé (Confirmé)"}</option>
+                <option value="pending">{ar ? "قيد المعالجة" : "En attente"}</option>
+                <option value="partially_refunded">{ar ? "استرداد جزئي" : "Partiellement remboursé"}</option>
+                <option value="refunded">{ar ? "مسترد بالكامل" : "Remboursé"}</option>
+                <option value="failed">{ar ? "فاشل / ملغى" : "Échoué / Annulé"}</option>
+              </select>
+            </label>
+            <button type="submit" className="admin-primary-button min-h-[44px] justify-center">
+              {ar ? "تصفية" : "Filtrer"}
+            </button>
+          </form>
+        </AdminFilterSheet>
       </AdminSectionCard>
 
       <AdminSectionCard
@@ -159,7 +167,7 @@ export default async function AdminPaymentsPage({
             <tbody>
               {data.items.map((row) => (
                 <tr key={row.id}>
-                  <td>
+                  <td data-label={ar ? "معرف المعاملة" : "Réf. transaction"}>
                     <span className="mono text-xs text-slate-800 bg-slate-100 px-2 py-0.5 rounded block">
                       #{row.id.slice(0, 8)}
                     </span>
@@ -169,12 +177,12 @@ export default async function AdminPaymentsPage({
                       </small>
                     ) : null}
                   </td>
-                  <td>
+                  <td data-label={ar ? "البوابة" : "Passerelle"}>
                     <span className="text-xs font-semibold px-2 py-1 bg-slate-100 rounded text-slate-700">
                       {formatProviderLabel(row.provider, ar)}
                     </span>
                   </td>
-                  <td>
+                  <td data-label={ar ? "العميل" : "Client"}>
                     <Link
                       href={`/${locale}/admin/users/${row.user_id}`}
                       className="hover:underline font-semibold text-[#0056D2] block"
@@ -183,10 +191,10 @@ export default async function AdminPaymentsPage({
                     </Link>
                     <small className="admin-cell-subtitle block text-xs text-slate-500">{row.user_email}</small>
                   </td>
-                  <td>
+                  <td data-label={ar ? "المنتج المرتبط" : "Objet"}>
                     <span className="font-medium text-slate-900">{row.item_label}</span>
                   </td>
-                  <td>
+                  <td data-label={ar ? "المبلغ" : "Montant"}>
                     <strong className="text-slate-900 tabular-nums block">
                       {formatMillimes(row.amount_millimes, locale)}
                     </strong>
@@ -205,7 +213,7 @@ export default async function AdminPaymentsPage({
                       </small>
                     ) : null}
                   </td>
-                  <td>
+                  <td data-label={ar ? "الحالة" : "Statut"}>
                     <span
                       className={`admin-status ${
                         row.pending_refund_millimes > 0
@@ -242,8 +250,8 @@ export default async function AdminPaymentsPage({
                         : "Rejeté"}
                     </span>
                   </td>
-                  <td className="text-sm text-slate-600">{formatDate(row.created_at, locale)}</td>
-                  <td>
+                  <td data-label={ar ? "التاريخ" : "Date"} className="text-sm text-slate-600">{formatDate(row.created_at, locale)}</td>
+                  <td data-label={ar ? "إجراءات" : "Actions"}>
                     <div className="flex flex-wrap items-center justify-end gap-2">
                       <AdminPaymentActions
                         paymentId={row.id}

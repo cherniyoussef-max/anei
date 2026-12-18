@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
+import { FilterBottomSheet } from "@/components/ui/FilterBottomSheet";
 import type { Locale } from "@/types";
 import type { AvsProfileRow, AvsBookingRequestRow } from "@/server/db/schema";
 
@@ -243,58 +244,56 @@ export function AdminAvsManager({
   return (
     <div className="space-y-6">
       {/* Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         {canManageProfiles ? (
           <>
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
-              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+            <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+              <div className="text-[11px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">
                 {ar ? "إجمالي الملفات" : "Profils AVS"}
               </div>
-              <div className="text-2xl font-extrabold text-[#082D55] mt-1">{profiles.length}</div>
+              <div className="text-xl sm:text-2xl font-extrabold text-[#082D55] mt-1">{profiles.length}</div>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
-              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+            <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+              <div className="text-[11px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">
                 {ar ? "المعتمدون ANEI" : "Certifiés ANEI"}
               </div>
-              <div className="text-2xl font-extrabold text-amber-700 mt-1">{totalCertified}</div>
+              <div className="text-xl sm:text-2xl font-extrabold text-amber-700 mt-1">{totalCertified}</div>
             </div>
           </>
         ) : null}
 
         {canManageBookings ? (
           <>
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
-              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                {ar ? "إجمالي طلبات المواعيد" : "Demandes de rendez-vous"}
+            <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+              <div className="text-[11px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">
+                {ar ? "طلبات المواعيد" : "Demandes RDV"}
               </div>
-              <div className="text-2xl font-extrabold text-[#082D55] mt-1">{bookings.length}</div>
+              <div className="text-xl sm:text-2xl font-extrabold text-[#082D55] mt-1">{bookings.length}</div>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
-              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                {ar ? "طلبات قيد المعالجة" : "En attente"}
+            <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+              <div className="text-[11px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">
+                {ar ? "قيد المعالجة" : "En attente"}
               </div>
-              <div className="text-2xl font-extrabold text-emerald-600 mt-1">{totalPendingBookings}</div>
+              <div className="text-xl sm:text-2xl font-extrabold text-emerald-600 mt-1">{totalPendingBookings}</div>
             </div>
           </>
         ) : null}
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200">
+      <div className="admin-tablist-scroll" role="tablist">
         {canManageProfiles ? (
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === "profiles"}
             onClick={() => setActiveTab("profiles")}
-            className={`py-3 px-5 text-sm font-bold border-b-2 flex items-center gap-2 transition-all ${
-              activeTab === "profiles"
-                ? "border-[#082D55] text-[#082D55]"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
+            className={activeTab === "profiles" ? "active gap-2" : "gap-2"}
           >
             <Icon name="award" size={16} />
-            <span>{ar ? "دليل المرافقين المدرسيين (AVS)" : "Annuaire des profils AVS"}</span>
+            <span>{ar ? "دليل المرافقين (AVS)" : "Profils AVS"}</span>
             <span className="px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-600 font-semibold">
               {profiles.length}
             </span>
@@ -304,15 +303,13 @@ export function AdminAvsManager({
         {canManageBookings ? (
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === "bookings"}
             onClick={() => setActiveTab("bookings")}
-            className={`py-3 px-5 text-sm font-bold border-b-2 flex items-center gap-2 transition-all ${
-              activeTab === "bookings"
-                ? "border-[#082D55] text-[#082D55]"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
+            className={activeTab === "bookings" ? "active gap-2" : "gap-2"}
           >
             <Icon name="calendar" size={16} />
-            <span>{ar ? "سجل الحجوزات والمواعيد" : "Suivi des rendez-vous & réservations"}</span>
+            <span>{ar ? "المواعيد والحجوزات" : "Rendez-vous"}</span>
             {totalPendingBookings > 0 && (
               <span className="px-2 py-0.5 rounded-full text-xs bg-amber-500 text-white font-bold">
                 {totalPendingBookings}
@@ -326,8 +323,8 @@ export function AdminAvsManager({
       {canManageProfiles && activeTab === "profiles" && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3 flex-1">
-              <div className="relative min-w-[240px]">
+            <div className="flex flex-1 flex-wrap items-center gap-2.5 min-w-0">
+              <div className="relative flex-1 min-w-[180px]">
                 <span className="absolute inset-y-0 start-3 flex items-center text-slate-400">
                   <Icon name="search" size={16} />
                 </span>
@@ -336,36 +333,73 @@ export function AdminAvsManager({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={ar ? "بحث بالاسم أو المدينة..." : "Rechercher par nom, ville..."}
-                  className="w-full ps-9 pe-3 py-1.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#082D55]/20 focus:border-[#082D55]"
+                  className="w-full min-h-[44px] ps-9 pe-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#082D55]/20 focus:border-[#082D55]"
                 />
               </div>
 
-              <select
-                value={certifiedFilter}
-                onChange={(e) => setCertifiedFilter(e.target.value as "ALL" | "YES" | "NO")}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-700"
-              >
-                <option value="ALL">{ar ? "كل شهادات الاعتماد" : "Toutes les certifications"}</option>
-                <option value="YES">{ar ? "معتمد فقط" : "Certifiés uniquement"}</option>
-                <option value="NO">{ar ? "غير معتمد" : "Non certifiés"}</option>
-              </select>
+              <div className="sm:hidden">
+                <FilterBottomSheet
+                  locale={locale}
+                  activeCount={(certifiedFilter !== "ALL" ? 1 : 0) + (visibleFilter !== "ALL" ? 1 : 0)}
+                  title={ar ? "تصفية المرافقين" : "Filtrer les profils AVS"}
+                >
+                  <div className="space-y-3">
+                    <label className="grid gap-1 text-xs font-semibold text-slate-600">
+                      <span>{ar ? "شهادة الاعتماد" : "Certification"}</span>
+                      <select
+                        value={certifiedFilter}
+                        onChange={(e) => setCertifiedFilter(e.target.value as "ALL" | "YES" | "NO")}
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-700"
+                      >
+                        <option value="ALL">{ar ? "كل شهادات الاعتماد" : "Toutes les certifications"}</option>
+                        <option value="YES">{ar ? "معتمد فقط" : "Certifiés uniquement"}</option>
+                        <option value="NO">{ar ? "غير معتمد" : "Non certifiés"}</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-1 text-xs font-semibold text-slate-600">
+                      <span>{ar ? "حالة الظهور" : "Visibilité"}</span>
+                      <select
+                        value={visibleFilter}
+                        onChange={(e) => setVisibleFilter(e.target.value as "ALL" | "YES" | "NO")}
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-700"
+                      >
+                        <option value="ALL">{ar ? "كل حالات الظهور" : "Toutes les visibilités"}</option>
+                        <option value="YES">{ar ? "ظاهر في الدليل" : "Visibles"}</option>
+                        <option value="NO">{ar ? "مخفي" : "Masqués"}</option>
+                      </select>
+                    </label>
+                  </div>
+                </FilterBottomSheet>
+              </div>
 
-              <select
-                value={visibleFilter}
-                onChange={(e) => setVisibleFilter(e.target.value as "ALL" | "YES" | "NO")}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-700"
-              >
-                <option value="ALL">{ar ? "كل حالات الظهور" : "Toutes les visibilités"}</option>
-                <option value="YES">{ar ? "ظاهر في الدليل" : "Visibles"}</option>
-                <option value="NO">{ar ? "مخفي" : "Masqués"}</option>
-              </select>
+              <div className="hidden sm:flex flex-wrap items-center gap-2.5">
+                <select
+                  value={certifiedFilter}
+                  onChange={(e) => setCertifiedFilter(e.target.value as "ALL" | "YES" | "NO")}
+                  className="min-h-[44px] px-3 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-700"
+                >
+                  <option value="ALL">{ar ? "كل شهادات الاعتماد" : "Toutes les certifications"}</option>
+                  <option value="YES">{ar ? "معتمد فقط" : "Certifiés uniquement"}</option>
+                  <option value="NO">{ar ? "غير معتمد" : "Non certifiés"}</option>
+                </select>
+
+                <select
+                  value={visibleFilter}
+                  onChange={(e) => setVisibleFilter(e.target.value as "ALL" | "YES" | "NO")}
+                  className="min-h-[44px] px-3 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-700"
+                >
+                  <option value="ALL">{ar ? "كل حالات الظهور" : "Toutes les visibilités"}</option>
+                  <option value="YES">{ar ? "ظاهر في الدليل" : "Visibles"}</option>
+                  <option value="NO">{ar ? "مخفي" : "Masqués"}</option>
+                </select>
+              </div>
             </div>
 
-            <div>
+            <div className="w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(true)}
-                className="btn btn-primary text-xs px-4 py-2 rounded-xl flex items-center gap-1.5 font-bold"
+                className="btn btn-primary min-h-[44px] w-full sm:w-auto text-xs px-4 py-2 rounded-xl flex items-center justify-center gap-1.5 font-bold"
               >
                 <span>+</span>
                 <span>{ar ? "إضافة مرافق جديد" : "Nouveau profil AVS"}</span>
@@ -376,7 +410,7 @@ export function AdminAvsManager({
           {/* Table */}
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
             <div className="overflow-x-auto">
-              <table className="w-full text-start text-xs">
+              <table className="admin-responsive-table w-full text-start text-xs">
                 <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                   <tr>
                     <th className="py-3 px-4 text-start">{ar ? "المرافق" : "Accompagnant"}</th>
@@ -394,7 +428,7 @@ export function AdminAvsManager({
                     const cancelCount30d = cancellationCounts30d[p.id] ?? 0;
                     return (
                       <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-3 px-4">
+                        <td data-label={ar ? "المرافق" : "Accompagnant"} className="py-3 px-4">
                           <div className="font-bold text-[#082D55]">{p.displayName}</div>
                           <div className="text-[11px] text-slate-400">{p.phone || p.email || "—"}</div>
                           {cancelCount30d >= 3 && (
@@ -408,34 +442,34 @@ export function AdminAvsManager({
                             </span>
                           )}
                         </td>
-                        <td className="py-3 px-4">
+                        <td data-label={ar ? "الموقع" : "Localisation"} className="py-3 px-4">
                           <div className="text-slate-800 font-medium">{ar ? p.cityAr : p.cityFr}</div>
                           <div className="text-[11px] text-slate-400">{ar ? p.governorateAr : p.governorateFr}</div>
                         </td>
-                        <td className="py-3 px-4 max-w-[200px] truncate text-slate-700">
+                        <td data-label={ar ? "الاختصاص" : "Spécialité"} className="py-3 px-4 max-w-[200px] truncate text-slate-700">
                           {ar ? p.specialtyAr : p.specialtyFr}
                         </td>
-                        <td className="py-3 px-4 font-semibold text-slate-800">
+                        <td data-label={ar ? "التعريفة" : "Tarif"} className="py-3 px-4 font-semibold text-slate-800">
                           {rateTnd} TND/h
                         </td>
-                        <td className="py-3 px-4 text-center">
+                        <td data-label={ar ? "اعتماد ANEI" : "Certification"} className="py-3 px-4 text-center">
                           <button
                             type="button"
                             onClick={() => toggleCertified(p.id, p.certified)}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${
+                            className={`min-h-[44px] px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
                               p.certified
                                 ? "bg-amber-100 text-amber-900 border border-amber-300"
-                                : "bg-slate-100 text-slate-400 hover:bg-slate-200"
+                                : "bg-slate-100 text-slate-500 hover:bg-slate-200"
                             }`}
                           >
                             {p.certified ? (ar ? "معتمد" : "Certifié") : (ar ? "غير معتمد" : "Standard")}
                           </button>
                         </td>
-                        <td className="py-3 px-4 text-center">
+                        <td data-label={ar ? "الظهور" : "Visibilité"} className="py-3 px-4 text-center">
                           <button
                             type="button"
                             onClick={() => toggleVisible(p.id, p.visible)}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${
+                            className={`min-h-[44px] px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
                               p.visible
                                 ? "bg-emerald-100 text-emerald-800"
                                 : "bg-red-100 text-red-700"
@@ -444,25 +478,27 @@ export function AdminAvsManager({
                             {p.visible ? (ar ? "ظاهر" : "Visible") : (ar ? "مخفي" : "Masqué")}
                           </button>
                         </td>
-                        <td className="py-3 px-4 text-end">
+                        <td data-label={ar ? "إجراءات" : "Actions"} className="py-3 px-4 text-end">
                           <div className="flex items-center justify-end gap-2">
                             {p.slug && (
                               <Link
                                 href={`/${locale}/avs/${p.slug}`}
                                 target="_blank"
-                                className="p-1 rounded text-slate-500 hover:text-[#082D55]"
+                                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:text-[#082D55]"
                                 title={ar ? "معاينة الملف" : "Voir la page"}
+                                aria-label={ar ? `معاينة ${p.displayName}` : `Voir ${p.displayName}`}
                               >
-                                <Icon name="link" size={14} />
+                                <Icon name="link" size={16} />
                               </Link>
                             )}
                             <button
                               type="button"
                               onClick={() => deleteProfile(p.id)}
-                              className="p-1 rounded text-red-400 hover:text-red-700"
+                              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-rose-200 text-red-500 hover:text-red-700"
                               title={ar ? "حذف" : "Supprimer"}
+                              aria-label={ar ? `حذف ${p.displayName}` : `Supprimer ${p.displayName}`}
                             >
-                              <Icon name="close" size={14} />
+                              <Icon name="close" size={16} />
                             </button>
                           </div>
                         </td>
@@ -480,52 +516,52 @@ export function AdminAvsManager({
       {canManageBookings && activeTab === "bookings" && (
         <div className="space-y-4">
           {/* Escrow Financial KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
-              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+            <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+              <div className="text-[11px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">
                 {ar ? "إجمالي الحجوزات" : "Réservations totales"}
               </div>
-              <div className="text-2xl font-extrabold text-[#082D55] mt-1">
+              <div className="text-xl sm:text-2xl font-extrabold text-[#082D55] mt-1">
                 {bookings.length}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">
+              <div className="hidden sm:block text-[11px] text-slate-500 mt-1">
                 {ar ? "كافة مواعيد الأولياء والمرافقين" : "Total des rendez-vous enregistrés"}
               </div>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-emerald-200 bg-emerald-50/20 shadow-2xs">
-              <div className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
+            <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-emerald-200 bg-emerald-50/20 shadow-2xs">
+              <div className="text-[11px] sm:text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
                 <Icon name="shield" size={14} className="text-emerald-600" />
-                <span>{ar ? "أموال تحت حراسة ANEI" : "Séquestre historique à vérifier"}</span>
+                <span>{ar ? "تحت الحراسة" : "Séquestre"}</span>
               </div>
-              <div className="text-2xl font-extrabold text-emerald-700 mt-1">
-                {(totalHeldMillimes / 1000).toFixed(3)} <span className="text-sm font-semibold">TND</span>
+              <div className="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1">
+                {(totalHeldMillimes / 1000).toFixed(3)} <span className="text-xs sm:text-sm font-semibold">TND</span>
               </div>
-              <div className="text-[11px] text-emerald-700/80 mt-1">
+              <div className="hidden sm:block text-[11px] text-emerald-700/80 mt-1">
                 {ar ? "مؤمّنة كطرف ثالث حتى تأكيد الحصة" : "Garantis par ANEI jusqu'à la tenue de la séance"}
               </div>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-blue-200 bg-blue-50/20 shadow-2xs">
-              <div className="text-xs font-bold text-[#082D55] uppercase tracking-wider">
+            <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-blue-200 bg-blue-50/20 shadow-2xs">
+              <div className="text-[11px] sm:text-xs font-bold text-[#082D55] uppercase tracking-wider">
                 {ar ? "الرسوم المقدّرة" : "Frais estimés"}
               </div>
-              <div className="text-2xl font-extrabold text-[#082D55] mt-1">
-                {(totalFeesMillimes / 1000).toFixed(3)} <span className="text-sm font-semibold">TND</span>
+              <div className="text-xl sm:text-2xl font-extrabold text-[#082D55] mt-1">
+                {(totalFeesMillimes / 1000).toFixed(3)} <span className="text-xs sm:text-sm font-semibold">TND</span>
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">
+              <div className="hidden sm:block text-[11px] text-slate-500 mt-1">
                 {ar ? "أتعاب الوساطة والإشراف القانوني" : "Montants prévus dans les demandes"}
               </div>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
-              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                {ar ? "أموال محوّلة للمرافقين" : "Versements historiques à vérifier"}
+            <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+              <div className="text-[11px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">
+                {ar ? "محوّل للمرافقين" : "Versements AVS"}
               </div>
-              <div className="text-2xl font-extrabold text-indigo-700 mt-1">
-                {(totalReleasedMillimes / 1000).toFixed(3)} <span className="text-sm font-semibold">TND</span>
+              <div className="text-xl sm:text-2xl font-extrabold text-indigo-700 mt-1">
+                {(totalReleasedMillimes / 1000).toFixed(3)} <span className="text-xs sm:text-sm font-semibold">TND</span>
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">
+              <div className="hidden sm:block text-[11px] text-slate-500 mt-1">
                 {ar ? "مبالغ تم تحويلها بعد انتهاء الحصة" : "Montants inscrits au registre historique"}
               </div>
             </div>
@@ -533,8 +569,8 @@ export function AdminAvsManager({
 
           {/* Bookings Filters */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3 flex-1">
-              <div className="relative min-w-[240px]">
+            <div className="flex flex-1 flex-wrap items-center gap-2.5 min-w-0">
+              <div className="relative flex-1 min-w-[180px]">
                 <span className="absolute inset-y-0 start-3 flex items-center text-slate-400">
                   <Icon name="search" size={16} />
                 </span>
@@ -543,38 +579,80 @@ export function AdminAvsManager({
                   value={bookingSearch}
                   onChange={(e) => setBookingSearch(e.target.value)}
                   placeholder={ar ? "بحث بالولي، المرافق، الطفل، أو المرجع..." : "Rechercher par parent, AVS, élève, réf séquestre..."}
-                  className="w-full ps-9 pe-3 py-1.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#082D55]/20 focus:border-[#082D55]"
+                  className="w-full min-h-[44px] ps-9 pe-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#082D55]/20 focus:border-[#082D55]"
                 />
               </div>
 
-              {/* Escrow Status Filter */}
-              <select
-                value={escrowFilter}
-                onChange={(e) => setEscrowFilter(e.target.value)}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-700 bg-white"
-              >
-                <option value="ALL">{ar ? "كل الحالات المالية" : "Tous les statuts financiers"}</option>
-                <option value="PENDING_PAYMENT">{ar ? "الدفع قيد الانتظار" : "Paiement en attente"}</option>
-                <option value="PAY_ON_SITE">{ar ? "الدفع على عين المكان" : "Paiement sur place"}</option>
-                <option value="HELD_IN_ESCROW">{ar ? "أموال تحت الحراسة (Escrow)" : "Fonds sous séquestre"}</option>
-                <option value="RELEASED_TO_AVS">{ar ? "محوّلة للمرافق (Débloqués)" : "Versés à l'AVS"}</option>
-                <option value="REFUNDED_TO_PARENT">{ar ? "مسترجعة للولي (Remboursés)" : "Remboursés au parent"}</option>
-              </select>
+              <div className="sm:hidden">
+                <FilterBottomSheet
+                  locale={locale}
+                  activeCount={(escrowFilter !== "ALL" ? 1 : 0) + (bookingStatusFilter !== "ALL" ? 1 : 0)}
+                  title={ar ? "تصفية المواعيد" : "Filtrer les rendez-vous"}
+                >
+                  <div className="space-y-3">
+                    <label className="grid gap-1 text-xs font-semibold text-slate-600">
+                      <span>{ar ? "الحالة المالية" : "Statut financier"}</span>
+                      <select
+                        value={escrowFilter}
+                        onChange={(e) => setEscrowFilter(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-700 bg-white"
+                      >
+                        <option value="ALL">{ar ? "كل الحالات المالية" : "Tous les statuts financiers"}</option>
+                        <option value="PENDING_PAYMENT">{ar ? "الدفع قيد الانتظار" : "Paiement en attente"}</option>
+                        <option value="PAY_ON_SITE">{ar ? "الدفع على عين المكان" : "Paiement sur place"}</option>
+                        <option value="HELD_IN_ESCROW">{ar ? "أموال تحت الحراسة (Escrow)" : "Fonds sous séquestre"}</option>
+                        <option value="RELEASED_TO_AVS">{ar ? "محوّلة للمرافق (Débloqués)" : "Versés à l'AVS"}</option>
+                        <option value="REFUNDED_TO_PARENT">{ar ? "مسترجعة للولي (Remboursés)" : "Remboursés au parent"}</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-1 text-xs font-semibold text-slate-600">
+                      <span>{ar ? "حالة الموعد" : "État du rendez-vous"}</span>
+                      <select
+                        value={bookingStatusFilter}
+                        onChange={(e) => setBookingStatusFilter(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-700 bg-white"
+                      >
+                        <option value="ALL">{ar ? "كل حالات المواعيد" : "Tous les états de RDV"}</option>
+                        <option value="AWAITING_PAYMENT">{ar ? "في انتظار الدفع" : "En attente de paiement"}</option>
+                        <option value="PENDING">{ar ? "قيد الانتظار (En attente)" : "En attente (PENDING)"}</option>
+                        <option value="CONFIRMED">{ar ? "مؤكد (Confirmé)" : "Confirmé (CONFIRMED)"}</option>
+                        <option value="COMPLETED">{ar ? "مكتمل (Terminé)" : "Terminé (COMPLETED)"}</option>
+                        <option value="CANCELLED">{ar ? "ملغى (Annulé)" : "Annulé (CANCELLED)"}</option>
+                        <option value="DECLINED">{ar ? "مرفوض (Refusé)" : "Refusé (DECLINED)"}</option>
+                      </select>
+                    </label>
+                  </div>
+                </FilterBottomSheet>
+              </div>
 
-              {/* RDV Status Filter */}
-              <select
-                value={bookingStatusFilter}
-                onChange={(e) => setBookingStatusFilter(e.target.value)}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-700 bg-white"
-              >
-                <option value="ALL">{ar ? "كل حالات المواعيد" : "Tous les états de RDV"}</option>
-                <option value="AWAITING_PAYMENT">{ar ? "في انتظار الدفع" : "En attente de paiement"}</option>
-                <option value="PENDING">{ar ? "قيد الانتظار (En attente)" : "En attente (PENDING)"}</option>
-                <option value="CONFIRMED">{ar ? "مؤكد (Confirmé)" : "Confirmé (CONFIRMED)"}</option>
-                <option value="COMPLETED">{ar ? "مكتمل (Terminé)" : "Terminé (COMPLETED)"}</option>
-                <option value="CANCELLED">{ar ? "ملغى (Annulé)" : "Annulé (CANCELLED)"}</option>
-                <option value="DECLINED">{ar ? "مرفوض (Refusé)" : "Refusé (DECLINED)"}</option>
-              </select>
+              <div className="hidden sm:flex flex-wrap items-center gap-2.5">
+                <select
+                  value={escrowFilter}
+                  onChange={(e) => setEscrowFilter(e.target.value)}
+                  className="min-h-[44px] px-3 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-700 bg-white"
+                >
+                  <option value="ALL">{ar ? "كل الحالات المالية" : "Tous les statuts financiers"}</option>
+                  <option value="PENDING_PAYMENT">{ar ? "الدفع قيد الانتظار" : "Paiement en attente"}</option>
+                  <option value="PAY_ON_SITE">{ar ? "الدفع على عين المكان" : "Paiement sur place"}</option>
+                  <option value="HELD_IN_ESCROW">{ar ? "أموال تحت الحراسة (Escrow)" : "Fonds sous séquestre"}</option>
+                  <option value="RELEASED_TO_AVS">{ar ? "محوّلة للمرافق (Débloqués)" : "Versés à l'AVS"}</option>
+                  <option value="REFUNDED_TO_PARENT">{ar ? "مسترجعة للولي (Remboursés)" : "Remboursés au parent"}</option>
+                </select>
+
+                <select
+                  value={bookingStatusFilter}
+                  onChange={(e) => setBookingStatusFilter(e.target.value)}
+                  className="min-h-[44px] px-3 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-700 bg-white"
+                >
+                  <option value="ALL">{ar ? "كل حالات المواعيد" : "Tous les états de RDV"}</option>
+                  <option value="AWAITING_PAYMENT">{ar ? "في انتظار الدفع" : "En attente de paiement"}</option>
+                  <option value="PENDING">{ar ? "قيد الانتظار (En attente)" : "En attente (PENDING)"}</option>
+                  <option value="CONFIRMED">{ar ? "مؤكد (Confirmé)" : "Confirmé (CONFIRMED)"}</option>
+                  <option value="COMPLETED">{ar ? "مكتمل (Terminé)" : "Terminé (COMPLETED)"}</option>
+                  <option value="CANCELLED">{ar ? "ملغى (Annulé)" : "Annulé (CANCELLED)"}</option>
+                  <option value="DECLINED">{ar ? "مرفوض (Refusé)" : "Refusé (DECLINED)"}</option>
+                </select>
+              </div>
             </div>
 
             <div className="text-xs text-slate-500 font-semibold">
@@ -585,7 +663,7 @@ export function AdminAvsManager({
           {/* Bookings Table */}
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
             <div className="overflow-x-auto">
-              <table className="w-full text-start text-xs">
+              <table className="admin-responsive-table w-full text-start text-xs">
                 <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                   <tr>
                     <th className="py-3 px-4 text-start">{ar ? "حالة الدفع" : "Statut du paiement"}</th>
@@ -622,7 +700,7 @@ export function AdminAvsManager({
                       return (
                         <tr key={b.id} className="hover:bg-slate-50/70 transition-colors">
                           {/* ESCROW PAYMENT DETAILS */}
-                          <td className="py-3 px-4">
+                          <td data-label={ar ? "الدفع" : "Paiement"} className="py-3 px-4">
                             <div className="font-mono text-[11px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md inline-block">
                               {b.paymentReference || b.id.slice(0, 8).toUpperCase()}
                             </div>
@@ -670,7 +748,7 @@ export function AdminAvsManager({
                           </td>
 
                           {/* AVS INFO */}
-                          <td className="py-3 px-4">
+                          <td data-label={ar ? "المرافق" : "Accompagnant (AVS)"} className="py-3 px-4">
                             <div className="font-bold text-[#082D55] text-sm">
                               {b.avsName || b.avsProfileId.slice(0, 8)}
                             </div>
@@ -680,14 +758,14 @@ export function AdminAvsManager({
                           </td>
 
                           {/* PARENT CONTACT */}
-                          <td className="py-3 px-4">
+                          <td data-label={ar ? "ولي الأمر" : "Parent / Contact"} className="py-3 px-4">
                             <div className="font-semibold text-slate-900">{b.parentName}</div>
                             <div className="text-[11px] text-slate-600 font-mono">{b.parentPhone}</div>
                             <div className="text-[11px] text-slate-400">{b.parentEmail}</div>
                           </td>
 
                           {/* CHILD & NEED */}
-                          <td className="py-3 px-4 max-w-[220px]">
+                          <td data-label={ar ? "التلميذ والحاجة" : "Élève & Besoin"} className="py-3 px-4 max-w-[220px]">
                             <div className="font-semibold text-slate-900">{b.childName}</div>
                             <div className="text-[11px] text-slate-500">
                               {b.childAge ? `${b.childAge} ans` : ""} {b.schoolName ? `• ${b.schoolName}` : ""}
@@ -705,7 +783,7 @@ export function AdminAvsManager({
                           </td>
 
                           {/* REQUESTED DATE & FORMAT */}
-                          <td className="py-3 px-4">
+                          <td data-label={ar ? "الموعد" : "Date & Créneau"} className="py-3 px-4">
                             <div className="font-semibold text-slate-900">{b.requestedDate}</div>
                             <div className="text-[11px] text-slate-500">{b.requestedTimeSlot}</div>
                             <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-900 border border-amber-200">
@@ -714,7 +792,7 @@ export function AdminAvsManager({
                           </td>
 
                           {/* BOOKING STATUS */}
-                          <td className="py-3 px-4">
+                          <td data-label={ar ? "الحالة" : "Statut RDV"} className="py-3 px-4">
                             <span
                               className={`px-2.5 py-1 rounded-full text-[11px] font-bold inline-block ${
                                 b.status === "CONFIRMED"
@@ -745,14 +823,14 @@ export function AdminAvsManager({
                           </td>
 
                           {/* ACTIONS */}
-                          <td className="py-3 px-4">
+                          <td data-label={ar ? "إدارة المواعيد" : "Actions"} className="py-3 px-4">
                             <div className="flex flex-col gap-1.5 min-w-[140px]">
                               {(b.status === "PENDING" || b.status === "AWAITING_PRACTITIONER_CONFIRMATION") && (
                                 <button
                                   type="button"
                                   disabled={isLoading || b.paymentStatus === "PENDING_PAYMENT"}
                                   onClick={() => handleBookingAction(b.id, "CONFIRMED")}
-                                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition text-center disabled:opacity-50"
+                                  className="min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition text-center disabled:opacity-50"
                                 >
                                   {ar ? "تأكيد الموعد" : "Confirmer le RDV"}
                                 </button>
@@ -763,7 +841,7 @@ export function AdminAvsManager({
                                   type="button"
                                   disabled={isLoading}
                                   onClick={() => handleBookingAction(b.id, "DECLINED")}
-                                  className="px-2 py-0.5 rounded text-[10px] text-slate-400 hover:text-rose-600 text-center transition"
+                                  className="min-h-[44px] px-3 py-2 rounded-lg text-xs text-slate-500 hover:text-rose-600 hover:bg-rose-50 text-center transition"
                                 >
                                   {ar ? "إلغاء الموعد" : "Annuler le RDV"}
                                 </button>

@@ -335,7 +335,8 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
                 background: "none",
                 border: "1px solid #cbd5e1",
                 borderRadius: 6,
-                padding: "4px 10px",
+                minHeight: 44,
+                padding: "6px 12px",
                 fontSize: 12,
                 fontWeight: 600,
                 color: "#0284c7",
@@ -358,7 +359,8 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
                 background: "#f1f5f9",
                 border: "1px solid #cbd5e1",
                 borderRadius: 6,
-                padding: "4px 10px",
+                minHeight: 44,
+                padding: "6px 12px",
                 fontSize: 12,
                 fontWeight: 600,
                 color: "#334155",
@@ -468,8 +470,12 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
                   background: "none",
                   border: "none",
                   color: "#0284c7",
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: 600,
+                  minHeight: 44,
+                  paddingInline: 8,
+                  display: "inline-flex",
+                  alignItems: "center",
                   cursor: "pointer",
                   textDecoration: "underline",
                 }}
@@ -514,7 +520,8 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
                 type="button"
                 onClick={() => handleSelectTypePreset(p)}
                 style={{
-                  padding: "4px 10px",
+                  minHeight: 44,
+                  padding: "8px 14px",
                   borderRadius: 16,
                   fontSize: 12,
                   fontWeight: type === p.fr ? 700 : 500,
@@ -632,9 +639,10 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
                 type="button"
                 onClick={() => handleSelectAudiencePreset(p)}
                 style={{
-                  padding: "4px 10px",
+                  minHeight: 44,
+                  padding: "8px 14px",
                   borderRadius: 14,
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: audienceFr === p.fr ? 700 : 500,
                   background: audienceFr === p.fr ? "#00796B" : "#fff",
                   color: audienceFr === p.fr ? "#fff" : "#334155",
@@ -696,7 +704,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
         </legend>
 
         <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", minHeight: 44, minWidth: 44 }}>
             <input
               type="radio"
               name="resourcePricingChoice"
@@ -712,7 +720,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
             </strong>
           </label>
 
-          <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", minHeight: 44, minWidth: 44 }}>
             <input
               type="radio"
               name="resourcePricingChoice"
@@ -749,7 +757,7 @@ export function AdminResourceForm({ locale }: { locale: Locale }) {
           </div>
         )}
 
-        <label className="checkbox-row" style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+        <label className="checkbox-row" style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", minHeight: 44, minWidth: 44 }}>
           <input
             name="published"
             type="checkbox"

@@ -516,14 +516,14 @@ export function AdminCrmBroadcastsClient({
             <tbody>
               {initialBroadcasts.map((b) => (
                 <tr key={b.id}>
-                  <td>
+                  <td data-label={ar ? "الحملة" : "Campagne"}>
                     <strong>{b.name}</strong>
                     <div className="text-xs text-[#64748B]">{b.dailyWindowKey}</div>
                   </td>
-                  <td>
+                  <td data-label={ar ? "القالب" : "Modèle"}>
                     {b.templateName} ({b.templateLanguage})
                   </td>
-                  <td>
+                  <td data-label={ar ? "الحالة" : "Statut"}>
                     <span
                       className={`admin-stat-tag ${
                         b.status === "COMPLETED" ? "is-success" : b.status === "PARTIAL_FAILURE" ? "is-failed" : ""
@@ -532,16 +532,16 @@ export function AdminCrmBroadcastsClient({
                       {b.status}
                     </span>
                   </td>
-                  <td className="numeric">{b.totalTargeted}</td>
-                  <td className="numeric">{b.deliveryCounts.queued}</td>
-                  <td className="numeric">{b.deliveryCounts.sent}</td>
-                  <td className="numeric">
+                  <td data-label={ar ? "مستهدف" : "Ciblés"} className="numeric">{b.totalTargeted}</td>
+                  <td data-label={ar ? "بالطابور" : "En file"} className="numeric">{b.deliveryCounts.queued}</td>
+                  <td data-label={ar ? "مُرسل" : "Envoyés"} className="numeric">{b.deliveryCounts.sent}</td>
+                  <td data-label={ar ? "مُسلّم / مقروء" : "Livrés / Lus"} className="numeric">
                     {b.deliveryCounts.delivered + b.deliveryCounts.read}
                   </td>
-                  <td className="numeric">
+                  <td data-label={ar ? "فشل / مستبعد" : "Échecs / Ign."} className="numeric">
                     {b.deliveryCounts.failed} / {b.deliveryCounts.skipped}
                   </td>
-                  <td>
+                  <td data-label={ar ? "التفاصيل" : "Détail"}>
                     <button
                       type="button"
                       onClick={() => inspectRecipients(b)}
@@ -571,7 +571,7 @@ export function AdminCrmBroadcastsClient({
             <button
               type="button"
               onClick={() => setDetailBroadcast(null)}
-              className="text-xs font-semibold text-[#64748B]"
+              className="inline-flex min-h-[44px] items-center px-3 text-xs font-semibold text-[#64748B]"
             >
               {ar ? "إغلاق" : "Fermer"}
             </button>
@@ -589,12 +589,12 @@ export function AdminCrmBroadcastsClient({
               <tbody>
                 {detailBroadcast.recipients.map((r) => (
                   <tr key={r.id}>
-                    <td>
+                    <td data-label={ar ? "الاسم" : "Contact"}>
                       {r.firstName} {r.lastName}
                     </td>
-                    <td dir="ltr">+{r.normalizedPhone}</td>
-                    <td>{r.status}</td>
-                    <td>{r.skipOrErrorCode ?? "—"}</td>
+                    <td data-label={ar ? "الهاتف" : "Téléphone"} dir="ltr">+{r.normalizedPhone}</td>
+                    <td data-label={ar ? "الحالة" : "Statut"}>{r.status}</td>
+                    <td data-label={ar ? "السبب / الخطأ" : "Code / Motif"}>{r.skipOrErrorCode ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>

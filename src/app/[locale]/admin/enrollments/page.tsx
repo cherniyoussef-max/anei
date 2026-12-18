@@ -6,6 +6,7 @@ import { getAdminEnrollmentsList } from "@/modules/admin/queries/admin-learning"
 import { AdminPageHeader } from "@/modules/admin/components/AdminPageHeader";
 import { AdminSectionCard } from "@/modules/admin/components/AdminSectionCard";
 import { AdminFooter } from "@/modules/admin/components/AdminFooter";
+import { AdminFilterSheet } from "@/components/admin/AdminFilterSheet";
 
 export const dynamic = "force-dynamic";
 
@@ -87,32 +88,39 @@ export default async function AdminEnrollmentsPage({
         subtitle={ar ? "البحث بالاسم أو البريد الإلكتروني أو عنوان الدورة" : "Filtrer les inscriptions par apprenant, formation ou statut de progression"}
         bodyClassName="p-4"
       >
-        <form className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end" method="get" role="search">
-          <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-slate-600">{ar ? "البحث" : "Recherche"}</span>
-            <input
-              name="q"
-              defaultValue={q}
-              placeholder={ar ? "اسم المتعلم، البريد، أو الدورة..." : "Nom, email ou intitulé..."}
-              className="h-9 px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[#0056D2]"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-slate-600">{ar ? "الحالة" : "Statut"}</span>
-            <select
-              name="status"
-              defaultValue={status ?? "all"}
-              className="h-9 px-3 rounded-md border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#0056D2]"
-            >
-              <option value="all">{ar ? "جميع الحالات" : "Tous les statuts"}</option>
-              <option value="active">{ar ? "قيد التعلّم (نشط)" : "En cours (Actif)"}</option>
-              <option value="completed">{ar ? "مكتمل" : "Complété"}</option>
-            </select>
-          </label>
-          <button type="submit" className="admin-primary-button h-9 justify-center">
-            {ar ? "تصفية" : "Filtrer"}
-          </button>
-        </form>
+        <AdminFilterSheet
+          locale={locale}
+          activeCount={(q ? 1 : 0) + (status && status !== "all" ? 1 : 0)}
+          resetHref={`/${locale}/admin/enrollments`}
+          title={ar ? "البحث والتصفية" : "Filtres des inscriptions"}
+        >
+          <form className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end" method="get" role="search">
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-semibold text-slate-600">{ar ? "البحث" : "Recherche"}</span>
+              <input
+                name="q"
+                defaultValue={q}
+                placeholder={ar ? "اسم المتعلم، البريد، أو الدورة..." : "Nom, email ou intitulé..."}
+                className="min-h-[44px] px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[#0056D2]"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-semibold text-slate-600">{ar ? "الحالة" : "Statut"}</span>
+              <select
+                name="status"
+                defaultValue={status ?? "all"}
+                className="min-h-[44px] px-3 rounded-md border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#0056D2]"
+              >
+                <option value="all">{ar ? "جميع الحالات" : "Tous les statuts"}</option>
+                <option value="active">{ar ? "قيد التعلّم (نشط)" : "En cours (Actif)"}</option>
+                <option value="completed">{ar ? "مكتمل" : "Complété"}</option>
+              </select>
+            </label>
+            <button type="submit" className="admin-primary-button min-h-[44px] justify-center">
+              {ar ? "تصفية" : "Filtrer"}
+            </button>
+          </form>
+        </AdminFilterSheet>
       </AdminSectionCard>
 
       <AdminSectionCard
@@ -136,7 +144,7 @@ export default async function AdminEnrollmentsPage({
             <tbody>
               {data.items.map((row) => (
                 <tr key={row.id}>
-                  <td>
+                  <td data-label={ar ? "المتعلم" : "Apprenant"}>
                     <Link
                       href={`/${locale}/admin/users/${row.user_id}`}
                       className="hover:underline font-semibold text-[#0056D2] block"
@@ -145,7 +153,7 @@ export default async function AdminEnrollmentsPage({
                     </Link>
                     <small className="admin-cell-subtitle block text-xs text-slate-500">{row.user_email}</small>
                   </td>
-                  <td>
+                  <td data-label={ar ? "الدورة التكوينية" : "Formation"}>
                     <Link
                       href={`/${locale}/admin/courses/editor/${row.course_id}`}
                       className="hover:underline text-slate-900 font-medium block"
@@ -153,7 +161,7 @@ export default async function AdminEnrollmentsPage({
                       {ar ? row.course_title_ar : row.course_title_fr}
                     </Link>
                   </td>
-                  <td>
+                  <td data-label={ar ? "التقدم" : "Progression"}>
                     <div className="flex items-center gap-2" style={{ minWidth: 120 }}>
                       <div className="flex-1 bg-slate-200 rounded-full h-2 overflow-hidden">
                         <div
@@ -166,7 +174,7 @@ export default async function AdminEnrollmentsPage({
                       </span>
                     </div>
                   </td>
-                  <td>
+                  <td data-label={ar ? "الحالة" : "Statut"}>
                     <span
                       className={`admin-status ${
                         row.status === "completed" ? "is-success" : "is-info"
@@ -181,11 +189,11 @@ export default async function AdminEnrollmentsPage({
                         : "En cours"}
                     </span>
                   </td>
-                  <td className="text-sm text-slate-600">{formatDate(row.enrolled_at, locale)}</td>
-                  <td className="text-sm text-slate-600">
+                  <td data-label={ar ? "تاريخ التسجيل" : "Inscrit le"} className="text-sm text-slate-600">{formatDate(row.enrolled_at, locale)}</td>
+                  <td data-label={ar ? "تاريخ الإكمال" : "Achevé le"} className="text-sm text-slate-600">
                     {row.completed_at ? formatDate(row.completed_at, locale) : "—"}
                   </td>
-                  <td>
+                  <td data-label={ar ? "إجراءات" : "Actions"}>
                     <Link
                       className="admin-row-link"
                       href={`/${locale}/admin/users/${row.user_id}?tab=learning`}

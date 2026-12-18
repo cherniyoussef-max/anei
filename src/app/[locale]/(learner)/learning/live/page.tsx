@@ -27,7 +27,7 @@ export default async function LearnerLiveSessionsPage({
   const ended = liveSessions.filter((s) => s.status === "ENDED");
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="space-y-6">
       <PageHeader
         locale={locale}
         eyebrow={ar ? "الجلسات التفاعلية" : "Directs & mentorat"}

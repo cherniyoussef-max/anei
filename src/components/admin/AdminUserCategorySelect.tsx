@@ -106,7 +106,8 @@ export function AdminUserCategorySelect({
         disabled={loading}
         onChange={(e) => handleCategoryChange(e.target.value as UserCategory)}
         style={{
-          padding: compact ? "3px 6px" : "4px 8px",
+          minHeight: 44,
+          padding: compact ? "6px 10px" : "8px 10px",
           borderRadius: 6,
           border: `1px solid ${badge.border}`,
           background: badge.bg,

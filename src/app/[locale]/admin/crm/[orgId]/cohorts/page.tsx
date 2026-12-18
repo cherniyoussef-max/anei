@@ -47,11 +47,11 @@ export default async function AdminCrmCohortsPage({ params }: { params: Promise<
           <tbody>
             {cohorts.map(({ cohort, course }) => (
               <tr key={cohort.id}>
-                <td><strong>{cohort.name}</strong></td>
-                <td>{ar ? course.titleAr : course.titleFr}</td>
-                <td>{cohort.capacity ?? "—"}</td>
-                <td><AdminCohortStatusSelect organizationId={orgId} cohortId={cohort.id} status={cohort.status} /></td>
-                <td><Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/cohorts/${cohort.id}`}>{ar ? "الأعضاء" : "Roster"}</Link></td>
+                <td data-label={ar ? "الاسم" : "Nom"}><strong>{cohort.name}</strong></td>
+                <td data-label={ar ? "الدورة" : "Formation"}>{ar ? course.titleAr : course.titleFr}</td>
+                <td data-label={ar ? "السعة" : "Capacité"}>{cohort.capacity ?? "—"}</td>
+                <td data-label={ar ? "الحالة" : "Statut"}><AdminCohortStatusSelect organizationId={orgId} cohortId={cohort.id} status={cohort.status} /></td>
+                <td data-label={ar ? "إجراءات" : "Actions"}><Link className="admin-row-link" href={`/${locale}/admin/crm/${orgId}/cohorts/${cohort.id}`}>{ar ? "الأعضاء" : "Roster"}</Link></td>
               </tr>
             ))}
           </tbody>

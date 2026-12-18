@@ -5,7 +5,6 @@ import {
   Search,
   CheckCircle2,
   FileText,
-  Layers,
 } from "lucide-react";
 import { isLocale, formatMillimes } from "@/lib/i18n";
 import { requireActivePersona } from "@/server/auth/session";
@@ -17,6 +16,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { SpaceStatRow } from "@/components/spaces/SpaceStatRow";
 import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ResourceTypeCover } from "@/components/resources/ResourceTypeCover";
 
 export const dynamic = "force-dynamic";
 
@@ -98,28 +98,28 @@ export default async function ParentBibliothequePage({
       />
 
       <SpaceStatRow
-        stats={[
-          {
-            key: "resources",
-            icon: BookOpen,
-            label: ar ? "الموارد المتاحة" : "Ressources disponibles",
-            value: catalogData.total,
-          },
-          {
-            key: "purchased",
-            icon: Download,
-            label: ar ? "مواردي المشتراة" : "Mes ressources achetées",
-            value: purchasedRows.length,
-          },
-          {
-            key: "types",
-            icon: Layers,
-            label: ar ? "أنواع الأدوات" : "Types de supports",
-            value: catalogData.types.length || 4,
-          },
-        ]}
+        stats={
+          purchasedRows.length > 0
+            ? [
+                {
+                  key: "purchased",
+                  icon: Download,
+                  label: ar ? "مواردي المشتراة" : "Mes ressources achetées",
+                  value: purchasedRows.length,
+                },
+                {
+                  key: "resources",
+                  icon: BookOpen,
+                  label: ar ? "الموارد المتاحة" : "Ressources disponibles",
+                  value: catalogData.total,
+                },
+              ]
+            : []
+        }
         emptyHint={{
-          text: ar ? "الموارد التربوية تظهر هنا." : "Les ressources pratiques apparaîtront ici.",
+          text: ar
+            ? "اختر دليلاً أو بطاقة تطبيقية أدناه لإثراء مرافقة طفلك."
+            : "Sélectionnez un guide ou une fiche ci-dessous pour accompagner le quotidien de votre enfant.",
         }}
       />
 
@@ -202,6 +202,13 @@ export default async function ParentBibliothequePage({
                 className="flex flex-col justify-between rounded-[12px] border border-[#DFE5EE] bg-white p-5 hover:border-[#2559D6]/40 transition-colors"
               >
                 <div>
+                  <div className="mb-3">
+                    <ResourceTypeCover
+                      type={resource.type}
+                      label={ar ? typeInfo.ar : typeInfo.fr}
+                      variant="inline"
+                    />
+                  </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <span className="rounded-md bg-[#EEF4FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#2559D6]">
                       {ar ? typeInfo.ar : typeInfo.fr}

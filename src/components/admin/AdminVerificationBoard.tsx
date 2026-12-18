@@ -22,6 +22,7 @@ import {
   type PractitionerLevelNumber,
   type PractitionerTarget,
 } from "@/server/practitioner-applications/constants";
+import { AdminFilterSheet } from "@/components/admin/AdminFilterSheet";
 import type { Locale } from "@/types";
 
 export type AdminBoardApplication = {
@@ -681,7 +682,7 @@ export function AdminVerificationBoard({
       <div
         role="tablist"
         aria-label={ar ? "أقسام لوحة التحقق" : "Vues de vérification"}
-        className="flex flex-wrap gap-2 border-b border-[#DFE5EE] pb-3"
+        className="admin-tablist-scroll border-b border-[#DFE5EE] pb-3 sm:flex sm:flex-wrap sm:gap-2"
       >
         {(
           [
@@ -697,7 +698,7 @@ export function AdminVerificationBoard({
             type="button"
             aria-selected={activeTab === tab.key}
             onClick={() => setActiveTab(tab.key)}
-            className={`inline-flex min-h-10 items-center gap-2 rounded-[8px] px-3.5 py-2 text-xs font-semibold transition-colors ${
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-[8px] px-3.5 py-2 text-xs font-semibold transition-colors ${
               activeTab === tab.key
                 ? "bg-[#0B172A] text-white"
                 : "border border-[#DFE5EE] bg-white text-[#2D3A4F] hover:bg-[#F1F4F8]"
@@ -713,49 +714,10 @@ export function AdminVerificationBoard({
 
       {/* Filters bar for Pipeline & History */}
       {activeTab === "pipeline" || activeTab === "history" ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-[10px] border border-[#DFE5EE] bg-white p-3">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#68758A]">
-            <Filter className="h-4 w-4" aria-hidden="true" />
-            <span>{ar ? "تصفية:" : "Filtres :"}</span>
-          </div>
-
-          <select
-            aria-label={ar ? "تصفية حسب التخصص" : "Filtrer par cible"}
-            value={targetFilter}
-            onChange={(e) => setTargetFilter(e.target.value as "ALL" | PractitionerTarget)}
-            className="min-h-10 rounded-[8px] border border-[#C9D2DF] bg-white px-2.5 text-xs font-medium text-[#0B172A]"
-          >
-            <option value="ALL">{ar ? "كل التخصصات" : "Toutes cibles"}</option>
-            <option value="AVS">AVS</option>
-            <option value="SPECIALIST">{ar ? "مختص" : "Spécialiste"}</option>
-          </select>
-
-          <select
-            aria-label={ar ? "تصفية حسب المسار" : "Filtrer par voie"}
-            value={pathFilter}
-            onChange={(e) => setPathFilter(e.target.value as "ALL" | ApplicationPath)}
-            className="min-h-10 rounded-[8px] border border-[#C9D2DF] bg-white px-2.5 text-xs font-medium text-[#0B172A]"
-          >
-            <option value="ALL">{ar ? "كل المسارات" : "Toutes voies"}</option>
-            <option value="TRACK">{ar ? "مسار تكويني" : "Parcours"}</option>
-            <option value="EQUIVALENCE">{ar ? "معادلة" : "Équivalence"}</option>
-          </select>
-
-          <select
-            aria-label={ar ? "تصفية حسب مدة الانتظار" : "Filtrer par temps d’attente"}
-            value={waitingFilter}
-            onChange={(e) => setWaitingFilter(e.target.value)}
-            className="min-h-10 rounded-[8px] border border-[#C9D2DF] bg-white px-2.5 text-xs font-medium text-[#0B172A]"
-          >
-            <option value="ALL">{ar ? "كل مدد الانتظار" : "Tout délai"}</option>
-            <option value="3">{ar ? "> 3 أيام" : "> 3 jours"}</option>
-            <option value="7">{ar ? "> 7 أيام" : "> 7 jours"}</option>
-            <option value="14">{ar ? "> 14 يوماً" : "> 14 jours"}</option>
-          </select>
-
-          <div className="relative flex-1 min-w-[180px]">
+        <div className="flex flex-wrap items-center gap-2.5 rounded-[10px] border border-[#DFE5EE] bg-white p-3">
+          <div className="relative min-w-[160px] flex-1 sm:order-last">
             <Search
-              className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#68758A]"
+              className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#68758A]"
               aria-hidden="true"
             />
             <input
@@ -763,9 +725,74 @@ export function AdminVerificationBoard({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={ar ? "بحث بالاسم أو البريد..." : "Rechercher un candidat..."}
-              className="min-h-10 w-full rounded-[8px] border border-[#C9D2DF] ps-8 pe-3 text-xs text-[#0B172A]"
+              className="min-h-[44px] w-full rounded-[8px] border border-[#C9D2DF] ps-9 pe-3 text-xs text-[#0B172A]"
             />
           </div>
+
+          <AdminFilterSheet
+            locale={locale}
+            activeCount={
+              (targetFilter !== "ALL" ? 1 : 0) +
+              (pathFilter !== "ALL" ? 1 : 0) +
+              (waitingFilter !== "ALL" ? 1 : 0)
+            }
+            title={ar ? "تصفية المترشحين" : "Filtrer les dossiers"}
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="hidden sm:flex items-center gap-1.5 text-xs font-semibold text-[#68758A]">
+                <Filter className="h-4 w-4" aria-hidden="true" />
+                <span>{ar ? "تصفية:" : "Filtres :"}</span>
+              </div>
+
+              <select
+                aria-label={ar ? "تصفية حسب التخصص" : "Filtrer par cible"}
+                value={targetFilter}
+                onChange={(e) => setTargetFilter(e.target.value as "ALL" | PractitionerTarget)}
+                className="min-h-[44px] w-full rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-xs font-medium text-[#0B172A] sm:w-auto"
+              >
+                <option value="ALL">{ar ? "كل التخصصات" : "Toutes cibles"}</option>
+                <option value="AVS">AVS</option>
+                <option value="SPECIALIST">{ar ? "مختص" : "Spécialiste"}</option>
+              </select>
+
+              <select
+                aria-label={ar ? "تصفية حسب المسار" : "Filtrer par voie"}
+                value={pathFilter}
+                onChange={(e) => setPathFilter(e.target.value as "ALL" | ApplicationPath)}
+                className="min-h-[44px] w-full rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-xs font-medium text-[#0B172A] sm:w-auto"
+              >
+                <option value="ALL">{ar ? "كل المسارات" : "Toutes voies"}</option>
+                <option value="TRACK">{ar ? "مسار تكويني" : "Parcours"}</option>
+                <option value="EQUIVALENCE">{ar ? "معادلة" : "Équivalence"}</option>
+              </select>
+
+              <select
+                aria-label={ar ? "تصفية حسب مدة الانتظار" : "Filtrer par temps d’attente"}
+                value={waitingFilter}
+                onChange={(e) => setWaitingFilter(e.target.value)}
+                className="min-h-[44px] w-full rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-xs font-medium text-[#0B172A] sm:w-auto"
+              >
+                <option value="ALL">{ar ? "كل مدد الانتظار" : "Tout délai"}</option>
+                <option value="3">{ar ? "> 3 أيام" : "> 3 jours"}</option>
+                <option value="7">{ar ? "> 7 أيام" : "> 7 jours"}</option>
+                <option value="14">{ar ? "> 14 يوماً" : "> 14 jours"}</option>
+              </select>
+
+              {(targetFilter !== "ALL" || pathFilter !== "ALL" || waitingFilter !== "ALL") ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTargetFilter("ALL");
+                    setPathFilter("ALL");
+                    setWaitingFilter("ALL");
+                  }}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-[8px] border border-[#C9D2DF] px-3 text-xs font-semibold text-[#0B172A] hover:bg-[#F1F4F8]"
+                >
+                  {ar ? "إعادة الضبط" : "Réinitialiser"}
+                </button>
+              ) : null}
+            </div>
+          </AdminFilterSheet>
         </div>
       ) : null}
 
@@ -850,7 +877,7 @@ export function AdminVerificationBoard({
       {/* TAB 2: RENEWALS & B3 */}
       {activeTab === "renewals" ? (
         <div className="overflow-x-auto rounded-[10px] border border-[#DFE5EE] bg-white">
-          <table className="w-full text-start text-sm">
+          <table className="admin-responsive-table w-full text-start text-sm">
             <thead className="border-b border-[#DFE5EE] bg-[#F1F4F8] text-xs font-semibold text-[#2D3A4F]">
               <tr>
                 <th className="px-4 py-3 text-start">{ar ? "الممارس" : "Praticien"}</th>
@@ -873,7 +900,7 @@ export function AdminVerificationBoard({
                   const isOwnApproval = Boolean(currentAdminUserId && ap.userId === currentAdminUserId);
                   return (
                     <tr key={ap.id}>
-                      <td className="px-4 py-3">
+                      <td data-label={ar ? "الممارس" : "Praticien"} className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#0B172A]">
                           <span>{ap.userName}</span>
                           {isOwnApproval ? (
@@ -884,8 +911,8 @@ export function AdminVerificationBoard({
                         </div>
                         <div className="text-xs text-[#68758A]">{ap.userEmail}</div>
                       </td>
-                      <td className="px-4 py-3 text-xs font-medium">{ap.target}</td>
-                      <td className="px-4 py-3">
+                      <td data-label={ar ? "التخصص" : "Cible"} className="px-4 py-3 text-xs font-medium">{ap.target}</td>
+                      <td data-label={ar ? "الحالة" : "Statut"} className="px-4 py-3">
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                             ap.status === "RENEWAL_DUE"
@@ -896,10 +923,10 @@ export function AdminVerificationBoard({
                           {ap.status}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-xs tabular-nums">
+                      <td data-label={ar ? "تاريخ الاستحقاق" : "Échéance"} className="px-4 py-3 text-xs tabular-nums">
                         {formatDate(ap.renewalDueAt, locale)} ({ap.daysUntilRenewal}j)
                       </td>
-                      <td className="px-4 py-3 text-xs tabular-nums">
+                      <td data-label={ar ? "صلاحية B3" : "Expiration B3"} className="px-4 py-3 text-xs tabular-nums">
                         {formatDate(ap.b3ExpiresAt, locale)}
                         {ap.isB3Expired ? (
                           <span className="ms-1.5 rounded bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] font-bold text-[#B91C1C]">
@@ -907,13 +934,13 @@ export function AdminVerificationBoard({
                           </span>
                         ) : null}
                       </td>
-                      <td className="px-4 py-3 text-end">
+                      <td data-label={ar ? "إجراء" : "Action"} className="px-4 py-3 text-end">
                         <button
                           type="button"
                           disabled={isOwnApproval || busyAction === `renew-${ap.id}`}
                           title={isOwnApproval ? ownAppReason : undefined}
                           onClick={() => handleRenewApproval(ap.id)}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-[8px] bg-[#14765A] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[8px] bg-[#14765A] px-3 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>{ar ? "تأكيد التجديد (+1 سنة)" : "Marquer renouvelé (+1 an)"}</span>
@@ -932,7 +959,7 @@ export function AdminVerificationBoard({
       {activeTab === "approvals" ? (
         <div className="space-y-4">
           <div className="overflow-x-auto rounded-[10px] border border-[#DFE5EE] bg-white">
-            <table className="w-full text-start text-sm">
+            <table className="admin-responsive-table w-full text-start text-sm">
               <thead className="border-b border-[#DFE5EE] bg-[#F1F4F8] text-xs font-semibold text-[#2D3A4F]">
                 <tr>
                   <th className="px-4 py-3 text-start">{ar ? "الممارس" : "Praticien"}</th>
@@ -948,7 +975,7 @@ export function AdminVerificationBoard({
                   const isOwnApproval = Boolean(currentAdminUserId && ap.userId === currentAdminUserId);
                   return (
                     <tr key={ap.id}>
-                      <td className="px-4 py-3">
+                      <td data-label={ar ? "الممارس" : "Praticien"} className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#0B172A]">
                           <span>{ap.userName}</span>
                           {isOwnApproval ? (
@@ -959,11 +986,11 @@ export function AdminVerificationBoard({
                         </div>
                         <div className="text-xs text-[#68758A]">{ap.userEmail}</div>
                       </td>
-                      <td className="px-4 py-3 text-xs font-medium">{ap.target}</td>
-                      <td className="px-4 py-3 text-xs font-semibold">
+                      <td data-label={ar ? "التخصص" : "Cible"} className="px-4 py-3 text-xs font-medium">{ap.target}</td>
+                      <td data-label={ar ? "المستوى" : "Niveau"} className="px-4 py-3 text-xs font-semibold">
                         {ar ? ap.levelLabelAr ?? "—" : ap.levelLabelFr ?? "—"}
                       </td>
-                      <td className="px-4 py-3">
+                      <td data-label={ar ? "الحالة" : "Statut"} className="px-4 py-3">
                         <span
                           className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                             ap.status === "ACTIVE"
@@ -976,10 +1003,10 @@ export function AdminVerificationBoard({
                           {ap.status}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-xs">
+                      <td data-label={ar ? "الدليل" : "Annuaire"} className="px-4 py-3 text-xs">
                         {ap.profileVisible ? (ar ? "مرئي" : "Visible") : ar ? "مخفي" : "Masqué"}
                       </td>
-                      <td className="px-4 py-3 text-end">
+                      <td data-label={ar ? "الإجراءات" : "Actions"} className="px-4 py-3 text-end">
                         <div className="inline-flex flex-wrap justify-end gap-2">
                           <button
                             type="button"
@@ -990,7 +1017,7 @@ export function AdminVerificationBoard({
                               setLevelEditValue(ap.level ?? 1);
                               setLevelEditReason("");
                             }}
-                            className="min-h-9 rounded-[8px] border border-[#C9D2DF] px-2.5 py-1 text-xs font-semibold text-[#0B172A] hover:bg-[#F1F4F8] disabled:cursor-not-allowed disabled:opacity-50"
+                            className="min-h-[44px] rounded-[8px] border border-[#C9D2DF] px-3 py-2 text-xs font-semibold text-[#0B172A] hover:bg-[#F1F4F8] disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             {ar ? "تغيير المستوى" : "Niveau"}
                           </button>
@@ -1003,7 +1030,7 @@ export function AdminVerificationBoard({
                                 setSuspendTarget(ap);
                                 setSuspendReason("");
                               }}
-                              className="min-h-9 rounded-[8px] border border-[#FECACA] px-2.5 py-1 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-50"
+                              className="min-h-[44px] rounded-[8px] border border-[#FECACA] px-3 py-2 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {ar ? "تعليق" : "Suspendre"}
                             </button>
@@ -1013,7 +1040,7 @@ export function AdminVerificationBoard({
                               disabled={isOwnApproval}
                               title={isOwnApproval ? ownAppReason : undefined}
                               onClick={() => handleRenewApproval(ap.id)}
-                              className="min-h-9 rounded-[8px] bg-[#14765A] px-2.5 py-1 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                              className="min-h-[44px] rounded-[8px] bg-[#14765A] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {ar ? "إعادة التفعيل" : "Réactiver"}
                             </button>
@@ -1038,21 +1065,21 @@ export function AdminVerificationBoard({
                 value={suspendReason}
                 onChange={(e) => setSuspendReason(e.target.value)}
                 placeholder={ar ? "سبب التعليق (إلزامي)..." : "Motif de suspension (requis)..."}
-                className="min-h-10 w-full rounded-[8px] border border-[#FECACA] bg-white px-3 text-sm"
+                className="min-h-[44px] w-full rounded-[8px] border border-[#FECACA] bg-white px-3 text-sm"
               />
               <div className="flex gap-2">
                 <button
                   type="button"
                   disabled={busyAction === "suspend" || suspendReason.trim().length < 3}
                   onClick={handleSuspendApproval}
-                  className="min-h-10 rounded-[8px] bg-[#B91C1C] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                  className="min-h-[44px] rounded-[8px] bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
                 >
                   {ar ? "تأكيد التعليق" : "Confirmer la suspension"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setSuspendTarget(null)}
-                  className="min-h-10 rounded-[8px] border border-[#C9D2DF] bg-white px-3 py-1.5 text-xs font-semibold"
+                  className="min-h-[44px] rounded-[8px] border border-[#C9D2DF] bg-white px-3.5 py-2 text-xs font-semibold"
                 >
                   {ar ? "إلغاء" : "Annuler"}
                 </button>
@@ -1069,7 +1096,7 @@ export function AdminVerificationBoard({
                 <select
                   value={levelEditValue}
                   onChange={(e) => setLevelEditValue(Number(e.target.value) as PractitionerLevelNumber)}
-                  className="min-h-10 rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-sm"
+                  className="min-h-[44px] rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-sm"
                 >
                   {([1, 2, 3] as const).map((lvl) => (
                     <option key={lvl} value={lvl}>
@@ -1082,7 +1109,7 @@ export function AdminVerificationBoard({
                   value={levelEditReason}
                   onChange={(e) => setLevelEditReason(e.target.value)}
                   placeholder={ar ? "سبب تغيير المستوى..." : "Motif du changement..."}
-                  className="min-h-10 rounded-[8px] border border-[#C9D2DF] px-3 text-sm"
+                  className="min-h-[44px] rounded-[8px] border border-[#C9D2DF] px-3 text-sm"
                 />
               </div>
               <div className="flex gap-2">
@@ -1090,14 +1117,14 @@ export function AdminVerificationBoard({
                   type="button"
                   disabled={busyAction === "set-level" || levelEditReason.trim().length < 3}
                   onClick={handleUpdateLevel}
-                  className="min-h-10 rounded-[8px] bg-[#2559D6] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                  className="min-h-[44px] rounded-[8px] bg-[#2559D6] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
                 >
                   {ar ? "حفظ" : "Enregistrer"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setLevelEditTarget(null)}
-                  className="min-h-10 rounded-[8px] border border-[#C9D2DF] px-3 py-1.5 text-xs font-semibold"
+                  className="min-h-[44px] rounded-[8px] border border-[#C9D2DF] px-3.5 py-2 text-xs font-semibold"
                 >
                   {ar ? "إلغاء" : "Annuler"}
                 </button>
@@ -1110,7 +1137,7 @@ export function AdminVerificationBoard({
       {/* TAB 4: HISTORY */}
       {activeTab === "history" ? (
         <div className="overflow-x-auto rounded-[10px] border border-[#DFE5EE] bg-white">
-          <table className="w-full text-start text-sm">
+          <table className="admin-responsive-table w-full text-start text-sm">
             <thead className="border-b border-[#DFE5EE] bg-[#F1F4F8] text-xs font-semibold text-[#2D3A4F]">
               <tr>
                 <th className="px-4 py-3 text-start">{ar ? "المترشح" : "Candidat"}</th>
@@ -1125,7 +1152,7 @@ export function AdminVerificationBoard({
                 const isOwnHistory = Boolean(currentAdminUserId && app.userId === currentAdminUserId);
                 return (
                   <tr key={app.id}>
-                    <td className="px-4 py-3">
+                    <td data-label={ar ? "المترشح" : "Candidat"} className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#0B172A]">
                         <span>{app.applicantName}</span>
                         {isOwnHistory ? (
@@ -1136,20 +1163,20 @@ export function AdminVerificationBoard({
                       </div>
                       <div className="text-xs text-[#68758A]">{app.applicantEmail}</div>
                     </td>
-                    <td className="px-4 py-3 text-xs">
+                    <td data-label={ar ? "التخصص / المسار" : "Cible / Voie"} className="px-4 py-3 text-xs">
                       {app.target} · {app.path}
                     </td>
-                    <td className="px-4 py-3 text-xs font-semibold">{app.status}</td>
-                    <td className="px-4 py-3 text-xs text-[#475569]">
+                    <td data-label={ar ? "الحالة" : "Statut"} className="px-4 py-3 text-xs font-semibold">{app.status}</td>
+                    <td data-label={ar ? "القرار" : "Décision"} className="px-4 py-3 text-xs text-[#475569]">
                       {app.decidedLevel
                         ? PRACTITIONER_LEVEL_LABELS[app.decidedLevel as 1 | 2 | 3][ar ? "ar" : "fr"]
                         : app.decisionReason || "—"}
                     </td>
-                    <td className="px-4 py-3 text-end">
+                    <td data-label={ar ? "تفاصيل" : "Détail"} className="px-4 py-3 text-end">
                       <button
                         type="button"
                         onClick={() => openDetail(app.id)}
-                        className="min-h-9 rounded-[8px] border border-[#C9D2DF] px-3 py-1 text-xs font-semibold"
+                        className="min-h-[44px] rounded-[8px] border border-[#C9D2DF] px-3.5 py-2 text-xs font-semibold"
                       >
                         {ar ? "فتح" : "Ouvrir"}
                       </button>

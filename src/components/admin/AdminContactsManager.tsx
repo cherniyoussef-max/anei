@@ -161,7 +161,7 @@ export function AdminContactsManager({ locale, initialMessages, initialSearch }:
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 w-full sm:w-auto overflow-x-auto">
+        <div className="flex items-center gap-1.5 w-full sm:w-auto overflow-x-auto pb-1">
           {(
             [
               { id: "ALL", label: ar ? "الكل" : "Tous" },
@@ -174,7 +174,7 @@ export function AdminContactsManager({ locale, initialMessages, initialSearch }:
               key={tab.id}
               type="button"
               onClick={() => setStatusFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
                 statusFilter === tab.id
                   ? "bg-[#082D55] text-white shadow-sm"
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -197,7 +197,7 @@ export function AdminContactsManager({ locale, initialMessages, initialSearch }:
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-start">
+            <table className="admin-responsive-table w-full text-xs text-start">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider">
                 <tr>
                   <th className="py-3 px-4">{ar ? "المرسل" : "Expéditeur"}</th>
@@ -215,18 +215,18 @@ export function AdminContactsManager({ locale, initialMessages, initialSearch }:
                       msg.status === "new" ? "bg-amber-50/20 font-medium" : ""
                     }`}
                   >
-                    <td className="py-3.5 px-4">
+                    <td data-label={ar ? "المرسل" : "Expéditeur"} className="py-3.5 px-4">
                       <div className="font-bold text-slate-900">{msg.name}</div>
                       <div className="text-[11px] text-slate-500 font-mono">{msg.email}</div>
                     </td>
-                    <td className="py-3.5 px-4 max-w-xs">
+                    <td data-label={ar ? "الموضوع" : "Objet"} className="py-3.5 px-4 max-w-xs">
                       <div className="font-semibold text-[#082D55] truncate">{msg.subject}</div>
                       <div className="text-[11px] text-slate-500 truncate">{msg.message}</div>
                     </td>
-                    <td className="py-3.5 px-4 text-slate-500 whitespace-nowrap">
+                    <td data-label={ar ? "التاريخ" : "Date"} className="py-3.5 px-4 text-slate-500 whitespace-nowrap">
                       {formatDate(msg.createdAt)}
                     </td>
-                    <td className="py-3.5 px-4 text-center">
+                    <td data-label={ar ? "الحالة" : "Statut"} className="py-3.5 px-4 text-center">
                       <span
                         className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
                           msg.status === "new"

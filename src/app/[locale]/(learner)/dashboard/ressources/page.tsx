@@ -6,6 +6,7 @@ import { requireLearnerSpaceAccess } from "@/server/auth/session";
 import { getLearnerResourcesPage } from "@/server/queries/account";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ResourceTypeCover } from "@/components/resources/ResourceTypeCover";
 
 export const dynamic = "force-dynamic";
 
@@ -97,8 +98,13 @@ export default async function LearnerResourcesPage({
             <div className="learner-resource-list">
               {visible.map(({ purchase, resource }) => (
                 <article key={resource.id}>
-                  <span className="learner-resource-icon" aria-hidden="true">
-                    <BookOpen size={21} strokeWidth={1.75} />
+                  <span className="h-14 w-14 shrink-0 overflow-hidden" aria-hidden="true">
+                    <ResourceTypeCover
+                      type={resource.type}
+                      label={localizeResourceType(resource.type, locale)}
+                      variant="inline"
+                      className="h-full !px-2 !py-1.5"
+                    />
                   </span>
                   <div>
                     <span className="learner-object-meta">{localizeResourceType(resource.type, locale)}</span>

@@ -190,7 +190,7 @@ export default async function AdminOverview({
             {canReadCrm ? (
               <Link
                 href={`/${locale}/admin/marketing`}
-                className="h-9 px-3.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors shadow-2xs"
+                className="min-h-[44px] px-3.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors shadow-2xs"
               >
                 <TrendingUp className="h-4 w-4 text-[#0056D2]" />
                 <span>{ar ? "تحليل الجمهور والتسويق" : "Marketing & Audience"}</span>
@@ -205,7 +205,7 @@ export default async function AdminOverview({
                 id="period"
                 name="period"
                 defaultValue={period}
-                className="h-9 px-3 rounded-md border border-slate-300 bg-white text-[13px] font-medium text-[#0A192F] focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2] outline-none shadow-2xs"
+                className="min-h-[44px] px-3 rounded-md border border-slate-300 bg-white text-[13px] font-medium text-[#0A192F] focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2] outline-none shadow-2xs"
               >
                 <option value="7d">{ar ? "7 أيام" : "7 derniers jours"}</option>
                 <option value="30d">{ar ? "30 يوم" : "30 derniers jours"}</option>
@@ -214,7 +214,7 @@ export default async function AdminOverview({
               </select>
               <button
                 type="submit"
-                className="h-9 px-3.5 rounded-md bg-[#0056D2] hover:bg-[#00419E] text-white text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer"
+                className="min-h-[44px] px-3.5 rounded-md bg-[#0056D2] hover:bg-[#00419E] text-white text-[13px] font-semibold transition-colors shadow-2xs cursor-pointer"
               >
                 {ar ? "تطبيق" : "Appliquer"}
               </button>
@@ -361,7 +361,7 @@ export default async function AdminOverview({
             canReadUsers ? (
               <Link
                 href={`/${locale}/admin/users`}
-                className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
+                className="min-h-[44px] min-w-[44px] px-2 text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
               >
                 <span>{ar ? "إدارة" : "Gérer"}</span>
                 <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
@@ -402,7 +402,7 @@ export default async function AdminOverview({
             canReadPayments ? (
               <Link
                 href={`/${locale}/admin/payments`}
-                className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
+                className="min-h-[44px] min-w-[44px] px-2 text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
               >
                 <span>{ar ? "تفاصيل" : "Paiements"}</span>
                 <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
@@ -444,7 +444,7 @@ export default async function AdminOverview({
             canManageLive ? (
               <Link
                 href={`/${locale}/admin/live`}
-                className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
+                className="min-h-[44px] min-w-[44px] px-2 text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
               >
                 <span>{ar ? "الندوات" : "Webinaires"}</span>
                 <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />
@@ -486,7 +486,7 @@ export default async function AdminOverview({
           canReadUsers ? (
             <Link
               href={`/${locale}/admin/users`}
-              className="text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
+              className="min-h-[44px] min-w-[44px] px-2 text-[12px] font-semibold text-[#0056D2] hover:underline inline-flex items-center gap-1"
             >
               <span>{ar ? "عرض المستخدمين" : "Consulter utilisateurs"}</span>
               <DirectionalIcon icon={ArrowUpRight} className="h-3 w-3" />

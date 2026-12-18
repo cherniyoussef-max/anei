@@ -63,7 +63,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ locale
   );
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-8">
+    <div className="space-y-8">
       <PageHeader
         locale={locale}
         eyebrow={ar ? "فضاء التعلم" : "Espace Apprenant"}

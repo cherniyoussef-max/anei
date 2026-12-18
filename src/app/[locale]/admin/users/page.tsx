@@ -8,6 +8,7 @@ import { AdminSectionCard } from "@/modules/admin/components/AdminSectionCard";
 import { AdminFooter } from "@/modules/admin/components/AdminFooter";
 import { AdminUserRole } from "@/components/admin/AdminUserRole";
 import { AdminUserCategorySelect } from "@/components/admin/AdminUserCategorySelect";
+import { AdminFilterSheet } from "@/components/admin/AdminFilterSheet";
 
 export const dynamic = "force-dynamic";
 
@@ -73,54 +74,67 @@ export default async function AdminUsers({
         title={ar ? "البحث والتصفية المتقدمة" : "Filtres & Recherche Avancée"}
         infoTooltip={ar ? "البحث بالاسم والبريد والرتبة" : "Filtrer les comptes par nom, email, rôle, provider et statut"}
       >
-        <form className="admin-filter-panel !mb-0 !border-0 !p-0 !shadow-none" method="get" role="search">
-          <label>
-            <span>{ar ? "البحث" : "Recherche"}</span>
-            <input
-              name="q"
-              defaultValue={data.filters.q}
-              placeholder={ar ? "الاسم أو البريد الإلكتروني" : "Nom ou adresse e-mail"}
-            />
-          </label>
-          <label>
-            <span>{ar ? "الدور" : "Rôle"}</span>
-            <select name="role" defaultValue={data.filters.role ?? ""}>
-              <option value="">{ar ? "الكل" : "Tous"}</option>
-              <option>USER</option>
-              <option>ADMIN</option>
-              <option>SUPER_ADMIN</option>
-            </select>
-          </label>
-          <label>
-            <span>{ar ? "مزود الدخول" : "Connexion"}</span>
-            <select name="provider" defaultValue={data.filters.provider ?? ""}>
-              <option value="">{ar ? "الكل" : "Tous"}</option>
-              <option value="credential">Email</option>
-              <option value="google">Google</option>
-            </select>
-          </label>
-          <label>
-            <span>{ar ? "النشاط" : "Activité"}</span>
-            <select name="status" defaultValue={data.filters.status ?? ""}>
-              <option value="">{ar ? "الكل" : "Tous"}</option>
-              <option value="active">{ar ? "نشط" : "Actif"}</option>
-              <option value="inactive">{ar ? "غير نشط" : "Inactif"}</option>
-            </select>
-          </label>
-          <label>
-            <span>{ar ? "الترتيب" : "Tri"}</span>
-            <select name="sort" defaultValue={data.filters.sort}>
-              <option value="joined">{ar ? "تاريخ الانضمام" : "Date d’inscription"}</option>
-              <option value="name">{ar ? "الاسم" : "Nom"}</option>
-              <option value="email">Email</option>
-              <option value="role">{ar ? "الدور" : "Rôle"}</option>
-              <option value="activity">{ar ? "آخر نشاط" : "Dernière activité"}</option>
-            </select>
-          </label>
-          <button type="submit" className="admin-primary-button">
-            {ar ? "تطبيق" : "Appliquer"}
-          </button>
-        </form>
+        <AdminFilterSheet
+          locale={locale}
+          activeCount={
+            (data.filters.q ? 1 : 0) +
+            (data.filters.role ? 1 : 0) +
+            (data.filters.provider ? 1 : 0) +
+            (data.filters.status ? 1 : 0) +
+            (data.filters.sort && data.filters.sort !== "joined" ? 1 : 0)
+          }
+          resetHref={`/${locale}/admin/users`}
+          title={ar ? "البحث والتصفية المتقدمة" : "Filtres & Recherche Avancée"}
+        >
+          <form className="admin-filter-panel !mb-0 !border-0 !p-0 !shadow-none" method="get" role="search">
+            <label>
+              <span>{ar ? "البحث" : "Recherche"}</span>
+              <input
+                name="q"
+                defaultValue={data.filters.q}
+                placeholder={ar ? "الاسم أو البريد الإلكتروني" : "Nom ou adresse e-mail"}
+              />
+            </label>
+            <label>
+              <span>{ar ? "الدور" : "Rôle"}</span>
+              <select name="role" defaultValue={data.filters.role ?? ""}>
+                <option value="">{ar ? "الكل" : "Tous"}</option>
+                <option>USER</option>
+                <option>ADMIN</option>
+                <option>SUPER_ADMIN</option>
+              </select>
+            </label>
+            <label>
+              <span>{ar ? "مزود الدخول" : "Connexion"}</span>
+              <select name="provider" defaultValue={data.filters.provider ?? ""}>
+                <option value="">{ar ? "الكل" : "Tous"}</option>
+                <option value="credential">Email</option>
+                <option value="google">Google</option>
+              </select>
+            </label>
+            <label>
+              <span>{ar ? "النشاط" : "Activité"}</span>
+              <select name="status" defaultValue={data.filters.status ?? ""}>
+                <option value="">{ar ? "الكل" : "Tous"}</option>
+                <option value="active">{ar ? "نشط" : "Actif"}</option>
+                <option value="inactive">{ar ? "غير نشط" : "Inactif"}</option>
+              </select>
+            </label>
+            <label>
+              <span>{ar ? "الترتيب" : "Tri"}</span>
+              <select name="sort" defaultValue={data.filters.sort}>
+                <option value="joined">{ar ? "تاريخ الانضمام" : "Date d’inscription"}</option>
+                <option value="name">{ar ? "الاسم" : "Nom"}</option>
+                <option value="email">Email</option>
+                <option value="role">{ar ? "الدور" : "Rôle"}</option>
+                <option value="activity">{ar ? "آخر نشاط" : "Dernière activité"}</option>
+              </select>
+            </label>
+            <button type="submit" className="admin-primary-button">
+              {ar ? "تطبيق" : "Appliquer"}
+            </button>
+          </form>
+        </AdminFilterSheet>
       </AdminSectionCard>
 
       {/* Users Table Section Card */}
@@ -155,17 +169,17 @@ export default async function AdminUsers({
               <tbody>
                 {data.items.map((item) => (
                   <tr key={item.id}>
-                    <td>
+                    <td data-label={ar ? "المستخدم" : "Utilisateur"}>
                       <Link className="admin-user-cell" href={`/${locale}/admin/users/${item.id}`}>
                         <span>{item.name.slice(0, 2).toUpperCase()}</span>
                         <strong>{item.name}</strong>
                       </Link>
                     </td>
-                    <td>{item.email}</td>
-                    <td>
+                    <td data-label={ar ? "البريد الإلكتروني" : "Email"}>{item.email}</td>
+                    <td data-label={ar ? "الدور" : "Rôle"}>
                       <AdminUserRole userId={item.id} role={item.role} canEdit={canEdit} locale={locale} />
                     </td>
-                    <td>
+                    <td data-label={ar ? "الفئة" : "Catégorie"}>
                       <AdminUserCategorySelect
                         userId={item.id}
                         currentCategory={item.professional_post_status || item.profile_type || "LEARNER"}
@@ -174,13 +188,13 @@ export default async function AdminUsers({
                         compact
                       />
                     </td>
-                    <td>
+                    <td data-label={ar ? "المزود" : "Connexion"}>
                       <span className="admin-provider">{item.provider === "google" ? "Google" : "Email"}</span>
                     </td>
-                    <td>{item.last_activity ? formatDate(item.last_activity, locale) : "—"}</td>
-                    <td className="numeric"><bdi dir="ltr">{item.enrollments}</bdi></td>
-                    <td className="numeric"><bdi dir="ltr">{item.completion}%</bdi></td>
-                    <td>
+                    <td data-label={ar ? "آخر نشاط" : "Dernière activité"}>{item.last_activity ? formatDate(item.last_activity, locale) : "—"}</td>
+                    <td data-label={ar ? "التسجيلات" : "Inscriptions"} className="numeric"><bdi dir="ltr">{item.enrollments}</bdi></td>
+                    <td data-label={ar ? "التقدم" : "Progression"} className="numeric"><bdi dir="ltr">{item.completion}%</bdi></td>
+                    <td data-label={ar ? "إجراءات" : "Actions"}>
                       <Link className="admin-row-link" href={`/${locale}/admin/users/${item.id}`}>
                         {ar ? "فتح" : "Ouvrir"}
                       </Link>

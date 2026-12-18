@@ -35,6 +35,31 @@ import {
   validatePublicCvSlug,
 } from "@/modules/public-cv/domain/validation";
 import type { PublicCvOwnerSettings } from "@/server/public-cv/service";
+import type { PublicCvPersonaHint } from "@/components/public-cv/PublicCvSettingsView";
+
+const CV_PLACEHOLDERS: Record<
+  PublicCvPersonaHint,
+  { headlineFr: string; headlineAr: string; aboutFr: string; aboutAr: string }
+> = {
+  STUDENT: {
+    headlineFr: "Spécialiste ou praticien en éducation inclusive",
+    headlineAr: "مختص أو ممارس في التربية الدامجة",
+    aboutFr: "Décrivez votre parcours d’apprentissage, votre approche inclusive et vos domaines d’intérêt.",
+    aboutAr: "عرّف بمسارك التكويني ونهجك في التربية الدامجة ومجالات اهتمامك.",
+  },
+  AVS: {
+    headlineFr: "Accompagnante de vie scolaire (AVS)",
+    headlineAr: "مرافقة حياة مدرسية مختصة في الدمج",
+    aboutFr: "Présentez votre expérience d’accompagnement en milieu scolaire, vos adaptations et votre approche.",
+    aboutAr: "عرّف بخبرتك في المرافقة المدرسية والتكييفات التربوية ومنهج عملك مع التلاميذ.",
+  },
+  SPECIALIST: {
+    headlineFr: "Orthophoniste / Psychologue clinicien — éducation inclusive",
+    headlineAr: "أخصائي تقويم نطق / نفساني مختص في التربية الدامجة",
+    aboutFr: "Présentez votre spécialité clinique, vos bilans, votre approche thérapeutique et les publics accompagnés.",
+    aboutAr: "قدّم اختصاصك العيادي وتقييماتك ومنهجك العلاجي والفئات التي تواكبها.",
+  },
+};
 
 type SlugCheckState =
   | { status: "idle" }
@@ -67,13 +92,16 @@ export function PublicCvSettingsClient({
   initialSettings,
   appUrl,
   readOnly,
+  persona = "STUDENT",
 }: {
   locale: Locale;
   initialSettings: PublicCvOwnerSettings;
   appUrl: string;
   readOnly: boolean;
+  persona?: PublicCvPersonaHint;
 }) {
   const ar = locale === "ar";
+  const placeholders = CV_PLACEHOLDERS[persona];
   const [enabled, setEnabled] = useState(initialSettings.cv.enabled);
   const [indexingEnabled, setIndexingEnabled] = useState(initialSettings.cv.indexingEnabled);
   const [slug, setSlug] = useState(initialSettings.cv.slug);
@@ -505,7 +533,7 @@ export function PublicCvSettingsClient({
                 type="button"
                 disabled={readOnly}
                 onClick={() => setSlug(suggestSlugFromInput(initialSettings.displayName))}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#C9D2DF] bg-[#F6F8FB] px-3 text-xs font-semibold text-[#0B172A] hover:bg-[#F1F4F8] disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#C9D2DF] bg-[#F6F8FB] px-3 text-xs font-semibold text-[#0B172A] hover:bg-[#F1F4F8] disabled:opacity-50"
               >
                 <Sparkles size={14} aria-hidden="true" />
                 <span>{ar ? "اقتراح تلقائي" : "Suggérer"}</span>
@@ -586,7 +614,7 @@ export function PublicCvSettingsClient({
                   maxLength={PUBLIC_CV_HEADLINE_MAX}
                   value={headlineFr}
                   onChange={(e) => setHeadlineFr(e.target.value)}
-                  placeholder="Accompagnante de vie scolaire (AVS)"
+                  placeholder={placeholders.headlineFr}
                   className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#C9D2DF] px-3 py-2 text-sm text-[#0B172A] focus:border-[#2559D6] focus:outline-none focus:ring-2 focus:ring-[#2559D6]/20 disabled:bg-[#F1F4F8]"
                 />
               </div>
@@ -603,7 +631,7 @@ export function PublicCvSettingsClient({
                   maxLength={PUBLIC_CV_HEADLINE_MAX}
                   value={headlineAr}
                   onChange={(e) => setHeadlineAr(e.target.value)}
-                  placeholder="مرافقة حياة مدرسية مختصة في الدمج"
+                  placeholder={placeholders.headlineAr}
                   className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#C9D2DF] px-3 py-2 text-sm text-[#0B172A] focus:border-[#2559D6] focus:outline-none focus:ring-2 focus:ring-[#2559D6]/20 disabled:bg-[#F1F4F8]"
                 />
               </div>
@@ -626,7 +654,7 @@ export function PublicCvSettingsClient({
                 maxLength={PUBLIC_CV_ABOUT_MAX}
                 value={aboutFr}
                 onChange={(e) => setAboutFr(e.target.value)}
-                placeholder="Décrivez votre parcours d’apprentissage, votre approche inclusive et vos domaines d’intérêt."
+                placeholder={placeholders.aboutFr}
                 className="mt-1.5 w-full rounded-lg border border-[#C9D2DF] px-3 py-2.5 text-sm leading-relaxed text-[#0B172A] focus:border-[#2559D6] focus:outline-none focus:ring-2 focus:ring-[#2559D6]/20 disabled:bg-[#F1F4F8]"
               />
             </div>
@@ -648,7 +676,7 @@ export function PublicCvSettingsClient({
                 maxLength={PUBLIC_CV_ABOUT_MAX}
                 value={aboutAr}
                 onChange={(e) => setAboutAr(e.target.value)}
-                placeholder="عرّف بمسارك التكويني ونهجك في التربية الدامجة ومجالات اهتمامك."
+                placeholder={placeholders.aboutAr}
                 className="mt-1.5 w-full rounded-lg border border-[#C9D2DF] px-3 py-2.5 text-sm leading-relaxed text-[#0B172A] focus:border-[#2559D6] focus:outline-none focus:ring-2 focus:ring-[#2559D6]/20 disabled:bg-[#F1F4F8]"
               />
             </div>
@@ -944,8 +972,8 @@ export function PublicCvSettingsClient({
                   onClick={() => setPreviewLocale("fr")}
                   className={
                     previewLocale === "fr"
-                      ? "rounded-md bg-white px-2.5 py-1 text-[#0B172A] shadow-2xs"
-                      : "rounded-md px-2.5 py-1 text-[#68758A]"
+                      ? "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md bg-white px-3 text-[#0B172A] shadow-2xs"
+                      : "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-3 text-[#68758A]"
                   }
                 >
                   FR
@@ -955,8 +983,8 @@ export function PublicCvSettingsClient({
                   onClick={() => setPreviewLocale("ar")}
                   className={
                     previewLocale === "ar"
-                      ? "rounded-md bg-white px-2.5 py-1 text-[#0B172A] shadow-2xs"
-                      : "rounded-md px-2.5 py-1 text-[#68758A]"
+                      ? "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md bg-white px-3 text-[#0B172A] shadow-2xs"
+                      : "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-3 text-[#68758A]"
                   }
                 >
                   AR

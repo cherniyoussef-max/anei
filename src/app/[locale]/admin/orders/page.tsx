@@ -7,6 +7,7 @@ import { getAdminOrdersList } from "@/modules/admin/queries/admin-operations";
 import { AdminPageHeader } from "@/modules/admin/components/AdminPageHeader";
 import { AdminSectionCard } from "@/modules/admin/components/AdminSectionCard";
 import { AdminFooter } from "@/modules/admin/components/AdminFooter";
+import { AdminFilterSheet } from "@/components/admin/AdminFilterSheet";
 
 export const dynamic = "force-dynamic";
 
@@ -91,33 +92,40 @@ export default async function AdminOrdersPage({
         subtitle={ar ? "البحث برقم الطلب أو العميل أو المنتج" : "Rechercher par référence commande, client ou libellé de l'article"}
         bodyClassName="p-4"
       >
-        <form className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end" method="get" role="search">
-          <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-slate-600">{ar ? "البحث" : "Recherche"}</span>
-            <input
-              name="q"
-              defaultValue={q}
-              placeholder={ar ? "معرف الطلب، المشتري، أو العنصر..." : "ID commande, client ou produit..."}
-              className="h-9 px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[#0056D2]"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-slate-600">{ar ? "الحالة" : "Statut"}</span>
-            <select
-              name="status"
-              defaultValue={status ?? "all"}
-              className="h-9 px-3 rounded-md border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#0056D2]"
-            >
-              <option value="all">{ar ? "جميع الحالات" : "Tous les statuts"}</option>
-              <option value="paid">{ar ? "مدفوعة" : "Payée"}</option>
-              <option value="pending">{ar ? "قيد الانتظار" : "En attente"}</option>
-              <option value="failed">{ar ? "ملغاة / فاشلة" : "Échouée / Annulée"}</option>
-            </select>
-          </label>
-          <button type="submit" className="admin-primary-button h-9 justify-center">
-            {ar ? "تصفية" : "Filtrer"}
-          </button>
-        </form>
+        <AdminFilterSheet
+          locale={locale}
+          activeCount={(q ? 1 : 0) + (status && status !== "all" ? 1 : 0)}
+          resetHref={`/${locale}/admin/orders`}
+          title={ar ? "البحث والتصفية" : "Filtres des commandes"}
+        >
+          <form className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end" method="get" role="search">
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-semibold text-slate-600">{ar ? "البحث" : "Recherche"}</span>
+              <input
+                name="q"
+                defaultValue={q}
+                placeholder={ar ? "معرف الطلب، المشتري، أو العنصر..." : "ID commande, client ou produit..."}
+                className="min-h-[44px] px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[#0056D2]"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-semibold text-slate-600">{ar ? "الحالة" : "Statut"}</span>
+              <select
+                name="status"
+                defaultValue={status ?? "all"}
+                className="min-h-[44px] px-3 rounded-md border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#0056D2]"
+              >
+                <option value="all">{ar ? "جميع الحالات" : "Tous les statuts"}</option>
+                <option value="paid">{ar ? "مدفوعة" : "Payée"}</option>
+                <option value="pending">{ar ? "قيد الانتظار" : "En attente"}</option>
+                <option value="failed">{ar ? "ملغاة / فاشلة" : "Échouée / Annulée"}</option>
+              </select>
+            </label>
+            <button type="submit" className="admin-primary-button min-h-[44px] justify-center">
+              {ar ? "تصفية" : "Filtrer"}
+            </button>
+          </form>
+        </AdminFilterSheet>
       </AdminSectionCard>
 
       <AdminSectionCard
@@ -142,12 +150,12 @@ export default async function AdminOrdersPage({
             <tbody>
               {data.items.map((row) => (
                 <tr key={row.id}>
-                  <td>
+                  <td data-label={ar ? "معرف الطلب" : "Réf. commande"}>
                     <span className="mono text-xs text-slate-700 bg-slate-100 px-2 py-0.5 rounded block" title={row.id}>
                       #{row.id.slice(0, 8)}
                     </span>
                   </td>
-                  <td>
+                  <td data-label={ar ? "العميل" : "Client"}>
                     <Link
                       href={`/${locale}/admin/users/${row.user_id}`}
                       className="hover:underline font-semibold text-[#0056D2] block"
@@ -156,7 +164,7 @@ export default async function AdminOrdersPage({
                     </Link>
                     <small className="admin-cell-subtitle block text-xs text-slate-500">{row.user_email}</small>
                   </td>
-                  <td>
+                  <td data-label={ar ? "المنتج / العنصر" : "Article"}>
                     <div className="font-medium text-slate-900">{row.item_label}</div>
                     <span className="text-xs uppercase px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">
                       {row.item_type === "course"
@@ -172,12 +180,12 @@ export default async function AdminOrdersPage({
                         : "Ressource"}
                     </span>
                   </td>
-                  <td>
+                  <td data-label={ar ? "المبلغ" : "Montant"}>
                     <strong className="text-slate-900 tabular-nums">
                       {formatMillimes(row.amount_millimes, locale)}
                     </strong>
                   </td>
-                  <td>
+                  <td data-label={ar ? "طريقة الدفع" : "Passerelle"}>
                     <span className="text-xs font-semibold px-2 py-1 bg-slate-100 rounded text-slate-700">
                       {row.provider === "flouci"
                         ? ar
@@ -192,7 +200,7 @@ export default async function AdminOrdersPage({
                         : "Mock"}
                     </span>
                   </td>
-                  <td>
+                  <td data-label={ar ? "الحالة" : "Statut"}>
                     <span
                       className={`admin-status ${
                         row.status === "paid"
@@ -223,8 +231,8 @@ export default async function AdminOrdersPage({
                         : "Échouée"}
                     </span>
                   </td>
-                  <td className="text-sm text-slate-600">{formatDate(row.created_at, locale)}</td>
-                  <td>
+                  <td data-label={ar ? "التاريخ" : "Date"} className="text-sm text-slate-600">{formatDate(row.created_at, locale)}</td>
+                  <td data-label={ar ? "إجراءات" : "Actions"}>
                     <Link
                       className="admin-row-link"
                       href={`/${locale}/admin/users/${row.user_id}`}

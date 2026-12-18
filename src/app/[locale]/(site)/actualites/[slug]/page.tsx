@@ -40,7 +40,7 @@ export async function generateMetadata({
       title,
       description,
       type: "article",
-      images: [{ url: newsPhoto(post.coverImageUrl, post.category) }],
+      images: [{ url: newsPhoto(post.coverImageUrl, post.category, post.tagFr || post.slug) }],
     },
   };
 }
@@ -116,7 +116,7 @@ export default async function NewsArticlePage({
         {(
           <div className="relative w-full aspect-[16/9] sm:aspect-[21/9] rounded-2xl overflow-hidden shadow-sm bg-slate-100 my-8">
             <Image
-              src={newsPhoto(post.coverImageUrl, post.category)}
+              src={newsPhoto(post.coverImageUrl, post.category, post.tagFr || post.slug)}
               alt=""
               fill
               priority
@@ -143,7 +143,7 @@ export default async function NewsArticlePage({
         <div className="flex items-center justify-between py-6">
           <Link
             href={`/${locale}/actualites`}
-            className="inline-flex items-center gap-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-800 px-5 py-2.5 text-xs sm:text-sm font-semibold transition-colors"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-800 px-5 py-2.5 text-xs sm:text-sm font-semibold transition-colors"
           >
             <DirectionalIcon icon={ArrowLeft} size={16} />
             <span>{ar ? "عرض جميع الأخبار" : "Voir toutes les actualités"}</span>
@@ -172,7 +172,7 @@ export default async function NewsArticlePage({
                   {(
                     <div className="relative w-full h-32 rounded-xl overflow-hidden mb-3.5 bg-slate-100">
                       <Image
-                        src={newsPhoto(item.coverImageUrl, item.category)}
+                        src={newsPhoto(item.coverImageUrl, item.category, item.tagFr || item.slug)}
                         alt=""
                         fill
                         sizes="(max-width: 768px) 100vw, 280px"
