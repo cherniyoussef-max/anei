@@ -36,7 +36,7 @@ async function captureResponsive(page: Page, path: string, name: string) {
   }
 }
 
-test("specialist request persists with accurate payment state and rejects a duplicate", async ({ browser, page, baseURL, request }) => {
+test("specialist request persists with accurate payment state and rejects a duplicate", async ({ browser, page, baseURL, request }, testInfo) => {
   test.setTimeout(150_000);
   test.skip(!databaseUrl || !baseURL, "An explicit local test database and local browser URL are required.");
   if (!loopback.has(new URL(databaseUrl!).hostname) || !loopback.has(new URL(baseURL!).hostname)) {
@@ -94,15 +94,34 @@ test("specialist request persists with accurate payment state and rejects a dupl
 
     let inPersonPayload: Record<string, unknown> = {};
     const bookedIds: string[] = [];
+    const isPhone = testInfo.project.name === "mobile-chromium";
     for (const online of [false, true]) {
       await page.goto(`/fr/specialistes/${slug}`);
-      const widget = page.locator(".specialist-booking-widget");
-      if (online) {
-        await widget.getByRole("button", { name: /En ligne \(Visioconférence\)/ }).click();
-        await widget.locator(".anei-avs-time-options button").last().click();
-      }
-      await widget.getByTestId("booking-desktop-cta").click();
       const dialog = page.getByRole("dialog");
+      if (isPhone) {
+        const stickyBar = page.getByTestId("booking-sticky-bar");
+        await expect(stickyBar).toBeVisible();
+        await stickyBar.getByRole("button").click();
+        await expect(dialog.getByTestId("booking-step-format")).toBeVisible();
+        if (online) {
+          await dialog.getByTestId("booking-step-format").getByRole("button", { name: /En ligne \(Visioconférence\)/ }).click();
+        }
+        await dialog.getByTestId("booking-next-btn").click();
+        await expect(dialog.getByTestId("booking-step-day")).toBeVisible();
+        await dialog.getByTestId("booking-next-btn").click();
+        await expect(dialog.getByTestId("booking-step-time")).toBeVisible();
+        if (online) {
+          await dialog.getByTestId("booking-step-time").getByRole("button").last().click();
+        }
+        await dialog.getByTestId("booking-next-btn").click();
+      } else {
+        const widget = page.locator(".specialist-booking-widget");
+        if (online) {
+          await widget.getByRole("button", { name: /En ligne \(Visioconférence\)/ }).click();
+          await widget.locator(".anei-avs-time-options button").last().click();
+        }
+        await widget.getByTestId("booking-desktop-cta").click();
+      }
       await expect(dialog.getByTestId("booking-step-child")).toBeVisible();
       await dialog.locator("#avs-booking-child-name").fill("Élève exemple");
       await dialog.locator("#avs-booking-child-needs").fill("Demande locale de test pour une consultation.");
@@ -285,6 +304,7 @@ test("enrolled learner grades published multi-answer practice through the course
       await selector.selectOption({ label: "360p" });
       await expect.poll(() => video.evaluate(element => element instanceof HTMLVideoElement ? element.videoHeight : 0)).toBe(360);
     }
+    await page.getByRole("tab", { name: /Quiz/ }).click();
     await expect(page.getByText("Quels repères proposer ?")).toBeVisible();
     await expect(page.getByText("La routine rend la transition prévisible.")).toHaveCount(0);
     await expect(page.getByText("Brouillon privé")).toHaveCount(0);

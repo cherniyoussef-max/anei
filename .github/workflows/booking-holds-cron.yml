@@ -1,0 +1,47 @@
+name: Booking holds cron
+
+# Vercel Hobby only allows daily crons, so vercel.json runs /api/cron/booking-holds once a day as a backstop.
+# This job calls the same endpoint every 5 minutes: it releases unpaid 20-minute slot holds and sends
+# refunds that never reached ClicToPay (reconcileBookingRefunds). GitHub may delay scheduled runs by a few
+# minutes under load; holds still expire lazily whenever someone loads slots or books.
+#
+# Setup (repository owner):
+#   Settings > Secrets and variables > Actions
+#   - Secret   CRON_SECRET          same value as CRON_SECRET in Vercel production
+#   - Variable ANEI_PRODUCTION_URL  e.g. https://your-domain (no trailing slash)
+# Until both exist, the job skips without failing.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: booking-holds-cron
+  cancel-in-progress: false
+
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call /api/cron/booking-holds
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          BASE_URL: ${{ vars.ANEI_PRODUCTION_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ] || [ -z "$BASE_URL" ]; then
+            echo "CRON_SECRET or ANEI_PRODUCTION_URL is not set: skipping."
+            exit 0
+          fi
+          case "$BASE_URL" in
+            https://*) ;;
+            *) echo "ANEI_PRODUCTION_URL must start with https://" >&2; exit 1 ;;
+          esac
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${BASE_URL%/}/api/cron/booking-holds")
+          echo "HTTP ${status}"
+          [ "$status" = "200" ]

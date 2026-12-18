@@ -14,6 +14,9 @@ import {
   formatRetrievedContext,
 } from "@/server/ai/prompts";
 import { calculateJitteredTtl } from "@/server/cache/redis-cache";
+import { closeRedisForTests } from "../helpers/redis";
+
+test.after(closeRedisForTests);
 
 test("RAG Security: resolveAllowedVisibilities strictly isolates Public vs Teacher roles", () => {
   // 1. Unauthenticated or general public user
@@ -86,7 +89,9 @@ test("RAG Security: Reciprocal Rank Fusion (RRF) scores items with agreement hig
 
 test("RAG Security: Token-drain protection rate limits public guests", async () => {
   const testIp = "198.51.100.42";
-  const testUa = "Mozilla/5.0 TestBrowser";
+  // Unique per run: the quota counter lives in Redis for a minute, so a fixed key would make
+  // a second run within that minute start over the limit.
+  const testUa = `Mozilla/5.0 TestBrowser/${crypto.randomUUID()}`;
 
   // Consume up to limit (10 for public guest)
   const results = [];

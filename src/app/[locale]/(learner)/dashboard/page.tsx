@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { formatDate, isLocale } from "@/lib/i18n";
-import { requireUser } from "@/server/auth/session";
+import { hasAdminConsoleAccess, requireUser } from "@/server/auth/session";
 import { getDashboardData, getLearnerAppointments, getLearningCourse } from "@/server/queries/account";
 import { getLiveSessionsForLearner } from "@/server/queries/live";
 import { searchPublishedCourses } from "@/server/queries/catalog";
@@ -27,8 +27,8 @@ export default async function DashboardPage({
   if (!isLocale(locale)) notFound();
   const session = await requireUser(locale);
 
-  // Normal users are checked for persona portal routing; admins/super-admins are permitted to preview the learner space via ?view=learner
-  const isAdmin = ["ADMIN", "SUPER_ADMIN"].includes(String(session.user.role));
+  // Normal users are checked for persona portal routing; admins with console access can preview the learner space via ?view=learner
+  const isAdmin = await hasAdminConsoleAccess(session.user);
   const search = searchParams ? await searchParams : {};
   const isLearnerPreview = search?.view === "learner" || search?.preview === "true";
 

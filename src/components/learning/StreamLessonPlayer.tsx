@@ -96,6 +96,8 @@ export function StreamLessonPlayer({
   const position = useRef(initialSeconds);
   const savedPosition = useRef(initialWatchedSeconds ?? 0);
   const complete = useRef(initiallyCompleted);
+  // Mirrors `complete` for rendering: the up-next countdown must start once the lesson is completed.
+  const [lessonCompleted, setLessonCompleted] = useState(initiallyCompleted);
   const [playback, setPlayback] = useState<Playback>({ status: "loading" });
   const [request, setRequest] = useState(0);
   const [fallback, setFallback] = useState(false);
@@ -181,6 +183,7 @@ export function StreamLessonPlayer({
     } else {
       complete.current = result.lessonCompleted;
     }
+    setLessonCompleted(result.lessonCompleted);
   }, [router]);
 
   useEffect(() => {
@@ -663,6 +666,7 @@ export function StreamLessonPlayer({
                 setIsPlaying(false);
                 stageCtx?.reportVideoPlaying(false);
                 if (!event.currentTarget.ended) {
+                  setUpNextCountdownCancelled(true);
                   bumpInteraction();
                   dismissEndOverlay();
                   if (!complete.current) {
@@ -974,9 +978,15 @@ export function StreamLessonPlayer({
                 stageCtx ? stageCtx.nextStageAfterVideo || effectiveNextHref : effectiveNextHref,
               );
               const isVideoStageActive = !stageCtx || stageCtx.activeStage === "video";
+              const showUpNext =
+                isVideoStageActive &&
+                localNearEnd &&
+                !upNextDismissed &&
+                canAdvanceTarget &&
+                (isPlaying || Boolean(stageCtx?.nextStageAfterVideo));
               const videoOverlayMode = videoEndedOpen
                 ? ("ended" as const)
-                : isVideoStageActive && localNearEnd && !upNextDismissed && canAdvanceTarget
+                : showUpNext
                   ? ("up-next" as const)
                   : null;
               const interactionTick = stageCtx ? stageCtx.videoInteractionTick : localInteractionTick;
@@ -990,7 +1000,12 @@ export function StreamLessonPlayer({
                   durationMinutes={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonDurationMinutes : undefined}
                   thumbnailUrl={showNextLessonPreviewOnEnd ? stageCtx?.nextLessonThumbnail : undefined}
                   interactionTick={interactionTick}
-                  countdownDisabled={videoOverlayMode === "ended" || upNextCountdownCancelled}
+                  countdownDisabled={
+                    videoOverlayMode === "ended" ||
+                    upNextCountdownCancelled ||
+                    saveError ||
+                    (!stageCtx?.nextStageAfterVideo && !lessonCompleted)
+                  }
                   onCountdownCancelled={() => setUpNextCountdownCancelled(true)}
                   onContinue={() => {
                     if (stageCtx) stageCtx.skipVideoToNextStage();

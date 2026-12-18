@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A new push to the same PR or branch cancels the older run still in progress (saves time and machines).
+# Pushes to main always run to the end.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 env:
   APP_URL: https://anei-ci.example
   BETTER_AUTH_URL: https://anei-ci.example
@@ -17,10 +23,13 @@ env:
   DATABASE_URL: postgresql://ci_user:ci_password@127.0.0.1:5432/anei_ci
   TEST_DATABASE_URL: postgresql://ci_user:ci_password@127.0.0.1:5432/anei_ci
   REDIS_URL: redis://127.0.0.1:6379
-  ENABLE_FLOUCI: "true"
-  FLOUCI_PUBLIC_KEY: ci-public-placeholder
-  FLOUCI_PRIVATE_KEY: ci-private-placeholder
-  PAYMENT_DEFAULT_PROVIDER: flouci
+  # Flouci was removed (src/server/env.ts throws on PAYMENT_DEFAULT_PROVIDER=flouci); CI mirrors production: ClicToPay.
+  ENABLE_CLICTOPAY: "true"
+  CLICTOPAY_USERNAME: ci-merchant-placeholder
+  CLICTOPAY_PASSWORD: ci-merchant-password-placeholder
+  CLICTOPAY_BASE_URL: https://clictopay-ci.example/payment/rest
+  CLICTOPAY_RETURN_BASE_URL: https://anei-ci.example
+  PAYMENT_DEFAULT_PROVIDER: clictopay
   PAYMENT_ALLOW_MOCK: "false"
   STORAGE_PROVIDER: s3-compatible
   STORAGE_BUCKET: ci-private-bucket
@@ -38,6 +47,11 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      STORAGE_ENDPOINT: http://127.0.0.1:9000
+      STORAGE_FORCE_PATH_STYLE: "true"
+      STORAGE_ACCESS_KEY_ID: minioadmin
+      STORAGE_SECRET_ACCESS_KEY: minioadmin
     services:
       postgres:
         image: pgvector/pgvector:0.8.6-pg17
@@ -70,6 +84,33 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Start MinIO service and create bucket
+        run: |
+          docker run -d --name anei-ci-minio \
+            -p 127.0.0.1:9000:9000 \
+            --tmpfs /data:rw \
+            -e MINIO_ROOT_USER=minioadmin \
+            -e MINIO_ROOT_PASSWORD=minioadmin \
+            -e MINIO_API_CORS_ALLOW_ORIGIN="*" \
+            cgr.dev/chainguard/minio@sha256:3614fc2e165a6ac257b6481a0ce244522e3caeff331dae97ce80620cf1720486 \
+            server /data
+          for _ in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.25
+          done
+          curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null
+          node --input-type=module -e '
+            import { S3Client, CreateBucketCommand } from "@aws-sdk/client-s3";
+            const s3 = new S3Client({
+              region: process.env.STORAGE_REGION || "us-east-1",
+              endpoint: "http://127.0.0.1:9000",
+              forcePathStyle: true,
+              credentials: { accessKeyId: "minioadmin", secretAccessKey: "minioadmin" },
+            });
+            await s3.send(new CreateBucketCommand({ Bucket: process.env.STORAGE_BUCKET || "ci-private-bucket" }));
+          '
       - name: Prepare database service
         run: sudo systemctl stop postgresql || true
       - run: npm run db:migrate
@@ -88,11 +129,23 @@ jobs:
           retention-days: 30
       - run: npm run build
       - run: npm run verify
+      - name: Stop MinIO service
+        if: always()
+        run: docker rm -f anei-ci-minio >/dev/null 2>&1 || true
 
+  # Full E2E split across parallel GitHub machines (free for public repositories).
+  # 2 projects x 4 shards = 8 jobs. Each job runs scripts/run-full-e2e.sh, which gives it its own
+  # disposable database, Redis, MinIO, SMTP catcher and app server, so shards never share data.
+  # Runs alongside "quality" (no `needs`) so the total time is the slower of the two, not the sum.
   e2e:
-    needs: quality
+    name: e2e (${{ matrix.project }} ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, mobile-chromium]
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: pgvector/pgvector:0.8.6-pg17
@@ -119,15 +172,132 @@ jobs:
       - run: npm ci
       - name: Prepare database service
         run: sudo systemctl stop postgresql || true
+      - name: Cache Next.js build cache
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      - run: npm run build
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Playwright browser
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Install Playwright system deps
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - name: Run E2E shard
+        env:
+          E2E_SHARD: ${{ matrix.shard }}/4
+          E2E_WORKERS: "2"
+          PLAYWRIGHT_REPORTER: list,json
+          ANEI_E2E_JSON_DIR: ${{ github.workspace }}/e2e-json
+        run: bash scripts/run-full-e2e.sh --project ${{ matrix.project }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-json-${{ matrix.project }}-${{ matrix.shard }}
+          path: e2e-json/
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-failures-${{ matrix.project }}-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  e2e-reporting-degraded:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.6-pg17
+        env:
+          POSTGRES_DB: anei_ci
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d anei_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Prepare database service
+        run: sudo systemctl stop postgresql || true
+      - name: Cache Next.js build cache
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - name: Run full isolated E2E suite (desktop + mobile)
-        run: npm run test:e2e:full
       - name: Run isolated reporting outage E2E suite
         run: npm run test:e2e:reporting-degraded
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
-          path: playwright-report/
+          name: e2e-reporting-degraded-failures
+          path: test-results/
           retention-days: 7
+          if-no-files-found: ignore
+
+  # One check to require in branch protection: green only when every shard and the outage suite passed.
+  e2e-summary:
+    if: always()
+    needs: [e2e, e2e-reporting-degraded]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-json-*
+          path: e2e-json
+          merge-multiple: true
+      - name: Combined E2E summary
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs"; import path from "node:path";
+            const dir = "e2e-json"; const tot = {};
+            const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort() : [];
+            for (const f of files) {
+              const d = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); const s = d.stats ?? {};
+              const p = f.replace(/-s\d+of\d+\.json$|\.json$/, "");
+              tot[p] ??= { passed: 0, failed: 0, flaky: 0, skipped: 0, fails: [] };
+              tot[p].passed += s.expected ?? 0; tot[p].failed += s.unexpected ?? 0;
+              tot[p].flaky += s.flaky ?? 0; tot[p].skipped += s.skipped ?? 0;
+              const walk = (suites) => { for (const su of suites || []) {
+                for (const sp of su.specs || []) for (const t of sp.tests || [])
+                  if (t.status !== "expected" && t.status !== "skipped") tot[p].fails.push(`${sp.file}:${sp.line} ${sp.title} [${t.status}]`);
+                walk(su.suites); } };
+              walk(d.suites);
+            }
+            let out = "## E2E summary\n\n| Project | Passed | Failed | Flaky | Skipped |\n|---|---|---|---|---|\n";
+            for (const [p, t] of Object.entries(tot)) out += `| ${p} | ${t.passed} | ${t.failed} | ${t.flaky} | ${t.skipped} |\n`;
+            for (const [p, t] of Object.entries(tot)) for (const x of t.fails) out += `\n- FAIL (${p}) ${x}`;
+            console.log(out);
+            if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + "\n");
+          '
+      - name: Fail unless every E2E job passed
+        if: needs.e2e.result != 'success' || needs.e2e-reporting-degraded.result != 'success'
+        run: |
+          echo "e2e: ${{ needs.e2e.result }}, reporting-degraded: ${{ needs.e2e-reporting-degraded.result }}"
+          exit 1

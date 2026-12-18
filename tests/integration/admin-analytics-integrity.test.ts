@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { Client } from "pg";
 import type { getRedis } from "@/server/cache/redis";
+import type { db } from "@/server/db";
 
 const url = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL;
 type FakeRedisResolverClient = Awaited<ReturnType<typeof getRedis>>;
@@ -25,12 +26,16 @@ test("admin analytics & learning operations: read real DB counts cleanly with ze
       getAdminOverview,
       loadAdminDashboardSnapshot,
       clearAdminDashboardMemoryCacheForTests,
+      setAdminDashboardRedisResolverForTests,
     } = await import("@/modules/admin/queries/admin-analytics");
     const {
       getLearningOperations,
       clearAdminOperationsMemoryCacheForTests,
+      setAdminOperationsRedisResolverForTests,
     } = await import("@/modules/admin/queries/admin-operations");
 
+    setAdminDashboardRedisResolverForTests(async () => null);
+    setAdminOperationsRedisResolverForTests(async () => null);
     clearAdminDashboardMemoryCacheForTests();
     clearAdminOperationsMemoryCacheForTests();
 
@@ -90,6 +95,8 @@ test("admin analytics & learning operations: read real DB counts cleanly with ze
       await client.query(`delete from enrollments where id = $1`, [enrollmentId]);
       await client.query(`delete from courses where id = $1`, [courseId]);
       await client.query(`delete from "user" where id = $1`, [userId]);
+      setAdminDashboardRedisResolverForTests(null);
+      setAdminOperationsRedisResolverForTests(null);
       clearAdminDashboardMemoryCacheForTests();
       clearAdminOperationsMemoryCacheForTests();
     }
@@ -104,14 +111,16 @@ test("admin analytics: DB query errors propagate cleanly, never poison cache, an
     getAdminOnboardingAnalytics,
     loadAdminDashboardSnapshot,
     setAdminAnalyticsDbExecutorForTests,
+    setAdminDashboardRedisResolverForTests,
   } = await import("@/modules/admin/queries/admin-analytics");
-  const { db } = await import("@/server/db");
+  const { db: analyticsDb } = await import("@/server/db");
 
   const errorSpy = t.mock.method(console, "error", () => {});
+  setAdminDashboardRedisResolverForTests(async () => null);
 
   try {
     // 1. Complete PostgreSQL failure -> every analytics helper must reject cleanly instead of returning fake 0s
-    setAdminAnalyticsDbExecutorForTests((() => Promise.reject(new Error("Simulated PG connection lost"))) as unknown as typeof db.execute);
+    setAdminAnalyticsDbExecutorForTests((() => Promise.reject(new Error("Simulated PG connection lost"))) as unknown as typeof analyticsDb.execute);
 
     await assert.rejects(getAdminOverview("30d"), /Simulated PG connection lost/);
     await assert.rejects(getAdminGrowth("30d"), /Simulated PG connection lost/);
@@ -126,14 +135,14 @@ test("admin analytics: DB query errors propagate cleanly, never poison cache, an
     assert.equal(fullDegraded.onboarding.status, "degraded");
 
     // 2. Partial PostgreSQL failure (only AVS booking metrics query fails) -> overview degrades explicitly while healthy sections stay ok
-    const realExecute = db.execute.bind(db);
-    setAdminAnalyticsDbExecutorForTests(((query: Parameters<typeof db.execute>[0]) => {
+    const realExecute = analyticsDb.execute.bind(analyticsDb);
+    setAdminAnalyticsDbExecutorForTests(((query: Parameters<typeof analyticsDb.execute>[0]) => {
       const sqlText = JSON.stringify(query);
       if (sqlText.includes("avs_booking_requests")) {
         return Promise.reject(new Error("Simulated AVS query error"));
       }
       return realExecute(query);
-    }) as unknown as typeof db.execute);
+    }) as unknown as typeof analyticsDb.execute);
 
     const partialDegraded = await loadAdminDashboardSnapshot("30d");
     assert.deepEqual(partialDegraded.degradedSections, ["overview"]);
@@ -149,6 +158,7 @@ test("admin analytics: DB query errors propagate cleanly, never poison cache, an
     assert.equal(recovered.overview.status, "ok");
   } finally {
     setAdminAnalyticsDbExecutorForTests(null);
+    setAdminDashboardRedisResolverForTests(null);
     errorSpy.mock.restore();
   }
 });
@@ -159,7 +169,6 @@ test("admin learning operations: corrupt Redis cache degrades to live DB without
     setAdminOperationsRedisResolverForTests,
     setAdminOperationsDbExecutorForTests,
   } = await import("@/modules/admin/queries/admin-operations");
-  const { db } = await import("@/server/db");
 
   const errorSpy = t.mock.method(console, "error", () => {});
   const corruptPayload = "{not-valid-ops-json";
@@ -202,7 +211,6 @@ test("reporting cache validation: versioned keys reject old learning payload, JS
       setAdminOperationsRedisResolverForTests,
       setAdminOperationsDbExecutorForTests,
     } = await import("@/modules/admin/queries/admin-operations");
-    const { db } = await import("@/server/db");
 
     const errorSpy = t.mock.method(console, "error", () => {});
     const suffix = crypto.randomUUID().slice(0, 8);
@@ -327,8 +335,10 @@ test("admin onboarding & distributions: report missing governorate and acquisiti
       getAdminOnboardingAnalytics,
       getAdminDistributions,
       clearAdminDashboardMemoryCacheForTests,
+      setAdminDashboardRedisResolverForTests,
     } = await import("@/modules/admin/queries/admin-analytics");
 
+    setAdminDashboardRedisResolverForTests(async () => null);
     clearAdminDashboardMemoryCacheForTests();
     const suffix = crypto.randomUUID().slice(0, 8);
     const uTunisId = crypto.randomUUID();
@@ -338,55 +348,57 @@ test("admin onboarding & distributions: report missing governorate and acquisiti
     const avsTunisProfileId = crypto.randomUUID();
     const avsMissingProfileId = crypto.randomUUID();
 
-    clearAdminDashboardMemoryCacheForTests();
-    const [beforeOnboarding, beforeDistributions] = await Promise.all([
-      getAdminOnboardingAnalytics(),
-      getAdminDistributions(),
-    ]);
-    const beforeDirect = beforeOnboarding.acquisitionSources.find((s) => s.source === "DIRECT")?.count ?? 0;
-    const beforeUnspecifiedSource = beforeOnboarding.acquisitionSources.find((s) => s.source === "UNSPECIFIED")?.count ?? 0;
-    const beforeTunis = beforeOnboarding.territorialBalancing.find((b) => b.governorate === "Tunis");
-    const beforeUnspecifiedGov = beforeOnboarding.territorialBalancing.find((b) => b.governorate === "Non renseigné");
-    const beforeDistUnspecified = beforeDistributions.governorates?.find((g) => g.label === "Non renseigné")?.value ?? 0;
-
-    await client.query(
-      `insert into "user" (id, name, email, email_verified, role, profile_type, locale, created_at, updated_at)
-       values
-         ($1, 'Learner Tunis', $5, true, 'USER', 'learner', 'fr', now(), now()),
-         ($2, 'Learner Missing', $6, true, 'USER', 'learner', 'fr', now(), now()),
-         ($3, 'AVS Tunis', $7, true, 'USER', 'avs', 'fr', now(), now()),
-         ($4, 'AVS Missing', $8, true, 'USER', 'avs', 'fr', now(), now())`,
-      [
-        uTunisId,
-        uMissingId,
-        avsTunisUserId,
-        avsMissingUserId,
-        `tunis-l-${suffix}@example.test`,
-        `missing-l-${suffix}@example.test`,
-        `tunis-a-${suffix}@example.test`,
-        `missing-a-${suffix}@example.test`,
-      ],
-    );
-    await client.query(
-      `insert into user_onboarding_analytics (id, user_id, category, city, governorate, acquisition_source, created_at, updated_at)
-       values
-         ($1, $2, 'LEARNER', 'Tunis', 'Tunis', 'DIRECT', now(), now()),
-         ($3, $4, 'LEARNER', '', '', null, now(), now())`,
-      [crypto.randomUUID(), uTunisId, crypto.randomUUID(), uMissingId],
-    );
-    await client.query(
-      `insert into avs_profiles (
-         id, user_id, display_name, directory_type, city_fr, city_ar,
-         specialty_fr, specialty_ar, availability_fr, availability_ar,
-         governorate_fr, governorate_ar, visible, created_at, updated_at
-       )
-       values
-         ($1, $2, 'AVS Tunis', 'AVS', 'Tunis', 'تونس', 'Accompagnant', 'مرافق', 'Disponible', 'متاح', 'Tunis', 'تونس', true, now(), now()),
-         ($3, $4, 'AVS Missing Gov', 'AVS', '', '', 'Accompagnant', 'مرافق', 'Disponible', 'متاح', '', '', true, now(), now())`,
-      [avsTunisProfileId, avsTunisUserId, avsMissingProfileId, avsMissingUserId],
-    );
-
+    let createdRows = false;
     try {
+      clearAdminDashboardMemoryCacheForTests();
+      const [beforeOnboarding, beforeDistributions] = await Promise.all([
+        getAdminOnboardingAnalytics(),
+        getAdminDistributions(),
+      ]);
+      const beforeDirect = beforeOnboarding.acquisitionSources.find((s) => s.source === "DIRECT")?.count ?? 0;
+      const beforeUnspecifiedSource = beforeOnboarding.acquisitionSources.find((s) => s.source === "UNSPECIFIED")?.count ?? 0;
+      const beforeTunis = beforeOnboarding.territorialBalancing.find((b) => b.governorate === "Tunis");
+      const beforeUnspecifiedGov = beforeOnboarding.territorialBalancing.find((b) => b.governorate === "Non renseigné");
+      const beforeDistUnspecified = beforeDistributions.governorates?.find((g) => g.label === "Non renseigné")?.value ?? 0;
+
+      await client.query(
+        `insert into "user" (id, name, email, email_verified, role, profile_type, locale, created_at, updated_at)
+         values
+           ($1, 'Learner Tunis', $5, true, 'USER', 'learner', 'fr', now(), now()),
+           ($2, 'Learner Missing', $6, true, 'USER', 'learner', 'fr', now(), now()),
+           ($3, 'AVS Tunis', $7, true, 'USER', 'avs', 'fr', now(), now()),
+           ($4, 'AVS Missing', $8, true, 'USER', 'avs', 'fr', now(), now())`,
+        [
+          uTunisId,
+          uMissingId,
+          avsTunisUserId,
+          avsMissingUserId,
+          `tunis-l-${suffix}@example.test`,
+          `missing-l-${suffix}@example.test`,
+          `tunis-a-${suffix}@example.test`,
+          `missing-a-${suffix}@example.test`,
+        ],
+      );
+      await client.query(
+        `insert into user_onboarding_analytics (id, user_id, category, city, governorate, acquisition_source, created_at, updated_at)
+         values
+           ($1, $2, 'LEARNER', 'Tunis', 'Tunis', 'DIRECT', now(), now()),
+           ($3, $4, 'LEARNER', '', '', null, now(), now())`,
+        [crypto.randomUUID(), uTunisId, crypto.randomUUID(), uMissingId],
+      );
+      await client.query(
+        `insert into avs_profiles (
+           id, user_id, display_name, directory_type, city_fr, city_ar,
+           specialty_fr, specialty_ar, availability_fr, availability_ar,
+           governorate_fr, governorate_ar, visible, created_at, updated_at
+         )
+         values
+           ($1, $2, 'AVS Tunis', 'AVS', 'Tunis', 'تونس', 'Accompagnant', 'مرافق', 'Disponible', 'متاح', 'Tunis', 'تونس', true, now(), now()),
+           ($3, $4, 'AVS Missing Gov', 'AVS', '', '', 'Accompagnant', 'مرافق', 'Disponible', 'متاح', '', '', true, now(), now())`,
+        [avsTunisProfileId, avsTunisUserId, avsMissingProfileId, avsMissingUserId],
+      );
+      createdRows = true;
+
       clearAdminDashboardMemoryCacheForTests();
       const [onboarding, distributions] = await Promise.all([
         getAdminOnboardingAnalytics(),
@@ -412,10 +424,13 @@ test("admin onboarding & distributions: report missing governorate and acquisiti
       assert.ok((distTunis?.value ?? 0) >= 1);
       assert.equal((distUnspecified?.value ?? 0) - beforeDistUnspecified, 1);
     } finally {
+      setAdminDashboardRedisResolverForTests(null);
       clearAdminDashboardMemoryCacheForTests();
-      await client.query(`delete from avs_profiles where id = any($1)`, [[avsTunisProfileId, avsMissingProfileId]]);
-      await client.query(`delete from user_onboarding_analytics where user_id = any($1)`, [[uTunisId, uMissingId]]);
-      await client.query(`delete from "user" where id = any($1)`, [[uTunisId, uMissingId, avsTunisUserId, avsMissingUserId]]);
+      if (createdRows) {
+        await client.query(`delete from avs_profiles where id = any($1)`, [[avsTunisProfileId, avsMissingProfileId]]);
+        await client.query(`delete from user_onboarding_analytics where user_id = any($1)`, [[uTunisId, uMissingId]]);
+        await client.query(`delete from "user" where id = any($1)`, [[uTunisId, uMissingId, avsTunisUserId, avsMissingUserId]]);
+      }
     }
   });
 });

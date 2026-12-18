@@ -33,8 +33,9 @@ test.describe("Student Mentor Banner & Clean AI Assistant QA", () => {
       expect(bannerText).not.toMatch(/[\u{1F300}-\u{1F9FF}]/u);
 
       // Verify action buttons
-      const supportBtn = banner.getByRole("link", { name: "Contacter le support pédagogique" });
+      const supportBtn = banner.getByRole("link", { name: "Contacter le support" });
       await expect(supportBtn).toBeVisible();
+      await expect(supportBtn).toHaveAttribute("href", "/fr/contact");
 
       const coursesBtn = banner.getByRole("link", { name: "Consulter mes cours" });
       await expect(coursesBtn).toBeVisible();

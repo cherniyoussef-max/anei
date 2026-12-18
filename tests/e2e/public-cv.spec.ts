@@ -11,8 +11,9 @@ import {
   verifyIsolatedRunDatabaseOwnership,
   type IsolatedUser,
 } from "./fixtures/isolated-auth";
+import { reportScreenshotDir } from "./fixtures/report-dir";
 
-const SCREENSHOT_DIR = "/home/youssef/Desktop/anei-agents/briefs/reports/17-public-cv";
+const SCREENSHOT_DIR = reportScreenshotDir("17-public-cv");
 
 let learner1: IsolatedUser | null = null;
 let learner2: IsolatedUser | null = null;

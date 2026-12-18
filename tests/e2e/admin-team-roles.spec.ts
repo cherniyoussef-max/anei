@@ -9,8 +9,9 @@ import {
   signInWithIsolatedUser,
   verifyIsolatedRunDatabaseOwnership,
 } from "./fixtures/isolated-auth";
+import { reportScreenshotDir } from "./fixtures/report-dir";
 
-const REPORT_SCREENSHOT_DIR = "/home/youssef/Desktop/anei-agents/briefs/reports/14-admin-roles";
+const REPORT_SCREENSHOT_DIR = reportScreenshotDir("14-admin-roles");
 
 async function saveShot(page: Page, testInfo: TestInfo, filename: string) {
   const dir = process.env.ANEI_QA_SCREENSHOT_DIR?.trim() || REPORT_SCREENSHOT_DIR;

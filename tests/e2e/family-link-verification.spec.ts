@@ -1378,6 +1378,10 @@ test("Phase 03 E2E: enforces appointment ownership independently of verification
     await withDb(async (client) => {
       await client.query(`update "user" set role = 'ADMIN' where id = $1`, [adminId]);
       await client.query(
+        `insert into admin_staff_role (user_id, role) values ($1, 'SUPPORT') on conflict do nothing`,
+        [adminId],
+      );
+      await client.query(
         `insert into organization (id, name, slug, status, created_at, updated_at)
          values
            ($1, $2, $3, 'ACTIVE', now(), now()),

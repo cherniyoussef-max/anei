@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { and, eq } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
-import { requireUser } from "@/server/auth/session";
+import { hasAdminConsoleAccess, requireUser } from "@/server/auth/session";
 import { getUserProfile } from "@/server/auth/profile";
 import { getUserPersonas } from "@/server/queries/personas";
 import { getStudentFamilyAccessOverview } from "@/server/queries/relationships";
@@ -22,7 +22,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ locale
   if (!isLocale(locale)) notFound();
   const session = await requireUser(locale);
 
-  if (["ADMIN", "SUPER_ADMIN"].includes(String(session.user.role))) {
+  if (await hasAdminConsoleAccess(session.user)) {
     redirect(`/${locale}/admin`);
   }
 

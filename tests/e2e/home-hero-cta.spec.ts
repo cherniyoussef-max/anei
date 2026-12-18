@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 for (const locale of ["fr", "ar"] as const) {
   const ar = locale === "ar";
 
-  test(`the homepage routes visitors to learning and account access [${locale}]`, async ({ page }) => {
+  test(`the homepage routes visitors to learning and account access [${locale}]`, async ({ page }, testInfo) => {
     await page.goto(`/${locale}`, { waitUntil: "load" });
     const hero = page.locator(".prototype-home-hero");
     await expect(hero.getByRole("heading", { level: 1 })).toBeVisible();
@@ -12,7 +12,12 @@ for (const locale of ["fr", "ar"] as const) {
     await hero.getByRole("button", { name: ar ? "الشريحة التالية" : "Diapositive suivante" }).click();
     await expect(hero.getByRole("link", { name: ar ? "ابحث عن مرافق" : "Trouver un AVS" }))
       .toHaveAttribute("href", `/${locale}/avs`);
-    await page.locator("header").getByRole("link", { name: ar ? "تسجيل الدخول" : "Connexion", exact: true }).click();
+    if (testInfo.project.name === "mobile-chromium") {
+      await page.getByRole("button", { name: ar ? "فتح القائمة" : "Ouvrir le menu" }).click();
+      await page.getByRole("dialog").getByRole("link", { name: ar ? "تسجيل الدخول" : "Connexion", exact: true }).click();
+    } else {
+      await page.locator("header").getByRole("link", { name: ar ? "تسجيل الدخول" : "Connexion", exact: true }).click();
+    }
     await expect(page).toHaveURL(new RegExp(`/${locale}/connexion$`));
     await expect(page.getByRole("main")).toHaveCount(1);
 

@@ -109,12 +109,48 @@ export async function expireBookingHoldsTx(
 }
 
 /**
- * Sweep and expire all overdue `AWAITING_PAYMENT` booking holds inside a single transaction.
+ * Sweep and expire overdue `AWAITING_PAYMENT` booking holds.
+ *
+ * Every booking mutation takes the practitioner-day advisory lock before any row lock
+ * (create, checkout, late payment, cancellation). The sweep follows the same order: it
+ * finds the practitioner-days with overdue holds, then expires each day in its own
+ * transaction under that day's lock. Updating rows across all practitioners without the
+ * lock could deadlock with a late payment that already holds the order row.
  */
 export async function expireBookingHolds(options?: {
   now?: Date;
   avsProfileId?: string;
   requestedDate?: string;
 }): Promise<{ expiredBookingsCount: number; cancelledOrdersCount: number }> {
-  return db.transaction((tx) => expireBookingHoldsTx(tx, options));
+  const now = options?.now ?? new Date();
+  const conditions: SQL[] = [
+    eq(avsBookingRequests.status, "AWAITING_PAYMENT"),
+    lte(avsBookingRequests.holdExpiresAt, now),
+  ];
+  if (options?.avsProfileId) {
+    conditions.push(eq(avsBookingRequests.avsProfileId, options.avsProfileId));
+  }
+  if (options?.requestedDate) {
+    conditions.push(eq(avsBookingRequests.requestedDate, options.requestedDate));
+  }
+
+  const days = await db
+    .selectDistinct({
+      avsProfileId: avsBookingRequests.avsProfileId,
+      requestedDate: avsBookingRequests.requestedDate,
+    })
+    .from(avsBookingRequests)
+    .where(and(...conditions));
+
+  const totals = { expiredBookingsCount: 0, cancelledOrdersCount: 0 };
+  for (const day of days) {
+    const requestedDate = String(day.requestedDate);
+    const result = await db.transaction(async (tx) => {
+      await lockPractitionerDay(tx, day.avsProfileId, requestedDate);
+      return expireBookingHoldsTx(tx, { now, avsProfileId: day.avsProfileId, requestedDate });
+    });
+    totals.expiredBookingsCount += result.expiredBookingsCount;
+    totals.cancelledOrdersCount += result.cancelledOrdersCount;
+  }
+  return totals;
 }

@@ -15,9 +15,77 @@ process.env.WHATSAPP_VERIFY_TOKEN = "test-verify-token";
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import net from "node:net";
 import { Client } from "pg";
 
 const url = process.env.TEST_DATABASE_URL ?? (process.env.NODE_ENV !== "production" ? "postgresql://anei:anei@127.0.0.1:5432/anei" : undefined);
+
+let smtpServer: net.Server | null = null;
+const prevSmtpEnv = {
+  SMTP_HOST: process.env.SMTP_HOST,
+  SMTP_PORT: process.env.SMTP_PORT,
+  SMTP_SECURE: process.env.SMTP_SECURE,
+  SMTP_USER: process.env.SMTP_USER,
+  SMTP_PASS: process.env.SMTP_PASS,
+};
+
+test.before(async () => {
+  smtpServer = net.createServer((socket) => {
+    let buffer = "";
+    let inData = false;
+    socket.setEncoding("utf8");
+    socket.on("error", () => {});
+    socket.write("220 anei-outbox-test.local ESMTP\r\n");
+    socket.on("data", (chunk) => {
+      buffer += chunk;
+      for (let idx = buffer.indexOf("\r\n"); idx !== -1; idx = buffer.indexOf("\r\n")) {
+        const line = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 2);
+        if (inData) {
+          if (line === ".") {
+            inData = false;
+            socket.write("250 2.0.0 Queued\r\n");
+          }
+          continue;
+        }
+        if (/^(EHLO|HELO)\b/i.test(line)) socket.write("250 anei-outbox-test.local\r\n");
+        else if (/^MAIL FROM:/i.test(line)) socket.write("250 2.1.0 OK\r\n");
+        else if (/^RCPT TO:/i.test(line)) socket.write("250 2.1.5 OK\r\n");
+        else if (line === "DATA") {
+          inData = true;
+          socket.write("354 Start mail input\r\n");
+        } else if (line === "QUIT") {
+          socket.write("221 2.0.0 Bye\r\n");
+          socket.end();
+        } else {
+          socket.write("250 OK\r\n");
+        }
+      }
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    smtpServer!.once("error", reject);
+    smtpServer!.listen(0, "127.0.0.1", () => resolve());
+  });
+  const addr = smtpServer.address();
+  if (!addr || typeof addr === "string") throw new Error("Failed to bind ephemeral SMTP server");
+  process.env.SMTP_HOST = "127.0.0.1";
+  process.env.SMTP_PORT = String(addr.port);
+  process.env.SMTP_SECURE = "false";
+  delete process.env.SMTP_USER;
+  delete process.env.SMTP_PASS;
+});
+
+test.after(async () => {
+  for (const [k, v] of Object.entries(prevSmtpEnv)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  if (smtpServer) {
+    await new Promise<void>((resolve) => smtpServer!.close(() => resolve()));
+    smtpServer = null;
+  }
+});
 
 async function withClient(run: (client: Client) => Promise<void>) {
   if (!url) return;

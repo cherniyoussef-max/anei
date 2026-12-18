@@ -7,8 +7,9 @@ import {
   signInWithIsolatedUser,
   verifyIsolatedRunDatabaseOwnership,
 } from "../fixtures/isolated-auth";
+import { reportScreenshotDir } from "../fixtures/report-dir";
 
-const MAILPIT_URL = process.env.MAILPIT_URL || "http://127.0.0.1:8025";
+const MAILPIT_URL = process.env.ANEI_MAILPIT_URL?.trim() || process.env.MAILPIT_URL?.trim() || "http://127.0.0.1:8025";
 
 async function fetchLatestOtpFromMailpit(recipientEmail: string): Promise<string> {
   for (let attempt = 0; attempt < 25; attempt += 1) {
@@ -517,7 +518,7 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       prefix: "cxl-fr-parent",
     });
     const createdBookingIds: string[] = [];
-    const shotDir = "/home/youssef/Desktop/anei-agents/briefs/reports/25-cancellation";
+    const shotDir = reportScreenshotDir("25-cancellation");
 
     try {
       await verifyIsolatedRunDatabaseOwnership(db);
@@ -680,7 +681,7 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       prefix: "cxl-ar-parent",
     });
     const createdBookingIds: string[] = [];
-    const shotDir = "/home/youssef/Desktop/anei-agents/briefs/reports/25-cancellation";
+    const shotDir = reportScreenshotDir("25-cancellation");
 
     try {
       await verifyIsolatedRunDatabaseOwnership(db);
@@ -810,7 +811,7 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       prefix: "cxl-prac-parent",
     });
     const createdBookingIds: string[] = [];
-    const shotDir = "/home/youssef/Desktop/anei-agents/briefs/reports/25-cancellation";
+    const shotDir = reportScreenshotDir("25-cancellation");
 
     try {
       await verifyIsolatedRunDatabaseOwnership(db);
@@ -946,7 +947,7 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       prefix: "cxl-adm-parent",
     });
     const createdBookingIds: string[] = [];
-    const shotDir = "/home/youssef/Desktop/anei-agents/briefs/reports/25-cancellation";
+    const shotDir = reportScreenshotDir("25-cancellation");
 
     try {
       await verifyIsolatedRunDatabaseOwnership(db);

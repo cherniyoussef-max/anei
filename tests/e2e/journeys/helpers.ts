@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
+import { reportScreenshotDir } from "../fixtures/report-dir";
 
 export const MAILPIT_URL = process.env.ANEI_MAILPIT_URL?.trim() || "http://127.0.0.1:8025";
-export const REPORT_SCREENSHOT_DIR = "/home/youssef/Desktop/anei-agents/briefs/reports/21-qa-journeys";
+export const REPORT_SCREENSHOT_DIR = reportScreenshotDir("21-qa-journeys");
 
 export async function saveJourneyShot(page: Page, filename: string, fullPage = false) {
   const dirs = new Set<string>([REPORT_SCREENSHOT_DIR]);
