@@ -160,7 +160,7 @@ export async function sendOtpEmail(input: OtpMailInput) {
   const code = escapeHtml(input.code);
   const isRtl = ar;
   const alt = isRtl ? "الأكاديمية الوطنية للتربية الدامجة" : "Académie Nationale de l’Éducation Inclusive";
-  const logoUrl = `${env.APP_URL}/brand/anei-logo-2x-transparent.png`;
+  const logoUrl = `${env.APP_URL}/brand/anei-logo-email.png`;
 
   const html = `<div dir="${isRtl ? "rtl" : "ltr"}" style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#10213a;line-height:1.6;background:#ffffff;padding:24px;border:1px solid #e2e8f0;border-radius:12px">
     <div style="margin-bottom:20px;text-align:${isRtl ? "right" : "left"}">
@@ -190,7 +190,7 @@ export async function sendOtpEmail(input: OtpMailInput) {
 function emailFrame(input: { dir: "rtl" | "ltr"; title: string; greeting: string; body: string; action: string; url: string; footer: string }) {
   const isRtl = input.dir === "rtl";
   const alt = isRtl ? "الأكاديمية الوطنية للتربية الدامجة" : "Académie Nationale de l’Éducation Inclusive";
-  const logoUrl = `${env.APP_URL}/brand/anei-logo-2x-transparent.png`;
+  const logoUrl = `${env.APP_URL}/brand/anei-logo-email.png`;
   return `<div dir="${input.dir}" style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#10213a;line-height:1.6;background:#ffffff;padding:28px 24px;border:1px solid #e2e8f0;border-top:4px solid #082d55;border-radius:12px">
     <div style="margin-bottom:20px;text-align:${isRtl ? "right" : "left"}">
       <img src="${logoUrl}" alt="${alt}" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
@@ -251,7 +251,7 @@ export async function sendWebinarAccessPassMail(input: WebinarPassMailInput) {
         : `Bonjour ${input.name}, votre inscription au webinaire "${input.webinarTitle}" est confirmée.\nDate de la session : ${formattedDate}\nVotre code d'accès unique : ${input.accessCode}\n${isInPerson ? "Session en présentiel au lieu indiqué." : `Lien pour rejoindre la réunion : ${input.joinUrl}`}`,
       html: `<div dir="${ar ? "rtl" : "ltr"}" style="font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#082d55;line-height:1.6;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff">
         <div style="margin-bottom:20px;text-align:${ar ? "right" : "left"}">
-          <img src="${env.APP_URL}/brand/anei-logo-2x-transparent.png" alt="${ar ? "الأكاديمية الوطنية للتربية الدامجة" : "Académie Nationale de l’Éducation Inclusive"}" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
+          <img src="${env.APP_URL}/brand/anei-logo-email.png" alt="${ar ? "الأكاديمية الوطنية للتربية الدامجة" : "Académie Nationale de l’Éducation Inclusive"}" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
         </div>
         <div style="background:#f8fafc;border:1px solid #e2e8f0;padding:14px 20px;border-radius:8px;color:#082d55;text-align:center;margin-bottom:20px">
           <h1 style="margin:0;font-size:18px;color:#082d55">${ar ? "بطاقة الدخول إلى الندوة" : "Pass Webinaire · Académie ANEI"}</h1>
@@ -308,7 +308,7 @@ export async function sendCareAlertEmail(input: CareAlertMailInput) {
       text: `${ar ? `مرحباً ${input.name}` : `Bonjour ${input.name}`},\n\n${input.body}\n\n${input.ctaUrl ? `${ctaText}: ${input.ctaUrl}\n\n` : ""}ANEI`,
       html: `<div dir="${ar ? "rtl" : "ltr"}" style="font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#082d55;line-height:1.6;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff">
         <div style="margin-bottom:20px;text-align:${ar ? "right" : "left"}">
-          <img src="${env.APP_URL}/brand/anei-logo-2x-transparent.png" alt="${ar ? "الأكاديمية الوطنية للتربية الدامجة" : "Académie Nationale de l’Éducation Inclusive"}" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
+          <img src="${env.APP_URL}/brand/anei-logo-email.png" alt="${ar ? "الأكاديمية الوطنية للتربية الدامجة" : "Académie Nationale de l’Éducation Inclusive"}" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
         </div>
         <div style="background:#f8fafc;border:1px solid #e2e8f0;padding:14px 20px;border-radius:8px;color:#082d55;text-align:center;margin-bottom:20px">
           <h1 style="margin:0;font-size:18px;color:#082d55">${ar ? "مساحة المتابعة والرعاية" : "Espace Soin & Accompagnement · ANEI"}</h1>
@@ -406,7 +406,7 @@ export async function sendBookingEscrowNotification(input: BookingEscrowMailInpu
       text: `Rendez-vous AVS confirmé.\nRéf Séquestre: ${input.escrowRef}\nMontant: ${input.amountTnd} TND (Fonds sous séquestre tiers de confiance ANEI).\nAVS: ${input.avsName}\nDate: ${input.requestedDate} à ${input.requestedTimeSlot}`,
       html: `<div dir="${ar ? "rtl" : "ltr"}" style="font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#082d55;line-height:1.6;padding:24px;border:1px solid #e2e8f0;border-top:4px solid #082d55;border-radius:12px;background:#ffffff">
         <div style="margin-bottom:16px;text-align:${ar ? "right" : "left"}">
-          <img src="${env.APP_URL}/brand/anei-logo-2x-transparent.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
+          <img src="${env.APP_URL}/brand/anei-logo-email.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
         </div>
         <div style="margin-bottom:12px">
           <span style="display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#059669;background:#ecfdf5;border:1px solid #a7f3d0;padding:4px 10px;border-radius:999px">
@@ -491,7 +491,7 @@ export async function sendPractitionerNewBookingAlert(input: PractitionerNewBook
       text: `Nouvelle demande de rendez-vous reçue sur votre espace ANEI.\nDemandeur: ${input.requesterName} (Tél: ${input.requesterPhone}, Email: ${input.requesterEmail})\nÉlève: ${input.childName}\nDate: ${input.requestedDate} à ${input.requestedTimeSlot}\nModalité: ${meetingTypeLabel}\nBesoin: ${input.needDescription}\nConfirmez dans votre espace: ${dashboardUrl}`,
       html: `<div dir="${ar ? "rtl" : "ltr"}" style="font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#082d55;line-height:1.6;padding:24px;border:1px solid #e2e8f0;border-top:4px solid #082d55;border-radius:12px;background:#ffffff">
         <div style="margin-bottom:16px;text-align:${ar ? "right" : "left"}">
-          <img src="${env.APP_URL}/brand/anei-logo-2x-transparent.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
+          <img src="${env.APP_URL}/brand/anei-logo-email.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
         </div>
         <div style="margin-bottom:12px">
           <span style="display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#d97706;background:#fffbeb;border:1px solid #fde68a;padding:4px 10px;border-radius:999px">
@@ -580,7 +580,7 @@ export async function sendRequesterBookingConfirmedNotification(input: Requester
       text: `Votre rendez-vous avec ${input.practitionerName} (${practitionerSpecialty}) a été confirmé.\nDate: ${input.requestedDate} à ${input.requestedTimeSlot}\nAccès: ${input.locationOrVisioUrl}\nConsultez votre espace ANEI: ${env.APP_URL}/${input.locale || "fr"}/dashboard`,
       html: `<div dir="${ar ? "rtl" : "ltr"}" style="font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#082d55;line-height:1.6;padding:24px;border:1px solid #e2e8f0;border-top:4px solid #059669;border-radius:12px;background:#ffffff">
         <div style="margin-bottom:16px;text-align:${ar ? "right" : "left"}">
-          <img src="${env.APP_URL}/brand/anei-logo-2x-transparent.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
+          <img src="${env.APP_URL}/brand/anei-logo-email.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
         </div>
         <div style="margin-bottom:12px">
           <span style="display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#059669;background:#ecfdf5;border:1px solid #a7f3d0;padding:4px 10px;border-radius:999px">
@@ -653,7 +653,7 @@ export async function sendRequesterBookingDeclinedNotification(input: RequesterB
       text: `Votre demande de rendez-vous avec ${input.practitionerName} le ${input.requestedDate} à ${input.requestedTimeSlot} n'a pas pu être acceptée.\nVous pouvez sélectionner un autre créneau disponible sur son profil.\nEspace ANEI: ${env.APP_URL}/${input.locale || "fr"}/dashboard`,
       html: `<div dir="${ar ? "rtl" : "ltr"}" style="font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#082d55;line-height:1.6;padding:24px;border:1px solid #e2e8f0;border-top:4px solid #ef4444;border-radius:12px;background:#ffffff">
         <div style="margin-bottom:16px;text-align:${ar ? "right" : "left"}">
-          <img src="${env.APP_URL}/brand/anei-logo-2x-transparent.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
+          <img src="${env.APP_URL}/brand/anei-logo-email.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
         </div>
         <h2 style="color:#082d55;margin:0 0 12px 0;font-size:20px;font-weight:700">
           ${ar ? "عدم توفر الموعد المطلوب" : "Indisponibilité du créneau demandé"}
@@ -930,7 +930,7 @@ export async function sendPractitionerApplicationNotificationEmail(input: {
       text: `${heading}\n\n${ctaUrl}`,
       html: `<div dir="${ar ? "rtl" : "ltr"}" style="font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#082d55;line-height:1.6;padding:24px;border:1px solid #e2e8f0;border-top:4px solid #2559D6;border-radius:12px;background:#ffffff">
         <div style="margin-bottom:16px;text-align:${ar ? "right" : "left"}">
-          <img src="${env.APP_URL}/brand/anei-logo-2x-transparent.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
+          <img src="${env.APP_URL}/brand/anei-logo-email.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
         </div>
         <h2 style="color:#082d55;margin:0 0 12px 0;font-size:20px;font-weight:700">${heading}</h2>
         <p style="font-size:15px;margin:0 0 12px 0">${ar ? `مرحباً <strong>${safeName}</strong>،` : `Bonjour <strong>${safeName}</strong>,`}</p>
@@ -1068,7 +1068,7 @@ export async function sendBookingCancellationEmail(input: BookingCancellationMai
       text: `${heading}\n\n${ctaUrl}`,
       html: `<div dir="${ar ? "rtl" : "ltr"}" style="font-family:Arial,sans-serif;max-width:580px;margin:auto;color:#082d55;line-height:1.6;padding:24px;border:1px solid #e2e8f0;border-top:4px solid #2559D6;border-radius:12px;background:#ffffff">
         <div style="margin-bottom:16px;text-align:${ar ? "right" : "left"}">
-          <img src="${env.APP_URL}/brand/anei-logo-2x-transparent.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
+          <img src="${env.APP_URL}/brand/anei-logo-email.png" alt="ANEI" width="160" style="display:inline-block;width:160px;height:auto;max-width:100%;border:0" />
         </div>
         <h2 style="color:#082d55;margin:0 0 12px 0;font-size:20px;font-weight:700">${heading}</h2>
         <p style="font-size:15px;margin:0 0 12px 0">${ar ? `مرحباً <strong>${safeRecipient}</strong>،` : `Bonjour <strong>${safeRecipient}</strong>,`}</p>

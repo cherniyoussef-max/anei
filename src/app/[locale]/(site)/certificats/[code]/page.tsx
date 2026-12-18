@@ -76,7 +76,7 @@ export default async function CertificatePage({
 
             <div className="certificate-seal-container mb-4 flex justify-center">
               <Image
-                src="/brand/anei-logo-4x-transparent.png"
+                src="/brand/anei-logo-certificate.webp"
                 alt={altText}
                 width={260}
                 height={136}
@@ -255,7 +255,7 @@ export default async function CertificatePage({
 
           <div className="certificate-seal-container mb-4 flex justify-center">
             <Image
-              src="/brand/anei-logo-4x-transparent.png"
+              src="/brand/anei-logo-certificate.webp"
               alt={altText}
               width={260}
               height={136}
