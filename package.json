@@ -48,6 +48,7 @@
     "@aws-sdk/s3-request-presigner": "3.1095.0",
     "@better-auth/drizzle-adapter": "1.7.30",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@sentry/nextjs": "11.28.0",
     "better-auth": "1.7.30",
     "canvas-confetti": "^1.9.3",
     "drizzle-orm": "0.45.2",

@@ -1,5 +1,6 @@
 import "server-only";
 import { env } from "@/server/env";
+import { reportLoggerErrorToSentry } from "@/server/observability/sentry";
 
 type LogLevel = "debug" | "info" | "warn" | "error";
 type Metadata = Record<string, unknown>;
@@ -40,11 +41,22 @@ function sanitize(value: unknown, depth = 0): unknown {
 }
 
 function write(level: LogLevel, event: string, metadata: Metadata = {}) {
-  if (rank[level] < rank[env.LOG_LEVEL]) return;
-  const payload = JSON.stringify({ ts: new Date().toISOString(), level, event, ...sanitize(metadata) as Metadata });
-  if (level === "error") console.error(payload);
-  else if (level === "warn") console.warn(payload);
-  else console.log(payload);
+  const sanitized = sanitize(metadata) as Metadata;
+  if (rank[level] >= rank[env.LOG_LEVEL]) {
+    const payload = JSON.stringify({ ts: new Date().toISOString(), level, event, ...sanitized });
+    if (level === "error") console.error(payload);
+    else if (level === "warn") console.warn(payload);
+    else console.log(payload);
+  }
+  if (level === "error") {
+    const rawError =
+      metadata.error instanceof Error
+        ? metadata.error
+        : metadata.err instanceof Error
+          ? metadata.err
+          : undefined;
+    reportLoggerErrorToSentry(event, sanitized, rawError);
+  }
 }
 
 export const logger = {
