@@ -51,7 +51,7 @@ export function SegmentedFilter({
             aria-label={ariaLabel}
             value={activeKey}
             onChange={(e) => handleSelectChange(e.target.value)}
-            className="min-h-[44px] w-full rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-sm font-semibold text-[#0B172A] focus:border-[var(--brand-primary,#082D55)] focus:outline-2 focus:outline-offset-1 focus:outline-[var(--brand-primary,#082D55)]"
+            className="min-h-[44px] w-full rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-sm font-semibold text-[#0B172A] focus:border-[var(--brand-primary)] focus:outline-2 focus:outline-offset-1 focus:outline-[var(--brand-primary)]"
           >
             {items.map((item) => (
               <option key={item.key} value={item.key}>
@@ -74,9 +74,9 @@ export function SegmentedFilter({
         >
           {items.map((item) => {
             const active = item.key === activeKey;
-            const classes = `inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] px-3 py-1.5 text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brand-primary,#082D55)] sm:text-sm ${
+            const classes = `inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] px-3 py-1.5 text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brand-primary)] sm:text-sm ${
               active
-                ? "bg-[var(--brand-primary,#082D55)] text-white"
+                ? "bg-[var(--brand-primary)] text-white"
                 : "text-[#68758A] hover:bg-[#F1F4F8] hover:text-[#0B172A]"
             }`;
 

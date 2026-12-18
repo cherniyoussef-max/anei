@@ -214,7 +214,7 @@ export function AdminAnalyticsFilterBar({
             name="timezone"
             value={timezone}
             onChange={(e) => setTimezone(e.target.value as AnalyticsTimezone)}
-            className="min-h-[44px] w-full rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-sm text-[#0B172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary,#082D55)]"
+            className="min-h-[44px] w-full rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-sm text-[#0B172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary)]"
           >
             {analyticsTimezones.map((tz) => (
               <option key={tz} value={tz}>
@@ -227,7 +227,7 @@ export function AdminAnalyticsFilterBar({
         <div className="flex items-end">
           <button
             type="submit"
-            className="min-h-[44px] w-full rounded-[8px] bg-[var(--admin-primary,#082D55)] px-4 py-2 text-sm font-semibold text-white motion-safe:transition-colors hover:bg-[var(--admin-primary-hover,#061F3D)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary,#082D55)]"
+            className="min-h-[44px] w-full rounded-[8px] bg-[var(--admin-primary)] px-4 py-2 text-sm font-semibold text-white motion-safe:transition-colors hover:bg-[var(--admin-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary)]"
           >
             {ar ? "تطبيق التصفية" : "Actualiser les indicateurs"}
           </button>

@@ -131,7 +131,7 @@ export function AdminViewAsMenu({
           aria-expanded={open}
           className="inline-flex min-h-11 sm:min-h-9 h-auto sm:h-9 px-3.5 py-2 sm:py-0 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-medium text-[#0A192F] items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
         >
-          <Eye className="h-4 w-4 text-[#0056D2] shrink-0" aria-hidden="true" />
+          <Eye className="h-4 w-4 text-[var(--admin-primary)] shrink-0" aria-hidden="true" />
           <span>{triggerLabel}</span>
         </button>
       )}
@@ -187,10 +187,10 @@ export function AdminViewAsMenu({
                     data-testid={`view-as-option-${space.persona}`}
                     disabled={loadingPersona !== null}
                     onClick={() => void handleSelectPersona(space.persona)}
-                    className="flex w-full min-h-14 items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-start transition-colors hover:border-[#0056D2] hover:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0056D2] disabled:opacity-60 cursor-pointer"
+                    className="flex w-full min-h-14 items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-start transition-colors hover:border-[var(--admin-primary)] hover:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary)] disabled:opacity-60 cursor-pointer"
                   >
                     <span className="flex items-center gap-3 min-w-0">
-                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#EFF6FF] text-[#0056D2]">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#EFF6FF] text-[var(--admin-primary)]">
                         <IconComponent className="size-4.5" aria-hidden="true" />
                       </span>
                       <span className="min-w-0">
@@ -204,7 +204,7 @@ export function AdminViewAsMenu({
                     </span>
                     <DirectionalIcon
                       icon={ChevronRight}
-                      className={`size-4 shrink-0 ${isBusy ? "text-[#0056D2]" : "text-slate-400"}`}
+                      className={`size-4 shrink-0 ${isBusy ? "text-[var(--admin-primary)]" : "text-slate-400"}`}
                     />
                   </button>
                 );

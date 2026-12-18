@@ -933,7 +933,7 @@ export function RegisterWizard({
                     {emailErrorCode === "EMAIL_TAKEN" && (
                       <Link
                         href={`/${locale}/connexion?email=${encodeURIComponent(email.trim())}`}
-                        className="underline font-bold text-[#0056D2] hover:text-[#0A192F] transition-colors"
+                        className="underline font-bold text-[var(--brand-primary)] hover:text-[#0A192F] transition-colors"
                       >
                         {ar ? "تسجيل الدخول ←" : "Se connecter →"}
                       </Link>
@@ -1186,7 +1186,7 @@ export function RegisterWizard({
                           : "border-slate-200 hover:border-slate-300 text-slate-700 bg-white"
                       }`}
                     >
-                      <IconCmp className={`w-4 h-4 ${isSel ? "text-[#0056D2]" : "text-slate-400"}`} />
+                      <IconCmp className={`w-4 h-4 ${isSel ? "text-[var(--brand-primary)]" : "text-slate-400"}`} />
                       <span className="text-xs sm:text-sm">{item.label}</span>
                     </button>
                   );

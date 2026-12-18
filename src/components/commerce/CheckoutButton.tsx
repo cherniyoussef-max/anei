@@ -91,7 +91,7 @@ export function CheckoutButton({ itemType, itemId, locale, capabilities, label }
         </div>
       ) : null}
       {mockOnly || available.length === 0 ? (
-        <p className="text-xs leading-relaxed text-[#4A5468]">
+        <p className="text-xs leading-relaxed text-slate-600">
           {ar
             ? "الدفع الإلكتروني عبر البطاقة البنكية سيكون متاحاً قريباً."
             : en

@@ -68,7 +68,7 @@ export function ParentChildCareTeam({
   if (childrenSummaries.length === 0) {
     return (
       <div className="rounded-xl border border-[#E2E8F0] bg-white p-12 text-center shadow-xs">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-[#F0F6FF] text-[#0056D2]">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-[#F0F6FF] text-[var(--brand-primary)]">
           <Users size={28} />
         </div>
         <h3 className="mt-4 text-xl font-bold text-[#0F172A]">
@@ -199,7 +199,7 @@ export function ParentChildCareTeam({
               onClick={() => setActiveChildIndex(idx)}
               className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${
                 idx === activeChildIndex
-                  ? "bg-[#0056D2] text-white shadow-xs"
+                  ? "bg-[var(--brand-primary)] text-white shadow-xs"
                   : "bg-white text-[#64748B] border border-[#E2E8F0] hover:bg-[#F8FAFC]"
               }`}
             >
@@ -222,7 +222,7 @@ export function ParentChildCareTeam({
                 {currentChild.child.age} {ar ? "سنوات" : "ans"}
               </span>
             )}
-            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-[#0056D2]">
+            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-[var(--brand-primary)]">
               {currentChild.relationshipType}
             </span>
             {currentChild.verificationStatus === "LEGACY_UNREVIEWED" ? (
@@ -257,7 +257,7 @@ export function ParentChildCareTeam({
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] transition shadow-xs"
             title={ar ? "طباعة ملخص الخطة التربوية الفردية" : "Imprimer la synthèse du PPS"}
           >
-            <Printer size={14} className="text-[#0056D2]" />
+            <Printer size={14} className="text-[var(--brand-primary)]" />
             <span>{ar ? "طباعة ملف PPS" : "Imprimer la fiche PPS"}</span>
           </button>
 
@@ -265,13 +265,13 @@ export function ParentChildCareTeam({
             href={`/${locale}/parent/specialistes`}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] transition shadow-xs"
           >
-            <PlusCircle size={14} className="text-[#0056D2]" />
+            <PlusCircle size={14} className="text-[var(--brand-primary)]" />
             <span>{ar ? "البحث عن مختص" : "Trouver un spécialiste"}</span>
           </Link>
 
           <Link
             href={`/${locale}/parent/messages`}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0056D2] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
           >
             <MessageSquare size={14} />
             <span>{ar ? "الرسائل" : "Messagerie"}</span>
@@ -286,11 +286,11 @@ export function ParentChildCareTeam({
           onClick={() => setActiveTab("iep")}
           className={`flex items-center gap-2 border-b-2 px-5 py-3 text-sm font-semibold transition shrink-0 ${
             activeTab === "iep"
-              ? "border-[#0056D2] text-[#0056D2]"
+              ? "border-[var(--brand-primary)] text-[var(--brand-primary)]"
               : "border-transparent text-[#64748B] hover:text-[#0F172A]"
           }`}
         >
-          <Target size={16} className={activeTab === "iep" ? "text-[#0056D2]" : ""} />
+          <Target size={16} className={activeTab === "iep" ? "text-[var(--brand-primary)]" : ""} />
           <span>{ar ? "الخطة التربوية الفردية (IEP / PPS)" : "Projet Personnalisé (PPS / IEP)"}</span>
           <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
             {iep.objectives.length}
@@ -302,13 +302,13 @@ export function ParentChildCareTeam({
           onClick={() => setActiveTab("team")}
           className={`flex items-center gap-2 border-b-2 px-5 py-3 text-sm font-semibold transition shrink-0 ${
             activeTab === "team"
-              ? "border-[#0056D2] text-[#0056D2]"
+              ? "border-[var(--brand-primary)] text-[var(--brand-primary)]"
               : "border-transparent text-[#64748B] hover:text-[#0F172A]"
           }`}
         >
           <Users size={16} />
           <span>{ar ? "فريق المتابعة وAVS" : "Équipe de suivi & AVS"}</span>
-          <span className="rounded-full bg-[#F0F6FF] px-2 py-0.5 text-xs font-bold text-[#0056D2]">
+          <span className="rounded-full bg-[#F0F6FF] px-2 py-0.5 text-xs font-bold text-[var(--brand-primary)]">
             {currentChild.careTeam.length}
           </span>
         </button>
@@ -318,13 +318,13 @@ export function ParentChildCareTeam({
           onClick={() => setActiveTab("notes")}
           className={`flex items-center gap-2 border-b-2 px-5 py-3 text-sm font-semibold transition shrink-0 ${
             activeTab === "notes"
-              ? "border-[#0056D2] text-[#0056D2]"
+              ? "border-[var(--brand-primary)] text-[var(--brand-primary)]"
               : "border-transparent text-[#64748B] hover:text-[#0F172A]"
           }`}
         >
           <FileText size={16} />
           <span>{ar ? "ملاحظات المتابعة المشتركة" : "Notes de suivi partagées"}</span>
-          <span className="rounded-full bg-[#F0F6FF] px-2 py-0.5 text-xs font-bold text-[#0056D2]">
+          <span className="rounded-full bg-[#F0F6FF] px-2 py-0.5 text-xs font-bold text-[var(--brand-primary)]">
             {currentChild.sharedNotes.length}
           </span>
         </button>
@@ -334,13 +334,13 @@ export function ParentChildCareTeam({
           onClick={() => setActiveTab("documents")}
           className={`flex items-center gap-2 border-b-2 px-5 py-3 text-sm font-semibold transition shrink-0 ${
             activeTab === "documents"
-              ? "border-[#0056D2] text-[#0056D2]"
+              ? "border-[var(--brand-primary)] text-[var(--brand-primary)]"
               : "border-transparent text-[#64748B] hover:text-[#0F172A]"
           }`}
         >
           <Download size={16} />
           <span>{ar ? "الملفات والتقارير" : "Documents & Bilans"}</span>
-          <span className="rounded-full bg-[#F0F6FF] px-2 py-0.5 text-xs font-bold text-[#0056D2]">
+          <span className="rounded-full bg-[#F0F6FF] px-2 py-0.5 text-xs font-bold text-[var(--brand-primary)]">
             {currentChild.sharedDocuments.length}
           </span>
         </button>
@@ -355,7 +355,7 @@ export function ParentChildCareTeam({
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs space-y-4">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-[#E2E8F0] pb-4">
               <div className="space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#0056D2]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--brand-primary)]">
                   {ar ? "ملف الإدماج المدرسي الرسمي" : "Dossier Pédagogique d'Inclusion"}
                 </span>
                 <h3 className="text-lg font-bold text-[#0F172A]">
@@ -371,7 +371,7 @@ export function ParentChildCareTeam({
               <div className="flex flex-wrap gap-2 text-xs">
                 <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3">
                   <div className="flex items-center gap-1.5 text-[#0F172A] font-semibold">
-                    <School size={14} className="text-[#0056D2]" />
+                    <School size={14} className="text-[var(--brand-primary)]" />
                     <span>{ar ? "المؤسسة التعليمية" : "Établissement"}</span>
                   </div>
                   <p className="mt-0.5 text-[#64748B] text-[11px]">
@@ -381,7 +381,7 @@ export function ParentChildCareTeam({
 
                 <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3">
                   <div className="flex items-center gap-1.5 text-[#0F172A] font-semibold">
-                    <GraduationCap size={14} className="text-[#0056D2]" />
+                    <GraduationCap size={14} className="text-[var(--brand-primary)]" />
                     <span>{ar ? "المستوى الدراسي" : "Niveau"}</span>
                   </div>
                   <p className="mt-0.5 text-[#64748B] text-[11px]">
@@ -422,7 +422,7 @@ export function ParentChildCareTeam({
                 <strong className="text-[#0F172A] text-xs font-semibold block mt-0.5">
                   {iep.nextReviewDate}
                 </strong>
-                <span className="text-[11px] text-[#0056D2] font-medium">
+                <span className="text-[11px] text-[var(--brand-primary)] font-medium">
                   {ar ? "جلسة تقييم منتصف الفصل" : "Bilan mi-parcours"}
                 </span>
               </div>
@@ -467,7 +467,7 @@ export function ParentChildCareTeam({
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
                 <h3 className="text-lg font-bold text-[#0F172A] flex items-center gap-2">
-                  <BookmarkCheck size={18} className="text-[#0056D2]" />
+                  <BookmarkCheck size={18} className="text-[var(--brand-primary)]" />
                   <span>{ar ? "التكييفات والتعديلات البيداغوجية المعتمدة" : "Aménagements & Préconisations Pédagogiques"}</span>
                 </h3>
                 <p className="text-xs text-[#64748B]">
@@ -493,7 +493,7 @@ export function ParentChildCareTeam({
                     onClick={() => setAdaptationCategory(item.key)}
                     className={`rounded-lg px-2.5 py-1 font-semibold transition text-[11px] ${
                       adaptationCategory === item.key
-                        ? "bg-[#0056D2] text-white"
+                        ? "bg-[var(--brand-primary)] text-white"
                         : "bg-[#F1F5F9] text-[#64748B] hover:bg-[#E2E8F0]"
                     }`}
                   >
@@ -507,10 +507,10 @@ export function ParentChildCareTeam({
               {filteredAdaptations.map((adapt, idx) => (
                 <div
                   key={idx}
-                  className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-2 hover:border-[#0056D2]/40 transition"
+                  className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-2 hover:border-[var(--brand-primary)]/40 transition"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-[#0056D2]">
+                    <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-[var(--brand-primary)]">
                       {adapt.category}
                     </span>
                     <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 flex items-center gap-1">
@@ -535,7 +535,7 @@ export function ParentChildCareTeam({
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs space-y-4">
             <div>
               <h3 className="text-lg font-bold text-[#0F172A] flex items-center gap-2">
-                <Award size={18} className="text-[#0056D2]" />
+                <Award size={18} className="text-[var(--brand-primary)]" />
                 <span>{ar ? "الأهداف التربوية الفردية ومؤشرات الاكتساب" : "Objectifs d'Apprentissage & Paliers d'Acquisition"}</span>
               </h3>
               <p className="text-xs text-[#64748B]">
@@ -565,7 +565,7 @@ export function ParentChildCareTeam({
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-2">
-                          <span className="rounded-md bg-[#F0F6FF] px-2 py-0.5 text-[10px] font-bold text-[#0056D2]">
+                          <span className="rounded-md bg-[#F0F6FF] px-2 py-0.5 text-[10px] font-bold text-[var(--brand-primary)]">
                             {goal.domain}
                           </span>
                           <span
@@ -582,7 +582,7 @@ export function ParentChildCareTeam({
                       <div className="flex items-center gap-2 flex-none">
                         <div className="w-28 bg-[#E2E8F0] rounded-full h-2 overflow-hidden">
                           <div
-                            className="bg-[#0056D2] h-full rounded-full transition-all duration-500"
+                            className="bg-[var(--brand-primary)] h-full rounded-full transition-all duration-500"
                             style={{ width: `${goal.progressPercent}%` }}
                           />
                         </div>
@@ -613,7 +613,7 @@ export function ParentChildCareTeam({
           {/* Parental Observation Box */}
           <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-6 shadow-xs space-y-3">
             <div className="flex items-center gap-2">
-              <MessageSquare size={16} className="text-[#0056D2]" />
+              <MessageSquare size={16} className="text-[var(--brand-primary)]" />
               <h4 className="text-xs font-bold text-[#0F172A]">
                 {ar ? "ملاحظة أسرية لفريق المتابعة" : "Note d'observation familiale pour l'équipe"}
               </h4>
@@ -634,7 +634,7 @@ export function ParentChildCareTeam({
                     ? "أدخل ملاحظتك هنا (مثل: تحسن في الاستقلالية أثناء إعداد الواجبات المنزلية، تعب في أوقات المساء...)"
                     : "Ex : Très bonne autonomie constatée lors des devoirs à la maison cette semaine..."
                 }
-                className="w-full rounded-xl border border-[#E2E8F0] bg-white p-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0056D2] focus:outline-none"
+                className="w-full rounded-xl border border-[#E2E8F0] bg-white p-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[var(--brand-primary)] focus:outline-none"
               />
 
               <div className="flex items-center justify-between">
@@ -650,7 +650,7 @@ export function ParentChildCareTeam({
                 <button
                   type="submit"
                   disabled={parentNoteSending || !parentNoteText.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056D2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00419E] disabled:opacity-40 transition shadow-xs"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00419E] disabled:opacity-40 transition shadow-xs"
                 >
                   <DirectionalIcon icon={Send} size={13} />
                   <span>
@@ -687,7 +687,7 @@ export function ParentChildCareTeam({
               </p>
               <Link
                 href={`/${locale}/parent/specialistes`}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#0056D2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
               >
                 <PlusCircle size={14} />
                 <span>{ar ? "دليل الأخصائيين وAVS" : "Consulter l'annuaire"}</span>
@@ -700,7 +700,7 @@ export function ParentChildCareTeam({
                 return (
                   <div
                     key={member.assignmentId}
-                    className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs space-y-4 hover:border-[#0056D2]/30 transition"
+                    className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs space-y-4 hover:border-[var(--brand-primary)]/30 transition"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
@@ -713,7 +713,7 @@ export function ParentChildCareTeam({
                             className="h-12 w-12 rounded-full object-cover border border-[#E2E8F0]"
                           />
                         ) : (
-                          <div className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-[#F0F6FF] text-base font-bold text-[#0056D2]">
+                          <div className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-[#F0F6FF] text-base font-bold text-[var(--brand-primary)]">
                             {member.specialist.name.charAt(0).toUpperCase()}
                           </div>
                         )}
@@ -723,7 +723,7 @@ export function ParentChildCareTeam({
                             <strong className="text-sm font-semibold text-[#0F172A]">
                               {member.specialist.name}
                             </strong>
-                            <ShieldCheck size={14} className="text-[#0056D2]" />
+                            <ShieldCheck size={14} className="text-[var(--brand-primary)]" />
                           </div>
 
                           <div className="flex items-center gap-1.5 mt-0.5">
@@ -732,7 +732,7 @@ export function ParentChildCareTeam({
                                 {ar ? "مرافقة مدرسية (AVS)" : "Accompagnant de Vie Scolaire (AVS)"}
                               </span>
                             ) : (
-                              <span className="text-xs text-[#0056D2] font-medium">
+                              <span className="text-xs text-[var(--brand-primary)] font-medium">
                                 {member.specialist.specialty || (ar ? "أخصائي معتمد" : "Spécialiste")}
                               </span>
                             )}
@@ -758,7 +758,7 @@ export function ParentChildCareTeam({
                     {/* Next session preview */}
                     <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs space-y-1">
                       <span className="font-semibold text-[#0F172A] flex items-center gap-1.5">
-                        <CalendarDays size={13} className="text-[#0056D2]" />
+                        <CalendarDays size={13} className="text-[var(--brand-primary)]" />
                         {ar ? "الجلسة القادمة :" : "Prochaine séance :"}
                       </span>
                       {member.nextAppointment ? (
@@ -774,7 +774,7 @@ export function ParentChildCareTeam({
                               href={member.nextAppointment.meetingUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0056D2] hover:underline"
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand-primary)] hover:underline"
                             >
                               <Video size={12} />
                               <span>{ar ? "رابط الجلسة" : "Rejoindre"}</span>
@@ -800,7 +800,7 @@ export function ParentChildCareTeam({
                         {member.conversationId ? (
                           <Link
                             href={`/${locale}/parent/messages/${member.conversationId}`}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056D2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-2xs"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-2xs"
                           >
                             <MessageSquare size={13} />
                             <span>{ar ? "الرسائل" : "Messagerie"}</span>
@@ -808,7 +808,7 @@ export function ParentChildCareTeam({
                         ) : (
                           <Link
                             href={`/${locale}/parent/messages`}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056D2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-2xs"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-2xs"
                           >
                             <MessageSquare size={13} />
                             <span>{ar ? "الرسائل" : "Messagerie"}</span>
@@ -914,11 +914,11 @@ export function ParentChildCareTeam({
                 return (
                   <div
                     key={doc.id}
-                    className="flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-2xs hover:border-[#0056D2]/30 transition"
+                    className="flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-2xs hover:border-[var(--brand-primary)]/30 transition"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="rounded-md bg-[#F0F6FF] px-2 py-0.5 text-[10px] font-semibold text-[#0056D2]">
+                        <span className="rounded-md bg-[#F0F6FF] px-2 py-0.5 text-[10px] font-semibold text-[var(--brand-primary)]">
                           {doc.documentType}
                         </span>
                         <span className="text-[10px] text-[#94A3B8]">
@@ -943,7 +943,7 @@ export function ParentChildCareTeam({
                         type="button"
                         onClick={() => handleDownloadDocument(doc.id, doc.fileName)}
                         disabled={isDownloading}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#0056D2] hover:text-[#00419E] disabled:opacity-40"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand-primary)] hover:text-[#00419E] disabled:opacity-40"
                       >
                         <Download size={13} className={isDownloading ? "animate-pulse" : ""} />
                         <span>
@@ -993,7 +993,7 @@ export function ParentChildCareTeam({
                       ? "مثال: انتهاء فترة التأهيل، انتقال إلى مرحلة جديدة..."
                       : "Ex: Fin de la prise en charge, déménagement..."
                   }
-                  className="w-full rounded-xl border border-[#E2E8F0] p-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0056D2] focus:outline-none"
+                  className="w-full rounded-xl border border-[#E2E8F0] p-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[var(--brand-primary)] focus:outline-none"
                 />
               </div>
 

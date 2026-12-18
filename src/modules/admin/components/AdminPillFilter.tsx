@@ -32,7 +32,7 @@ export function AdminPillFilter({
             onClick={() => onChange(opt.value)}
             className={`h-8 px-3.5 rounded-md text-[13px] transition-all cursor-pointer select-none ${
               active
-                ? "border border-[var(--admin-accent,#C9913F)] bg-[var(--admin-accent-soft,#FAF4EA)] font-semibold text-[var(--admin-primary,#082D55)] shadow-2xs"
+                ? "border border-[var(--admin-accent)] bg-[var(--admin-accent-soft)] font-semibold text-[var(--admin-primary)] shadow-2xs"
                 : "border border-slate-200 bg-[#F8FAFC] hover:bg-slate-100 font-medium text-[#0A192F]"
             }`}
           >

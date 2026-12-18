@@ -38,10 +38,10 @@ export function LanguageSwitch({
         aria-label={ariaLabel}
         data-testid="language-switch"
         onClick={handleClick}
-        className={`flex min-h-[44px] items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm font-semibold text-[#334155] transition-[background-color,color,transform] duration-200 ease-out hover:bg-[#F1F5F9] hover:text-[#0056D2] active:scale-[0.98] motion-reduce:transition-none ${className}`}
+        className={`flex min-h-[44px] items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm font-semibold text-[#334155] transition-[background-color,color,transform] duration-200 ease-out hover:bg-[#F1F5F9] hover:text-[var(--brand-primary)] active:scale-[0.98] motion-reduce:transition-none ${className}`}
       >
         <span className="flex items-center gap-2.5">
-          <Languages size={17} strokeWidth={1.8} aria-hidden="true" className="text-[#0056D2]" />
+          <Languages size={17} strokeWidth={1.8} aria-hidden="true" className="text-[var(--brand-primary)]" />
           <span>{locale === "ar" ? "اللغة" : "Langue"}</span>
         </span>
         <span className="rounded-md border border-[#DFE5EE] bg-[#F8FAFC] px-2.5 py-0.5 text-xs font-bold text-[#0F172A]">
@@ -60,9 +60,9 @@ export function LanguageSwitch({
         aria-label={ariaLabel}
         data-testid="language-switch"
         onClick={handleClick}
-        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-bold text-[#0F172A] transition-[border-color,color,background-color,transform] duration-200 ease-out hover:border-[#0056D2] hover:bg-white hover:text-[#0056D2] active:scale-[0.97] motion-reduce:transition-none ${className}`}
+        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-bold text-[#0F172A] transition-[border-color,color,background-color,transform] duration-200 ease-out hover:border-[var(--brand-primary)] hover:bg-white hover:text-[var(--brand-primary)] active:scale-[0.97] motion-reduce:transition-none ${className}`}
       >
-        <Languages size={15} strokeWidth={1.85} aria-hidden="true" className="text-[#0056D2]" />
+        <Languages size={15} strokeWidth={1.85} aria-hidden="true" className="text-[var(--brand-primary)]" />
         <span className="!inline whitespace-nowrap">{label}</span>
       </a>
     );

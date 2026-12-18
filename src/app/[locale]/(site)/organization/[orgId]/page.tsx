@@ -71,7 +71,7 @@ export default async function OrganizationTenantPage({
         locale={locale}
         eyebrow={ar ? "مساحة المؤسسة" : "Espace organisation"}
         badge={
-          <span className="rounded-full bg-[#F0F6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#0056D2]">
+          <span className="rounded-full bg-[#F0F6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--brand-primary)]">
             {ar ? "الدور:" : "Rôle :"} {membership.role}
           </span>
         }
@@ -98,7 +98,7 @@ export default async function OrganizationTenantPage({
           role="status"
           className="flex items-start gap-3 rounded-xl border border-[#BFDBFE] bg-[#F0F6FF] p-4 text-sm text-[#1E3A8A]"
         >
-          <ShieldCheck size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-[#0056D2]" />
+          <ShieldCheck size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-[var(--brand-primary)]" />
           <p>
             {ar
               ? "دورك الحالي (VIEWER) يتيح الاطلاع على ملخص المجموعات فقط دون عرض بيانات الأعضاء أو جهات الاتصال."
@@ -156,7 +156,7 @@ export default async function OrganizationTenantPage({
                       title={memberUser.name ?? memberUser.email}
                       meta={<span dir="ltr">{memberUser.email}</span>}
                       trailing={
-                        <span className="rounded-full bg-[#F0F6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#0056D2]">
+                        <span className="rounded-full bg-[#F0F6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--brand-primary)]">
                           {m.role}
                         </span>
                       }

@@ -198,7 +198,7 @@ export default async function AdminCrossDomainAnalyticsPage({
         actions={
           <Link
             href={`/${locale}/admin`}
-            className="inline-flex min-h-[44px] items-center rounded-[8px] border border-[#C9D2DF] bg-white px-3.5 py-2 text-xs font-semibold text-[#2D3A4F] hover:border-[var(--admin-primary,#082D55)] hover:text-[var(--admin-primary,#082D55)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary,#082D55)]"
+            className="inline-flex min-h-[44px] items-center rounded-[8px] border border-[#C9D2DF] bg-white px-3.5 py-2 text-xs font-semibold text-[#2D3A4F] hover:border-[var(--admin-primary)] hover:text-[var(--admin-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary)]"
           >
             {ar ? "العودة إلى النظرة العامة" : "Retour vue d’ensemble"}
           </Link>

@@ -463,7 +463,7 @@ export function PublicCvSettingsClient({
                 checked={enabled}
                 disabled={readOnly}
                 onChange={(e) => setEnabled(e.target.checked)}
-                className="mt-1 h-5 w-5 shrink-0 rounded border-[#C9D2DF] accent-[var(--brand-primary,#082D55)]"
+                className="mt-1 h-5 w-5 shrink-0 rounded border-[#C9D2DF] accent-[var(--brand-primary)]"
               />
             </label>
 
@@ -483,7 +483,7 @@ export function PublicCvSettingsClient({
                 checked={indexingEnabled}
                 disabled={readOnly}
                 onChange={(e) => setIndexingEnabled(e.target.checked)}
-                className="mt-1 h-5 w-5 shrink-0 rounded border-[#C9D2DF] accent-[var(--brand-primary,#082D55)]"
+                className="mt-1 h-5 w-5 shrink-0 rounded border-[#C9D2DF] accent-[var(--brand-primary)]"
               />
             </label>
           </section>
@@ -518,7 +518,7 @@ export function PublicCvSettingsClient({
               </label>
               <div
                 dir="ltr"
-                className="mt-1.5 flex min-h-[44px] items-center overflow-hidden rounded-lg border border-[#C9D2DF] bg-white focus-within:border-[var(--brand-primary,#082D55)] focus-within:ring-2 focus-within:ring-[var(--brand-primary,#082D55)]/20"
+                className="mt-1.5 flex min-h-[44px] items-center overflow-hidden rounded-lg border border-[#C9D2DF] bg-white focus-within:border-[var(--brand-primary)] focus-within:ring-2 focus-within:ring-[var(--brand-primary)]/20"
               >
                 <span className="shrink-0 border-e border-[#DFE5EE] bg-[#F6F8FB] px-3 py-2.5 text-xs font-mono text-[#68758A]">
                   /{locale}/cv/
@@ -587,7 +587,7 @@ export function PublicCvSettingsClient({
                   value={headlineFr}
                   onChange={(e) => setHeadlineFr(e.target.value)}
                   placeholder="Accompagnante de vie scolaire (AVS)"
-                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#C9D2DF] px-3 py-2 text-sm text-[#0B172A] focus:border-[var(--brand-primary,#082D55)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary,#082D55)]/20 disabled:bg-[#F1F4F8]"
+                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#C9D2DF] px-3 py-2 text-sm text-[#0B172A] focus:border-[var(--brand-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]/20 disabled:bg-[#F1F4F8]"
                 />
               </div>
 
@@ -604,7 +604,7 @@ export function PublicCvSettingsClient({
                   value={headlineAr}
                   onChange={(e) => setHeadlineAr(e.target.value)}
                   placeholder="مرافقة حياة مدرسية مختصة في الدمج"
-                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#C9D2DF] px-3 py-2 text-sm text-[#0B172A] focus:border-[var(--brand-primary,#082D55)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary,#082D55)]/20 disabled:bg-[#F1F4F8]"
+                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#C9D2DF] px-3 py-2 text-sm text-[#0B172A] focus:border-[var(--brand-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]/20 disabled:bg-[#F1F4F8]"
                 />
               </div>
             </div>
@@ -627,7 +627,7 @@ export function PublicCvSettingsClient({
                 value={aboutFr}
                 onChange={(e) => setAboutFr(e.target.value)}
                 placeholder="Décrivez votre parcours d’apprentissage, votre approche inclusive et vos domaines d’intérêt."
-                className="mt-1.5 w-full rounded-lg border border-[#C9D2DF] px-3 py-2.5 text-sm leading-relaxed text-[#0B172A] focus:border-[var(--brand-primary,#082D55)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary,#082D55)]/20 disabled:bg-[#F1F4F8]"
+                className="mt-1.5 w-full rounded-lg border border-[#C9D2DF] px-3 py-2.5 text-sm leading-relaxed text-[#0B172A] focus:border-[var(--brand-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]/20 disabled:bg-[#F1F4F8]"
               />
             </div>
 
@@ -649,7 +649,7 @@ export function PublicCvSettingsClient({
                 value={aboutAr}
                 onChange={(e) => setAboutAr(e.target.value)}
                 placeholder="عرّف بمسارك التكويني ونهجك في التربية الدامجة ومجالات اهتمامك."
-                className="mt-1.5 w-full rounded-lg border border-[#C9D2DF] px-3 py-2.5 text-sm leading-relaxed text-[#0B172A] focus:border-[var(--brand-primary,#082D55)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary,#082D55)]/20 disabled:bg-[#F1F4F8]"
+                className="mt-1.5 w-full rounded-lg border border-[#C9D2DF] px-3 py-2.5 text-sm leading-relaxed text-[#0B172A] focus:border-[var(--brand-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]/20 disabled:bg-[#F1F4F8]"
               />
             </div>
           </section>
@@ -683,7 +683,7 @@ export function PublicCvSettingsClient({
                   }
                 }}
                 placeholder={ar ? "مثال: مرافقة اضطراب طيف التوحد" : "Ex. Accompagnement TSA"}
-                className="min-h-[44px] flex-1 rounded-lg border border-[#C9D2DF] px-3 py-2 text-sm text-[#0B172A] focus:border-[var(--brand-primary,#082D55)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary,#082D55)]/20 disabled:bg-[#F1F4F8]"
+                className="min-h-[44px] flex-1 rounded-lg border border-[#C9D2DF] px-3 py-2 text-sm text-[#0B172A] focus:border-[var(--brand-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]/20 disabled:bg-[#F1F4F8]"
               />
               <button
                 type="button"
@@ -739,7 +739,7 @@ export function PublicCvSettingsClient({
                   checked={showCertificates}
                   disabled={readOnly}
                   onChange={(e) => setShowCertificates(e.target.checked)}
-                  className="h-5 w-5 rounded border-[#C9D2DF] accent-[var(--brand-primary,#082D55)]"
+                  className="h-5 w-5 rounded border-[#C9D2DF] accent-[var(--brand-primary)]"
                 />
               </label>
 
@@ -752,7 +752,7 @@ export function PublicCvSettingsClient({
                   checked={showTracks}
                   disabled={readOnly}
                   onChange={(e) => setShowTracks(e.target.checked)}
-                  className="h-5 w-5 rounded border-[#C9D2DF] accent-[var(--brand-primary,#082D55)]"
+                  className="h-5 w-5 rounded border-[#C9D2DF] accent-[var(--brand-primary)]"
                 />
               </label>
 
@@ -765,7 +765,7 @@ export function PublicCvSettingsClient({
                   checked={showLevel}
                   disabled={readOnly}
                   onChange={(e) => setShowLevel(e.target.checked)}
-                  className="h-5 w-5 rounded border-[#C9D2DF] accent-[var(--brand-primary,#082D55)]"
+                  className="h-5 w-5 rounded border-[#C9D2DF] accent-[var(--brand-primary)]"
                 />
               </label>
             </div>
@@ -786,7 +786,7 @@ export function PublicCvSettingsClient({
                           selectedCertificateIds.length === allIds.length ? [] : allIds,
                         );
                       }}
-                      className="text-xs font-semibold text-[var(--brand-primary,#082D55)] hover:underline disabled:opacity-50"
+                      className="text-xs font-semibold text-[var(--brand-primary)] hover:underline disabled:opacity-50"
                     >
                       {selectedCertificateIds.length === initialSettings.availableCertificates.length
                         ? ar ? "إلغاء تحديد الكل" : "Tout désélectionner"
@@ -807,7 +807,7 @@ export function PublicCvSettingsClient({
                               checked={checked}
                               disabled={readOnly}
                               onChange={() => toggleCertificate(cert.id)}
-                              className="h-5 w-5 shrink-0 rounded border-[#C9D2DF] accent-[var(--brand-primary,#082D55)]"
+                              className="h-5 w-5 shrink-0 rounded border-[#C9D2DF] accent-[var(--brand-primary)]"
                             />
                             <div className="min-w-0 flex-1">
                               <span className="block truncate text-sm font-semibold text-[#0B172A]">
@@ -837,7 +837,7 @@ export function PublicCvSettingsClient({
             <button
               type="submit"
               disabled={readOnly || saving}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[var(--brand-primary,#082D55)] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover,#061F3D)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary,#082D55)] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[var(--brand-primary)] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving
                 ? ar ? "جاري الحفظ..." : "Enregistrement…"
@@ -851,7 +851,7 @@ export function PublicCvSettingsClient({
           {/* Share & QR Card */}
           <section className="rounded-xl border border-[#DFE5EE] bg-white p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <QrCode size={18} className="text-[var(--brand-primary,#082D55)]" aria-hidden="true" />
+              <QrCode size={18} className="text-[var(--brand-primary)]" aria-hidden="true" />
               <h2 className="text-base font-bold text-[#0B172A]">
                 {ar ? "المشاركة ورمز QR" : "Lien public & QR Code"}
               </h2>
@@ -933,7 +933,7 @@ export function PublicCvSettingsClient({
           <section className="rounded-xl border border-[#DFE5EE] bg-white p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Eye size={17} className="text-[var(--brand-primary,#082D55)]" aria-hidden="true" />
+                <Eye size={17} className="text-[var(--brand-primary)]" aria-hidden="true" />
                 <h2 className="text-sm font-bold text-[#0B172A]">
                   {ar ? "معاينة مباشرة" : "Aperçu en direct"}
                 </h2>

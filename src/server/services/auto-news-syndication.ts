@@ -105,7 +105,7 @@ function buildCourseContentFr(course: CourseRow): string {
   <div class="pt-6 border-t border-slate-200">
     <a
       href="/fr/formations/${course.slug}"
-      class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold transition-all shadow-sm"
+      class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0A192F] hover:bg-[var(--brand-primary)] text-white font-semibold transition-all shadow-sm"
     >
       <span>Découvrir la formation et s'inscrire au parcours</span>
       <span aria-hidden="true">→</span>
@@ -174,7 +174,7 @@ function buildCourseContentAr(course: CourseRow): string {
   <div class="pt-6 border-t border-slate-200">
     <a
       href="/ar/formations/${course.slug}"
-      class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold transition-all shadow-sm"
+      class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0A192F] hover:bg-[var(--brand-primary)] text-white font-semibold transition-all shadow-sm"
     >
       <span>اكتشف تفاصيل الدورة والتسجيل المباشر</span>
       <span aria-hidden="true">←</span>
@@ -358,7 +358,7 @@ export async function syncWebinarToActualites(
   <div class="pt-6 border-t border-slate-200">
     <a
       href="/fr/webinaires"
-      class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold transition-all shadow-sm"
+      class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0A192F] hover:bg-[var(--brand-primary)] text-white font-semibold transition-all shadow-sm"
     >
       <span>Réserver sa place pour le direct</span>
       <span aria-hidden="true">→</span>
@@ -386,7 +386,7 @@ export async function syncWebinarToActualites(
   <div class="pt-6 border-t border-slate-200">
     <a
       href="/ar/webinaires"
-      class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold transition-all shadow-sm"
+      class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0A192F] hover:bg-[var(--brand-primary)] text-white font-semibold transition-all shadow-sm"
     >
       <span>حجز مقعد في البث المباشر</span>
       <span aria-hidden="true">←</span>
@@ -487,7 +487,7 @@ export async function syncResourceToActualites(
 <div class="space-y-6">
   <p class="text-lg text-slate-700 leading-relaxed font-normal">${res.descriptionFr}</p>
   <div class="pt-6 border-t border-slate-200">
-    <a href="/fr/ressources" class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold transition-all">
+    <a href="/fr/ressources" class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0A192F] hover:bg-[var(--brand-primary)] text-white font-semibold transition-all">
       <span>Consulter et télécharger la ressource</span>
       <span aria-hidden="true">→</span>
     </a>
@@ -499,7 +499,7 @@ export async function syncResourceToActualites(
 <div class="space-y-6" dir="rtl">
   <p class="text-lg text-slate-700 leading-relaxed font-normal">${res.descriptionAr}</p>
   <div class="pt-6 border-t border-slate-200">
-    <a href="/ar/ressources" class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold transition-all">
+    <a href="/ar/ressources" class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0A192F] hover:bg-[var(--brand-primary)] text-white font-semibold transition-all">
       <span>الاطلاع على المورد البيداغوجي وتحميله</span>
       <span aria-hidden="true">←</span>
     </a>

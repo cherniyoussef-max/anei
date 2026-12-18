@@ -168,7 +168,7 @@ export function SiteHeader({
           <Link
             href={`/${locale}`}
             prefetch={true}
-            className="site-brand-link order-1 inline-flex items-center gap-1.5 sm:gap-2 lg:gap-3 shrink-0 hover:opacity-95 motion-safe:transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary,#082D55)] rounded-[8px]"
+            className="site-brand-link order-1 inline-flex items-center gap-1.5 sm:gap-2 lg:gap-3 shrink-0 hover:opacity-95 motion-safe:transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)] rounded-[8px]"
             aria-label={
               ar
                 ? "الأكاديمية الوطنية للتربية الدامجة - الرئيسية"
@@ -238,7 +238,7 @@ export function SiteHeader({
                       : "Fermer la recherche"
                   : searchAccessibleLabel
               }
-              className="navbar-search-btn hidden sm:inline-flex lg:hidden items-center justify-center w-11 h-11 rounded-[12px] border border-[#DFE5EE] bg-white text-[#0B172A] hover:bg-[#F1F4F8] motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary,#082D55)]"
+              className="navbar-search-btn hidden sm:inline-flex lg:hidden items-center justify-center w-11 h-11 rounded-[12px] border border-[#DFE5EE] bg-white text-[#0B172A] hover:bg-[#F1F4F8] motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
             >
               {mobileSearchOpen ? (
                 <X size={18} aria-hidden="true" />
@@ -298,7 +298,7 @@ export function SiteHeader({
                   requestAnimationFrame(() => mobileSearchBtnRef.current?.focus());
                 }}
                 aria-label={ar ? "إغلاق البحث" : en ? "Close search" : "Fermer la recherche"}
-                className="inline-flex items-center justify-center w-11 h-11 rounded-[12px] border border-[var(--border-warm,#e5dfd3)] bg-white text-[#0B1F4B] hover:bg-[#F4EFE6] shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary,#082D55)]"
+                className="inline-flex items-center justify-center w-11 h-11 rounded-[12px] border border-[var(--border-warm,#e5dfd3)] bg-white text-[#0B1F4B] hover:bg-[#F4EFE6] shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
               >
                 <X size={20} aria-hidden="true" />
               </button>
@@ -327,7 +327,7 @@ export function SiteHeader({
                 href={`/${locale}/formations`}
                 prefetch={true}
                 aria-current={formationsActive ? "page" : undefined}
-                className={`relative inline-flex items-center min-h-[44px] py-1 text-[13.5px] whitespace-nowrap motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary,#082D55)] rounded ${
+                className={`relative inline-flex items-center min-h-[44px] py-1 text-[13.5px] whitespace-nowrap motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)] rounded ${
                   formationsActive
                     ? "text-[#0B172A] font-bold after:absolute after:bottom-0 after:inset-x-0 after:h-[2px] after:bg-[#A66F24]"
                     : "text-[#2D3A4F] font-semibold hover:text-[#0B172A]"
@@ -348,7 +348,7 @@ export function SiteHeader({
                       ? "Courses categories menu"
                       : "Sous-menu Formations"
                 }
-                className="inline-flex items-center justify-center w-7 h-10 -me-1 text-[#4A5468] hover:text-[#0B172A] rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary,#082D55)]"
+                className="inline-flex items-center justify-center w-7 h-10 -me-1 text-[#4A5468] hover:text-[#0B172A] rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
               >
                 <ChevronDown
                   size={14}
@@ -369,7 +369,7 @@ export function SiteHeader({
                       key={item.href}
                       href={item.href}
                       onClick={() => setFormationsOpen(false)}
-                      className="flex items-center min-h-[40px] px-3 py-2 rounded-[8px] text-[13px] font-medium text-[#2D3A4F] hover:bg-[#F6F8FB] hover:text-[#0B172A] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brand-primary,#082D55)]"
+                      className="flex items-center min-h-[40px] px-3 py-2 rounded-[8px] text-[13px] font-medium text-[#2D3A4F] hover:bg-[#F6F8FB] hover:text-[#0B172A] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brand-primary)]"
                     >
                       {item.label}
                     </Link>
@@ -387,7 +387,7 @@ export function SiteHeader({
                   href={href}
                   prefetch={true}
                   aria-current={isActive ? "page" : undefined}
-                  className={`relative inline-flex items-center min-h-[44px] py-1 text-[13.5px] whitespace-nowrap motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary,#082D55)] rounded ${
+                  className={`relative inline-flex items-center min-h-[44px] py-1 text-[13.5px] whitespace-nowrap motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)] rounded ${
                     isActive
                       ? "text-[#0B172A] font-bold after:absolute after:bottom-0 after:inset-x-0 after:h-[2px] after:bg-[#A66F24]"
                       : "text-[#2D3A4F] font-medium hover:text-[#0B172A] hover:after:absolute hover:after:bottom-0 hover:after:inset-x-0 hover:after:h-[2px] hover:after:bg-[#DFE5EE]"
@@ -403,14 +403,14 @@ export function SiteHeader({
           <div className="flex items-center gap-4 xl:gap-5 shrink-0 text-[13px] font-medium text-[#2D3A4F]">
             <Link
               href={`/${locale}/contact?type=school`}
-              className="inline-flex items-center gap-1.5 min-h-[40px] hover:text-[#0B172A] whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary,#082D55)]"
+              className="inline-flex items-center gap-1.5 min-h-[40px] hover:text-[#0B172A] whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
             >
               <Building2 size={15} className="text-[#A66F24] shrink-0" aria-hidden="true" />
               <span>{ar ? "المؤسسات" : en ? "Schools" : "Établissements"}</span>
             </Link>
             <a
               href={`tel:${INSTITUTION.phones.national.replaceAll(" ", "")}`}
-              className="inline-flex items-center gap-1.5 min-h-[40px] hover:text-[#0B172A] whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary,#082D55)]"
+              className="inline-flex items-center gap-1.5 min-h-[40px] hover:text-[#0B172A] whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
             >
               <Phone size={15} className="text-[#A66F24] shrink-0" aria-hidden="true" />
               <bdi dir="ltr">{INSTITUTION.phones.national}</bdi>

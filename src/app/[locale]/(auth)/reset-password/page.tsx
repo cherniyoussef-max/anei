@@ -20,7 +20,7 @@ export default async function ResetPasswordPage({
       <Suspense
         fallback={
           <div className="w-full bg-white rounded-2xl border border-slate-200/90 p-10 shadow-xs text-center">
-            <Loader2 className="w-8 h-8 animate-spin text-[#0056D2] mx-auto mb-4" />
+            <Loader2 className="w-8 h-8 animate-spin text-[var(--brand-primary)] mx-auto mb-4" />
             <p className="text-slate-500 text-sm font-medium">
               {locale === "ar" ? "جارٍ التحميل..." : "Chargement..."}
             </p>

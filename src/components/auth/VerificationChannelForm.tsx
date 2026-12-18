@@ -234,7 +234,7 @@ export function VerificationChannelForm({
   if (loading) {
     return (
       <div className="w-full text-center py-16">
-        <Loader2 className="w-8 h-8 animate-spin text-[#082d55] mx-auto mb-4" />
+        <Loader2 className="w-8 h-8 animate-spin text-[var(--brand-primary)] mx-auto mb-4" />
         <p className="text-slate-500 text-sm font-medium">
           {ar ? "جارٍ استرداد خيارات الأمان..." : "Chargement des options de sécurité..."}
         </p>
@@ -256,7 +256,7 @@ export function VerificationChannelForm({
             type="button"
             onClick={handleSwitchAccount}
             disabled={signingOut}
-            className="text-xs font-semibold text-slate-600 hover:text-[#082d55] inline-flex items-center gap-1.5 cursor-pointer"
+            className="text-xs font-semibold text-slate-600 hover:text-[var(--brand-primary)] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <DirectionalIcon icon={LogOut} className="w-3.5 h-3.5" />
             <span>{ar ? "تسجيل الدخول بحساب آخر" : "Utiliser un autre compte"}</span>
@@ -297,7 +297,7 @@ export function VerificationChannelForm({
       {!challengeId ? (
         <div className="space-y-6">
           <div className="space-y-3">
-            <span className="block text-xs font-bold uppercase tracking-wider text-[#082d55] mb-2">
+            <span className="block text-xs font-bold uppercase tracking-wider text-[var(--brand-primary)] mb-2">
               {ar ? "طريقة استلام رمز الأمان :" : "Mode d’envoi du code de sécurité :"}
             </span>
 
@@ -318,16 +318,16 @@ export function VerificationChannelForm({
                     onClick={() => setSelected(entry.channel)}
                     className={`auth-channel-card p-4 rounded-2xl border-2 transition-all flex items-center gap-3.5 text-start cursor-pointer ${
                       isSelected
-                        ? "is-selected border-[#082d55] bg-white shadow-xs text-[#082d55] ring-2 ring-[#082d55]/10"
+                        ? "is-selected border-[var(--brand-primary)] bg-white shadow-xs text-[var(--brand-primary)] ring-2 ring-[var(--brand-primary)]/10"
                         : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50 text-slate-700"
                     }`}
                   >
                     <div
                       className={`channel-icon-wrap w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                         isSelected
-                          ? "bg-[#082d55] text-white"
+                          ? "bg-[var(--brand-primary)] text-white"
                           : isEmail
-                            ? "bg-[#FAF4EA] text-[#082d55]"
+                            ? "bg-[var(--brand-gold-soft)] text-[var(--brand-primary)]"
                             : "bg-emerald-50 text-emerald-700"
                       }`}
                     >
@@ -342,7 +342,7 @@ export function VerificationChannelForm({
                       </div>
                     </div>
                     {isSelected && (
-                      <CheckCircle2 className="w-5 h-5 text-[#082d55] shrink-0" />
+                      <CheckCircle2 className="w-5 h-5 text-[var(--brand-primary)] shrink-0" />
                     )}
                   </button>
                 );
@@ -354,7 +354,7 @@ export function VerificationChannelForm({
             type="button"
             onClick={sendOtp}
             disabled={!selected || sending || cooldown > 0}
-            className="w-full h-12 rounded-xl bg-[#082d55] hover:bg-[#061F3D] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs transition-all active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+            className="w-full h-12 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs transition-all active:scale-[0.99] disabled:opacity-50 cursor-pointer"
           >
             {sending ? (
               <>
@@ -375,7 +375,7 @@ export function VerificationChannelForm({
                 type="button"
                 onClick={handleSwitchAccount}
                 disabled={signingOut || sending}
-                className="text-xs font-semibold text-slate-600 hover:text-[#082d55] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="text-xs font-semibold text-slate-600 hover:text-[var(--brand-primary)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <DirectionalIcon icon={LogOut} className="w-3.5 h-3.5" />
                 <span>{ar ? "استخدام حساب آخر" : "Utiliser un autre compte"}</span>
@@ -389,12 +389,12 @@ export function VerificationChannelForm({
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
               <span className="inline-flex flex-wrap items-center gap-1.5 font-medium min-w-0">
                 {selectedChannel?.channel === "EMAIL" ? (
-                  <Mail className="w-3.5 h-3.5 text-[#082d55] shrink-0" />
+                  <Mail className="w-3.5 h-3.5 text-[var(--brand-primary)] shrink-0" />
                 ) : (
                   <MessageSquare className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                 )}
                 <span>{ar ? "تم إرسال الرمز إلى" : "Code envoyé à"}</span>
-                <bdi dir="ltr" className="font-semibold text-[#082d55] break-all">
+                <bdi dir="ltr" className="font-semibold text-[var(--brand-primary)] break-all">
                   {selectedChannel?.destinationMasked}
                 </bdi>
               </span>
@@ -416,7 +416,7 @@ export function VerificationChannelForm({
 
             <div className="mt-4 pt-3.5 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-[11px] min-[360px]:text-xs">
               <span className="auth-otp-badge otp-countdown-inline inline-flex items-center gap-1 font-medium text-slate-700 tabular-nums">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#082d55] shrink-0" aria-hidden="true" />
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand-primary)] shrink-0" aria-hidden="true" />
                 <span>
                   {remainingSeconds > 0
                     ? ar
@@ -432,7 +432,7 @@ export function VerificationChannelForm({
                 type="button"
                 onClick={sendOtp}
                 disabled={sending || cooldown > 0}
-                className="font-semibold text-[#082d55] hover:underline disabled:text-slate-600 disabled:no-underline inline-flex items-center gap-1 cursor-pointer"
+                className="font-semibold text-[var(--brand-primary)] hover:underline disabled:text-slate-600 disabled:no-underline inline-flex items-center gap-1 cursor-pointer"
               >
                 <RotateCw className={`w-3.5 h-3.5 ${cooldown > 0 ? "" : "hover:rotate-180 transition-transform"}`} aria-hidden="true" />
                 <span className="tabular-nums">
@@ -452,7 +452,7 @@ export function VerificationChannelForm({
             type="button"
             onClick={() => verifyOtp()}
             disabled={sending}
-            className="w-full h-12 rounded-xl bg-[#082d55] hover:bg-[#061F3D] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs transition-all active:scale-[0.99] disabled:opacity-70 cursor-pointer"
+            className="w-full h-12 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs transition-all active:scale-[0.99] disabled:opacity-70 cursor-pointer"
           >
             {sending ? (
               <>
@@ -472,7 +472,7 @@ export function VerificationChannelForm({
               type="button"
               onClick={handleBackToChannels}
               disabled={sending}
-              className="auth-link-btn text-slate-600 hover:text-[#082d55] inline-flex items-center gap-1.5 font-semibold transition-colors cursor-pointer"
+              className="auth-link-btn text-slate-600 hover:text-[var(--brand-primary)] inline-flex items-center gap-1.5 font-semibold transition-colors cursor-pointer"
             >
               <DirectionalIcon icon={ArrowLeft} className="w-3.5 h-3.5" />
               <span>{ar ? "تغيير وسيلة الاستلام" : "Changer de canal"}</span>

@@ -273,7 +273,7 @@ export function AppShell({
                     <strong className="text-base font-bold tracking-tight text-[#0B172A]">
                       ANEI
                     </strong>
-                    <span className="truncate text-[11px] font-semibold text-[var(--brand-gold-text,#855718)]">
+                    <span className="truncate text-[11px] font-semibold text-[var(--brand-gold-text)]">
                       {roleLabel}
                     </span>
                   </div>
@@ -335,7 +335,7 @@ export function AppShell({
                         ? "Expand sidebar"
                         : "Développer la barre latérale"
                   }
-                  className="grid h-11 w-11 place-items-center rounded-lg text-[#475569] transition-[background-color,color,transform] duration-150 hover:bg-[#F1F4F8] hover:text-[var(--brand-primary,#082D55)] active:scale-[0.95] motion-reduce:transition-none"
+                  className="grid h-11 w-11 place-items-center rounded-lg text-[#475569] transition-[background-color,color,transform] duration-150 hover:bg-[#F1F4F8] hover:text-[var(--brand-primary)] active:scale-[0.95] motion-reduce:transition-none"
                 >
                   <PanelLeftOpen size={18} strokeWidth={1.75} className="rtl:-scale-x-100" aria-hidden="true" />
                 </button>
@@ -366,7 +366,7 @@ export function AppShell({
                         collapsed ? "justify-center px-0" : "gap-3 px-3"
                       } ${
                         active
-                          ? "border-[var(--brand-gold,#C9913F)] bg-[var(--brand-gold-soft,#FAF4EA)] font-semibold text-[var(--brand-primary,#082D55)]"
+                          ? "border-[var(--brand-gold)] bg-[var(--brand-gold-soft)] font-semibold text-[var(--brand-primary)]"
                           : "border-transparent font-medium text-[#475569] hover:bg-[#F6F8FB] hover:text-[#0B172A]"
                       } text-sm`}
                     >
@@ -374,7 +374,7 @@ export function AppShell({
                         name={item.icon}
                         size={19}
                         strokeWidth={active ? 2.1 : 1.75}
-                        className={active ? "shrink-0 text-[var(--brand-gold-text,#855718)]" : "shrink-0 text-[#68758A]"}
+                        className={active ? "shrink-0 text-[var(--brand-gold-text)]" : "shrink-0 text-[#68758A]"}
                       />
                       {!collapsed ? <span className="truncate">{label}</span> : null}
                     </Link>
@@ -388,7 +388,7 @@ export function AppShell({
               {!collapsed ? (
                 <Link
                   href={`/${locale}`}
-                  className="mb-1.5 flex min-h-[38px] items-center gap-2.5 rounded-lg px-3 text-xs font-semibold text-[#475569] transition-colors hover:bg-white hover:text-[var(--brand-primary,#082D55)]"
+                  className="mb-1.5 flex min-h-[38px] items-center gap-2.5 rounded-lg px-3 text-xs font-semibold text-[#475569] transition-colors hover:bg-white hover:text-[var(--brand-primary)]"
                 >
                   <Globe size={15} strokeWidth={1.75} className="shrink-0 text-[#68758A]" aria-hidden="true" />
                   <span className="truncate">
@@ -407,14 +407,14 @@ export function AppShell({
                   }`}
                 >
                   <span
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--brand-primary,#082D55)] text-sm font-bold text-white shadow-xs"
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--brand-primary)] text-sm font-bold text-white shadow-xs"
                     aria-hidden="true"
                   >
                     {initial}
                   </span>
                   {!collapsed ? (
                     <span className="flex min-w-0 flex-col leading-tight">
-                      <strong className="truncate text-xs font-semibold text-[#0B172A] group-hover:text-[var(--brand-primary,#082D55)]">
+                      <strong className="truncate text-xs font-semibold text-[#0B172A] group-hover:text-[var(--brand-primary)]">
                         {user.name}
                       </strong>
                       <small className="truncate text-[11px] font-medium text-[#68758A]">
@@ -431,7 +431,7 @@ export function AppShell({
                   }`}
                 >
                   <span
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--brand-primary,#082D55)] text-sm font-bold text-white shadow-xs"
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--brand-primary)] text-sm font-bold text-white shadow-xs"
                     aria-hidden="true"
                   >
                     {initial}
@@ -491,7 +491,7 @@ export function AppShell({
                 <form
                   onSubmit={handleSearchSubmit}
                   role="search"
-                  className="hidden lg:flex items-center rounded-full border border-[#DFE5EE] bg-[#F6F8FB] ps-3 pe-1.5 transition-[border-color,background-color] duration-150 focus-within:border-[var(--brand-primary,#082D55)] focus-within:bg-white"
+                  className="hidden lg:flex items-center rounded-full border border-[#DFE5EE] bg-[#F6F8FB] ps-3 pe-1.5 transition-[border-color,background-color] duration-150 focus-within:border-[var(--brand-primary)] focus-within:bg-white"
                 >
                   <Search size={15} strokeWidth={2} className="shrink-0 text-[#68758A]" aria-hidden="true" />
                   <input
@@ -537,11 +537,11 @@ export function AppShell({
                           ? `${firstName}, profile`
                           : `${firstName}, mon profil`
                     }
-                    className="flex h-10 w-10 sm:w-auto sm:gap-2 sm:p-1 sm:pe-3 shrink-0 items-center justify-center rounded-full sm:border sm:border-[#DFE5EE] sm:bg-[#F6F8FB] transition-[transform,box-shadow,border-color] duration-150 ease-out hover:border-[var(--brand-primary,#082D55)] active:scale-[0.95] motion-reduce:transition-none"
+                    className="flex h-10 w-10 sm:w-auto sm:gap-2 sm:p-1 sm:pe-3 shrink-0 items-center justify-center rounded-full sm:border sm:border-[#DFE5EE] sm:bg-[#F6F8FB] transition-[transform,box-shadow,border-color] duration-150 ease-out hover:border-[var(--brand-primary)] active:scale-[0.95] motion-reduce:transition-none"
                   >
                     <span
                       aria-hidden="true"
-                      className="grid h-10 w-10 sm:h-8 sm:w-8 shrink-0 place-items-center rounded-full bg-[var(--brand-primary,#082D55)] text-sm font-bold text-white ring-2 ring-white sm:ring-0"
+                      className="grid h-10 w-10 sm:h-8 sm:w-8 shrink-0 place-items-center rounded-full bg-[var(--brand-primary)] text-sm font-bold text-white ring-2 ring-white sm:ring-0"
                     >
                       {initial}
                     </span>
@@ -566,7 +566,7 @@ export function AppShell({
                           ? `${firstName} menu`
                           : `Menu de ${firstName}`
                     }
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--brand-primary,#082D55)] text-sm font-bold text-white ring-2 ring-white transition-[transform,box-shadow] duration-150 ease-out hover:ring-[var(--brand-primary-hover,#061F3D)] active:scale-[0.95] motion-reduce:transition-none lg:hidden"
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--brand-primary)] text-sm font-bold text-white ring-2 ring-white transition-[transform,box-shadow] duration-150 ease-out hover:ring-[var(--brand-primary-hover)] active:scale-[0.95] motion-reduce:transition-none lg:hidden"
                   >
                     <span aria-hidden="true">{initial}</span>
                   </button>
@@ -613,7 +613,7 @@ export function AppShell({
                   aria-label={fullLabel}
                   className={`flex min-h-[54px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl border-t-2 px-1 py-1.5 text-[11px] leading-tight transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:transition-none ${
                     active
-                      ? "border-[var(--brand-gold,#C9913F)] bg-[var(--brand-gold-soft,#FAF4EA)] font-bold text-[var(--brand-primary,#082D55)]"
+                      ? "border-[var(--brand-gold)] bg-[var(--brand-gold-soft)] font-bold text-[var(--brand-primary)]"
                       : "border-transparent font-medium text-[#4A5468] hover:text-[#0B172A]"
                   }`}
                 >
@@ -621,7 +621,7 @@ export function AppShell({
                     name={item.icon}
                     size={20}
                     strokeWidth={active ? 2.2 : 1.75}
-                    className={active ? "shrink-0 text-[var(--brand-gold-text,#855718)]" : "shrink-0 text-[#68758A]"}
+                    className={active ? "shrink-0 text-[var(--brand-gold-text)]" : "shrink-0 text-[#68758A]"}
                   />
                   <span className="w-full truncate text-center">{shortLabel}</span>
                 </Link>
@@ -637,7 +637,7 @@ export function AppShell({
               aria-haspopup="dialog"
               className={`flex min-h-[54px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl border-t-2 px-1 py-1.5 text-[11px] leading-tight transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:transition-none ${
                 moreOpen || moreIsActive
-                  ? "border-[var(--brand-gold,#C9913F)] bg-[var(--brand-gold-soft,#FAF4EA)] font-bold text-[var(--brand-primary,#082D55)]"
+                  ? "border-[var(--brand-gold)] bg-[var(--brand-gold-soft)] font-bold text-[var(--brand-primary)]"
                   : "border-transparent font-medium text-[#4A5468] hover:text-[#0B172A]"
               }`}
             >
@@ -645,7 +645,7 @@ export function AppShell({
                 size={20}
                 strokeWidth={moreOpen || moreIsActive ? 2.2 : 1.75}
                 aria-hidden="true"
-                className={moreOpen || moreIsActive ? "shrink-0 text-[var(--brand-gold-text,#855718)]" : "shrink-0 text-[#68758A]"}
+                className={moreOpen || moreIsActive ? "shrink-0 text-[var(--brand-gold-text)]" : "shrink-0 text-[#68758A]"}
               />
               <span className="w-full truncate text-center">
                 {ar ? "المزيد" : en ? "More" : "Plus"}

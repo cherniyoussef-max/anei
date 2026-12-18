@@ -171,11 +171,11 @@ export function StudentLiveRoom({
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] pb-4">
         <div>
           <nav className="flex items-center gap-2 text-xs text-[#64748B] mb-1">
-            <Link href={`/${locale}/dashboard`} className="hover:text-[#0056D2] transition-colors">
+            <Link href={`/${locale}/dashboard`} className="hover:text-[var(--brand-primary)] transition-colors">
               {ar ? "لوحة التحكم" : "Tableau de bord"}
             </Link>
             <span>/</span>
-            <Link href={`/${locale}/learning/live`} className="hover:text-[#0056D2] transition-colors">
+            <Link href={`/${locale}/learning/live`} className="hover:text-[var(--brand-primary)] transition-colors">
               {ar ? "الندوات والمباشر" : "Directs & Webinaires"}
             </Link>
             <span>/</span>
@@ -192,7 +192,7 @@ export function StudentLiveRoom({
               {ar ? "بث مباشر الآن" : "EN DIRECT"}
             </span>
           ) : session.status === "SCHEDULED" ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E0F2FE] px-3 py-1 text-xs font-semibold text-[#0056D2]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E0F2FE] px-3 py-1 text-xs font-semibold text-[var(--brand-primary)]">
               {ar ? "مبرمج قريباً" : "Session programmée"}
             </span>
           ) : (
@@ -233,8 +233,8 @@ export function StudentLiveRoom({
               ) : session.status === "LIVE_NOW" ? (
                 /* Case 2: Session is LIVE_NOW and Google Meet / Zoom (PORTAL_LAUNCH) */
               <div className="p-8 md:p-12 text-center bg-linear-to-b from-[#F8FAFC] to-[#EFF6FF] flex flex-col items-center justify-center min-h-[380px]">
-                <div className="h-16 w-16 rounded-full bg-[#0056D2]/10 flex items-center justify-center mb-4 text-[#0056D2]">
-                  <Video className="w-8 h-8 text-[#0056D2]" />
+                <div className="h-16 w-16 rounded-full bg-[var(--brand-primary)]/10 flex items-center justify-center mb-4 text-[var(--brand-primary)]">
+                  <Video className="w-8 h-8 text-[var(--brand-primary)]" />
                 </div>
 
                 <div className="inline-flex items-center gap-2 rounded-full bg-[#DC2626]/10 px-3 py-1 text-xs font-bold text-[#DC2626] mb-3">
@@ -265,7 +265,7 @@ export function StudentLiveRoom({
                   type="button"
                   onClick={handleJoinMeeting}
                   disabled={joining}
-                  className="inline-flex items-center gap-2.5 rounded-lg bg-[#0056D2] px-6 py-3 font-bold text-white shadow-md transition-all hover:bg-[#00419e] hover:shadow-lg active:scale-95 text-sm"
+                  className="inline-flex items-center gap-2.5 rounded-lg bg-[var(--brand-primary)] px-6 py-3 font-bold text-white shadow-md transition-all hover:bg-[#00419e] hover:shadow-lg active:scale-95 text-sm"
                 >
                   <span>
                     {joining
@@ -285,11 +285,11 @@ export function StudentLiveRoom({
             ) : session.status === "SCHEDULED" ? (
               /* Case 3: Session is SCHEDULED (Countdown Stage) */
               <div className="p-8 md:p-12 text-center bg-[#F8FAFC] flex flex-col items-center justify-center min-h-[380px]">
-                <div className="h-14 w-14 rounded-full bg-[#0056D2]/10 flex items-center justify-center mb-4 text-[#0056D2]">
-                  <Clock className="w-7 h-7 text-[#0056D2]" />
+                <div className="h-14 w-14 rounded-full bg-[var(--brand-primary)]/10 flex items-center justify-center mb-4 text-[var(--brand-primary)]">
+                  <Clock className="w-7 h-7 text-[var(--brand-primary)]" />
                 </div>
 
-                <span className="text-xs font-semibold uppercase tracking-wider text-[#0056D2] mb-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-primary)] mb-1">
                   {ar ? "البث المباشر سينطلق قريباً" : "Ouverture prochaine de la salle"}
                 </span>
 
@@ -319,7 +319,7 @@ export function StudentLiveRoom({
                     <span className="text-[10px] text-[#64748B] uppercase">{ar ? "دقيقة" : "Min"}</span>
                   </div>
                   <div className="bg-white p-3 rounded-lg border border-[#E2E8F0] shadow-xs">
-                    <span className="block text-2xl font-bold text-[#0056D2]">{timeLeft.seconds}</span>
+                    <span className="block text-2xl font-bold text-[var(--brand-primary)]">{timeLeft.seconds}</span>
                     <span className="text-[10px] text-[#64748B] uppercase">{ar ? "ثانية" : "Sec"}</span>
                   </div>
                 </div>
@@ -345,7 +345,7 @@ export function StudentLiveRoom({
                 </p>
                 <Link
                   href={`/${locale}/dashboard`}
-                  className="rounded-md bg-[#0056D2] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#00419e]"
+                  className="rounded-md bg-[var(--brand-primary)] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#00419e]"
                 >
                   {ar ? "العودة للوحة التحكم" : "Retour au tableau de bord"}
                 </Link>
@@ -401,14 +401,14 @@ export function StudentLiveRoom({
           <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 shadow-xs flex flex-col">
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-bold text-[#082D55] flex items-center gap-1.5">
-                <FileText className="w-4 h-4 text-[#0056D2]" />
+                <FileText className="w-4 h-4 text-[var(--brand-primary)]" />
                 <span>{ar ? "مذكراتي أثناء المباشر" : "Mes notes personnelles"}</span>
               </h3>
               {personalNotes.trim() && (
                 <button
                   type="button"
                   onClick={downloadNotes}
-                  className="text-[11px] font-semibold text-[#0056D2] hover:underline"
+                  className="text-[11px] font-semibold text-[var(--brand-primary)] hover:underline"
                 >
                   {ar ? "تحميل (.txt)" : "Télécharger"}
                 </button>
@@ -425,7 +425,7 @@ export function StudentLiveRoom({
               value={personalNotes}
               onChange={(e) => handleNotesChange(e.target.value)}
               placeholder={ar ? "اكتب ملاحظاتك وأسئلتك هنا..." : "Écrivez vos remarques, questions ou points clés ici..."}
-              className="w-full flex-1 min-h-[220px] rounded-lg border border-[#CBD5E1] p-3 text-xs text-[#1E293B] focus:border-[#0056D2] focus:outline-none resize-none leading-relaxed bg-[#F8FAFC]"
+              className="w-full flex-1 min-h-[220px] rounded-lg border border-[#CBD5E1] p-3 text-xs text-[#1E293B] focus:border-[var(--brand-primary)] focus:outline-none resize-none leading-relaxed bg-[#F8FAFC]"
             />
           </div>
 
@@ -462,7 +462,7 @@ export function StudentLiveRoom({
               {session.courseTitleFr && (
                 <div className="flex justify-between py-1 border-b border-[#F1F5F9]">
                   <span className="text-[#64748B]">{ar ? "الدورة" : "Formation"}</span>
-                  <span className="font-semibold text-[#0056D2] truncate max-w-[140px]">
+                  <span className="font-semibold text-[var(--brand-primary)] truncate max-w-[140px]">
                     {ar ? session.courseTitleAr : session.courseTitleFr}
                   </span>
                 </div>

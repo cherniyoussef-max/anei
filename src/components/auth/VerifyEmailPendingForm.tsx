@@ -99,7 +99,7 @@ export function VerifyEmailPendingForm({
       <div className="bg-white rounded-2xl border border-slate-200/90 p-6 sm:p-8 shadow-xs">
         {/* Email Highlight Box */}
         <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-5 text-center mb-6">
-          <div className="w-12 h-12 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-[#0056D2] mx-auto mb-3">
+          <div className="w-12 h-12 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-[var(--brand-primary)] mx-auto mb-3">
             <Mail className="w-6 h-6" />
           </div>
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
@@ -169,7 +169,7 @@ export function VerifyEmailPendingForm({
           <div className="mt-4 pt-3 border-t border-slate-100">
             <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mb-1.5">
               <div
-                className="h-full bg-[#0056D2] transition-all duration-1000 ease-linear rounded-full"
+                className="h-full bg-[var(--brand-primary)] transition-all duration-1000 ease-linear rounded-full"
                 style={{ width: `${(cooldown / RESEND_COOLDOWN_SECONDS) * 100}%` }}
               />
             </div>

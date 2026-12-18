@@ -495,7 +495,7 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
   border-radius: 999px;
   background: #f0f6ff;
   border: 1px solid #bfdbfe;
-  color: #0056d2;
+  color: var(--brand-primary);
   font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -517,7 +517,7 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
 
 .student-category-pill {
   font-size: 0.75rem;
-  color: #0056d2;
+  color: var(--brand-primary);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -571,7 +571,7 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
 }
 
 .student-lesson-play-icon {
-  color: #0056d2;
+  color: var(--brand-primary);
   font-size: 0.72rem;
 }
 
@@ -593,7 +593,7 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
 
 .student-hero-progress-percent {
   font-weight: 700;
-  color: #0056d2;
+  color: var(--brand-primary);
   font-family: inherit;
   font-size: 0.9rem;
 }
@@ -609,7 +609,7 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
 .student-hero-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: #0056d2;
+  background: var(--brand-primary);
   transition: width 0.4s ease;
 }
 
@@ -626,7 +626,7 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: #0056d2;
+  color: var(--brand-primary);
   font-weight: 600;
 }
 
@@ -1242,7 +1242,7 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
   gap: 7px;
   padding: 9px 18px;
   border-radius: var(--radius-control);
-  background: #0056D2;
+  background: var(--brand-primary);
   color: #ffffff;
   font-size: 0.82rem;
   font-weight: 700;
@@ -1458,7 +1458,7 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
   border-radius: 10px;
   background: #ffffff;
   border: 1px solid #bfdbfe;
-  color: #0056d2;
+  color: var(--brand-primary);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -1496,7 +1496,7 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
   gap: 7px;
   padding: 9px 18px;
   border-radius: 8px;
-  background: #0056d2;
+  background: var(--brand-primary);
   color: #ffffff;
   font-size: 0.84rem;
   font-weight: 650;
@@ -1525,7 +1525,7 @@ html[lang="ar"] .student-app :is(p, .student-welcome p, .student-continue-copy p
 .student-banner-btn-ghost:hover {
   background: #f8fafc;
   border-color: #94a3b8;
-  color: #0056d2;
+  color: var(--brand-primary);
 }
 
 /* Empty State Component */

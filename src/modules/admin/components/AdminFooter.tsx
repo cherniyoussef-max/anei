@@ -13,15 +13,15 @@ export function AdminFooter({ locale }: { locale: Locale }) {
         <span>{ar ? "وحدة تحكم الإدارة الأكاديمية والتنفيذية" : "Console d’Administration Académique & Exécutive"}</span>
       </div>
       <div className="flex flex-wrap items-center gap-4 text-slate-500">
-        <Link href={`${base}/contacts`} className="hover:text-[var(--admin-primary,#082D55)] transition-colors">
+        <Link href={`${base}/contacts`} className="hover:text-[var(--admin-primary)] transition-colors">
           {ar ? "الدعم والتواصل" : "Support"}
         </Link>
         <span>•</span>
-        <Link href={`${base}/system`} className="hover:text-[var(--admin-primary,#082D55)] transition-colors">
+        <Link href={`${base}/system`} className="hover:text-[var(--admin-primary)] transition-colors">
           {ar ? "حالة النظام" : "État du système"}
         </Link>
         <span>•</span>
-        <Link href={`${base}/audit`} className="hover:text-[var(--admin-primary,#082D55)] transition-colors">
+        <Link href={`${base}/audit`} className="hover:text-[var(--admin-primary)] transition-colors">
           {ar ? "سجل العمليات" : "Journal d’audit"}
         </Link>
         <span>•</span>

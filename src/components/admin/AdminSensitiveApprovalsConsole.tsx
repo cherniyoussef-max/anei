@@ -575,7 +575,7 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
       <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-1 basis-[280px] items-start gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--admin-primary,#082D55)]/20 bg-[var(--admin-blue-light,#EEF3F8)] text-[var(--admin-primary,#082D55)]">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--admin-primary)]/20 bg-[var(--admin-blue-light,#EEF3F8)] text-[var(--admin-primary)]">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div className="min-w-0">
@@ -944,7 +944,7 @@ export function AdminSensitiveApprovalsConsole({ locale }: { locale: Locale }) {
 
               {activeDetail.actionSummary?.hasRedactedNotes && (
                 <div className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-600">
-                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--admin-primary,#082D55)]" />
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--admin-primary)]" />
                   <span>
                     {ar
                       ? "توجد ملاحظة نصية سرية مرفقة بهذا الطلب ولكنها مخفية في هذه المعاينة."

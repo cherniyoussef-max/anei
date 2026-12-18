@@ -167,7 +167,7 @@ export function AppBreadcrumbs({
               ) : (
                 <Link
                   href={crumb.href}
-                  className={`truncate font-medium text-[#475569] transition-colors hover:text-[var(--brand-primary,#082D55)] ${
+                  className={`truncate font-medium text-[#475569] transition-colors hover:text-[var(--brand-primary)] ${
                     isFirst ? "max-w-[200px]" : "max-w-[160px]"
                   }`}
                   title={crumb.label}

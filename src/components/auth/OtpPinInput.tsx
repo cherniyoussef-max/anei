@@ -132,9 +132,9 @@ export function OtpPinInput({
           hasError
             ? "border-red-400 bg-red-50/40 text-red-900 focus:border-red-600 focus:ring-2 focus:ring-red-100"
             : digits[i]
-              ? "border-[#082d55] bg-white text-[#082d55] shadow-xs"
+              ? "border-[var(--brand-primary)] bg-white text-[var(--brand-primary)] shadow-xs"
               : isCurrentActive
-                ? "border-[#082d55] ring-2 ring-[#082d55]/15 bg-white text-[#082d55]"
+                ? "border-[var(--brand-primary)] ring-2 ring-[var(--brand-primary)]/15 bg-white text-[var(--brand-primary)]"
                 : "border-slate-300 hover:border-slate-400 bg-white text-slate-800"
         }`}
       />

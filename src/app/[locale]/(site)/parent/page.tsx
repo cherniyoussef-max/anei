@@ -555,7 +555,7 @@ export default async function ParentPortalPage({
             title={ar ? "فريق المتابعة والتأهيل" : "Accompagnement & spécialistes"}
             action={
               <Link
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0056D2] hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand-primary)] hover:underline"
                 href={`/${locale}/parent/specialistes`}
               >
                 {ar ? "الدليل" : "Annuaire"}
@@ -571,7 +571,7 @@ export default async function ParentPortalPage({
             <div className="mt-4 flex flex-wrap gap-2">
               <Link
                 href={`/${locale}/parent/specialistes`}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0056D2] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
               >
                 <span>{ar ? "البحث عن مختص" : "Trouver un spécialiste"}</span>
               </Link>
@@ -588,7 +588,7 @@ export default async function ParentPortalPage({
           <PersonaPanel title={ar ? "ميثاق الجودة والمتابعة" : "Garantie & accompagnement"}>
             <div className="space-y-3 text-xs text-[#64748B]">
               <div className="flex items-start gap-2.5">
-                <ShieldCheck size={16} className="text-[#0056D2] flex-none mt-0.5" />
+                <ShieldCheck size={16} className="text-[var(--brand-primary)] flex-none mt-0.5" />
                 <p>
                   {ar
                     ? "بيانات طفلك وملاحظات الحصص محمية بالكامل وتخضع للسرية المهنية."
@@ -596,7 +596,7 @@ export default async function ParentPortalPage({
                 </p>
               </div>
               <div className="flex items-start gap-2.5">
-                <Target size={16} className="text-[#0056D2] flex-none mt-0.5" />
+                <Target size={16} className="text-[var(--brand-primary)] flex-none mt-0.5" />
                 <p>
                   {ar
                     ? "الخطة التربوية الفردية تتوافق مع المعايير الدولية GEVA-Sco والتكيفات المدرسية."
@@ -614,7 +614,7 @@ export default async function ParentPortalPage({
                 : "L'équipe ANEI reste disponible pour vous accompagner dans la constitution du dossier ou le choix des spécialistes."}
             </p>
             <Link
-              className="mt-3.5 inline-flex items-center gap-2 rounded-lg border border-[#0056D2] px-3.5 py-2 text-xs font-semibold text-[#0056D2] transition hover:bg-[#0056D2] hover:text-white"
+              className="mt-3.5 inline-flex items-center gap-2 rounded-lg border border-[var(--brand-primary)] px-3.5 py-2 text-xs font-semibold text-[var(--brand-primary)] transition hover:bg-[var(--brand-primary)] hover:text-white"
               href={`/${locale}/contact`}
             >
               <Mail size={14} />

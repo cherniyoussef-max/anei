@@ -445,9 +445,9 @@ export function AdminTeamManager({
         <div className="rounded-lg border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>{t.superAdmins}</span>
-            <Shield className="h-4 w-4 text-[#0056D2]" aria-hidden="true" />
+            <Shield className="h-4 w-4 text-[var(--admin-primary)]" aria-hidden="true" />
           </div>
-          <div className="mt-1.5 text-2xl font-bold tabular-nums text-[#0056D2]">{superAdminCount}</div>
+          <div className="mt-1.5 text-2xl font-bold tabular-nums text-[var(--admin-primary)]">{superAdminCount}</div>
         </div>
         <div className="rounded-lg border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
@@ -501,14 +501,14 @@ export function AdminTeamManager({
                     }
                   }}
                   placeholder={t.searchPlaceholder}
-                  className="min-h-11 w-full rounded-lg border border-slate-300 bg-white ps-9 pe-3 text-[13px] text-[#0A192F] focus:border-[#0056D2] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0056D2]"
+                  className="min-h-11 w-full rounded-lg border border-slate-300 bg-white ps-9 pe-3 text-[13px] text-[#0A192F] focus:border-[var(--admin-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--admin-primary)]"
                 />
               </div>
 
               {selectedCandidate ? (
-                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#0056D2]/30 bg-blue-50/70 px-3 py-2 text-xs">
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--admin-primary)]/30 bg-blue-50/70 px-3 py-2 text-xs">
                   <div className="min-w-0">
-                    <span className="font-semibold text-[#0056D2] block">{t.selectedCandidate}</span>
+                    <span className="font-semibold text-[var(--admin-primary)] block">{t.selectedCandidate}</span>
                     <span className="font-medium text-[#0A192F] truncate block">
                       {selectedCandidate.name} · <bdi dir="ltr">{selectedCandidate.email}</bdi>
                     </span>
@@ -540,7 +540,7 @@ export function AdminTeamManager({
                               setSelectedCandidate(candidate);
                               setInviteEmail(candidate.email);
                             }}
-                            className="flex w-full min-h-11 items-center justify-between gap-2 rounded-md border border-transparent bg-white px-3 py-2 text-start text-xs hover:border-[#0056D2] hover:bg-blue-50/50 focus-visible:outline-2 focus-visible:outline-[#0056D2] cursor-pointer"
+                            className="flex w-full min-h-11 items-center justify-between gap-2 rounded-md border border-transparent bg-white px-3 py-2 text-start text-xs hover:border-[var(--admin-primary)] hover:bg-blue-50/50 focus-visible:outline-2 focus-visible:outline-[var(--admin-primary)] cursor-pointer"
                           >
                             <span className="min-w-0">
                               <strong className="block text-[#0A192F] truncate">{candidate.name}</strong>
@@ -548,7 +548,7 @@ export function AdminTeamManager({
                                 <bdi dir="ltr">{candidate.email}</bdi>
                               </span>
                             </span>
-                            <Check className="h-4 w-4 text-[#0056D2] shrink-0" aria-hidden="true" />
+                            <Check className="h-4 w-4 text-[var(--admin-primary)] shrink-0" aria-hidden="true" />
                           </button>
                         </li>
                       ))}
@@ -574,7 +574,7 @@ export function AdminTeamManager({
                   }
                 }}
                 placeholder={t.emailPlaceholder}
-                className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-[#0A192F] focus:border-[#0056D2] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0056D2]"
+                className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-[#0A192F] focus:border-[var(--admin-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--admin-primary)]"
               />
             </div>
           </div>
@@ -598,7 +598,7 @@ export function AdminTeamManager({
                     key={role}
                     className={`flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors ${
                       checked
-                        ? "border-[#0056D2] bg-blue-50/50"
+                        ? "border-[var(--admin-primary)] bg-blue-50/50"
                         : "border-slate-200 bg-white hover:border-slate-300"
                     }`}
                   >
@@ -607,7 +607,7 @@ export function AdminTeamManager({
                       checked={checked}
                       onChange={() => toggleInviteRole(role)}
                       data-testid={`invite-role-${role}`}
-                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0056D2] focus:ring-[#0056D2]"
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[var(--admin-primary)] focus:ring-[var(--admin-primary)]"
                     />
                     <span className="min-w-0">
                       <span className="block text-xs font-bold text-[#0A192F]">{label}</span>
@@ -624,7 +624,7 @@ export function AdminTeamManager({
               type="submit"
               disabled={submittingInvite}
               data-testid="invite-staff-submit"
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#0056D2] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#00419E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0056D2] disabled:opacity-60 cursor-pointer"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--admin-primary)] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#00419E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary)] disabled:opacity-60 cursor-pointer"
             >
               <UserPlus className="h-4 w-4" aria-hidden="true" />
               <span>{submittingInvite ? t.inviting : t.inviteCta}</span>
@@ -674,7 +674,7 @@ export function AdminTeamManager({
                     <span
                       className={`rounded px-2 py-0.5 text-[11px] font-semibold border ${
                         isSuperAdmin
-                          ? "border-blue-200 bg-blue-50 text-[#0056D2]"
+                          ? "border-blue-200 bg-blue-50 text-[var(--admin-primary)]"
                           : "border-emerald-200 bg-emerald-50 text-[#14765A]"
                       }`}
                     >
@@ -701,7 +701,7 @@ export function AdminTeamManager({
                             key={role}
                             className={`inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                               checked
-                                ? "border-[#0056D2] bg-blue-50/70 text-[#0A192F]"
+                                ? "border-[var(--admin-primary)] bg-blue-50/70 text-[#0A192F]"
                                 : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                             }`}
                           >
@@ -711,7 +711,7 @@ export function AdminTeamManager({
                               disabled={busy}
                               onChange={() => toggleDraftRole(member.id, role)}
                               data-testid={`member-${member.id}-role-${role}`}
-                              className="h-4 w-4 rounded border-slate-300 text-[#0056D2] focus:ring-[#0056D2]"
+                              className="h-4 w-4 rounded border-slate-300 text-[var(--admin-primary)] focus:ring-[var(--admin-primary)]"
                             />
                             <span>{label}</span>
                           </label>

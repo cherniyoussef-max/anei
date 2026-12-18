@@ -202,7 +202,7 @@ export function AdminShell({
         <Link href={base} className="flex items-center gap-2.5 min-w-0 flex-1 group">
           <AneiLogo locale={locale} variant="mark" withText={false} height={26} priority />
           <div className="flex flex-col min-w-0 leading-tight">
-            <span className="text-[13px] font-semibold text-[#0A192F] truncate group-hover:text-[var(--admin-primary,#082D55)] transition-colors">
+            <span className="text-[13px] font-semibold text-[#0A192F] truncate group-hover:text-[var(--admin-primary)] transition-colors">
               ANEI Console
             </span>
             <span className="text-[10.5px] text-slate-400 truncate">
@@ -365,9 +365,9 @@ export function AdminShell({
               <Link
                 href={`${base}/system`}
                 aria-label={ar ? "المساعد الذكي" : en ? "AI Assistant" : "Assistant IA"}
-                className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 items-center justify-center gap-1.5 text-[13px] font-medium text-slate-700 hover:text-[var(--admin-primary,#082D55)] px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors"
+                className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 items-center justify-center gap-1.5 text-[13px] font-medium text-slate-700 hover:text-[var(--admin-primary)] px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors"
               >
-                <Sparkles className="h-3.5 w-3.5 text-[var(--admin-accent-text,#855718)]" aria-hidden="true" />
+                <Sparkles className="h-3.5 w-3.5 text-[var(--admin-accent-text)]" aria-hidden="true" />
                 <span className="hidden sm:inline">{ar ? "المساعد الذكي" : en ? "AI Assistant" : "Assistant IA"}</span>
               </Link>
             ) : null}

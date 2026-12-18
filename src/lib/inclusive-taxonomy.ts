@@ -45,7 +45,7 @@ export const DIFFICULTIES: Record<DifficultyKey, DifficultyDef> = {
     key: "dys",
     labelFr: "Dyslexie",
     labelAr: "عسر القراءة (Dyslexie)",
-    defaultColor: "#2563eb",
+    defaultColor: "#1745b8",
     recommendedAdaptations: ["font", "big", "tts", "time", "oral"],
     reflexTips: [
       {
@@ -184,7 +184,7 @@ export const DIFFICULTIES: Record<DifficultyKey, DifficultyDef> = {
 export const DIFFICULTY_KEYS: DifficultyKey[] = ["dys", "tdah", "vis", "aud", "tsa", "comp"];
 
 export const PALETTES: Record<"Classique" | "Pastel" | "Daltonien", string[]> = {
-  Classique: ["#2563eb", "#ea580c", "#7c3aed", "#0d9488", "#db2777", "#65a30d"],
+  Classique: ["#1745b8", "#ea580c", "#7c3aed", "#0d9488", "#db2777", "#65a30d"],
   Pastel: ["#7aa7f7", "#f6a96b", "#b79af5", "#6cc9bf", "#f29bc0", "#a8d36a"],
   Daltonien: ["#0072B2", "#E69F00", "#CC79A7", "#009E73", "#D55E00", "#56B4E9"],
 };
@@ -382,7 +382,7 @@ export function getDifficultyColor(
     return customColors[key];
   }
   const idx = DIFFICULTY_KEYS.indexOf(key);
-  if (idx < 0) return "#2563eb";
+  if (idx < 0) return "#1745b8";
 
   if (preset === "Pastel") return PALETTES.Pastel[idx];
   if (preset === "Daltonien") return PALETTES.Daltonien[idx];

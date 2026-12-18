@@ -20,7 +20,7 @@ export function AdminInfoBanner({
 }) {
   const Icon = variant === "info" ? Info : AlertTriangle;
   const iconColor =
-    variant === "info" ? "text-[var(--admin-primary,#082D55)]" : variant === "warning" ? "text-[#B45309]" : "text-[#DC2626]";
+    variant === "info" ? "text-[var(--admin-primary)]" : variant === "warning" ? "text-[#B45309]" : "text-[#DC2626]";
 
   return (
     <div
