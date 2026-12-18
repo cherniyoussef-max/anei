@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 const isProduction = process.env.NODE_ENV === "production";
+const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN?.trim() || undefined;
+const publicSentryDsn =
+  process.env.NEXT_PUBLIC_SENTRY_DSN?.trim() ||
+  process.env.SENTRY_DSN?.trim() ||
+  undefined;
 const allowedDevOrigins = (process.env.DEV_ALLOWED_ORIGINS ?? "")
   .split(",")
   .map((value) => value.trim())
@@ -24,6 +30,7 @@ const nextConfig: NextConfig = {
     root: process.cwd(),
   },
   compress: true,
+  ...(publicSentryDsn ? { env: { NEXT_PUBLIC_SENTRY_DSN: publicSentryDsn } } : {}),
   ...(allowedDevOrigins.length ? { allowedDevOrigins } : {}),
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
@@ -69,4 +76,20 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+const exportedConfig: NextConfig = sentryAuthToken
+  ? (withSentryConfig(nextConfig, {
+      org: process.env.SENTRY_ORG?.trim() || undefined,
+      project: process.env.SENTRY_PROJECT?.trim() || undefined,
+      authToken: sentryAuthToken,
+      telemetry: false,
+      sourcemaps: {
+        deleteSourcemapsAfterUpload: true,
+      },
+      release: {
+        create: true,
+        finalize: true,
+      },
+    }) as NextConfig)
+  : nextConfig;
+
+export default exportedConfig;

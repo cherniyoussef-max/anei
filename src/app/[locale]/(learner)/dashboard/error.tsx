@@ -1,11 +1,23 @@
 "use client";
 
+import { useEffect } from "react";
 import { useParams } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
+import { captureClientException } from "@/server/observability/client";
 
-export default function StudentDashboardError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function StudentDashboardError({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
   const params = useParams<{ locale?: string }>();
   const ar = params.locale === "ar";
+
+  useEffect(() => {
+    captureClientException(error, "learner-dashboard-error");
+  }, [error]);
   return (
     <section className="student-dashboard-error" role="alert" aria-labelledby="student-error-title">
       <span aria-hidden="true"><ShieldAlert size={26} strokeWidth={1.75} /></span>

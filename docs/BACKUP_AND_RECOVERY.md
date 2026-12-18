@@ -26,3 +26,5 @@ bash scripts/db-backup-restore-drill.sh "$DATABASE_URL"
 ```
 This script writes the custom-format `pg_dump`, TOC lists, and restore diagnostics into a private `0700` per-run directory, provisions a uniquely named `anei_restore_drill_*` database on loopback Postgres, resolves expected extensions cleanly before restore without suppressing `pg_restore` errors, runs `pg_restore --exit-on-error` (failing on any nonzero exit), asserts parity across row counts (`_anei_schema_migrations`, `user`, `courses`, `lessons`, `enrollments`, `lesson_progress`, `knowledge_document`), constraints, and indexes, logs the measured RTO, and removes only the drill database and temporary working directory created by that run.
 
+For the step-by-step owner runbook (pre-migration backups, Neon PITR restore to a new database, and quarterly drill checklist), see [`docs/operations/BACKUP_RUNBOOK.md`](operations/BACKUP_RUNBOOK.md).
+
