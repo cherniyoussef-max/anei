@@ -45,3 +45,9 @@ docs/archive/CLAUDE_LEGACY_*.md
 /TDAH/
 /Trouble d'apprentissage/
 /fiche TDAH/
+
+# Office documents & local agent reports
+*.docx
+*.pptx
+*.xlsx
+reports/
