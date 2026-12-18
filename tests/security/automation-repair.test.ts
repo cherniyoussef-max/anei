@@ -1,46 +1,121 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
+import path from "node:path";
 
-test("docker-compose NODES_EXCLUDE uses JSON array encoding and excludes executeCommand", async () => {
-  const source = await readFile("docker-compose.yml", "utf8");
-  const match = source.match(/NODES_EXCLUDE:\s*'([^']+)'/);
-  assert.ok(match, "NODES_EXCLUDE must be present and single-quoted JSON");
+const REMOVED_INTERNAL_AUTOMATION_PATHS = [
+  "/api/internal/automation/appointments/state",
+  "/api/internal/automation/executions/claim",
+  "/api/internal/automation/executions/detail",
+  "/api/internal/automation/executions/status",
+  "/api/internal/automation/knowledge/ingest",
+  "/api/internal/automation/notifications/request",
+  "/api/internal/automation/onboarding/candidates",
+] as const;
 
-  const parsed = JSON.parse(match[1]) as string[];
-  assert.ok(Array.isArray(parsed));
-  assert.ok(parsed.includes("n8n-nodes-base.executeCommand"));
-  assert.ok(parsed.includes("n8n-nodes-base.executeWorkflow"));
-  assert.ok(parsed.includes("n8n-nodes-base.ssh"));
-  assert.ok(parsed.includes("n8n-nodes-base.sftp"));
-  assert.ok(parsed.includes("n8n-nodes-base.ftp"));
-  assert.ok(parsed.includes("n8n-nodes-base.readBinaryFiles"));
-  assert.ok(parsed.includes("n8n-nodes-base.readWriteFile"));
-  assert.ok(parsed.includes("n8n-nodes-base.s3"));
-});
+async function listFilesRecursive(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await listFilesRecursive(full)));
+    } else {
+      files.push(full);
+    }
+  }
+  return files;
+}
 
-test("workflow exports use native webhook auth and service token variable", async () => {
-  for (const file of [
-    "n8n/workflows/appointment-reminder.json",
-    "n8n/workflows/onboarding-followup.json",
-    "n8n/workflows/teacher-notification.json",
-    "n8n/workflows/knowledge-sync.json",
+test("removed /api/internal/automation/* route handlers are absent and not matched by any catch-all route", async () => {
+  for (const absentPath of [
+    "src/app/api/internal/automation",
+    "src/server/automation/contracts.ts",
+    "src/server/automation/internal-auth.ts",
+    "n8n",
+    "docs/premium/N8N_SETUP.md",
   ]) {
-    const source = await readFile(file, "utf8");
-    assert.match(source, /"authentication"\s*:\s*"headerAuth"/);
-    assert.match(source, /N8N_ANEI_SERVICE_TOKEN/);
-    assert.ok(!source.includes("ANEI_INTERNAL_TOKEN"));
+    await assert.rejects(access(absentPath), `Expected ${absentPath} to be removed`);
+  }
+
+  for (const routePath of REMOVED_INTERNAL_AUTOMATION_PATHS) {
+    const relDir = path.join("src/app", routePath.slice(1));
+    await assert.rejects(access(path.join(relDir, "route.ts")), `Expected ${routePath} route.ts to be removed`);
+  }
+
+  // Ensure no catch-all under src/app/api/ or src/app/api/internal/ can serve the removed paths
+  const apiFiles = await listFilesRecursive("src/app/api");
+  for (const file of apiFiles) {
+    const normalized = file.replace(/\\/g, "/");
+    assert.ok(!normalized.includes("/api/internal/automation/"), `Unexpected file under removed automation route: ${normalized}`);
+    assert.ok(!/^src\/app\/api\/\[\.\.\./.test(normalized), `Unexpected API-level catch-all route: ${normalized}`);
+    assert.ok(!/^src\/app\/api\/internal\/\[\.\.\./.test(normalized), `Unexpected internal catch-all route: ${normalized}`);
+  }
+
+  // If Next.js build output is present, verify none of the removed paths exist in app-path-routes-manifest.json
+  try {
+    const manifestRaw = await readFile(".next/app-path-routes-manifest.json", "utf8");
+    const manifest = JSON.parse(manifestRaw) as Record<string, string>;
+    const registeredRoutes = new Set(Object.values(manifest));
+    for (const routePath of REMOVED_INTERNAL_AUTOMATION_PATHS) {
+      assert.equal(registeredRoutes.has(routePath), false, `Removed route ${routePath} must not exist in .next manifest`);
+    }
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code !== "ENOENT") throw err;
   }
 });
 
-test("onboarding workflow idempotency key is stable and not Date.now", async () => {
-  const source = await readFile("n8n/workflows/onboarding-followup.json", "utf8");
-  assert.ok(!source.includes("Date.now()"));
-  assert.match(source, /automation:onboarding-followup:/);
-  assert.match(source, /automationExecutionId/);
+test("removed /api/internal/automation/* paths return 404 over HTTP when live server URL is provided", { skip: !process.env.ANEI_TEST_BASE_URL }, async () => {
+  const baseUrl = process.env.ANEI_TEST_BASE_URL!.replace(/\/+$/, "");
+  for (const routePath of REMOVED_INTERNAL_AUTOMATION_PATHS) {
+    const postRes = await fetch(`${baseUrl}${routePath}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(postRes.status, 404, `Expected POST ${routePath} to return 404, got ${postRes.status}`);
+
+    const getRes = await fetch(`${baseUrl}${routePath}`, { method: "GET" });
+    assert.equal(getRes.status, 404, `Expected GET ${routePath} to return 404, got ${getRes.status}`);
+  }
 });
 
-test("legacy getWorkflowStatus stub is absent from automation runtime", async () => {
-  const source = await readFile("src/server/automation/contracts.ts", "utf8");
-  assert.ok(!source.includes("getWorkflowStatus"));
+test("n8n settings, compose services, and n8n-only scopes are removed", async () => {
+  for (const file of ["src/server/env.ts", ".env.example", ".env.production.example"]) {
+    const content = await readFile(file, "utf8");
+    for (const varName of [
+      "N8N_WEBHOOK_BASE_URL",
+      "ANEI_N8N_DISPATCH_TOKEN",
+      "N8N_ANEI_SERVICE_TOKEN",
+      "N8N_TIMEOUT_MS",
+      "N8N_ENCRYPTION_KEY",
+    ]) {
+      assert.equal(content.includes(varName), false, `${varName} must be removed from ${file}`);
+    }
+  }
+
+  const compose = await readFile("docker-compose.yml", "utf8");
+  assert.equal(/\bn8n\b/.test(compose), false, "docker-compose.yml must not contain n8n services or networks");
+
+  const scopes = await readFile("src/server/mcp/scopes.ts", "utf8");
+  for (const retiredScope of [
+    "automation:knowledge:ingest",
+    "automation:appointments:read",
+    "automation:onboarding:read",
+    "automation:notifications:request",
+    "automation:executions:update",
+  ]) {
+    assert.equal(scopes.includes(retiredScope), false, `Retired n8n scope ${retiredScope} must be removed from scopes.ts`);
+  }
+  for (const mcpScope of [
+    "anei:knowledge:read",
+    "anei:courses:read",
+    "anei:students:read",
+    "anei:appointments:read",
+    "anei:crm:write",
+    "anei:appointments:write",
+  ]) {
+    assert.equal(scopes.includes(mcpScope), true, `MCP scope ${mcpScope} must be preserved in scopes.ts`);
+  }
 });

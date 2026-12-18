@@ -53,10 +53,10 @@ Indexes: vector HNSW on embeddings, tenant-filtered retrieval paths
 - Tool outputs bounded to minimal necessary fields
 - Hard limit: 3 tool iterations per chat turn
 
-## MCP / n8n Foundation
+## MCP / Automation Foundation
 
 - `src/server/mcp/server.ts` — the single MCP adapter; delegates authorization and execution to the canonical ToolRegistry
-- `src/server/automation/contracts.ts` — typed workflow interfaces, no runtime yet
+- Automations through n8n (`src/server/automation/contracts.ts`, workflows, and internal routes) were removed in round 7
 - Chat and MCP both reuse `src/server/tools/registry.ts` — no parallel MCP business registry
 
 ## Migration

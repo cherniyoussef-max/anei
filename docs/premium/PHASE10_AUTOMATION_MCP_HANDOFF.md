@@ -1,11 +1,11 @@
 # Phase 10C–10E Post-Repair Handoff
 
-## What is now true
+> **Round 7 update:** Automations through n8n (the dispatch client, workflows, `/api/internal/automation/*` routes, and n8n Docker/env configuration) were removed in round 7. Only the shared `automation_service_credential` table/service and MCP authentication/scopes (`anei:*`) remain active.
 
-- ANEI -> n8n dispatch auth is real and native: webhook nodes use `authentication=headerAuth` and require `Authorization: Bearer <ANEI_N8N_DISPATCH_TOKEN>`.
-- n8n -> ANEI internal API uses a different secret: `N8N_ANEI_SERVICE_TOKEN`.
-- Secrets are directionally split and validated in app env (`ANEI_N8N_DISPATCH_TOKEN !== N8N_ANEI_SERVICE_TOKEN`).
-- Outbox semantics remain at-least-once; duplicate webhook delivery is handled by ANEI atomic claim.
+## What is now true (historical Phase 10E baseline; n8n removed in round 7)
+
+- ANEI -> n8n dispatch and n8n -> ANEI internal API endpoints have been removed in round 7; legacy `AUTOMATION_TRIGGER` outbox events close cleanly via the retired handler (`NON_RETRYABLE` / `AUTOMATION_RETIRED`).
+- Outbox semantics remain at-least-once.
 
 ## Automation execution model
 
