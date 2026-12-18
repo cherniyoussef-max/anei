@@ -23,14 +23,14 @@ export default async function Page({ params }: { params: Promise<{ locale: strin
       title={a ? "التعلّم" : "Apprentissage"}
       description={
         a
-          ? "مؤشرات التسجيل والتقدم والإكمال والشهادات من قاعدة البيانات."
+          ? "مؤشرات التسجيل والتقدم والإكمال والشهادات المسجّلة."
           : "Suivi réel des inscriptions, de la progression, de la complétion et des certificats."
       }
       alert={
         snapshot.status === "degraded"
           ? a
-            ? "تعذّر تحميل مؤشرات التعلّم من قاعدة البيانات. لا يتم عرض أي أرقام تقديرية بدلاً من البيانات المفقودة."
-            : "Impossible de charger les indicateurs pédagogiques depuis PostgreSQL. Aucune valeur fictive n’est affichée à la place des données indisponibles."
+            ? "تعذّر تحميل مؤشرات التعلّم حالياً. لا يتم عرض أي أرقام تقديرية بدلاً من البيانات المفقودة."
+            : "Impossible de charger les indicateurs pédagogiques pour le moment. Aucune valeur fictive n’est affichée à la place des données indisponibles."
           : undefined
       }
       metrics={[

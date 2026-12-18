@@ -102,7 +102,7 @@ export function ResetPasswordWizard({ locale }: { locale: Locale }) {
       colorClass = "bg-amber-500";
     } else if (score === 3) {
       label = ar ? "قوية" : "Fort";
-      colorClass = "bg-[#0056D2]";
+      colorClass = "bg-[var(--brand-primary)]";
     } else if (score === 4) {
       label = ar ? "ممتازة" : "Excellent";
       colorClass = "bg-emerald-500";
@@ -175,7 +175,7 @@ export function ResetPasswordWizard({ locale }: { locale: Locale }) {
   if (checking) {
     return (
       <div className="w-full bg-white rounded-2xl border border-slate-200/90 p-10 shadow-xs text-center">
-        <Loader2 className="w-8 h-8 animate-spin text-[#0056D2] mx-auto mb-4" />
+        <Loader2 className="w-8 h-8 animate-spin text-[var(--brand-primary)] mx-auto mb-4" />
         <p className="text-slate-600 text-sm font-medium">
           {ar ? "جارٍ التحقق من صلاحية الرابط..." : "Vérification du lien de réinitialisation..."}
         </p>
@@ -279,7 +279,7 @@ export function ResetPasswordWizard({ locale }: { locale: Locale }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={ar ? `${MIN_PASSWORD_LENGTH} حرفاً على الأقل...` : `${MIN_PASSWORD_LENGTH} caractères minimum...`}
-              className="w-full h-12 auth-input-with-icon auth-input-with-toggle !ps-11 !pe-11 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 text-sm font-medium focus:outline-none focus:border-[#0056D2] focus:ring-2 focus:ring-[#0056D2]/15 transition-all shadow-2xs"
+              className="w-full h-12 auth-input-with-icon auth-input-with-toggle !ps-11 !pe-11 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 text-sm font-medium focus:outline-none focus:border-[var(--brand-primary)] focus:ring-2 focus:ring-[var(--brand-primary)]/15 transition-all shadow-2xs"
             />
             <button
               type="button"
@@ -334,7 +334,7 @@ export function ResetPasswordWizard({ locale }: { locale: Locale }) {
                   ? passwordsMatch
                     ? "border-emerald-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
                     : "border-red-300 focus:border-red-400 focus:ring-2 focus:ring-red-400/15"
-                  : "border-slate-300 focus:border-[#0056D2] focus:ring-2 focus:ring-[#0056D2]/15"
+                  : "border-slate-300 focus:border-[var(--brand-primary)] focus:ring-2 focus:ring-[var(--brand-primary)]/15"
               }`}
             />
             <button

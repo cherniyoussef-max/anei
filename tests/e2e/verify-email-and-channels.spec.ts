@@ -83,10 +83,45 @@ test.describe("Phase 3 — Email Verification & Channel Security Journey", () =>
 
       const otpInput = page.locator("#auth-otp-input");
       await expect(otpInput).toBeVisible();
-      await expect(page.locator(".auth-otp-badge")).toContainText("Valable 5 minutes");
+      await expect(otpInput).toHaveAttribute("autocomplete", "one-time-code");
+      await expect(otpInput).toHaveAttribute("inputmode", "numeric");
+      await expect(page.locator(".auth-otp-badge")).toContainText("Expire dans");
       await expect(page.locator(".auth-link-btn:has-text('Changer de canal')")).toBeVisible();
 
+      // Verify 6 OTP boxes fit cleanly inside the OTP card at 320px and 375px viewports
+      for (const width of [320, 375]) {
+        await page.setViewportSize({ width, height: 812 });
+        await expect
+          .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+          .toBe(true);
+        const fitsCard = await page.evaluate(() => {
+          const group = document.querySelector('[role="group"][aria-label*="Code de vérification"]');
+          const card = group?.closest(".rounded-2xl");
+          if (!group || !card) return false;
+          const cardRect = card.getBoundingClientRect();
+          const inputs = Array.from(group.querySelectorAll("input"));
+          return (
+            inputs.length === 6 &&
+            inputs.every((input) => {
+              const r = input.getBoundingClientRect();
+              return r.left >= cardRect.left - 1 && r.right <= cardRect.right + 1 && r.width >= 26;
+            })
+          );
+        });
+        expect(fitsCard).toBe(true);
+      }
+
       await page.screenshot({ path: testInfo.outputPath("verification_channel_otp_fr.png"), fullPage: true });
+
+      // Pasting a 6-digit code into any OTP box fills all 6 boxes
+      const thirdBox = page.locator('[role="group"] input').nth(2);
+      await thirdBox.evaluate((el) => {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", "482913");
+        el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await expect(page.locator('[role="group"] input').nth(0)).toHaveValue("4");
+      await expect(page.locator('[role="group"] input').nth(5)).toHaveValue("3");
     } finally {
       await teacher.cleanup();
     }
@@ -119,7 +154,26 @@ test.describe("Phase 3 — Email Verification & Channel Security Journey", () =>
 
       const otpInput = page.locator("#auth-otp-input");
       await expect(otpInput).toBeVisible();
-      await expect(page.locator(".auth-otp-badge")).toContainText("صالح لمدة 5 دقائق");
+      await expect(page.locator("h1, h2").first()).not.toContainText("OTP");
+      await expect(page.locator(".auth-otp-badge")).toContainText("ينتهي خلال");
+
+      // Check 320px RTL viewport: zero overflow, boxes stay LTR left-to-right and fit inside card
+      await page.setViewportSize({ width: 320, height: 812 });
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+        .toBe(true);
+      const arLayout = await page.evaluate(() => {
+        const group = document.querySelector('[role="group"][aria-label*="رمز"]');
+        const card = group?.closest(".rounded-2xl");
+        if (!group || !card) return { ok: false, reason: "missing group or card" };
+        const cardRect = card.getBoundingClientRect();
+        const inputs = Array.from(group.querySelectorAll("input"));
+        const rects = inputs.map((el) => el.getBoundingClientRect());
+        const fits = rects.every((r) => r.left >= cardRect.left - 1 && r.right <= cardRect.right + 1);
+        const ltrOrder = rects.every((r, idx) => idx === 0 || rects[idx - 1].left < r.left);
+        return { ok: inputs.length === 6 && fits && ltrOrder, fits, ltrOrder };
+      });
+      expect(arLayout.ok).toBe(true);
 
       await page.screenshot({ path: testInfo.outputPath("verification_channel_otp_ar.png"), fullPage: true });
     } finally {

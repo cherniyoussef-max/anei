@@ -840,7 +840,7 @@ export function TeacherClassroomWorkspace({
                       {ar ? "ملاحظات وتوجيهات خاصة بالتلميذ" : "Note personnelle de l'enseignant"}
                     </span>
                     {savingNote && (
-                      <span className="text-[11px] text-[#0056D2] flex items-center gap-1">
+                      <span className="text-[11px] text-[var(--brand-primary)] flex items-center gap-1">
                         <RefreshCw className="w-3 h-3 animate-spin" />
                         {ar ? "جارٍ الحفظ..." : "Enregistrement..."}
                       </span>
@@ -855,7 +855,7 @@ export function TeacherClassroomWorkspace({
                         ? "مثال : يركز بشكل أفضل عند قراءة التعليمات بصوت مسموع..."
                         : "Ex. : ça marche mieux quand je lis la consigne à voix haute..."
                     }
-                    className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0056D2]"
+                    className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[var(--brand-primary)]"
                   />
                 </div>
 
@@ -868,16 +868,16 @@ export function TeacherClassroomWorkspace({
                     <button
                       type="button"
                       onClick={() => setActiveTab("test")}
-                      className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-[#0056D2]/5 hover:border-[#0056D2] text-start transition-all"
+                      className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-[var(--brand-primary)]/5 hover:border-[var(--brand-primary)] text-start transition-all"
                     >
-                      <FileCheck2 className="w-4 h-4 text-[#0056D2] mb-1 stroke-[1.8]" />
+                      <FileCheck2 className="w-4 h-4 text-[var(--brand-primary)] mb-1 stroke-[1.8]" />
                       <div className="text-xs font-bold text-slate-800">{ar ? "تكييف اختبار" : "Adapter un test"}</div>
                       <div className="text-[10px] text-slate-500">{ar ? "توليد Word" : "Générer .docx"}</div>
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveTab("gen")}
-                      className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-[#0056D2]/5 hover:border-[#0056D2] text-start transition-all"
+                      className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-[var(--brand-primary)]/5 hover:border-[var(--brand-primary)] text-start transition-all"
                     >
                       <FilePenLine className="w-4 h-4 text-emerald-600 mb-1 stroke-[1.8]" />
                       <div className="text-xs font-bold text-slate-800">{ar ? "تكييف نص" : "Adapter un texte"}</div>
@@ -886,7 +886,7 @@ export function TeacherClassroomWorkspace({
                     <button
                       type="button"
                       onClick={() => setActiveTab("faq")}
-                      className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-[#0056D2]/5 hover:border-[#0056D2] text-start transition-all"
+                      className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-[var(--brand-primary)]/5 hover:border-[var(--brand-primary)] text-start transition-all"
                     >
                       <HelpCircle className="w-4 h-4 text-amber-600 mb-1 stroke-[1.8]" />
                       <div className="text-xs font-bold text-slate-800">{ar ? "ماذا أفعل" : "Que faire en classe"}</div>
@@ -895,7 +895,7 @@ export function TeacherClassroomWorkspace({
                     <button
                       type="button"
                       onClick={() => setActiveTab("res")}
-                      className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-[#0056D2]/5 hover:border-[#0056D2] text-start transition-all"
+                      className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-[var(--brand-primary)]/5 hover:border-[var(--brand-primary)] text-start transition-all"
                     >
                       <Library className="w-4 h-4 text-purple-600 mb-1 stroke-[1.8]" />
                       <div className="text-xs font-bold text-slate-800">{ar ? "موارد داعمة" : "Ressources"}</div>
@@ -932,7 +932,7 @@ export function TeacherClassroomWorkspace({
                   onClick={() => setTestStep(s.step)}
                   className={`text-xs font-bold px-3 py-1.5 rounded-xl transition-colors ${
                     testStep === s.step
-                      ? "bg-[#0056D2] text-white"
+                      ? "bg-[var(--brand-primary)] text-white"
                       : testStep > s.step
                       ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                       : "bg-slate-100 text-slate-500"
@@ -952,7 +952,7 @@ export function TeacherClassroomWorkspace({
           {/* Step 0: Importer */}
           {testStep === 0 && (
             <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4 shadow-xs">
-              <div className="w-14 h-14 rounded-2xl bg-[#0056D2]/10 text-[#0056D2] mx-auto flex items-center justify-center">
+              <div className="w-14 h-14 rounded-2xl bg-[var(--brand-primary)]/10 text-[var(--brand-primary)] mx-auto flex items-center justify-center">
                 <FileText className="w-7 h-7 stroke-[1.8]" />
               </div>
               <div>
@@ -981,7 +981,7 @@ export function TeacherClassroomWorkspace({
               <button
                 type="button"
                 onClick={() => setTestStep(1)}
-                className="bg-[#0056D2] hover:bg-[#00419e] text-white text-xs font-semibold px-5 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-xs transition-colors"
+                className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-semibold px-5 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-xs transition-colors"
               >
                 <span>{ar ? "الانتقال إلى المعاينة والتكييف" : "Passer à l'étape 2 : Adapter"}</span>
                 <DirectionalIcon icon={ChevronRight} className="w-4 h-4" />
@@ -1006,7 +1006,7 @@ export function TeacherClassroomWorkspace({
                         onClick={() => setCurrentStudentIndex(idx)}
                         className={`w-full text-start p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all ${
                           idx === currentStudentIndex
-                            ? "bg-[#0056D2] text-white border-[#0056D2]"
+                            ? "bg-[var(--brand-primary)] text-white border-[var(--brand-primary)]"
                             : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                         }`}
                       >
@@ -1085,7 +1085,7 @@ export function TeacherClassroomWorkspace({
                       className="min-h-[44px] text-xs bg-[#F6F8FB] hover:bg-[#E8EEF8] text-[#0B172A] border border-[#DFE5EE] px-3 py-2 rounded-[8px] flex items-center gap-1.5 font-medium transition-colors"
                       title={ar ? "قراءة صوتية" : "Écouter la lecture vocale"}
                     >
-                      <Volume2 className="w-3.5 h-3.5 text-[#0056D2]" />
+                      <Volume2 className="w-3.5 h-3.5 text-[var(--brand-primary)]" />
                       <span>{ar ? "استماع" : "Lecture vocale"}</span>
                     </button>
                   </div>
@@ -1167,7 +1167,7 @@ export function TeacherClassroomWorkspace({
                   type="button"
                   onClick={handleDownloadAllZip}
                   disabled={isExporting}
-                  className="bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs font-semibold px-4 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-xs transition-colors"
+                  className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] disabled:opacity-50 text-white text-xs font-semibold px-4 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-xs transition-colors"
                 >
                   <FolderArchive className="w-4 h-4" />
                   <span>{ar ? "تنزيل أرشيف القسم (.zip)" : "Tout télécharger (.zip)"}</span>
@@ -1325,7 +1325,7 @@ export function TeacherClassroomWorkspace({
                   onClick={() => handleSpeakText(genInput)}
                   className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1 rounded-lg flex items-center gap-1.5 font-medium transition-colors"
                 >
-                  <Volume2 className="w-3.5 h-3.5 text-[#0056D2]" />
+                  <Volume2 className="w-3.5 h-3.5 text-[var(--brand-primary)]" />
                   <span>{ar ? "استماع" : "Lecture vocale"}</span>
                 </button>
               </div>
@@ -1368,7 +1368,7 @@ export function TeacherClassroomWorkspace({
         <div className="space-y-5">
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
             <h3 className="text-base font-bold text-[#0A192F] flex items-center gap-2">
-              <HelpCircle className="w-5 h-5 text-[#0056D2]" />
+              <HelpCircle className="w-5 h-5 text-[var(--brand-primary)]" />
               <span>
                 {ar
                   ? `التوجيهات البيداغوجية المناسبة لحالة : ${currentStudent.displayName}`
@@ -1440,7 +1440,7 @@ export function TeacherClassroomWorkspace({
                           style={{ borderInlineStartColor: color }}
                           className="border border-slate-200 border-s-4 rounded-xl p-4 bg-blue-50/40 space-y-2 relative"
                         >
-                          <span className="text-[9.5px] bg-[#0056D2] text-white font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                          <span className="text-[9.5px] bg-[var(--brand-primary)] text-white font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1">
                             <Sparkles className="w-2.5 h-2.5" />
                             <span>{ar ? "نصيحة أخصائي معتمد" : "Conseil spécialiste"}</span>
                           </span>
@@ -1466,7 +1466,7 @@ export function TeacherClassroomWorkspace({
                             <button
                               type="button"
                               onClick={() => handleAppendTipToNote(`${tip.situationTitle} : ${tip.whatToDo}`)}
-                              className="text-[11px] text-[#0056D2] font-semibold hover:underline inline-flex items-center gap-1"
+                              className="text-[11px] text-[var(--brand-primary)] font-semibold hover:underline inline-flex items-center gap-1"
                             >
                               <Plus className="w-3 h-3" />
                               <span>{ar ? "إضافة إلى بطاقة التلميذ" : "Ajouter à la fiche de l'élève"}</span>
@@ -1499,7 +1499,7 @@ export function TeacherClassroomWorkspace({
         <div className="space-y-5">
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
             <h3 className="text-base font-bold text-[#0A192F] flex items-center gap-2">
-              <Library className="w-5 h-5 text-[#0056D2]" />
+              <Library className="w-5 h-5 text-[var(--brand-primary)]" />
               <span>{ar ? "المكتبة البيداغوجية التشاركية للموارد المكيفة" : "Ressources adaptées"}</span>
             </h3>
             <p className="text-xs text-slate-500 mt-1">

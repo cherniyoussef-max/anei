@@ -225,7 +225,7 @@ export function AdminPaymentActions({
                   onClick={() => setRefundMode("full")}
                   className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
                     refundMode === "full"
-                      ? "border-[#0056D2] bg-blue-50 text-[#0056D2]"
+                      ? "border-[var(--admin-primary)] bg-blue-50 text-[var(--admin-primary)]"
                       : "border-slate-200 bg-white text-slate-700"
                   }`}
                 >
@@ -236,7 +236,7 @@ export function AdminPaymentActions({
                   onClick={() => setRefundMode("partial")}
                   className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
                     refundMode === "partial"
-                      ? "border-[#0056D2] bg-blue-50 text-[#0056D2]"
+                      ? "border-[var(--admin-primary)] bg-blue-50 text-[var(--admin-primary)]"
                       : "border-slate-200 bg-white text-slate-700"
                   }`}
                 >
@@ -258,7 +258,7 @@ export function AdminPaymentActions({
                   required
                   value={partialTnd}
                   onChange={(e) => setPartialTnd(e.target.value)}
-                  className="w-full h-9 rounded-md border border-slate-300 px-3 text-sm tabular-nums focus:outline-none focus:border-[#0056D2]"
+                  className="w-full h-9 rounded-md border border-slate-300 px-3 text-sm tabular-nums focus:outline-none focus:border-[var(--admin-primary)]"
                 />
               </label>
             ) : null}
@@ -275,7 +275,7 @@ export function AdminPaymentActions({
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder={ar ? "مثال: إلغاء العميل قبل 24 ساعة..." : "Ex: Annulation client, erreur de facturation..."}
-                className="w-full rounded-md border border-slate-300 p-2.5 text-xs focus:outline-none focus:border-[#0056D2]"
+                className="w-full rounded-md border border-slate-300 p-2.5 text-xs focus:outline-none focus:border-[var(--admin-primary)]"
               />
             </label>
 

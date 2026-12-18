@@ -36,13 +36,13 @@ export function SpaceStatRow({
         className="flex flex-col gap-2 rounded-[10px] border border-[#DFE5EE] bg-white px-4 py-3 text-sm text-[#68758A] sm:flex-row sm:items-center sm:justify-between"
       >
         <div className="flex items-start gap-2.5 sm:items-center">
-          <Info size={16} className="mt-0.5 shrink-0 text-[#2559D6] sm:mt-0" aria-hidden="true" />
+          <Info size={16} className="mt-0.5 shrink-0 text-[var(--brand-gold-text)] sm:mt-0" aria-hidden="true" />
           <span>{emptyHint.text}</span>
         </div>
         {emptyHint.actionHref && emptyHint.actionLabel ? (
           <Link
             href={emptyHint.actionHref}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 text-xs font-semibold text-[#2559D6] hover:underline self-start sm:self-auto"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--brand-link)] hover:underline self-start sm:self-auto"
           >
             <span>{emptyHint.actionLabel}</span>
             <DirectionalIcon icon={ArrowRight} size={13} />
@@ -70,7 +70,7 @@ export function SpaceStatRow({
           const body = (
             <div className="flex h-full items-center gap-2 sm:gap-3.5 rounded-[12px] border border-[#DFE5EE] bg-white p-2.5 sm:p-4 transition-[border-color,transform] duration-150 ease-out hover:border-[#C9D2DF]">
               <span
-                className="hidden sm:grid h-10 w-10 flex-none place-items-center rounded-[10px] border border-[#D8E5FD] bg-[#EEF4FF] text-[#2559D6]"
+                className="hidden sm:grid h-10 w-10 flex-none place-items-center rounded-[10px] border border-[var(--brand-gold)]/35 bg-[var(--brand-gold-soft)] text-[var(--brand-primary)]"
                 aria-hidden="true"
               >
                 <StatIcon size={18} strokeWidth={1.9} />
@@ -100,7 +100,7 @@ export function SpaceStatRow({
               <Link
                 key={stat.key}
                 href={stat.href}
-                className="block min-h-[44px] h-full rounded-[12px] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+                className="block min-h-[44px] h-full rounded-[12px] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
               >
                 {body}
               </Link>

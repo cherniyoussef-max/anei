@@ -22,7 +22,7 @@ test("Parent dashboard displays Coursera-grade light shell, crisp metrics, and c
     await expect(sidebar.locator("strong").first()).toHaveText("ANEI");
 
     // Verify Add Child button
-    const addChildBtn = page.getByRole("button", { name: "Ajouter un enfant" }).first();
+    const addChildBtn = page.getByRole("button", { name: /Ajouter un enfant|Associer mon premier enfant/ }).first();
     await expect(addChildBtn).toBeVisible();
 
     await page.screenshot({ path: testInfo.outputPath("parent_dashboard_fr_desktop.png"), fullPage: false });

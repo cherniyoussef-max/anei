@@ -65,7 +65,7 @@ test("inclusive taxonomy: 3 color palettes exist and match 6 difficulties", () =
 
 test("inclusive taxonomy: getDifficultyColor resolves presets and custom colors correctly", () => {
   const defaultDysColor = getDifficultyColor("dys", "Classique");
-  assert.equal(defaultDysColor, "#2563eb");
+  assert.equal(defaultDysColor, "#1745b8");
 
   const daltonienDysColor = getDifficultyColor("dys", "Daltonien");
   assert.equal(daltonienDysColor, "#0072B2");

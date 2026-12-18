@@ -80,7 +80,7 @@ export default async function AdminCertificatesPage({
             name="q"
             defaultValue={q}
             placeholder={ar ? "رمز الشهادة (مثال: ANEI-...) أو اسم المتعلم..." : "Code (ex: ANEI-...), nom ou email de l'apprenant..."}
-            className="w-full sm:flex-1 min-w-0 min-h-[44px] px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[#0056D2]"
+            className="w-full sm:flex-1 min-w-0 min-h-[44px] px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[var(--brand-primary)]"
           />
           <button type="submit" className="admin-primary-button min-h-[44px] w-full sm:w-auto shrink-0">
             {ar ? "بحث" : "Rechercher"}
@@ -115,7 +115,7 @@ export default async function AdminCertificatesPage({
                   <td data-label={ar ? "المتعلم" : "Bénéficiaire"}>
                     <Link
                       href={`/${locale}/admin/users/${row.user_id}`}
-                      className="hover:underline font-semibold text-[#0056D2] block"
+                      className="hover:underline font-semibold text-[var(--admin-primary)] block"
                     >
                       {row.user_name}
                     </Link>

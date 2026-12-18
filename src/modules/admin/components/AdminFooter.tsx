@@ -13,15 +13,15 @@ export function AdminFooter({ locale }: { locale: Locale }) {
         <span>{ar ? "وحدة تحكم الإدارة الأكاديمية والتنفيذية" : "Console d’Administration Académique & Exécutive"}</span>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-500">
-        <Link href={`${base}/contacts`} className="inline-flex min-h-[44px] items-center px-1 hover:text-[#0056D2] transition-colors">
+        <Link href={`${base}/contacts`} className="inline-flex min-h-[44px] items-center px-1 hover:text-[var(--brand-primary)] transition-colors">
           {ar ? "الدعم والتواصل" : "Support"}
         </Link>
         <span aria-hidden="true">•</span>
-        <Link href={`${base}/system`} className="inline-flex min-h-[44px] items-center px-1 hover:text-[#0056D2] transition-colors">
+        <Link href={`${base}/system`} className="inline-flex min-h-[44px] items-center px-1 hover:text-[var(--brand-primary)] transition-colors">
           {ar ? "حالة النظام" : "État du système"}
         </Link>
         <span aria-hidden="true">•</span>
-        <Link href={`${base}/audit`} className="inline-flex min-h-[44px] items-center px-1 hover:text-[#0056D2] transition-colors">
+        <Link href={`${base}/audit`} className="inline-flex min-h-[44px] items-center px-1 hover:text-[var(--brand-primary)] transition-colors">
           {ar ? "سجل العمليات" : "Journal d’audit"}
         </Link>
         <span aria-hidden="true">•</span>

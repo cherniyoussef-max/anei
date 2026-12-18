@@ -442,7 +442,7 @@ export function ParentSpecialistDirectory({
                           {req.specialist.name}
                         </strong>
                         {req.specialist.specialty && (
-                          <span className="text-xs text-[#0056D2]">({req.specialist.specialty})</span>
+                          <span className="text-xs text-[var(--brand-primary)]">({req.specialist.specialty})</span>
                         )}
                         {statusBadge}
                       </div>
@@ -480,7 +480,7 @@ export function ParentSpecialistDirectory({
                       <div className="flex-none flex items-center gap-2 pt-2 sm:pt-0">
                         <Link
                           href={`/${locale}/parent/messages${req.conversationId ? `/${req.conversationId}` : ""}`}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0056D2] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#00419E] transition shadow-xs"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--brand-primary-hover)] transition shadow-xs"
                         >
                           <MessageSquare size={13} />
                           <span>{ar ? "الرسائل" : "Messagerie"}</span>
@@ -556,7 +556,7 @@ export function ParentSpecialistDirectory({
                     value={selectedChildId}
                     onChange={(e) => setSelectedChildId(e.target.value)}
                     required
-                    className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] focus:border-[#0056D2] focus:bg-white focus:outline-hidden"
+                    className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] focus:border-[var(--brand-primary)] focus:bg-white focus:outline-hidden"
                   >
                     {linkedChildren.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -584,7 +584,7 @@ export function ParentSpecialistDirectory({
                       ? "وضح باختصار سبب الطلب وتطلعاتكم دون تفاصيل طبية دقيقة..."
                       : "Expliquez brièvement le contexte et vos attentes (sans détails cliniques confidentiels)..."
                   }
-                  className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-sm text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0056D2] focus:bg-white focus:outline-hidden"
+                  className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-sm text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[var(--brand-primary)] focus:bg-white focus:outline-hidden"
                 />
               </div>
 
@@ -596,7 +596,7 @@ export function ParentSpecialistDirectory({
                     checked={consentAccepted}
                     onChange={(e) => setConsentAccepted(e.target.checked)}
                     required
-                    className="mt-0.5 h-4 w-4 rounded border-[#CBD5E1] text-[#0056D2] focus:ring-[#0056D2]"
+                    className="mt-0.5 h-4 w-4 rounded border-[#CBD5E1] text-[var(--brand-primary)] focus:ring-[var(--brand-primary)]"
                   />
                   <span className="text-xs leading-relaxed text-[#1E3A8A]">
                     {ar
@@ -618,7 +618,7 @@ export function ParentSpecialistDirectory({
                 <button
                   type="submit"
                   disabled={submitting || linkedChildren.length === 0 || !consentAccepted}
-                  className="rounded-lg bg-[#0056D2] px-5 py-2 text-xs font-semibold text-white hover:bg-[#00419E] shadow-xs disabled:opacity-50"
+                  className="rounded-lg bg-[var(--brand-primary)] px-5 py-2 text-xs font-semibold text-white hover:bg-[var(--brand-primary-hover)] shadow-xs disabled:opacity-50"
                 >
                   {submitting
                     ? ar
@@ -658,7 +658,7 @@ export function ParentSpecialistDirectory({
                   value={endReason}
                   onChange={(e) => setEndReason(e.target.value)}
                   placeholder={ar ? "سبب إنهاء المتابعة..." : "Précisez la raison de la clôture..."}
-                  className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-sm text-[#0F172A] focus:border-[#0056D2] focus:bg-white focus:outline-hidden"
+                  className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-sm text-[#0F172A] focus:border-[var(--brand-primary)] focus:bg-white focus:outline-hidden"
                 />
               </div>
 

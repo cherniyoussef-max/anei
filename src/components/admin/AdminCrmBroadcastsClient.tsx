@@ -392,7 +392,7 @@ export function AdminCrmBroadcastsClient({
               type="button"
               onClick={handlePreview}
               disabled={previewing || !selectedTemplate}
-              className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2.5 text-sm font-semibold text-[#0056D2]"
+              className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2.5 text-sm font-semibold text-[var(--admin-primary)]"
             >
               {previewing
                 ? ar

@@ -105,7 +105,7 @@ export default async function TeacherCohortsPage({ params }: { params: Promise<{
                 title={cohort.name}
                 action={
                   <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-                    <span className="rounded-full bg-[#F0F6FF] px-2.5 py-1 text-[#0056D2]">
+                    <span className="rounded-full bg-[#F0F6FF] px-2.5 py-1 text-[var(--brand-primary)]">
                       {statusText}
                     </span>
                     <span className="rounded-full bg-[#F8FAFC] border border-[#E2E8F0] px-2.5 py-1 text-[#475569]" dir="ltr">

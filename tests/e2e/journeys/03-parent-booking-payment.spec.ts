@@ -123,7 +123,7 @@ test.describe("Journey 03: Parent add child -> find specialist -> book slot (Rou
           await expect(parentPage.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
           await assertNoHorizontalOverflow(parentPage, `parent-children-${scenario.locale}-${scenario.width}`);
 
-          await parentPage.getByRole("button", { name: ar ? "إضافة طفل" : "Ajouter un enfant" }).first().click();
+          await parentPage.getByRole("button", { name: ar ? /إضافة طفل/ : /Ajouter (un|mon premier) enfant/ }).first().click();
           const childDialog = parentPage.getByRole("dialog");
           await expect(childDialog).toBeVisible();
           await childDialog.locator("#child-first-name").fill(scenario.childFirst);

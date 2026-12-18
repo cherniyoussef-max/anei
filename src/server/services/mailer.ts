@@ -516,8 +516,8 @@ export async function sendPractitionerNewBookingAlert(input: PractitionerNewBook
             ${ar ? "معلومات الولي والطفل" : "Demandeur & Coordonnées"}
           </h3>
           <p style="margin:0 0 6px 0;font-size:14px"><strong>${ar ? "الاسم الكامل :" : "Nom :"}</strong> ${requesterName}</p>
-          <p style="margin:0 0 6px 0;font-size:14px"><strong>${ar ? "الهاتف :" : "Téléphone :"}</strong> <a href="tel:${requesterPhone}" style="color:#0056D2;font-weight:bold">${requesterPhone}</a></p>
-          <p style="margin:0 0 6px 0;font-size:14px"><strong>${ar ? "البريد الإلكتروني :" : "Email :"}</strong> <a href="mailto:${requesterEmail}" style="color:#0056D2">${requesterEmail}</a></p>
+          <p style="margin:0 0 6px 0;font-size:14px"><strong>${ar ? "الهاتف :" : "Téléphone :"}</strong> <a href="tel:${requesterPhone}" style="color:#082D55;font-weight:bold">${requesterPhone}</a></p>
+          <p style="margin:0 0 6px 0;font-size:14px"><strong>${ar ? "البريد الإلكتروني :" : "Email :"}</strong> <a href="mailto:${requesterEmail}" style="color:#082D55">${requesterEmail}</a></p>
           <p style="margin:0 0 6px 0;font-size:14px"><strong>${ar ? "الموقع / المحافظة :" : "Localisation :"}</strong> ${requesterLocation}</p>
           <p style="margin:0 0 6px 0;font-size:14px"><strong>${ar ? "التلميذ(ة) :" : "Élève :"}</strong> ${childName} ${input.childAge ? `(${input.childAge} ${ar ? "سنوات" : "ans"})` : ""}</p>
           <hr style="border:none;border-top:1px dashed #e2e8f0;margin:12px 0" />
@@ -602,13 +602,13 @@ export async function sendRequesterBookingConfirmedNotification(input: Requester
         </p>
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px;margin:20px 0">
           <p style="margin:0 0 8px 0;font-size:14px"><strong>${ar ? "الممارس :" : "Praticien :"}</strong> ${practitionerName} (${practitionerSpecialty})</p>
-          ${practitionerPhone ? `<p style="margin:0 0 8px 0;font-size:14px"><strong>${ar ? "الهاتف المهني :" : "Téléphone :"}</strong> <a href="tel:${practitionerPhone}" style="color:#0056D2;font-weight:bold">${practitionerPhone}</a></p>` : ""}
+          ${practitionerPhone ? `<p style="margin:0 0 8px 0;font-size:14px"><strong>${ar ? "الهاتف المهني :" : "Téléphone :"}</strong> <a href="tel:${practitionerPhone}" style="color:#082D55;font-weight:bold">${practitionerPhone}</a></p>` : ""}
           <p style="margin:0 0 8px 0;font-size:14px"><strong>${ar ? "التاريخ والتوقيت :" : "Date & Créneau :"}</strong> <span style="color:#082d55;font-weight:bold">${input.requestedDate} à ${input.requestedTimeSlot}</span></p>
           <hr style="border:none;border-top:1px dashed #e2e8f0;margin:12px 0" />
           <p style="margin:0 0 6px 0;font-size:13px;color:#64748b;font-weight:700;text-transform:uppercase">${accessLabel}</p>
           ${
             isOnline
-              ? `<div style="margin:8px 0"><a href="${input.locationOrVisioUrl}" style="display:inline-block;background:#0056D2;color:#ffffff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;font-size:13px">${ar ? "🎥 دخول قاعة الفيديو المباشرة" : "🎥 Rejoindre la visioconférence ANEI"}</a></div>
+              ? `<div style="margin:8px 0"><a href="${input.locationOrVisioUrl}" style="display:inline-block;background:#082D55;color:#ffffff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;font-size:13px">${ar ? "🎥 دخول قاعة الفيديو المباشرة" : "🎥 Rejoindre la visioconférence ANEI"}</a></div>
                  <p style="margin:4px 0 0;font-size:12px;color:#94a3b8">Lien direct : <code style="word-break:break-all">${input.locationOrVisioUrl}</code></p>`
               : `<p style="margin:0;font-size:14px;color:#0f172a;font-weight:bold">${locationOrVisioUrl}</p>`
           }

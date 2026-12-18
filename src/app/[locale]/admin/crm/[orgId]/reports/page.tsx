@@ -58,8 +58,8 @@ export default async function AdminCrmReportsPage({
         title={ar ? "تقارير المسار والقنوات" : "Rapports pipeline & canaux"}
         description={
           ar
-            ? "مؤشرات مجمّعة مباشرة من قاعدة البيانات لهذا التنظيم، بدون تقديرات أو أرقام افتراضية."
-            : "Agrégats PostgreSQL strictement limités à l’organisation, avec fenêtres temporelles explicites."
+            ? "مؤشرات حقيقية ومحصورة في هذه المؤسسة خلال الفترة المحددة، بدون أرقام تقديرية."
+            : "Indicateurs calculés exclusivement pour cette organisation, sur la période sélectionnée."
         }
         actions={
           <>

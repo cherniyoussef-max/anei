@@ -640,7 +640,7 @@ export function SpecialistWorkspace({
                       >
                         {req.urgency}
                       </span>
-                      <span className="text-[11px] font-semibold bg-[#0056D2]/10 text-[#0056D2] px-2.5 py-0.5 rounded-full">
+                      <span className="text-[11px] font-semibold bg-[var(--brand-primary)]/10 text-[var(--brand-primary)] px-2.5 py-0.5 rounded-full">
                         {SERVICE_REQUEST_STAGES[req.stage] || "En cours"}
                       </span>
                     </div>
@@ -652,7 +652,7 @@ export function SpecialistWorkspace({
                       <div key={idx} className="space-y-1 text-center">
                         <div
                           className={`h-1.5 rounded-full transition-all ${
-                            idx <= req.stage ? "bg-[#0056D2]" : "bg-slate-100"
+                            idx <= req.stage ? "bg-[var(--brand-primary)]" : "bg-slate-100"
                           }`}
                         />
                         <span className="text-[9.5px] text-slate-400 hidden sm:block truncate">
@@ -681,7 +681,7 @@ export function SpecialistWorkspace({
                     <button
                       type="button"
                       onClick={() => setOpenRequestId(isOpen ? null : req.id)}
-                      className="text-xs font-semibold text-[#0056D2] hover:underline flex items-center gap-1"
+                      className="text-xs font-semibold text-[var(--brand-primary)] hover:underline flex items-center gap-1"
                     >
                       {isOpen ? (
                         <ChevronDown className="w-3.5 h-3.5" />
@@ -696,7 +696,7 @@ export function SpecialistWorkspace({
                       <button
                         type="button"
                         onClick={() => handleRequestAction(req.id, "acc")}
-                        className="bg-[#0056D2] hover:bg-[#00419e] text-white text-xs font-bold px-3.5 py-1.5 rounded-xl transition-colors shadow-xs"
+                        className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-bold px-3.5 py-1.5 rounded-xl transition-colors shadow-xs"
                       >
                         {ar ? "قبول ومتابعة الطلب" : "Accepter la demande"}
                       </button>
@@ -768,7 +768,7 @@ export function SpecialistWorkspace({
                                 mo: rdvModality,
                               })
                             }
-                            className="bg-[#0056D2] hover:bg-[#00419e] text-white text-xs font-semibold px-4 py-2 rounded-xl transition-colors"
+                            className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-semibold px-4 py-2 rounded-xl transition-colors"
                           >
                             {ar ? "تأكيد اقتراح الموعد" : "Proposer ce créneau"}
                           </button>
@@ -787,7 +787,7 @@ export function SpecialistWorkspace({
                                 key={m.id}
                                 className={`text-xs p-2.5 rounded-xl max-w-[85%] ${
                                   m.senderRole === "Spécialiste"
-                                    ? "bg-[#0056D2] text-white ms-auto"
+                                    ? "bg-[var(--brand-primary)] text-white ms-auto"
                                     : "bg-white text-slate-800 border border-slate-200 me-auto"
                                 }`}
                               >
@@ -811,13 +811,13 @@ export function SpecialistWorkspace({
                             value={replyMessage}
                             onChange={(e) => setReplyMessage(e.target.value)}
                             placeholder={ar ? "اكتب رداً لإدارة المؤسسة..." : "Répondre à l'établissement..."}
-                            className="flex-1 text-xs bg-white border border-slate-200 rounded-xl px-3 py-2 text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0056D2]"
+                            className="flex-1 text-xs bg-white border border-slate-200 rounded-xl px-3 py-2 text-slate-800 focus:outline-none focus:ring-1 focus:ring-[var(--brand-primary)]"
                           />
                           <button
                             type="button"
                             onClick={() => handleSendMessage(req.id)}
                             disabled={!replyMessage.trim()}
-                            className="bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs font-semibold px-3 py-2 rounded-xl transition-colors"
+                            className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] disabled:opacity-50 text-white text-xs font-semibold px-3 py-2 rounded-xl transition-colors"
                           >
                             <DirectionalIcon icon={Send} className="w-3.5 h-3.5" />
                           </button>

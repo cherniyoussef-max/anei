@@ -53,7 +53,7 @@ export function ProfileForm({
           minLength={2}
           maxLength={120}
           required
-          className="w-full max-w-md min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0056D2] transition-colors"
+          className="w-full max-w-md min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)] transition-colors"
         />
       </div>
       <div className="flex flex-wrap items-center gap-3">

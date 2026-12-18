@@ -101,7 +101,7 @@ export default async function AdminEnrollmentsPage({
                 name="q"
                 defaultValue={q}
                 placeholder={ar ? "اسم المتعلم، البريد، أو الدورة..." : "Nom, email ou intitulé..."}
-                className="min-h-[44px] px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[#0056D2]"
+                className="min-h-[44px] px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[var(--brand-primary)]"
               />
             </label>
             <label className="flex flex-col gap-1">
@@ -109,7 +109,7 @@ export default async function AdminEnrollmentsPage({
               <select
                 name="status"
                 defaultValue={status ?? "all"}
-                className="min-h-[44px] px-3 rounded-md border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#0056D2]"
+                className="min-h-[44px] px-3 rounded-md border border-slate-200 text-sm bg-white focus:outline-none focus:border-[var(--brand-primary)]"
               >
                 <option value="all">{ar ? "جميع الحالات" : "Tous les statuts"}</option>
                 <option value="active">{ar ? "قيد التعلّم (نشط)" : "En cours (Actif)"}</option>
@@ -147,7 +147,7 @@ export default async function AdminEnrollmentsPage({
                   <td data-label={ar ? "المتعلم" : "Apprenant"}>
                     <Link
                       href={`/${locale}/admin/users/${row.user_id}`}
-                      className="hover:underline font-semibold text-[#0056D2] block"
+                      className="hover:underline font-semibold text-[var(--admin-primary)] block"
                     >
                       {row.user_name}
                     </Link>
@@ -165,7 +165,7 @@ export default async function AdminEnrollmentsPage({
                     <div className="flex items-center gap-2" style={{ minWidth: 120 }}>
                       <div className="flex-1 bg-slate-200 rounded-full h-2 overflow-hidden">
                         <div
-                          className="bg-[#0056D2] h-full rounded-full transition-all"
+                          className="bg-[var(--admin-primary)] h-full rounded-full transition-all"
                           style={{ width: `${Math.min(100, Math.max(0, row.progress_percent))}%` }}
                         />
                       </div>

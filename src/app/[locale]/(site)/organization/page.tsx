@@ -154,7 +154,7 @@ export default async function OrganizationPortalPage({ params }: { params: Promi
                 </span>
                 <Link
                   href={`/${locale}/organization/${organization.id}`}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0056D2] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#00419E]"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[var(--brand-primary-hover)]"
                 >
                   <span>{ar ? "فتح المساحة" : "Ouvrir l'espace"}</span>
                   <DirectionalIcon icon={ArrowUpRight} size={14} aria-hidden="true" />

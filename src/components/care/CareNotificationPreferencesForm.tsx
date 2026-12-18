@@ -90,7 +90,7 @@ export function CareNotificationPreferencesForm({
       {/* Channels section */}
       <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6 shadow-xs">
         <div className="flex items-center gap-2 border-b border-[#E2E8F0] pb-3">
-          <Bell className="h-5 w-5 text-[#0056D2]" />
+          <Bell className="h-5 w-5 text-[var(--brand-primary)]" />
           <h3 className="font-bold text-base text-[#0F172A]">
             {ar ? "قنوات التواصل" : "Canaux de réception"}
           </h3>
@@ -105,7 +105,7 @@ export function CareNotificationPreferencesForm({
           {/* Email toggle */}
           <label className="flex items-center justify-between rounded-xl border border-[#E2E8F0] p-4 hover:bg-[#F8FAFC] transition cursor-pointer">
             <div className="flex items-center gap-3">
-              <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#F0F6FF] text-[#0056D2]">
+              <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#F0F6FF] text-[var(--brand-primary)]">
                 <Mail className="h-5 w-5" />
               </div>
               <div>
@@ -123,14 +123,14 @@ export function CareNotificationPreferencesForm({
               type="checkbox"
               checked={prefs.emailEnabled}
               onChange={() => toggle("emailEnabled")}
-              className="h-5 w-5 rounded border-[#E2E8F0] text-[#0056D2] focus:ring-[#0056D2]"
+              className="h-5 w-5 rounded border-[#E2E8F0] text-[var(--brand-primary)] focus:ring-[var(--brand-primary)]"
             />
           </label>
 
           {/* In-app toggle */}
           <label className="flex items-center justify-between rounded-xl border border-[#E2E8F0] p-4 hover:bg-[#F8FAFC] transition cursor-pointer">
             <div className="flex items-center gap-3">
-              <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#F0F6FF] text-[#0056D2]">
+              <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#F0F6FF] text-[var(--brand-primary)]">
                 <Bell className="h-5 w-5" />
               </div>
               <div>
@@ -148,7 +148,7 @@ export function CareNotificationPreferencesForm({
               type="checkbox"
               checked={prefs.inAppEnabled}
               onChange={() => toggle("inAppEnabled")}
-              className="h-5 w-5 rounded border-[#E2E8F0] text-[#0056D2] focus:ring-[#0056D2]"
+              className="h-5 w-5 rounded border-[#E2E8F0] text-[var(--brand-primary)] focus:ring-[var(--brand-primary)]"
             />
           </label>
         </div>
@@ -157,7 +157,7 @@ export function CareNotificationPreferencesForm({
       {/* Triggers section */}
       <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6 shadow-xs">
         <div className="flex items-center gap-2 border-b border-[#E2E8F0] pb-3">
-          <ShieldCheck className="h-5 w-5 text-[#0056D2]" />
+          <ShieldCheck className="h-5 w-5 text-[var(--brand-primary)]" />
           <h3 className="font-bold text-base text-[#0F172A]">
             {ar ? "نوعية التنبيهات" : "Types d'événements"}
           </h3>
@@ -172,7 +172,7 @@ export function CareNotificationPreferencesForm({
           {/* Messages */}
           <label className="flex items-center justify-between rounded-xl border border-[#E2E8F0] p-4 hover:bg-[#F8FAFC] transition cursor-pointer">
             <div className="flex items-center gap-3">
-              <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#F0F6FF] text-[#0056D2]">
+              <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#F0F6FF] text-[var(--brand-primary)]">
                 <MessageSquare className="h-5 w-5" />
               </div>
               <div>
@@ -190,14 +190,14 @@ export function CareNotificationPreferencesForm({
               type="checkbox"
               checked={prefs.notifyOnMessages}
               onChange={() => toggle("notifyOnMessages")}
-              className="h-5 w-5 rounded border-[#E2E8F0] text-[#0056D2] focus:ring-[#0056D2]"
+              className="h-5 w-5 rounded border-[#E2E8F0] text-[var(--brand-primary)] focus:ring-[var(--brand-primary)]"
             />
           </label>
 
           {/* Session notes */}
           <label className="flex items-center justify-between rounded-xl border border-[#E2E8F0] p-4 hover:bg-[#F8FAFC] transition cursor-pointer">
             <div className="flex items-center gap-3">
-              <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#F0F6FF] text-[#0056D2]">
+              <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#F0F6FF] text-[var(--brand-primary)]">
                 <FileText className="h-5 w-5" />
               </div>
               <div>
@@ -215,7 +215,7 @@ export function CareNotificationPreferencesForm({
               type="checkbox"
               checked={prefs.notifyOnNotes}
               onChange={() => toggle("notifyOnNotes")}
-              className="h-5 w-5 rounded border-[#E2E8F0] text-[#0056D2] focus:ring-[#0056D2]"
+              className="h-5 w-5 rounded border-[#E2E8F0] text-[var(--brand-primary)] focus:ring-[var(--brand-primary)]"
             />
           </label>
 
@@ -240,7 +240,7 @@ export function CareNotificationPreferencesForm({
               type="checkbox"
               checked={prefs.notifyOnDocuments}
               onChange={() => toggle("notifyOnDocuments")}
-              className="h-5 w-5 rounded border-[#E2E8F0] text-[#0056D2] focus:ring-[#0056D2]"
+              className="h-5 w-5 rounded border-[#E2E8F0] text-[var(--brand-primary)] focus:ring-[var(--brand-primary)]"
             />
           </label>
 
@@ -265,7 +265,7 @@ export function CareNotificationPreferencesForm({
               type="checkbox"
               checked={prefs.notifyOnRequests}
               onChange={() => toggle("notifyOnRequests")}
-              className="h-5 w-5 rounded border-[#E2E8F0] text-[#0056D2] focus:ring-[#0056D2]"
+              className="h-5 w-5 rounded border-[#E2E8F0] text-[var(--brand-primary)] focus:ring-[var(--brand-primary)]"
             />
           </label>
         </div>
@@ -275,7 +275,7 @@ export function CareNotificationPreferencesForm({
         <button
           type="submit"
           disabled={isPending}
-          className="rounded-xl bg-[#0056D2] px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#00419E] focus:outline-none focus:ring-2 focus:ring-[#0056D2] disabled:opacity-50 transition"
+          className="rounded-xl bg-[var(--brand-primary)] px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[var(--brand-primary-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)] disabled:opacity-50 transition"
         >
           {isPending
             ? (ar ? "جارٍ الحفظ..." : "Enregistrement...")
