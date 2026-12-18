@@ -505,7 +505,7 @@ export function AdminCrmAutomationsClient({
                             type="button"
                             disabled={busyRuleId === rule.id}
                             onClick={() => toggleRuleStatus(rule, "ACTIVE")}
-                            className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#0056D2]"
+                            className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[var(--admin-primary)]"
                           >
                             {ar ? "تفعيل" : "Activer"}
                           </button>

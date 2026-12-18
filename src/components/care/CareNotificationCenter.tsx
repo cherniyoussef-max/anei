@@ -134,18 +134,18 @@ export function CareNotificationCenter({
   function getNotificationIcon(type: string) {
     switch (type) {
       case "CARE_MESSAGE_RECEIVED":
-        return <MessageSquare className="h-4 w-4 text-[#0056D2]" />;
+        return <MessageSquare className="h-4 w-4 text-[var(--brand-primary)]" />;
       case "CARE_NOTE_SHARED":
       case "CARE_NOTE_ADDENDUM":
       case "CARE_DOCUMENT_SHARED":
-        return <FileText className="h-4 w-4 text-[#0056D2]" />;
+        return <FileText className="h-4 w-4 text-[var(--brand-primary)]" />;
       case "CARE_REQUEST_RECEIVED":
       case "CARE_REQUEST_ACCEPTED":
       case "CARE_REQUEST_DECLINED":
       case "CARE_RELATIONSHIP_ENDED":
         return <Users className="h-4 w-4 text-emerald-600" />;
       default:
-        return <Calendar className="h-4 w-4 text-[#0056D2]" />;
+        return <Calendar className="h-4 w-4 text-[var(--brand-primary)]" />;
     }
   }
 
@@ -189,7 +189,7 @@ export function CareNotificationCenter({
                 {ar ? "الإشعارات" : "Notifications"}
               </h3>
               {unreadCount > 0 && (
-                <span className="rounded-full bg-[#F0F6FF] px-2 py-0.5 text-[11px] font-semibold text-[#0056D2]">
+                <span className="rounded-full bg-[#F0F6FF] px-2 py-0.5 text-[11px] font-semibold text-[var(--brand-primary)]">
                   {unreadCount} {ar ? "جديد" : "non lue(s)"}
                 </span>
               )}
@@ -200,7 +200,7 @@ export function CareNotificationCenter({
                   type="button"
                   onClick={handleMarkAllAsRead}
                   disabled={markingAll}
-                  className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#0056D2] hover:bg-[#F0F6FF] transition-colors"
+                  className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[var(--brand-primary)] hover:bg-[#F0F6FF] transition-colors"
                   title={ar ? "تحديد الكل كمقروء" : "Tout marquer comme lu"}
                 >
                   <CheckCheck className="h-3.5 w-3.5" />
@@ -276,7 +276,7 @@ export function CareNotificationCenter({
                           if (!item.read) handleMarkAsRead(item.id);
                           setIsOpen(false);
                         }}
-                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#0056D2] hover:underline"
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand-primary)] hover:underline"
                       >
                         <span>{ar ? "فتح" : "Ouvrir"}</span>
                         <ExternalLink className="h-2.5 w-2.5" />

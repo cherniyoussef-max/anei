@@ -17,7 +17,7 @@ export function PersonaMetricCard({
   return (
     <div className="flex items-center gap-3.5 rounded-[12px] border border-[#DFE5EE] bg-white p-4 transition-colors duration-150 hover:border-[#C9D2DF]">
       <span
-        className="grid h-10 w-10 flex-none place-items-center rounded-[10px] border border-[#D8E5FD] bg-[#EEF4FF] text-[#2559D6]"
+        className="grid h-10 w-10 flex-none place-items-center rounded-[10px] border border-[var(--brand-gold)]/35 bg-[var(--brand-gold-soft)] text-[var(--brand-primary)]"
         aria-hidden="true"
       >
         <MetricIcon size={18} strokeWidth={1.9} />
@@ -100,7 +100,7 @@ export function PersonaRow({
   return (
     <li className="flex items-center gap-3 border-t border-[#F1F4F8] py-3 first:border-t-0 first:pt-0 last:pb-0">
       <span
-        className="grid h-10 w-10 flex-none place-items-center rounded-[10px] bg-[#EEF4FF] text-[#2559D6]"
+        className="grid h-10 w-10 flex-none place-items-center rounded-[10px] border border-[var(--brand-gold)]/35 bg-[var(--brand-gold-soft)] text-[var(--brand-primary)]"
         aria-hidden="true"
       >
         <RowIcon size={18} strokeWidth={1.8} />

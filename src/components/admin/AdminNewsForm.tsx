@@ -108,7 +108,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
             name="category"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--admin-primary)] focus:ring-1 focus:ring-[var(--admin-primary)]"
             required
           >
             {categories.map((cat) => (
@@ -130,7 +130,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
             required
             pattern="[a-z0-9\-]+"
             placeholder="nouvelle-actualite-inclusive"
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--admin-primary)] focus:ring-1 focus:ring-[var(--admin-primary)]"
           />
         </div>
       </div>
@@ -145,7 +145,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
           type="url"
           defaultValue={initialPost?.coverImageUrl || ""}
           placeholder="https://images.unsplash.com/... ou /media/..."
-          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--admin-primary)] focus:ring-1 focus:ring-[var(--admin-primary)]"
         />
         <p className="text-[11px] text-slate-500 mt-1">
           {ar
@@ -165,7 +165,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
             defaultValue={initialPost?.titleFr || ""}
             required
             placeholder="Lancement du nouveau programme..."
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--admin-primary)] focus:ring-1 focus:ring-[var(--admin-primary)]"
           />
         </div>
         <div>
@@ -178,7 +178,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
             defaultValue={initialPost?.titleAr || ""}
             required
             placeholder="إطلاق البرنامج التدريبي الجديد..."
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--admin-primary)] focus:ring-1 focus:ring-[var(--admin-primary)]"
           />
         </div>
       </div>
@@ -193,7 +193,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
             name="tagFr"
             defaultValue={initialPost?.tagFr || ""}
             placeholder="Ex: Formation, Partenariat..."
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--admin-primary)] focus:ring-1 focus:ring-[var(--admin-primary)]"
           />
         </div>
         <div>
@@ -205,7 +205,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
             dir="rtl"
             defaultValue={initialPost?.tagAr || ""}
             placeholder="مثال: تكوين، شراكة..."
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--admin-primary)] focus:ring-1 focus:ring-[var(--admin-primary)]"
           />
         </div>
       </div>
@@ -223,7 +223,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
             maxLength={600}
             required
             placeholder="Une phrase concise résumant l'annonce pour les cartes de découverte..."
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--admin-primary)] focus:ring-1 focus:ring-[var(--admin-primary)]"
           />
         </div>
         <div>
@@ -238,7 +238,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
             maxLength={600}
             required
             placeholder="موجز واضح يلخص الخبر لبطاقات التصفح..."
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--admin-primary)] focus:ring-1 focus:ring-[var(--admin-primary)]"
           />
         </div>
       </div>
@@ -255,7 +255,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
             rows={7}
             required
             placeholder="Rédigez l'article complet ici. Les retours à la ligne forment des paragraphes distincts..."
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--admin-primary)] focus:ring-1 focus:ring-[var(--admin-primary)]"
           />
         </div>
         <div>
@@ -269,7 +269,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
             rows={7}
             required
             placeholder="اكتب تفاصيل الخبر الكامل هنا مع الفقرات المنظمة..."
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2]"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--admin-primary)] focus:ring-1 focus:ring-[var(--admin-primary)]"
           />
         </div>
       </div>
@@ -286,7 +286,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
             name="isFeatured"
             type="checkbox"
             defaultChecked={initialPost?.isFeatured || false}
-            className="h-4 w-4 rounded border-slate-300 text-[#0056D2] focus:ring-[#0056D2]"
+            className="h-4 w-4 rounded border-slate-300 text-[var(--admin-primary)] focus:ring-[var(--admin-primary)]"
           />
           <div className="flex flex-col">
             <span className="text-xs font-bold text-slate-900 inline-flex items-center gap-1.5">
@@ -306,7 +306,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
             name="published"
             type="checkbox"
             defaultChecked={initialPost ? initialPost.published : true}
-            className="h-4 w-4 rounded border-slate-300 text-[#0056D2] focus:ring-[#0056D2]"
+            className="h-4 w-4 rounded border-slate-300 text-[var(--admin-primary)] focus:ring-[var(--admin-primary)]"
           />
           <div className="flex flex-col">
             <span className="text-xs font-bold text-slate-900">
@@ -326,7 +326,7 @@ export function AdminNewsForm({ locale, initialPost, onSuccess }: AdminNewsFormP
         <button
           type="submit"
           disabled={state === "loading"}
-          className="rounded-lg bg-[#0056D2] hover:bg-[#00419e] text-white px-5 py-2.5 text-sm font-semibold shadow-xs transition-colors disabled:opacity-50"
+          className="rounded-lg bg-[var(--admin-primary)] hover:bg-[#00419e] text-white px-5 py-2.5 text-sm font-semibold shadow-xs transition-colors disabled:opacity-50"
         >
           {state === "loading"
             ? ar

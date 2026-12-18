@@ -77,7 +77,7 @@ export default async function NewsArticlePage({
         <div className="mb-8">
           <Link
             href={`/${locale}/actualites`}
-            className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-600 hover:text-[#0056D2] transition-colors group"
+            className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-600 hover:text-[var(--brand-primary)] transition-colors group"
           >
             <DirectionalIcon
               icon={ArrowLeft}
@@ -167,7 +167,7 @@ export default async function NewsArticlePage({
                 <Link
                   key={item.id}
                   href={`/${locale}/actualites/${item.slug}`}
-                  className="group flex flex-col rounded-2xl border border-slate-200/70 p-5 bg-white hover:border-[#0056D2]/40 hover:shadow-xs transition-all"
+                  className="group flex flex-col rounded-2xl border border-slate-200/70 p-5 bg-white hover:border-[var(--brand-primary)]/40 hover:shadow-xs transition-all"
                 >
                   {(
                     <div className="relative w-full h-32 rounded-xl overflow-hidden mb-3.5 bg-slate-100">
@@ -183,7 +183,7 @@ export default async function NewsArticlePage({
                   <div className="flex items-center gap-2 text-[11px] font-semibold text-[#73551e] mb-1.5 uppercase">
                     <span>{ar ? item.tagAr : item.tagFr}</span>
                   </div>
-                  <h3 className="font-bold text-sm text-[#0A192F] group-hover:text-[#0056D2] transition-colors leading-snug line-clamp-2">
+                  <h3 className="font-bold text-sm text-[#0A192F] group-hover:text-[var(--brand-primary)] transition-colors leading-snug line-clamp-2">
                     {ar ? item.titleAr : item.titleFr}
                   </h3>
                   <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium font-sans mt-3">

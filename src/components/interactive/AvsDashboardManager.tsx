@@ -376,7 +376,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                   >
                     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-100 pb-3">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-blue-100 text-[#0056D2] font-bold flex items-center justify-center text-sm">
+                        <div className="w-10 h-10 rounded-full bg-blue-100 text-[var(--brand-primary)] font-bold flex items-center justify-center text-sm">
                           {b.parentName.split(" ").slice(0, 2).map((p) => p[0]).join("")}
                         </div>
                         <div>
@@ -539,7 +539,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
         <form onSubmit={handleSaveCalendar} className="bg-white rounded-2xl border border-slate-200 p-6 space-y-6 shadow-xs">
           <div className="border-b border-slate-100 pb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#0056D2]">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--brand-primary)]">
                 {ar ? "تنظيم الأجندة والمواعيد" : "Gestion des disponibilités"}
               </div>
               <h3 className="text-base sm:text-lg font-bold text-[#0F172A] mt-0.5">
@@ -562,7 +562,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 <Link
                   href={`/${locale}/avs/${profile.slug}`}
                   target="_blank"
-                  className="btn btn-ghost text-xs text-[#0056D2] font-semibold flex items-center gap-1 border border-slate-200 px-3 py-1.5 rounded-lg hover:bg-slate-50"
+                  className="btn btn-ghost text-xs text-[var(--brand-primary)] font-semibold flex items-center gap-1 border border-slate-200 px-3 py-1.5 rounded-lg hover:bg-slate-50"
                 >
                   <span>{ar ? "معاينة صفحة الحجز" : "Voir mon formulaire public"}</span>
                   <Icon name="arrow" directional size={13} />
@@ -600,7 +600,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                     onClick={() => toggleWorkingDay(d.id)}
                     className={`p-3 rounded-xl border text-center transition-all ${
                       isSelected
-                        ? "border-[#0056D2] bg-[#0056D2] text-white shadow-xs font-bold"
+                        ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white shadow-xs font-bold"
                         : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-white hover:border-slate-300"
                     }`}
                   >
@@ -625,11 +625,11 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 onClick={() => toggleConsultationMode("IN_PERSON")}
                 className={`p-4 rounded-xl border text-start flex items-start gap-3 transition-all ${
                   consultationModes.includes("IN_PERSON")
-                    ? "border-[#0056D2] bg-blue-50/50 text-[#0056D2] ring-1 ring-[#0056D2]"
+                    ? "border-[var(--brand-primary)] bg-blue-50/50 text-[var(--brand-primary)] ring-1 ring-[var(--brand-primary)]"
                     : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
                 }`}
               >
-                <div className={`p-2 rounded-lg ${consultationModes.includes("IN_PERSON") ? "bg-[#0056D2] text-white" : "bg-slate-100 text-slate-500"}`}>
+                <div className={`p-2 rounded-lg ${consultationModes.includes("IN_PERSON") ? "bg-[var(--brand-primary)] text-white" : "bg-slate-100 text-slate-500"}`}>
                   <Icon name="map" size={18} />
                 </div>
                 <div>
@@ -647,11 +647,11 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 onClick={() => toggleConsultationMode("ONLINE")}
                 className={`p-4 rounded-xl border text-start flex items-start gap-3 transition-all ${
                   consultationModes.includes("ONLINE")
-                    ? "border-[#0056D2] bg-blue-50/50 text-[#0056D2] ring-1 ring-[#0056D2]"
+                    ? "border-[var(--brand-primary)] bg-blue-50/50 text-[var(--brand-primary)] ring-1 ring-[var(--brand-primary)]"
                     : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
                 }`}
               >
-                <div className={`p-2 rounded-lg ${consultationModes.includes("ONLINE") ? "bg-[#0056D2] text-white" : "bg-slate-100 text-slate-500"}`}>
+                <div className={`p-2 rounded-lg ${consultationModes.includes("ONLINE") ? "bg-[var(--brand-primary)] text-white" : "bg-slate-100 text-slate-500"}`}>
                   <Icon name="video" size={18} />
                 </div>
                 <div>
@@ -679,7 +679,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                     const morning = ["08:30 - 09:30", "09:30 - 10:30", "10:30 - 11:30", "11:30 - 12:30"];
                     setActiveSlots((prev) => Array.from(new Set([...prev, ...morning])).sort());
                   }}
-                  className="text-[11px] font-semibold text-[#0056D2] hover:underline"
+                  className="text-[11px] font-semibold text-[var(--brand-primary)] hover:underline"
                 >
                   {ar ? "+ فترة الصباح" : "+ Créneaux matin"}
                 </button>
@@ -690,7 +690,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                     const afternoon = ["14:00 - 15:00", "15:00 - 16:00", "16:00 - 17:00", "17:00 - 18:00"];
                     setActiveSlots((prev) => Array.from(new Set([...prev, ...afternoon])).sort());
                   }}
-                  className="text-[11px] font-semibold text-[#0056D2] hover:underline"
+                  className="text-[11px] font-semibold text-[var(--brand-primary)] hover:underline"
                 >
                   {ar ? "+ فترة المساء" : "+ Créneaux après-midi"}
                 </button>
@@ -709,7 +709,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                     key={slot}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-bold text-slate-800 shadow-2xs group"
                   >
-                    <Icon name="clock" size={13} className="text-[#0056D2]" />
+                    <Icon name="clock" size={13} className="text-[var(--brand-primary)]" />
                     <span>{slot}</span>
                     <button
                       type="button"
@@ -731,7 +731,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 value={customSlotInput}
                 onChange={(e) => setCustomSlotInput(e.target.value)}
                 placeholder={ar ? "مثال: 12:30 - 13:30" : "Ex: 12:30 - 13:30"}
-                className="px-3 py-2 rounded-xl border border-slate-300 text-xs flex-1 focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="px-3 py-2 rounded-xl border border-slate-300 text-xs flex-1 focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
               <button
                 type="button"
@@ -827,7 +827,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
               <Link
                 href={`/${locale}/avs/${profile.slug}`}
                 target="_blank"
-                className="btn btn-ghost text-xs text-[#0056D2] font-semibold flex items-center gap-1"
+                className="btn btn-ghost text-xs text-[var(--brand-primary)] font-semibold flex items-center gap-1"
               >
                 <span>{ar ? "معاينة الصفحة العامة" : "Aperçu du profil public"}</span>
                 <Icon name="arrow" directional size={13} />
@@ -861,7 +861,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 value={governorateFr}
                 onChange={(e) => setGovernorateFr(e.target.value)}
                 placeholder="Ex: Tunis"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
 
@@ -876,7 +876,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 value={governorateAr}
                 onChange={(e) => setGovernorateAr(e.target.value)}
                 placeholder="مثال: تونس"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
 
@@ -891,7 +891,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 value={cityFr}
                 onChange={(e) => setCityFr(e.target.value)}
                 placeholder="Ex: Tunis (Centre-ville & Menzah)"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
 
@@ -906,7 +906,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 value={cityAr}
                 onChange={(e) => setCityAr(e.target.value)}
                 placeholder="مثال: تونس (وسط العاصمة والمنزه)"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
 
@@ -921,7 +921,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 value={specialtyFr}
                 onChange={(e) => setSpecialtyFr(e.target.value)}
                 placeholder="Ex: TSA & communication adaptée"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
 
@@ -936,14 +936,14 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 value={specialtyAr}
                 onChange={(e) => setSpecialtyAr(e.target.value)}
                 placeholder="مثال: طيف التوحد والتواصل المكيف"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
 
             {/* Availability / Disponibilité Section */}
             <div className="md:col-span-2 p-5 rounded-2xl bg-[#F0F6FF]/70 border border-[#BFDBFE] space-y-4">
               <div>
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0056D2]">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--brand-primary)]">
                   <Icon name="calendar" size={15} />
                   <span>{ar ? "أوقات التوفر وجدول العمل (Disponibilités)" : "Disponibilités & Horaires d'intervention"}</span>
                 </div>
@@ -992,7 +992,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                     value={availabilityFr}
                     onChange={(e) => setAvailabilityFr(e.target.value)}
                     placeholder="Ex: Disponible immédiatement (Temps plein)"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
                   />
                 </div>
 
@@ -1006,7 +1006,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                     value={availabilityAr}
                     onChange={(e) => setAvailabilityAr(e.target.value)}
                     placeholder="مثال: متاح فورًا (دوام كامل)"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
                   />
                 </div>
               </div>
@@ -1023,7 +1023,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 max="200"
                 value={hourlyRateTnd}
                 onChange={(e) => setHourlyRateTnd(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
 
@@ -1037,7 +1037,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 max="50"
                 value={experienceYears}
                 onChange={(e) => setExperienceYears(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
 
@@ -1051,7 +1051,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+216 98 123 456"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
 
@@ -1064,7 +1064,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="contact@exemple.tn"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
           </div>
@@ -1079,7 +1079,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
               value={domainsInput}
               onChange={(e) => setDomainsInput(e.target.value)}
               placeholder="Autisme (TSA), Troubles DYS, TDAH, Handicap moteur"
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
             />
           </div>
 
@@ -1093,7 +1093,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
               value={methodsInput}
               onChange={(e) => setMethodsInput(e.target.value)}
               placeholder="PECS, TEACCH, ABA fonctionnel, Montessori adapté"
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
             />
           </div>
 
@@ -1108,7 +1108,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 value={schoolsCoveredFr}
                 onChange={(e) => setSchoolsCoveredFr(e.target.value)}
                 placeholder="Ex: Écoles primaires et collèges du Grand Tunis"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
             <div>
@@ -1120,7 +1120,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 value={schoolsCoveredAr}
                 onChange={(e) => setSchoolsCoveredAr(e.target.value)}
                 placeholder="مثال: المدارس الابتدائية والإعدادية بتونس الكبرى"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
           </div>
@@ -1137,7 +1137,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 value={bioFr}
                 onChange={(e) => setBioFr(e.target.value)}
                 placeholder="Décrivez votre expérience, vos formations et votre méthode de travail avec l'enfant..."
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
             <div>
@@ -1150,7 +1150,7 @@ export function AvsDashboardManager({ locale, profile: initialProfile, bookings:
                 value={bioAr}
                 onChange={(e) => setBioAr(e.target.value)}
                 placeholder="صف خبراتك وتكوينك وأسلوب مرافقتك للتلميذ داخل القسم..."
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#0056D2]/20 focus:border-[#0056D2]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-[var(--brand-primary)]/20 focus:border-[var(--brand-primary)]"
               />
             </div>
           </div>

@@ -32,7 +32,7 @@ const PERIOD_LABELS: Record<AnalyticsPeriod, { fr: string; ar: string }> = {
 };
 
 const TZ_LABELS: Record<AnalyticsTimezone, { fr: string; ar: string }> = {
-  "Africa/Tunis": { fr: "Africa/Tunis (UTC+1)", ar: "توقيت تونس (UTC+1)" },
+  "Africa/Tunis": { fr: "Heure de Tunis (UTC+1)", ar: "توقيت تونس (UTC+1)" },
   UTC: { fr: "UTC", ar: "التوقيت UTC" },
 };
 
@@ -207,14 +207,14 @@ export function AdminAnalyticsFilterBar({
             htmlFor="analytics-timezone-select"
             className="text-xs font-semibold text-[#2D3A4F]"
           >
-            {ar ? "المنطقة الزمنية المرجعية" : "Fuseau horaire de référence"}
+            {ar ? "التوقيت المرجعي" : "Fuseau horaire"}
           </label>
           <select
             id="analytics-timezone-select"
             name="timezone"
             value={timezone}
             onChange={(e) => setTimezone(e.target.value as AnalyticsTimezone)}
-            className="min-h-[44px] w-full rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-sm text-[#0B172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+            className="min-h-[44px] w-full rounded-[8px] border border-[#C9D2DF] bg-white px-3 text-sm text-[#0B172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary)]"
           >
             {analyticsTimezones.map((tz) => (
               <option key={tz} value={tz}>
@@ -227,7 +227,7 @@ export function AdminAnalyticsFilterBar({
         <div className="flex items-end">
           <button
             type="submit"
-            className="min-h-[44px] w-full rounded-[8px] bg-[#2559D6] px-4 py-2 text-sm font-semibold text-white motion-safe:transition-colors hover:bg-[#1745B8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+            className="min-h-[44px] w-full rounded-[8px] bg-[var(--admin-primary)] px-4 py-2 text-sm font-semibold text-white motion-safe:transition-colors hover:bg-[var(--admin-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary)]"
           >
             {ar ? "تطبيق التصفية" : "Actualiser les indicateurs"}
           </button>

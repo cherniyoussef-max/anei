@@ -150,7 +150,7 @@ export default async function AdminMarketingPage({
       {/* SECTION 1: USER PREFERENCES & COURSE ENGAGEMENT (WHAT THEY LIKE VS WHAT THEY DROP) */}
       <div className="admin-section-divider my-6">
         <div className="flex items-center gap-2 mb-4">
-          <Sparkles size={18} className="text-[#0056D2]" />
+          <Sparkles size={18} className="text-[var(--admin-primary)]" />
           <h2 className="text-lg font-bold text-[#0F172A]">
             {ar ? "تفضيلات المتعلمين ومعدلات التفاعل" : "Analyse des Préférences & Rétention Pédagogique"}
           </h2>
@@ -162,7 +162,7 @@ export default async function AdminMarketingPage({
         <article className="admin-surface">
           <header>
             <div>
-              <span className="text-[#0056D2]">{ar ? "ما يفضله المستخدمون" : "Formations Préférées"}</span>
+              <span className="text-[var(--admin-primary)]">{ar ? "ما يفضله المستخدمون" : "Formations Préférées"}</span>
               <h2>{ar ? "الدورات الأكثر تسجيلاً وإكمالاً" : "Top Formations & Taux d'Achèvement"}</h2>
             </div>
             <Link href={`/${locale}/admin/courses`}>
@@ -175,7 +175,7 @@ export default async function AdminMarketingPage({
               <div key={c.id} className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg">
                 <div className="flex items-start justify-between gap-3 mb-2">
                   <strong className="text-sm font-semibold text-[#0F172A] line-clamp-1">{c.title}</strong>
-                  <span className="text-xs font-bold px-2 py-0.5 rounded bg-[#EFF6FF] text-[#0056D2] flex-none">
+                  <span className="text-xs font-bold px-2 py-0.5 rounded bg-[#EFF6FF] text-[var(--admin-primary)] flex-none">
                     {c.enrollments} {ar ? "اشتراك" : "inscrits"}
                   </span>
                 </div>
@@ -195,7 +195,7 @@ export default async function AdminMarketingPage({
                 </div>
                 <div className="w-full bg-[#E2E8F0] h-2 rounded-full overflow-hidden">
                   <div
-                    className="bg-[#0056D2] h-full rounded-full transition-all"
+                    className="bg-[var(--admin-primary)] h-full rounded-full transition-all"
                     style={{ width: `${Math.max(5, c.avgProgress)}%` }}
                   />
                 </div>
@@ -274,7 +274,7 @@ export default async function AdminMarketingPage({
             {marketingData.topResources.map((res) => (
               <div key={res.id} className="flex items-center justify-between p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg">
                 <div className="flex items-center gap-3">
-                  <span className="p-2 bg-[#EFF6FF] text-[#0056D2] rounded-md">
+                  <span className="p-2 bg-[#EFF6FF] text-[var(--admin-primary)] rounded-md">
                     <FileText size={16} />
                   </span>
                   <div>
@@ -308,7 +308,7 @@ export default async function AdminMarketingPage({
             {marketingData.topWebinars.map((web) => (
               <div key={web.id} className="flex items-center justify-between p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg">
                 <div className="flex items-center gap-3">
-                  <span className="p-2 bg-[#EFF6FF] text-[#0056D2] rounded-md">
+                  <span className="p-2 bg-[#EFF6FF] text-[var(--admin-primary)] rounded-md">
                     <Calendar size={16} />
                   </span>
                   <div>
@@ -318,7 +318,7 @@ export default async function AdminMarketingPage({
                     </span>
                   </div>
                 </div>
-                <span className="text-xs font-bold px-2.5 py-1 bg-[#FFFFFF] border border-[#E2E8F0] rounded-full text-[#0056D2]">
+                <span className="text-xs font-bold px-2.5 py-1 bg-[#FFFFFF] border border-[#E2E8F0] rounded-full text-[var(--admin-primary)]">
                   {web.registrationsCount} {ar ? "مسجل" : "inscrits"}
                 </span>
               </div>
@@ -333,7 +333,7 @@ export default async function AdminMarketingPage({
       {/* SECTION 2: GEOGRAPHIC & AUDIENCE SEGMENTATION */}
       <div className="admin-section-divider my-6">
         <div className="flex items-center gap-2 mb-4">
-          <MapPin size={18} className="text-[#0056D2]" />
+          <MapPin size={18} className="text-[var(--admin-primary)]" />
           <h2 className="text-lg font-bold text-[#0F172A]">
             {ar ? "التوزيع الجغرافي وشرائح الجمهور المستهدف" : "Segmentation Géographique & Profils Utilisateurs"}
           </h2>
@@ -437,7 +437,7 @@ export default async function AdminMarketingPage({
                   <div key={pr.label} className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg">
                     <span className="text-xs text-[#64748B] block">{pr.label}</span>
                     <strong className="text-lg font-bold text-[#0F172A]">{numFmt.format(pr.count)}</strong>
-                    <span className="text-xs text-[#0056D2] font-semibold block mt-0.5">{pr.percentage}%</span>
+                    <span className="text-xs text-[var(--admin-primary)] font-semibold block mt-0.5">{pr.percentage}%</span>
                   </div>
                 ))}
               </div>
@@ -453,7 +453,7 @@ export default async function AdminMarketingPage({
                     <span className="font-mono font-bold text-[#0F172A]">{ref.referralCode}</span>
                     <div className="flex items-center gap-3">
                       <span className="text-[#64748B]">{ref.userCount} {ar ? "مستخدم" : "utilisateurs"}</span>
-                      <span className="font-bold text-[#0056D2]">{ref.enrollmentsCount} {ar ? "اشتراك" : "inscriptions"}</span>
+                      <span className="font-bold text-[var(--admin-primary)]">{ref.enrollmentsCount} {ar ? "اشتراك" : "inscriptions"}</span>
                     </div>
                   </div>
                 ))}
@@ -467,7 +467,7 @@ export default async function AdminMarketingPage({
       <div id="audience-directory" className="admin-section-divider my-6">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
-            <Filter size={18} className="text-[#0056D2]" />
+            <Filter size={18} className="text-[var(--admin-primary)]" />
             <h2 className="text-lg font-bold text-[#0F172A]">
               {ar ? "دليل الجمهور وتحديد الشرائح المستهدفة" : "Répertoire & Ciblage des Prospects"}
             </h2>
@@ -581,7 +581,7 @@ export default async function AdminMarketingPage({
                     {item.city ? <small className="text-[#64748B] block text-xs">{item.city}</small> : null}
                   </td>
                   <td>
-                    <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-[#EFF6FF] text-[#0056D2] border border-[#BFDBFE]">
+                    <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-[#EFF6FF] text-[var(--admin-primary)] border border-[#BFDBFE]">
                       {item.persona}
                     </span>
                   </td>

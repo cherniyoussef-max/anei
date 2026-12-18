@@ -146,7 +146,7 @@ export function ForgotPasswordWizard({ locale }: { locale: Locale }) {
 
           <Link
             href={`/${locale}/connexion`}
-            className="w-full sm:flex-1 h-12 px-6 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors shadow-xs"
+            className="w-full sm:flex-1 h-12 px-6 rounded-xl bg-[#0A192F] hover:bg-[var(--brand-primary)] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors shadow-xs"
           >
             <span>{ar ? "العودة لتسجيل الدخول" : "Retour à la connexion"}</span>
             <DirectionalIcon icon={ArrowRight} className="w-4 h-4" />
@@ -206,7 +206,7 @@ export function ForgotPasswordWizard({ locale }: { locale: Locale }) {
           <button
             type="submit"
             disabled={loading || !email.trim()}
-            className="w-full h-12 rounded-xl bg-[#0A192F] hover:bg-[#0056D2] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-xs transition-all disabled:opacity-40"
+            className="w-full h-12 rounded-xl bg-[#0A192F] hover:bg-[var(--brand-primary)] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-xs transition-all disabled:opacity-40"
           >
             {loading ? (
               <>

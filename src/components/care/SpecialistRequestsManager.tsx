@@ -473,7 +473,7 @@ export function SpecialistRequestsManager({
                       ? "مثلاً: اكتمال جدول المواعيد حالياً، خارج النطاق الجغرافي..."
                       : "Ex : Planning complet, hors secteur géographique..."
                   }
-                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-sm text-[#0F172A] focus:border-[#0056D2] focus:outline-none"
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-sm text-[#0F172A] focus:border-[var(--brand-primary)] focus:outline-none"
                 />
               </div>
 
@@ -525,7 +525,7 @@ export function SpecialistRequestsManager({
                   placeholder={
                     ar ? "مثلاً: استكمال الأهداف المحددة..." : "Ex : Objectifs pédagogiques atteints..."
                   }
-                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-sm text-[#0F172A] focus:border-[#0056D2] focus:outline-none"
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-sm text-[#0F172A] focus:border-[var(--brand-primary)] focus:outline-none"
                 />
               </div>
 

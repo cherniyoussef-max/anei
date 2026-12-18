@@ -76,7 +76,7 @@ export function AuthWizardProgress({
 
       {/* Step Header */}
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.1em] rtl:tracking-normal text-[#0056D2] mb-2">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.1em] rtl:tracking-normal text-[var(--brand-primary)] mb-2">
           {stepLabel}
         </p>
         <h1 className="text-3xl sm:text-[34px] font-bold text-[#0A192F] tracking-[-0.025em] rtl:tracking-normal leading-[1.18] rtl:leading-[1.36] mb-2.5">

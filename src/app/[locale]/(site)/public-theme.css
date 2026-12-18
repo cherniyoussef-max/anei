@@ -241,7 +241,7 @@ html[lang="ar"] .public-auth-experience :is(h1, h2, h3, h4) {
   inset-block: 0;
   inset-inline-start: 0;
   width: 4px;
-  background: var(--brand-gold, #b8923a);
+  background: var(--brand-gold);
 }
 
 .public-experience .page-hero-orb {

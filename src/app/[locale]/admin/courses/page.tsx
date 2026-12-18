@@ -36,7 +36,7 @@ export default async function AdminCoursesPage({ params }: { params: Promise<{ l
         }
         actions={
           <Link
-            className="h-9 px-4 rounded-md bg-[#0056D2] hover:bg-[#00419E] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors shadow-2xs"
+            className="h-9 px-4 rounded-md bg-[var(--admin-primary)] hover:bg-[#00419E] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors shadow-2xs"
             href={`/${locale}/admin/courses/editor`}
           >
             <Plus className="h-4 w-4" />

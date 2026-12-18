@@ -18,6 +18,13 @@ interface AuthShellProps {
   authenticatedEmail?: string | null;
 }
 
+function maskEmail(value: string) {
+  const [local, domain] = value.split("@");
+  if (!local || !domain) return value;
+  const left = local.length <= 1 ? "*" : `${local[0]}***`;
+  return `${left}@${domain}`;
+}
+
 export function AuthShell({ locale, mode, children, authenticatedEmail = null }: AuthShellProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -25,6 +32,7 @@ export function AuthShell({ locale, mode, children, authenticatedEmail = null }:
   const [signingOut, setSigningOut] = useState(false);
 
   const isAuthenticated = Boolean(authenticatedEmail);
+  const maskedEmail = authenticatedEmail ? maskEmail(authenticatedEmail) : null;
   const switchHref = mode === "login" ? `/${locale}/inscription` : `/${locale}/connexion`;
   const switchLabel = mode === "register"
     ? (ar ? "لديك حساب بالفعل؟ تسجيل الدخول ←" : "Déjà un compte ? Se connecter →")
@@ -52,7 +60,7 @@ export function AuthShell({ locale, mode, children, authenticatedEmail = null }:
         <div className="flex items-center gap-2 sm:gap-4">
           <Link
             href={`/${locale}`}
-            className="grid size-11 shrink-0 place-items-center -ms-2 text-slate-500 hover:text-[#0A192F] transition-colors rounded-lg focus-visible:outline-2 focus-visible:outline-[#0056D2]"
+            className="grid size-11 shrink-0 place-items-center -ms-2 text-slate-500 hover:text-[#0A192F] transition-colors rounded-lg focus-visible:outline-2 focus-visible:outline-[var(--brand-primary)]"
             aria-label={ar ? "العودة إلى الصفحة الرئيسية" : "Retour à l'accueil"}
             title={ar ? "العودة إلى الصفحة الرئيسية" : "Retour à l'accueil"}
           >
@@ -62,7 +70,7 @@ export function AuthShell({ locale, mode, children, authenticatedEmail = null }:
 
           <Link
             href={`/${locale}`}
-            className="inline-flex min-h-11 items-center focus-visible:outline-2 focus-visible:outline-[#0056D2] rounded-md"
+            className="inline-flex min-h-11 items-center focus-visible:outline-2 focus-visible:outline-[var(--brand-primary)] rounded-md"
             aria-label="ANEI"
           >
             <AneiLogo locale={locale} variant="mark" withText={false} height={34} />
@@ -73,8 +81,8 @@ export function AuthShell({ locale, mode, children, authenticatedEmail = null }:
         <div className="flex items-center gap-4 sm:gap-7 text-sm font-medium">
           {isAuthenticated ? (
             <div className="hidden sm:inline-flex items-center gap-3">
-              <span className="text-xs text-slate-600 font-mono truncate max-w-[200px]" title={authenticatedEmail || undefined}>
-                {authenticatedEmail}
+              <span className="text-xs text-slate-600 font-sans truncate max-w-[200px]">
+                <bdi dir="ltr">{maskedEmail}</bdi>
               </span>
               <button
                 type="button"
@@ -89,7 +97,7 @@ export function AuthShell({ locale, mode, children, authenticatedEmail = null }:
           ) : (
             <Link
               href={switchHref}
-              className="text-slate-600 hover:text-[#0A192F] font-semibold transition-colors hidden sm:inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-[#0056D2] rounded-md"
+              className="text-slate-600 hover:text-[#0A192F] font-semibold transition-colors hidden sm:inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-[var(--brand-primary)] rounded-md"
             >
               {switchLabel}
             </Link>
@@ -148,13 +156,13 @@ export function AuthShell({ locale, mode, children, authenticatedEmail = null }:
             type="button"
             onClick={handleSignOut}
             disabled={signingOut}
-            className="font-semibold text-[#0056D2] inline-flex items-center gap-1.5 cursor-pointer"
+            className="font-semibold text-[var(--brand-primary)] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <DirectionalIcon icon={LogOut} className="w-3.5 h-3.5" />
             <span>{ar ? "تبديل الحساب" : "Changer de compte"}</span>
           </button>
         ) : (
-          <Link href={switchHref} className="font-semibold text-[#0056D2]">
+          <Link href={switchHref} className="font-semibold text-[var(--brand-primary)]">
             {switchLabel}
           </Link>
         )}

@@ -1,6 +1,6 @@
 /* COURSERA-STYLE CLEAN LEARNING WORKSPACE */
 .course-room {
-  --coursera-blue: #0056D2;
+  --coursera-blue: var(--brand-primary);
   --coursera-blue-hover: #00419E;
   --coursera-blue-active: #0B408B;
   --coursera-blue-tint: #F0F6FF;

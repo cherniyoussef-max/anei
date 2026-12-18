@@ -19,7 +19,7 @@ export function AdminPageHeader({
     <header className="pb-6 mb-6 border-b border-slate-200/80 flex flex-col md:flex-row md:items-center md:justify-between gap-4" dir={ar ? "rtl" : "ltr"}>
       <div className="min-w-0">
         {eyebrow && (
-          <span className="text-[11px] font-bold text-[#0056D2] uppercase tracking-wider mb-1 block">
+          <span className="text-[11px] font-bold text-[var(--admin-accent-text)] uppercase tracking-wider mb-1 block">
             {eyebrow}
           </span>
         )}

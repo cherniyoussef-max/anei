@@ -276,7 +276,7 @@ export default async function CourseRoomPage({
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <div style={{ background: "#0056D2", color: "#fff", padding: 8, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <div style={{ background: "var(--brand-primary)", color: "#fff", padding: 8, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center" }}>
                   <Award size={20} />
                 </div>
                 <div>
@@ -521,7 +521,7 @@ export default async function CourseRoomPage({
             </article>
           ) : (
             <div className="course-room-placeholder">
-              <BookOpen size={36} strokeWidth={1.5} className="text-[#0056D2]" />
+              <BookOpen size={36} strokeWidth={1.5} className="text-[var(--brand-primary)]" />
               <span>{c.textLesson}</span>
             </div>
           )}
@@ -760,7 +760,7 @@ export default async function CourseRoomPage({
                           {isComplete ? (
                             <Check size={13} strokeWidth={2.5} />
                           ) : current ? (
-                            <PlayCircle size={14} className="text-[#0056D2]" />
+                            <PlayCircle size={14} className="text-[var(--brand-primary)]" />
                           ) : (
                             lesson.position
                           )}
@@ -781,7 +781,7 @@ export default async function CourseRoomPage({
 
             {data.assessments.length ? (
               <div className="course-syllabus-group border-t border-[#E2E8F0] pt-3">
-                <h3 className="course-syllabus-group-title flex items-center gap-1.5 text-[#0056D2]">
+                <h3 className="course-syllabus-group-title flex items-center gap-1.5 text-[var(--brand-primary)]">
                   <Award size={14} />
                   <span>{c.assessments}</span>
                 </h3>

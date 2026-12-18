@@ -408,7 +408,7 @@ export function LearnerAvsBookingsSection({
                       type="button"
                       disabled={payingBookingId === b.id}
                       onClick={() => handlePayBooking(b.id)}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#0056D2] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#0044A8] disabled:opacity-50 transition shadow-xs"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--brand-primary)] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#0044A8] disabled:opacity-50 transition shadow-xs"
                     >
                       <ShieldCheck size={14} />
                       <span>

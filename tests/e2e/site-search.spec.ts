@@ -82,14 +82,15 @@ test.describe("Site Search Dropdown & Results Page — FR & AR RTL", () => {
     await page.goto("/fr/recherche", { waitUntil: "load" });
     await expect(page.getByText("Recherches suggérées")).toBeVisible();
 
-    // Mobile 375px check: expandable search bar + dropdown + zero horizontal overflow
+    // Mobile 375px check: search lives in the menu drawer below 640px + dropdown + zero horizontal overflow
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto("/fr", { waitUntil: "load" });
-    await header.locator(".navbar-search-btn").click();
-    const mobileInput = header.locator("#header-mobile-search-input");
-    await expect(mobileInput).toBeFocused();
+    await expect(header.locator(".navbar-search-btn")).toBeHidden();
+    await header.locator('.mobile-menu-wrap button[aria-controls="public-mobile-menu"]').click();
+    const drawer = page.getByRole("dialog");
+    const mobileInput = drawer.locator("#mobile-drawer-search");
     await mobileInput.fill("autisme");
-    const mobileListbox = header.locator('#header-mobile-search [role="listbox"]');
+    const mobileListbox = drawer.locator('[role="listbox"]');
     await expect(mobileListbox).toBeVisible();
     await expect(mobileListbox.locator("mark").first()).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

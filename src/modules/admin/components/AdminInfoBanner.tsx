@@ -4,7 +4,7 @@ import { AlertTriangle, Info } from "lucide-react";
 type AdminBannerVariant = "info" | "warning" | "error";
 
 const variantStyles: Record<AdminBannerVariant, string> = {
-  info: "border-[#BFDBFE] bg-[#EFF6FF]/90 text-[#1E40AF]",
+  info: "border-[#CBD5E1] bg-[#EEF3F8]/90 text-[#082D55]",
   warning: "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]",
   error: "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]",
 };
@@ -20,7 +20,7 @@ export function AdminInfoBanner({
 }) {
   const Icon = variant === "info" ? Info : AlertTriangle;
   const iconColor =
-    variant === "info" ? "text-[#0056D2]" : variant === "warning" ? "text-[#B45309]" : "text-[#DC2626]";
+    variant === "info" ? "text-[var(--admin-primary)]" : variant === "warning" ? "text-[#B45309]" : "text-[#DC2626]";
 
   return (
     <div

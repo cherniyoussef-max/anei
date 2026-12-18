@@ -23,7 +23,7 @@ export default async function AssessmentPage({ params }: { params: Promise<{ loc
   const assessmentTitle = ar ? data.assessment.titleAr : data.assessment.titleFr;
   return (
     <section className="course-assessment-room" data-course-room-title={assessmentTitle}>
-      <Link className="course-room-back inline-flex items-center gap-1.5 min-h-11 text-sm font-semibold text-[#0056D2] hover:underline" href={courseHref}>
+      <Link className="course-room-back inline-flex items-center gap-1.5 min-h-11 text-sm font-semibold text-[var(--brand-primary)] hover:underline" href={courseHref}>
         <DirectionalIcon icon={ArrowLeft} size={16} />
         <span>{ar ? "العودة إلى الدورة" : locale === "en" ? "Back to course" : "Retour à la formation"}</span>
       </Link>

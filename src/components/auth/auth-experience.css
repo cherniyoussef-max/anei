@@ -139,6 +139,11 @@ html[lang="ar"] :is(.anei-auth-progress p, .anei-auth-login-intro p) { line-heig
   .anei-auth-stage-form :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
   .anei-auth-login-form input { font-size: 1rem; }
 }
+@media (max-width: 420px) {
+  .anei-auth-main { padding-inline: 0.75rem; }
+  .anei-auth-login-form { padding: 1.15rem 1rem; }
+  .anei-auth-stage-form { padding: 1rem 0.875rem; }
+}
 @media (prefers-reduced-motion: reduce) {
   .anei-auth-shell *, .anei-auth-shell *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }

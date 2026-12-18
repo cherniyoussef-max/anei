@@ -377,11 +377,11 @@ export function AdminLiveManager({
             type="button"
             onClick={() => setActiveTab("SCHEDULED")}
             className={`inline-flex items-center gap-2 px-3 py-2 text-xs sm:text-sm font-semibold border-b-[3px] transition-colors cursor-pointer bg-transparent ${
-              activeTab === "SCHEDULED" ? "border-[#0056D2] text-[#0056D2]" : "border-transparent text-[#64748B]"
+              activeTab === "SCHEDULED" ? "border-[var(--admin-primary)] text-[var(--admin-primary)]" : "border-transparent text-[#64748B]"
             }`}
           >
             <span>{ar ? "جلسات مبرمجة" : "Programmés"}</span>
-            <span style={{ fontSize: "0.75rem", backgroundColor: "#E0F2FE", color: "#0056D2", padding: "2px 6px", borderRadius: 10 }}>
+            <span style={{ fontSize: "0.75rem", backgroundColor: "#E0F2FE", color: "var(--admin-primary)", padding: "2px 6px", borderRadius: 10 }}>
               {scheduledCount}
             </span>
           </button>
@@ -456,7 +456,7 @@ export function AdminLiveManager({
                       {ar ? "مباشر الآن" : "EN DIRECT"}
                     </span>
                   ) : item.status === "SCHEDULED" ? (
-                    <span style={{ backgroundColor: "#E0F2FE", color: "#0056D2", fontWeight: 600, fontSize: "0.75rem", padding: "2px 8px", borderRadius: "4px" }}>
+                    <span style={{ backgroundColor: "#E0F2FE", color: "var(--admin-primary)", fontWeight: 600, fontSize: "0.75rem", padding: "2px 8px", borderRadius: "4px" }}>
                       {ar ? "مبرمج" : "Programmé"}
                     </span>
                   ) : (
@@ -530,7 +530,7 @@ export function AdminLiveManager({
                       style={{
                         background: "none",
                         border: "none",
-                        color: "#0056D2",
+                        color: "var(--admin-primary)",
                         padding: 0,
                         cursor: "pointer",
                         fontWeight: 600,
