@@ -532,7 +532,7 @@ export function AdminAvsManager({
             <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-emerald-200 bg-emerald-50/20 shadow-2xs">
               <div className="text-[11px] sm:text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
                 <Icon name="shield" size={14} className="text-emerald-600" />
-                <span>{ar ? "تحت الحراسة" : "Séquestre"}</span>
+                <span>{ar ? "أموال تحت حراسة ANEI" : "Séquestre historique à vérifier"}</span>
               </div>
               <div className="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1">
                 {(totalHeldMillimes / 1000).toFixed(3)} <span className="text-xs sm:text-sm font-semibold">TND</span>
@@ -556,7 +556,7 @@ export function AdminAvsManager({
 
             <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
               <div className="text-[11px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">
-                {ar ? "محوّل للمرافقين" : "Versements AVS"}
+                {ar ? "أموال محوّلة للمرافقين" : "Versements historiques à vérifier"}
               </div>
               <div className="text-xl sm:text-2xl font-extrabold text-indigo-700 mt-1">
                 {(totalReleasedMillimes / 1000).toFixed(3)} <span className="text-xs sm:text-sm font-semibold">TND</span>

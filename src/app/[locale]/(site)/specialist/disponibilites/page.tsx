@@ -66,7 +66,7 @@ export default async function SpecialistAvailabilityPage({
           }
           action={{
             label: ar ? "تقديم أو تتبّع طلب الاعتماد" : "Déposer / suivre ma candidature",
-            href: `/${locale}/dashboard/candidature`,
+            href: `/${locale}/candidature`,
           }}
           secondaryAction={{
             label: ar ? "التواصل مع فريق ANEI" : "Contacter l’équipe ANEI",
