@@ -62,11 +62,11 @@ export function LessonPracticeAction({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-[#0056D2] text-white flex items-center justify-center shadow-2xs">
+          <div className="h-10 w-10 rounded-xl bg-[var(--brand-primary)] text-white flex items-center justify-center shadow-2xs">
             <School size={20} />
           </div>
           <div>
-            <span className="text-[11px] font-bold text-[#0056D2] uppercase tracking-wider block">
+            <span className="text-[11px] font-bold text-[var(--brand-primary)] uppercase tracking-wider block">
               {isAr ? "مهمة تطبيقية صفية" : "Mise en pratique en classe"}
             </span>
             <h3 className="text-base sm:text-lg font-bold text-[#0A192F] leading-snug">
@@ -96,7 +96,7 @@ export function LessonPracticeAction({
             type="checkbox"
             checked={triedIt}
             onChange={(e) => setTriedIt(e.target.checked)}
-            className="mt-0.5 size-5 rounded-md border-slate-300 text-[#0056D2] focus:ring-[#0056D2] cursor-pointer"
+            className="mt-0.5 size-5 rounded-md border-slate-300 text-[var(--brand-primary)] focus:ring-[var(--brand-primary)] cursor-pointer"
           />
           <div className="text-xs sm:text-sm text-slate-800 font-medium leading-snug">
             <span>
@@ -132,7 +132,7 @@ export function LessonPracticeAction({
                 ? "مثال: ساعد الجدول البصري التلميذ على تقليل التوتر أثناء الانتقال بين الأنشطة..."
                 : "Exemple : L’utilisation du repère visuel a réduit l’anxiété de l’élève lors des transitions..."
             }
-            className="w-full text-xs sm:text-sm p-3 bg-white border border-slate-200 rounded-xl text-slate-800 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0056D2] focus:ring-1 focus:ring-[#0056D2] resize-y"
+            className="w-full text-xs sm:text-sm p-3 bg-white border border-slate-200 rounded-xl text-slate-800 placeholder:text-slate-400 focus:outline-hidden focus:border-[var(--brand-primary)] focus:ring-1 focus:ring-[var(--brand-primary)] resize-y"
           />
         </div>
 
@@ -156,7 +156,7 @@ export function LessonPracticeAction({
             <button
               type="submit"
               disabled={saving}
-              className="min-h-11 px-4 rounded-xl bg-[#0056D2] hover:bg-[#00419e] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+              className="min-h-11 px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
             >
               {saving ? (
                 <span>{isAr ? "جارٍ الحفظ..." : "Enregistrement..."}</span>

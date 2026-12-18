@@ -63,7 +63,7 @@ export function LessonTakeawaysSection({
       {/* Header with Print Fiche Mémo CTA */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-blue-50/70 to-indigo-50/40 p-4 rounded-xl border border-blue-100">
         <div className="flex items-center gap-2.5">
-          <div className="h-9 w-9 rounded-lg bg-[#0056D2] text-white flex items-center justify-center shadow-2xs">
+          <div className="h-9 w-9 rounded-lg bg-[var(--brand-primary)] text-white flex items-center justify-center shadow-2xs">
             <Sparkles size={18} />
           </div>
           <div>
@@ -83,7 +83,7 @@ export function LessonTakeawaysSection({
           onClick={handlePrintMemo}
           className="h-9 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
         >
-          <Printer size={14} className="text-[#0056D2]" />
+          <Printer size={14} className="text-[var(--brand-primary)]" />
           <span>{isAr ? "طباعة بطاقة الملخص (Fiche mémo)" : "Imprimer la Fiche mémo"}</span>
         </button>
       </div>
@@ -102,7 +102,7 @@ export function LessonTakeawaysSection({
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <div className="flex items-center gap-2">
-                    <span className="h-5 w-5 rounded-full bg-[#EBF3FF] text-[#0056D2] text-[11px] font-bold grid place-items-center">
+                    <span className="h-5 w-5 rounded-full bg-[var(--brand-primary-soft)] text-[var(--brand-primary)] text-[11px] font-bold grid place-items-center">
                       {idx + 1}
                     </span>
                     <h4 className="text-[13.5px] font-bold text-[#0A192F] leading-snug">
@@ -121,9 +121,9 @@ export function LessonTakeawaysSection({
                 <button
                   type="button"
                   onClick={() => handleSeek(item.timestampSeconds)}
-                  className="text-xs font-semibold text-[#0056D2] hover:text-[#00419e] inline-flex items-center gap-1.5 transition-colors cursor-pointer group-hover:underline"
+                  className="text-xs font-semibold text-[var(--brand-primary)] hover:text-[var(--brand-primary-hover)] inline-flex items-center gap-1.5 transition-colors cursor-pointer group-hover:underline"
                 >
-                  <Play size={12} className="fill-[#0056D2]" />
+                  <Play size={12} className="fill-[var(--brand-primary)]" />
                   <span>
                     {isAr ? "مراجعة هذا المقطع" : "Revoir ce passage"} (
                     <span dir="ltr">{formatSeconds(item.timestampSeconds)}</span>)

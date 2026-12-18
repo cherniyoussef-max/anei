@@ -148,7 +148,7 @@ test.describe.serial("Round 4 App-Quality Player, Focus Mode, Flashcards & Asses
     await page.locator("[data-syllabus-toggle]").click();
     await expect(page.locator(".course-syllabus-drawer")).toBeVisible();
 
-    // 6. Flashcards off-screen fix: ALL visible controls at 1440px are inside [0, 1440]
+    // 6. Flashcards off-screen fix & study card geometry: ALL visible controls at 1440px are inside [0, 1440]
     await page.locator('[data-stage-tab="recall"]').click();
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "recall");
     await expect
@@ -160,6 +160,12 @@ test.describe.serial("Round 4 App-Quality Player, Focus Mode, Flashcards & Asses
         }),
       )
       .toBe(true);
+    await expect(page.locator(".lesson-recall-dots")).toHaveCount(0);
+    await expect(page.locator("[data-recall-more-menu-trigger]")).toBeVisible();
+    const desktopCardBox = await page.locator("#lesson-recall [data-recall-flip]").boundingBox();
+    expect(desktopCardBox).not.toBeNull();
+    expect(desktopCardBox!.width).toBeLessThanOrEqual(642);
+    expect(desktopCardBox!.height).toBeGreaterThanOrEqual(320);
     const clipped1440 = await page.evaluate(() => {
       const vw = window.innerWidth;
       const items = Array.from(document.querySelectorAll<HTMLElement>(".lesson-stage-shell button, .lesson-stage-shell a"));
@@ -280,7 +286,7 @@ test.describe.serial("Round 4 App-Quality Player, Focus Mode, Flashcards & Asses
     await expect(page.locator("html")).not.toHaveAttribute("data-lesson-focus", "true");
     await expect(page.locator(".course-top-strip")).toBeVisible();
 
-    // 2. Flashcards at 375x812 AR: zero off-screen controls & RTL directional chevrons
+    // 2. Flashcards at 375x812 AR: zero off-screen controls, no dots, ⋯ menu, >= 44px targets, and tall study card
     await page.locator('[data-stage-tab="recall"]').click();
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "recall");
     await expect
@@ -295,6 +301,11 @@ test.describe.serial("Round 4 App-Quality Player, Focus Mode, Flashcards & Asses
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
       .toBe(true);
+    await expect(page.locator(".lesson-recall-dots")).toHaveCount(0);
+    await expect(page.locator("[data-recall-more-menu-trigger]")).toBeVisible();
+    const mobileCardBox = await page.locator("#lesson-recall [data-recall-flip]").boundingBox();
+    expect(mobileCardBox).not.toBeNull();
+    expect(mobileCardBox!.height).toBeGreaterThanOrEqual(300);
     const recallBoundsCheck = await page.evaluate(() => {
       const vw = window.innerWidth;
       const btns = Array.from(document.querySelectorAll<HTMLElement>("#lesson-recall button, #lesson-recall a"));
@@ -305,7 +316,7 @@ test.describe.serial("Round 4 App-Quality Player, Focus Mode, Flashcards & Asses
           const r = el.getBoundingClientRect();
           if (r.width <= 0 || r.height <= 0) return false;
           const offScreen = r.left < -2 || r.right > vw + 2;
-          const tooSmallAction = !el.classList.contains("lesson-recall-dot") && r.height < 44;
+          const tooSmallAction = r.height < 44;
           return offScreen || tooSmallAction;
         })
         .map((el) => `${el.className}:${el.getBoundingClientRect().height}`);

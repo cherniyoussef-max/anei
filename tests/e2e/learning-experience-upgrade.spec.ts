@@ -63,10 +63,11 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     await expect(page.getByText("Leçons validées")).toBeVisible();
     await expect(page.getByText("Certifications obtenues")).toBeVisible();
 
-    // SM-2 Daily Review Banner verification
+    // Daily Review Banner verification (no SM-2 technical label)
     const dailyReviewBanner = page.locator(".daily-review-banner");
     await expect(dailyReviewBanner).toBeVisible();
-    await expect(page.getByText("Ancrage mémoriel quotidien (SM-2)")).toBeVisible();
+    await expect(dailyReviewBanner.getByText("Révision du jour")).toBeVisible();
+    await expect(dailyReviewBanner).not.toContainText("SM-2");
 
     // Screenshot Desktop FR
     await page.screenshot({
@@ -75,27 +76,25 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     });
 
     // Check Daily Review Modal interaction
-    const startReviewBtn = page.getByRole("button", { name: /Démarrer la session/ });
+    const startReviewBtn = page.getByRole("button", { name: /Démarrer la révision/ });
     if (await startReviewBtn.isVisible()) {
       await startReviewBtn.click();
-      const modal = page.locator("div[role='dialog']");
+      const modal = page.getByRole("dialog", { name: "Révision du jour" });
       await expect(modal).toBeVisible();
+      await expect(modal).not.toContainText("SM-2");
 
       // Card front is shown
-      await expect(modal.getByText("Notion clé")).toBeVisible();
+      await expect(modal.getByText("Question", { exact: true })).toBeVisible();
 
-      // Reveal answer
-      const revealBtn = modal.getByRole("button", { name: /Révéler la réponse/ });
-      await revealBtn.click();
+      // Flip card
+      await modal.locator("[data-recall-flip]").click();
 
-      // SM-2 rating buttons appear
-      await expect(modal.getByRole("button", { name: /Bien/ })).toBeVisible();
-      await expect(modal.getByRole("button", { name: /Facile/ })).toBeVisible();
-      await expect(modal.getByRole("button", { name: /Difficile/ })).toBeVisible();
+      // Two grading buttons appear
+      await expect(modal.getByRole("button", { name: /Je savais/ })).toBeVisible();
       await expect(modal.getByRole("button", { name: /À revoir/ })).toBeVisible();
 
-      // Click "Bien"
-      await modal.getByRole("button", { name: /Bien/ }).click();
+      // Click "Je savais"
+      await modal.getByRole("button", { name: /Je savais/ }).click();
 
       // Close modal
       const closeBtn = modal.getByRole("button", { name: "Fermer", exact: true });
@@ -117,7 +116,8 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     await page.waitForLoadState("load");
 
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-    await expect(page.getByText("التثبيت الذهني اليومي (SM-2)")).toBeVisible();
+    await expect(page.locator(".daily-review-banner").getByText("مراجعة اليوم", { exact: true })).toBeVisible();
+    await expect(page.locator(".daily-review-banner")).not.toContainText("SM-2");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
     await page.screenshot({

@@ -54,6 +54,7 @@ export type LessonLearningData = {
     contextScenarioFr: string | null;
     contextScenarioAr: string | null;
     position: number;
+    lastGrade?: number | null;
   }>;
   practiceAction: {
     id: string;
@@ -155,7 +156,7 @@ export async function getLessonLearningData(
       )
       .orderBy(asc(lessonPersonalNotes.timestampSeconds), asc(lessonPersonalNotes.createdAt)),
 
-    // 5. Flashcards
+    // 5. Flashcards (with learner's latest review grade for reload persistence)
     db
       .select({
         id: lessonFlashcards.id,
@@ -166,8 +167,16 @@ export async function getLessonLearningData(
         contextScenarioFr: lessonFlashcards.contextScenarioFr,
         contextScenarioAr: lessonFlashcards.contextScenarioAr,
         position: lessonFlashcards.position,
+        lastGrade: learnerFlashcardReviews.lastGrade,
       })
       .from(lessonFlashcards)
+      .leftJoin(
+        learnerFlashcardReviews,
+        and(
+          eq(learnerFlashcardReviews.cardId, lessonFlashcards.id),
+          eq(learnerFlashcardReviews.userId, userId)
+        )
+      )
       .where(and(eq(lessonFlashcards.lessonId, lessonId), eq(lessonFlashcards.isDraft, false)))
       .orderBy(asc(lessonFlashcards.position)),
 

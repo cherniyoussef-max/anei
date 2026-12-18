@@ -188,6 +188,7 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
         configurable: true,
       });
     });
+    await page.locator("[data-recall-more-menu-trigger]").click();
     const fsToggle = page.locator("[data-recall-fullscreen-toggle]");
     await fsToggle.click();
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-fullscreen", "true");

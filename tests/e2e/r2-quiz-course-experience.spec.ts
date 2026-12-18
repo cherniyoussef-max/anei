@@ -530,12 +530,12 @@ test("Phase 09 R2 staging->immutable publish, PUT replay immutability, strict MP
 
     await flipButton.press("Enter");
     await expect(flipButton).toHaveAttribute("aria-pressed", "true");
-    await learner.getByRole("button", { name: "Compris", exact: true }).click();
+    await learner.getByRole("button", { name: "Je savais", exact: true }).click();
     await expect(learner.locator("#lesson-recall .lesson-recall-counter")).toContainText("1 / 2");
 
-    await learner.getByRole("button", { name: "Toutes les cartes" }).click();
+    await learner.locator("[data-recall-more-menu-trigger]").click();
+    await learner.getByRole("menuitem", { name: "Toutes les cartes" }).click();
     await expect(learner.locator("#lesson-recall .lesson-recall-mini-card")).toHaveCount(2);
-    await learner.locator("#lesson-recall .lesson-recall-mini-card").nth(1).click();
     await expect(learner.getByText("Ajuster la consigne ou le support selon le besoin repéré.")).toBeVisible();
     await learner.getByRole("button", { name: "Mode carte" }).click();
 
@@ -961,7 +961,7 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
           learner,
           [
             "#lesson-recall [data-recall-flip]",
-            "#lesson-recall .lesson-recall-mode-btn",
+            "#lesson-recall [data-recall-more-menu-trigger]",
             "#lesson-recall .lesson-recall-check-btn",
             "[data-stage-primary-cta]",
           ],
