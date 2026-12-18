@@ -67,6 +67,8 @@ export function LessonRecall({
   const [statuses, setStatuses] = useState<Record<string, FlashcardCardStatus>>(() =>
     buildInitialCardStatuses(cards),
   );
+  const [failedSaves, setFailedSaves] = useState<Record<string, FlashcardDecision>>({});
+  const [retryingSaves, setRetryingSaves] = useState(false);
 
   const flipCardRef = useRef<HTMLButtonElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
@@ -127,21 +129,48 @@ export function LessonRecall({
 
   if (!cards.length || !currentCard) return null;
 
-  function persistCardReview(cardId: string, decision: FlashcardDecision) {
+  async function persistCardReview(cardId: string, decision: FlashcardDecision): Promise<boolean> {
     const grade = mapDecisionToSm2Grade(decision);
-    void fetch("/api/learning/reviews", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      keepalive: true,
-      body: JSON.stringify({ cardId, grade }),
-    }).catch(() => undefined);
+    try {
+      const res = await fetch("/api/learning/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        keepalive: true,
+        body: JSON.stringify({ cardId, grade }),
+      });
+      if (!res.ok) {
+        setFailedSaves((prev) => ({ ...prev, [cardId]: decision }));
+        return false;
+      }
+      setFailedSaves((prev) => {
+        if (!(cardId in prev)) return prev;
+        const next = { ...prev };
+        delete next[cardId];
+        return next;
+      });
+      return true;
+    } catch {
+      setFailedSaves((prev) => ({ ...prev, [cardId]: decision }));
+      return false;
+    }
+  }
+
+  async function retryFailedSaves() {
+    const entries = Object.entries(failedSaves);
+    if (!entries.length || retryingSaves) return;
+    setRetryingSaves(true);
+    try {
+      await Promise.all(entries.map(([cardId, decision]) => persistCardReview(cardId, decision)));
+    } finally {
+      setRetryingSaves(false);
+    }
   }
 
   function markCard(decision: FlashcardDecision) {
     const cardId = currentCard.id;
     const nextStatus: FlashcardCardStatus = decision === "known" ? "understood" : "review";
     setStatuses((prev) => ({ ...prev, [cardId]: nextStatus }));
-    persistCardReview(cardId, decision);
+    void persistCardReview(cardId, decision);
 
     if (activeIndex + 1 < cards.length) {
       setIndex(activeIndex + 1);
@@ -244,6 +273,49 @@ export function LessonRecall({
       </button>
     ) : null;
 
+  const failedSaveCount = Object.keys(failedSaves).length;
+  const saveWarningBanner = failedSaveCount > 0 ? (
+    <div
+      className="lesson-recall-save-warning"
+      role="status"
+      aria-live="polite"
+      data-recall-save-warning
+    >
+      <span>
+        {ar
+          ? failedSaveCount > 1
+            ? `لم يتم حفظ ${failedSaveCount} بطاقات، أعد المحاولة`
+            : "لم يتم الحفظ، أعد المحاولة"
+          : en
+            ? failedSaveCount > 1
+              ? `${failedSaveCount} cards not saved, try again`
+              : "Not saved, try again"
+            : failedSaveCount > 1
+              ? `${failedSaveCount} cartes non enregistrées, réessayez`
+              : "Non enregistré, réessayez"}
+      </span>
+      <button
+        type="button"
+        className="lesson-recall-save-retry"
+        data-recall-save-retry
+        disabled={retryingSaves}
+        onClick={() => void retryFailedSaves()}
+      >
+        {ar
+          ? retryingSaves
+            ? "جارٍ الحفظ..."
+            : "إعادة المحاولة"
+          : en
+            ? retryingSaves
+              ? "Saving..."
+              : "Retry"
+            : retryingSaves
+              ? "Enregistrement..."
+              : "Réessayer"}
+      </button>
+    </div>
+  ) : null;
+
   return (
     <section
       className={`lesson-recall flashcard-deck-root${isFullscreen ? " is-stage-fullscreen" : ""}`}
@@ -345,6 +417,8 @@ export function LessonRecall({
           )}
         </div>
       </div>
+
+      {saveWarningBanner}
 
       {!showAll ? (
         <div className="flashcard-deck-column">

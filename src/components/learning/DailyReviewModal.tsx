@@ -72,6 +72,8 @@ function DailyReviewModalSession({
   const [sessionCompleted, setSessionCompleted] = useState(false);
   const [reviewedCount, setReviewedCount] = useState(0);
   const [statuses, setStatuses] = useState<Record<string, FlashcardCardStatus>>({});
+  const [failedSaves, setFailedSaves] = useState<Record<string, FlashcardDecision>>({});
+  const [retryingSaves, setRetryingSaves] = useState(false);
   const [loading, setLoading] = useState(initialCards === undefined);
 
   const flipCardRef = useRef<HTMLButtonElement>(null);
@@ -120,40 +122,69 @@ function DailyReviewModalSession({
     [activeIndex, cards.length],
   );
 
+  const persistReview = useCallback(async (cardId: string, decision: FlashcardDecision) => {
+    const grade = mapDecisionToSm2Grade(decision);
+    try {
+      const res = await fetch("/api/learning/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        keepalive: true,
+        body: JSON.stringify({ cardId, grade }),
+      });
+      if (!res.ok) {
+        setFailedSaves((prev) => ({ ...prev, [cardId]: decision }));
+        return false;
+      }
+      setFailedSaves((prev) => {
+        if (!(cardId in prev)) return prev;
+        const next = { ...prev };
+        delete next[cardId];
+        return next;
+      });
+      return true;
+    } catch {
+      setFailedSaves((prev) => ({ ...prev, [cardId]: decision }));
+      return false;
+    }
+  }, []);
+
+  const retryFailedSaves = useCallback(async () => {
+    const entries = Object.entries(failedSaves);
+    if (!entries.length || retryingSaves) return;
+    setRetryingSaves(true);
+    try {
+      await Promise.all(entries.map(([cardId, decision]) => persistReview(cardId, decision)));
+    } finally {
+      setRetryingSaves(false);
+    }
+  }, [failedSaves, persistReview, retryingSaves]);
+
   const handleGrade = useCallback(
     async (decision: FlashcardDecision) => {
       if (!currentCard || submitting) return;
 
-      const grade = mapDecisionToSm2Grade(decision);
+      const cardId = currentCard.cardId;
       const nextStatus: FlashcardCardStatus = decision === "known" ? "understood" : "review";
 
       setSubmitting(true);
+      setStatuses((prev) => ({ ...prev, [cardId]: nextStatus }));
+      setReviewedCount((prev) => prev + 1);
+
+      if (activeIndex + 1 < cards.length) {
+        setCurrentIndex(activeIndex + 1);
+        setIsFlipped(false);
+      } else {
+        setIsFlipped(false);
+        setSessionCompleted(true);
+      }
+
       try {
-        await fetch("/api/learning/reviews", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          keepalive: true,
-          body: JSON.stringify({
-            cardId: currentCard.cardId,
-            grade,
-          }),
-        });
-
-        setStatuses((prev) => ({ ...prev, [currentCard.cardId]: nextStatus }));
-        setReviewedCount((prev) => prev + 1);
-
-        if (activeIndex + 1 < cards.length) {
-          setCurrentIndex(activeIndex + 1);
-          setIsFlipped(false);
-        } else {
-          setIsFlipped(false);
-          setSessionCompleted(true);
-        }
+        await persistReview(cardId, decision);
       } finally {
         setSubmitting(false);
       }
     },
-    [activeIndex, cards.length, currentCard, submitting],
+    [activeIndex, cards.length, currentCard, persistReview, submitting],
   );
 
   // Keyboard navigation: Space = flip, ArrowLeft / ArrowRight = move or grade, Esc = close
@@ -331,6 +362,48 @@ function DailyReviewModalSession({
                     {activeIndex + 1} / {cards.length}
                   </span>
                 </div>
+
+                {Object.keys(failedSaves).length > 0 && (
+                  <div
+                    className="lesson-recall-save-warning"
+                    role="status"
+                    aria-live="polite"
+                    data-recall-save-warning
+                  >
+                    <span>
+                      {isAr
+                        ? Object.keys(failedSaves).length > 1
+                          ? `لم يتم حفظ ${Object.keys(failedSaves).length} بطاقات، أعد المحاولة`
+                          : "لم يتم الحفظ، أعد المحاولة"
+                        : isEn
+                          ? Object.keys(failedSaves).length > 1
+                            ? `${Object.keys(failedSaves).length} cards not saved, try again`
+                            : "Not saved, try again"
+                          : Object.keys(failedSaves).length > 1
+                            ? `${Object.keys(failedSaves).length} cartes non enregistrées, réessayez`
+                            : "Non enregistré, réessayez"}
+                    </span>
+                    <button
+                      type="button"
+                      className="lesson-recall-save-retry"
+                      data-recall-save-retry
+                      disabled={retryingSaves}
+                      onClick={() => void retryFailedSaves()}
+                    >
+                      {isAr
+                        ? retryingSaves
+                          ? "جارٍ الحفظ..."
+                          : "إعادة المحاولة"
+                        : isEn
+                          ? retryingSaves
+                            ? "Saving..."
+                            : "Retry"
+                          : retryingSaves
+                            ? "Enregistrement..."
+                            : "Réessayer"}
+                    </button>
+                  </div>
+                )}
 
                 {sessionCompleted ? (
                   <StudyFlashcardSummary

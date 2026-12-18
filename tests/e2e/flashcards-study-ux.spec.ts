@@ -249,6 +249,35 @@ test.describe.serial("Round 7 Study Flashcards & Daily Review UX", () => {
     expect(transitionDur).toBeLessThanOrEqual(0.001);
     await flipCard.click();
     await expect(flipCard).toHaveAttribute("aria-pressed", "true");
+
+    // 8. Save failure (429) shows polite inline retry note without blocking instant UI, and retry succeeds
+    let shouldFailSave = true;
+    await page.route("**/api/learning/reviews", async (route) => {
+      if (route.request().method() === "POST" && shouldFailSave) {
+        shouldFailSave = false;
+        await route.fulfill({
+          status: 429,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "RATE_LIMITED" }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await recall.getByRole("button", { name: "Je savais", exact: true }).click();
+    await expect(recall.locator(".lesson-recall-step")).toHaveText("2 / 5");
+    const saveWarning = recall.locator("[data-recall-save-warning]");
+    await expect(saveWarning).toBeVisible();
+    await expect(saveWarning).toContainText("Non enregistré, réessayez");
+
+    const retryResPromise = page.waitForResponse(
+      (res) => res.url().includes("/api/learning/reviews") && res.request().method() === "POST" && res.status() === 200,
+    );
+    await saveWarning.locator("[data-recall-save-retry]").click();
+    await retryResPromise;
+    await expect(saveWarning).toHaveCount(0);
+    await page.unroute("**/api/learning/reviews");
   });
 
   test("Mobile 375px FR & AR RTL + 812x375 landscape: touch hint, ~60% height card, tap flip, swipe grade, RTL bounds & zero overflow", async ({

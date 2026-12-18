@@ -630,6 +630,7 @@ test.describe.serial("Lesson Player Round 3 Ergonomics & Arabic RTL", () => {
 
     // 5. Fullscreen Flashcards on 375x667: centered, primary CTA at bottom, no scroll required for normal card
     await page.locator('[data-stage-tab="recall"]').click();
+    await page.locator("[data-recall-more-menu-trigger]").click();
     await page.locator("[data-recall-fullscreen-toggle]").click();
     await expect(shell).toHaveAttribute("data-fullscreen", "true");
     await expect(shell).toHaveAttribute("data-active-stage", "recall");

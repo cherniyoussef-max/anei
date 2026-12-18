@@ -238,6 +238,47 @@
   white-space: nowrap;
 }
 
+/* Save Error Retry Banner */
+.lesson-recall-save-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  width: 100%;
+  max-width: 640px;
+  margin-inline: auto;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--fc-gold) 45%, var(--fc-border));
+  background: color-mix(in srgb, var(--fc-gold) 12%, var(--fc-surface));
+  color: var(--fc-ink);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.lesson-recall-save-retry {
+  min-block-size: 36px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--fc-border-strong);
+  background: var(--fc-surface);
+  color: var(--fc-ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lesson-recall-save-retry:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.lesson-recall-save-retry:focus-visible {
+  outline: 2px solid var(--fc-primary);
+  outline-offset: 2px;
+}
+
 /* Study Card Stage & Depth */
 .lesson-recall-stage {
   position: relative;
@@ -793,6 +834,15 @@
   .lesson-recall-flipcard-inner {
     aspect-ratio: auto;
     min-block-size: min(56dvh, 440px);
+  }
+
+  .lesson-recall.is-stage-fullscreen,
+  .lesson-recall.is-stage-fullscreen .flashcard-deck-column {
+    gap: 10px;
+  }
+
+  .lesson-recall.is-stage-fullscreen .lesson-recall-flipcard-inner {
+    min-block-size: clamp(260px, 48dvh, 360px);
   }
 
   .flashcard-deck-column.is-modal .lesson-recall-flipcard-inner {
