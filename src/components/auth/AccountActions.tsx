@@ -267,7 +267,7 @@ export function AccountActions({
               ? `${firstName} account menu`
               : `Menu du compte de ${firstName}`
         }
-        className="account-chip min-h-[44px] min-w-[44px] inline-flex items-center justify-center sm:justify-start gap-2 rounded-full border border-[#DFE5EE] bg-white p-0.5 sm:px-2 sm:pe-3 text-[13px] font-semibold text-[#0B172A] transition-[border-color,background-color,transform] duration-150 ease-out hover:border-[#2559D6] hover:bg-[#F8FAFC] active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+        className="account-chip min-h-[44px] min-w-[44px] inline-flex items-center justify-center sm:justify-start gap-2 rounded-full border border-[#DFE5EE] bg-white p-0.5 sm:px-2 sm:pe-3 text-[13px] font-semibold text-[#0B172A] transition-[border-color,background-color,transform] duration-150 ease-out hover:border-[var(--brand-primary,#082D55)] hover:bg-[#F8FAFC] active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary,#082D55)]"
       >
         <span
           className="grid h-9 w-9 sm:h-8 sm:w-8 shrink-0 place-items-center rounded-full bg-[#0B172A] text-xs font-bold text-white"
