@@ -310,17 +310,20 @@ test(
         });
         createdUserIds.push(superId, candidateId, previewUserId);
 
-        // Count existing SUPER_ADMINs in DB so we know whether superId is the last one
+        // Count only SUPER_ADMINs created by this test so unrelated rows never affect this check
         const superRows = await client.query<{ id: string }>(
-          `select id from "user" where role = 'SUPER_ADMIN'`,
+          `select id from "user" where role = 'SUPER_ADMIN' and id = any($1)`,
+          [createdUserIds],
         );
         const isOnlySuper = superRows.rowCount === 1;
 
         // Search filters out preview accounts & SUPER_ADMINs
-        const candidates = await teamQueries.searchInvitableUsers("example.test", 50);
+        const candidates = await teamQueries.searchInvitableUsers(`candidate-fin-${candidateId}`, 50);
         assert.ok(candidates.some((c) => c.id === candidateId));
-        assert.ok(!candidates.some((c) => c.id === previewUserId));
-        assert.ok(!candidates.some((c) => c.id === superId));
+        const previewCandidates = await teamQueries.searchInvitableUsers(`preview-blocked-${previewUserId}`, 50);
+        assert.ok(!previewCandidates.some((c) => c.id === previewUserId));
+        const superCandidates = await teamQueries.searchInvitableUsers(`p14-${superId}`, 50);
+        assert.ok(!superCandidates.some((c) => c.id === superId));
 
         // Preview account cannot be promoted
         const previewRes = await teamService.inviteAdminStaffMember({

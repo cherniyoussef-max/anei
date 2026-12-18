@@ -8,18 +8,19 @@ import path from "node:path";
  * table aggregates cannot safely run concurrently with other integration files.
  */
 const SERIAL_ONLY_FILES = new Set([
+  // Inspects global table aggregates (user, user_onboarding_analytics, avs_profiles, courses, enrollments).
   "tests/integration/admin-analytics-integrity.test.ts",
-  // Counts every SUPER_ADMIN in the database for the last-super-admin guard.
+  // Calls admin-team.removeAdminStaffMember which checks global SUPER_ADMIN count, and runs 0079 backfill SQL across all ADMIN users.
   "tests/integration/admin-staff-roles.test.ts",
-  "tests/integration/ai-core.test.ts",
+  // Asserts zero pending CONTACT_EMAIL_SEND rows in DB and drains the global contact-email outbox queue.
   "tests/integration/contact-cron.test.ts",
-  "tests/integration/family-link-verified-policy.test.ts",
+  // Runs DDL ALTER TABLE DROP/ADD CONSTRAINT and rollback 0033 on public.webinar_registrations.
   "tests/integration/migrations-safety.test.ts",
-  "tests/integration/outbox-worker.test.ts",
-  "tests/integration/phase12-advanced-crm.test.ts",
+  // Creates and drops a PostgreSQL BEFORE INSERT OR UPDATE trigger on public.lesson_progress.
   "tests/integration/progress-telemetry-integrity.test.ts",
+  // Creates/drops a trigger on public.video_assets and runs global /api/cron/media-cleanup sweeps.
   "tests/integration/r2-cron-cleanup-budget.test.ts",
-  "tests/integration/r2-storage-timeouts.test.ts",
+  // Creates and drops a PostgreSQL BEFORE INSERT OR UPDATE trigger on public.video_assets.
   "tests/integration/r2-video-pipeline.test.ts",
 ]);
 

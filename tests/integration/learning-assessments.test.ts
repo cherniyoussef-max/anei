@@ -11,9 +11,9 @@ async function withClient(run: (client: Client) => Promise<void>) {
   try { await run(client); } finally { await client.end(); }
 }
 
-async function seedUser(client: Client, label: string) {
+async function seedUser(client: Client, label: string, role: "USER" | "ADMIN" = "USER") {
   const id = crypto.randomUUID();
-  await client.query(`insert into "user" (id,name,email,email_verified,role,profile_type,created_at,updated_at) values ($1,$2,$3,true,'USER','learner',now(),now())`, [id, label, `${label}-${id}@example.test`]);
+  await client.query(`insert into "user" (id,name,email,email_verified,role,profile_type,created_at,updated_at) values ($1,$2,$3,true,$4,'learner',now(),now())`, [id, label, `${label}-${id}@example.test`, role]);
   return id;
 }
 
@@ -31,7 +31,7 @@ test("learning assessment scoring, privacy, idempotency, option ordering, owners
   await withClient(async (client) => {
     process.env.TEST_DATABASE_URL = url;
     const service = await import("../../src/server/services/learning-assessments");
-    const actorId = await seedUser(client, "Assessment Admin"); const learnerId = await seedUser(client, "Assessment Learner"); const otherId = await seedUser(client, "Other Learner"); const courseId = await seedCourse(client);
+    const actorId = await seedUser(client, "Assessment Admin", "ADMIN"); const learnerId = await seedUser(client, "Assessment Learner"); const otherId = await seedUser(client, "Other Learner"); const courseId = await seedCourse(client);
     await client.query(`insert into enrollments (id,user_id,course_id,status,progress_percent,source,enrolled_at) values ($1,$2,$3,'active',0,'ADMIN',now())`, [crypto.randomUUID(), learnerId, courseId]);
 
     try {
@@ -85,6 +85,8 @@ test("learning assessment scoring, privacy, idempotency, option ordering, owners
       ]);
       assert.equal(concurrentStart.kind === "ok" && concurrentMutation.kind === "ok", false, "attempt creation and structural mutation cannot both commit across the assessment lock");
     } finally {
+      await client.query("delete from notifications where user_id=any($1)", [[actorId, learnerId, otherId]]);
+      await client.query("delete from audit_logs where actor_user_id=any($1)", [[actorId, learnerId, otherId]]);
       await client.query("delete from courses where id=$1", [courseId]);
       await client.query('delete from "user" where id=any($1)', [[actorId, learnerId, otherId]]);
     }
