@@ -3323,11 +3323,11 @@ export type AiFeedbackLogRow = typeof aiFeedbackLog.$inferSelect;
 // -----------------------------------------------------------------------------
 // Phase 10C/10D/10E: automation + MCP foundation.
 //
-// automation_service_credential: machine/service identities for trusted
-// first-party automation (n8n). Only a strong keyed hash of the raw token is
-// ever stored; the raw token is returned exactly once at creation and lives
-// in n8n's encrypted credential store. Scopes are a bounded capability list;
-// an endpoint's organization/entity checks always remain the final gate.
+// automation_service_credential: machine/service identities used by MCP service
+// tokens (n8n automations were retired in round 7). Only a strong keyed hash of
+// the raw token is ever stored; the raw token is returned exactly once at
+// creation. Scopes are a bounded capability list; an endpoint's
+// organization/entity checks always remain the final gate.
 // See docs/premium/PHASE10_AUTOMATION_MCP_HANDOFF.md.
 // -----------------------------------------------------------------------------
 export const automationServiceCredential = pgTable(

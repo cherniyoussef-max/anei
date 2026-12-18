@@ -48,15 +48,10 @@ const schema = z.object({
     .default("Africa/Tunis"),
   ENABLE_ADMIN_MFA: boolString,
   ENABLE_MCP: boolString,
-  N8N_WEBHOOK_BASE_URL: optionalTrimmed,
-  ANEI_N8N_DISPATCH_TOKEN: optionalTrimmed,
-  N8N_ANEI_SERVICE_TOKEN: optionalTrimmed,
-  N8N_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
   AUTOMATION_WATCHDOG_INTERVAL_MS: z.coerce.number().int().min(5_000).max(3_600_000).default(30_000),
   AUTOMATION_DISPATCH_SLA_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(300_000),
   AUTOMATION_RUNNING_SLA_MS: z.coerce.number().int().min(60_000).max(604_800_000).default(1_800_000),
   AUTOMATION_WATCHDOG_BATCH_SIZE: z.coerce.number().int().min(1).max(200).default(50),
-  N8N_ENCRYPTION_KEY: optionalTrimmed,
   DATABASE_URL: z.string().min(1).default("postgresql://anei:anei@localhost:5432/anei"),
   DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(20),
   GOOGLE_CLIENT_ID: optionalTrimmed,
@@ -147,14 +142,6 @@ export const env = {
   PAYMENT_DEFAULT_PROVIDER: parsed.PAYMENT_DEFAULT_PROVIDER as "clictopay" | "mock",
   TRUSTED_ORIGINS: origins,
 };
-
-if (
-  env.ANEI_N8N_DISPATCH_TOKEN
-  && env.N8N_ANEI_SERVICE_TOKEN
-  && env.ANEI_N8N_DISPATCH_TOKEN === env.N8N_ANEI_SERVICE_TOKEN
-) {
-  throw new Error("ANEI_N8N_DISPATCH_TOKEN and N8N_ANEI_SERVICE_TOKEN must be distinct secrets.");
-}
 
 function isLocalUrl(value: string) {
   const host = new URL(value).hostname.toLowerCase();

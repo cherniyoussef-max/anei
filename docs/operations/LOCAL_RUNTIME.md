@@ -6,7 +6,7 @@
 - Docker with Compose
 - repository `.env` based on `.env.example`; never commit it
 
-Ports: app `3000`, PostgreSQL `5432`, Redis `6379`, Mailpit SMTP `1025`, Mailpit UI `8025`, optional MinIO `9000/9001`, optional n8n `5678`.
+Ports: app `3000`, PostgreSQL `5432`, Redis `6379`, Mailpit SMTP `1025`, Mailpit UI `8025`, optional MinIO `9000/9001` (automations through n8n were removed in round 7).
 
 ## Reliable start
 
@@ -24,17 +24,15 @@ npm run build
 npm run start:local
 ```
 
-Start the worker separately when testing notifications or automation:
+Start the worker separately when testing notifications or outbox jobs:
 
 ```bash
 npm run worker:outbox
 ```
 
-The worker also runs the bounded automation watchdog. Its local defaults are a
-5-minute dispatch/claim SLA and 30-minute running SLA; tune only through the
-`AUTOMATION_*` variables documented in `.env.example`.
+The worker also runs the bounded automation watchdog for any legacy `automation_execution` rows (automations through n8n were removed in round 7). Its local defaults are a 5-minute dispatch/claim SLA and 30-minute running SLA; tune only through the `AUTOMATION_*` variables documented in `.env.example`.
 
-MinIO and n8n are optional and require their documented secrets. Do not start the full Compose file unless those values are configured. Never run `docker compose down -v`.
+MinIO is optional and requires its documented secrets. Do not start the full Compose file unless those values are configured. Never run `docker compose down -v`.
 
 ## Health and LAN development
 
