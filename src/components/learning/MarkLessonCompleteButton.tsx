@@ -59,9 +59,9 @@ export function MarkLessonCompleteButton({
           type="button"
           onClick={handleComplete}
           disabled={loading}
-          className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#0056D2] bg-white px-4 py-2 text-xs font-bold text-[#0056D2] shadow-xs transition hover:bg-[#F0F6FF] disabled:opacity-60"
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--brand-primary)] bg-white px-4 py-2 text-xs font-bold text-[var(--brand-primary)] shadow-xs transition hover:bg-[var(--brand-primary-soft)] disabled:opacity-60"
         >
-          <CheckCircle2 size={15} className="text-[#0056D2]" />
+          <CheckCircle2 size={15} className="text-[var(--brand-primary)]" />
           <span>
             {loading
               ? ar

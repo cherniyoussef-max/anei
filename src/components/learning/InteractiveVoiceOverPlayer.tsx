@@ -203,12 +203,12 @@ export function InteractiveVoiceOverPlayer({
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         {/* Left: Title & Badge */}
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#0056D2]/10 border border-[#0056D2]/20 flex items-center justify-center shrink-0 text-[#0056D2]">
-            <Volume2 className={`w-5 h-5 ${isPlaying ? "animate-pulse text-[#0056D2]" : ""}`} />
+          <div className="w-10 h-10 rounded-xl bg-[var(--brand-primary)]/10 border border-[var(--brand-primary)]/20 flex items-center justify-center shrink-0 text-[var(--brand-primary)]">
+            <Volume2 className={`w-5 h-5 ${isPlaying ? "animate-pulse text-[var(--brand-primary)]" : ""}`} />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#0056D2] bg-[#0056D2]/10 px-2 py-0.5 rounded-full">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--brand-primary)] bg-[var(--brand-primary)]/10 px-2 py-0.5 rounded-full">
                 {isRTL ? "ميزة الدعم الصوتي التفاعلي" : "Voice-Over Interactif"}
               </span>
               {isPlaying && (
@@ -268,7 +268,7 @@ export function InteractiveVoiceOverPlayer({
             <button
               type="button"
               onClick={handlePlay}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0056D2] hover:bg-[#00419e] text-white text-xs font-bold transition-colors shadow-xs"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-bold transition-colors shadow-xs"
             >
               <Play size={15} className="fill-current" />
               <span>
@@ -319,7 +319,7 @@ export function InteractiveVoiceOverPlayer({
       <div className="mt-3">
         <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
           <div
-            className="bg-[#0056D2] h-full transition-all duration-300 rounded-full"
+            className="bg-[var(--brand-primary)] h-full transition-all duration-300 rounded-full"
             style={{ width: `${progress}%` }}
           />
         </div>

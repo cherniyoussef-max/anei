@@ -262,7 +262,7 @@ function DailyReviewModalSession({
         {/* Header */}
         <div className="flex flex-none items-center justify-between px-4 sm:px-5 py-3 sm:py-3.5 border-b border-[var(--coursera-hairline,#e2e8f0)] bg-[var(--coursera-bg,#f8fafc)]">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-9 w-9 rounded-[10px] bg-[var(--coursera-blue-tint,#f0f6ff)] border border-[var(--coursera-blue-border,#c1cbdb)] text-[var(--coursera-blue,#0056d2)] flex items-center justify-center flex-none">
+            <div className="h-9 w-9 rounded-[10px] bg-[var(--brand-primary-soft)] border border-[var(--coursera-blue-border,#c1cbdb)] text-[var(--brand-primary)] flex items-center justify-center flex-none">
               <BookOpen size={18} aria-hidden="true" />
             </div>
             <div className="min-w-0">
@@ -296,7 +296,7 @@ function DailyReviewModalSession({
         <div className="p-4 sm:p-6 overflow-y-auto flex-1">
           {loading ? (
             <div className="py-16 text-center text-[var(--text-muted-warm,#586375)] space-y-2">
-              <BookOpen className="mx-auto h-8 w-8 animate-pulse text-[var(--coursera-blue,#0056d2)]" />
+              <BookOpen className="mx-auto h-8 w-8 animate-pulse text-[var(--brand-primary)]" />
               <p className="text-sm">
                 {isAr
                   ? "جارٍ تحضير بطاقات اليوم..."

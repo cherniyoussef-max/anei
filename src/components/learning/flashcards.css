@@ -3,20 +3,20 @@
 .flashcard-deck-root {
   --fc-surface: var(--surface-card, #ffffff);
   --fc-surface-soft: var(--coursera-bg, #f8fafc);
-  --fc-surface-back: var(--coursera-blue-tint, #f0f6ff);
+  --fc-surface-back: var(--brand-primary-soft, #eef3f8);
   --fc-ink: var(--text-primary-warm, #0b1f4b);
   --fc-ink-body: var(--text-secondary-warm, #364152);
   --fc-muted: var(--text-muted-warm, #586375);
   --fc-border: var(--coursera-hairline, #e2e8f0);
   --fc-border-strong: var(--coursera-blue-border, #c1cbdb);
-  --fc-primary: var(--coursera-blue, #0056d2);
-  --fc-primary-hover: var(--coursera-blue-hover, #00419e);
-  --fc-primary-active: var(--coursera-blue-active, #0b408b);
+  --fc-primary: var(--brand-primary, #082d55);
+  --fc-primary-hover: var(--brand-primary-hover, #061f3d);
+  --fc-primary-active: var(--brand-primary-hover, #061f3d);
   --fc-success: var(--coursera-green, #197d12);
   --fc-success-tint: var(--coursera-green-tint, #e0f4dc);
   --fc-success-border: var(--coursera-green-border, #bce6b5);
-  --fc-gold: var(--brand-gold, #b8923a);
-  --fc-gold-ink: var(--brand-gold-accent, #846017);
+  --fc-gold: var(--brand-gold, #c9913f);
+  --fc-gold-ink: var(--brand-gold-text, #855718);
   --fc-shadow: var(--shadow-card-soft, 0 4px 20px rgba(11, 31, 75, 0.055));
   --fc-shadow-hover: var(--shadow-card-hover, 0 12px 28px rgba(11, 31, 75, 0.1));
   --fc-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
