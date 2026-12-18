@@ -48,7 +48,7 @@ export default async function PendingReviewPage({ params }: { params: Promise<{ 
           <div className="pending-review-layout">
             <div className="pending-review-card">
               <div className="pending-review-head">
-                <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-[#0056D2] shrink-0 shadow-xs">
+                <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-[var(--brand-primary)] shrink-0 shadow-xs">
                   {personaKey === "TEACHER" ? (
                     <GraduationCap className="w-7 h-7" />
                   ) : personaKey === "AVS" ? (

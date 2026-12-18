@@ -98,7 +98,7 @@ export default async function AdminOrdersPage({
               name="q"
               defaultValue={q}
               placeholder={ar ? "معرف الطلب، المشتري، أو العنصر..." : "ID commande, client ou produit..."}
-              className="h-9 px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[#0056D2]"
+              className="h-9 px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[var(--admin-primary)]"
             />
           </label>
           <label className="flex flex-col gap-1">
@@ -106,7 +106,7 @@ export default async function AdminOrdersPage({
             <select
               name="status"
               defaultValue={status ?? "all"}
-              className="h-9 px-3 rounded-md border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#0056D2]"
+              className="h-9 px-3 rounded-md border border-slate-200 text-sm bg-white focus:outline-none focus:border-[var(--admin-primary)]"
             >
               <option value="all">{ar ? "جميع الحالات" : "Tous les statuts"}</option>
               <option value="paid">{ar ? "مدفوعة" : "Payée"}</option>
@@ -150,7 +150,7 @@ export default async function AdminOrdersPage({
                   <td>
                     <Link
                       href={`/${locale}/admin/users/${row.user_id}`}
-                      className="hover:underline font-semibold text-[#0056D2] block"
+                      className="hover:underline font-semibold text-[var(--admin-primary)] block"
                     >
                       {row.user_name}
                     </Link>

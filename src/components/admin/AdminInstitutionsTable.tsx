@@ -79,7 +79,7 @@ export function AdminInstitutionsTable({
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs text-center">
-          <div className="text-2xl font-bold text-[#0056D2]">{requests.length}</div>
+          <div className="text-2xl font-bold text-[var(--admin-primary)]">{requests.length}</div>
           <div className="text-xs text-slate-500 mt-0.5">
             {ar ? "طلبات التدخل والدعم" : "Demandes de service"}
           </div>
@@ -246,7 +246,7 @@ export function AdminInstitutionsTable({
                       </span>
                     </td>
                     <td className="py-3 px-4">
-                      <span className="text-[10.5px] font-semibold bg-[#0056D2]/10 text-[#0056D2] px-2 py-0.5 rounded-full">
+                      <span className="text-[10.5px] font-semibold bg-[var(--admin-primary)]/10 text-[var(--admin-primary)] px-2 py-0.5 rounded-full">
                         {SERVICE_REQUEST_STAGES[r.stage] || "En cours"}
                       </span>
                     </td>

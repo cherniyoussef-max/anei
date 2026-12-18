@@ -92,8 +92,8 @@ export default async function AdminCrossDomainAnalyticsPage({
         >
           <strong>
             {ar
-              ? "تعذر تحميل بيانات المؤسسات من قاعدة البيانات."
-              : "Impossible de charger le périmètre d’analyse depuis PostgreSQL."}
+              ? "تعذر تحميل بيانات المؤسسات حالياً."
+              : "Impossible de charger le périmètre d’analyse pour le moment."}
           </strong>
         </div>
       </>
@@ -109,7 +109,7 @@ export default async function AdminCrossDomainAnalyticsPage({
           title={ar ? "التحليلات المؤسسية" : "Analytics & Pilotage"}
           description={
             ar
-              ? "مسار التحويل وإتمام المجموعات واستخدام المؤسسة من بيانات PostgreSQL."
+              ? "متابعة شاملة لمسار القبول وإتمام الدورات واستخدام المؤسسة من البيانات المباشرة."
               : "Suivi consolidé de l’entonnoir, de l’achèvement des cohortes et de l’usage organisationnel."
           }
         />
@@ -186,19 +186,19 @@ export default async function AdminCrossDomainAnalyticsPage({
           auth.scope === "organization"
             ? auth.organizationName
             : ar
-              ? "نطاق المنصة (SUPER_ADMIN)"
-              : "Périmètre global (SUPER_ADMIN)"
+              ? "نطاق المنصة العام"
+              : "Périmètre global"
         }
         title={ar ? "التحليلات الشاملة للمؤسسات" : "Analytics inter-domaines"}
         description={
           ar
-            ? "مؤشرات حقيقية ومجمّعة في PostgreSQL لمسار القبول وإتمام المجموعات ونشاط المؤسسات بنوافذ زمنية دقيقة."
-            : "Agrégats PostgreSQL strictement cloisonnés pour l’entonnoir d’admission, l’achèvement des cohortes et l’usage organisationnel."
+            ? "مؤشرات حقيقية ومحدّثة لمسار القبول وإتمام الدورات ونشاط المؤسسات حسب الفترات الزمنية."
+            : "Indicateurs consolidés par organisation pour le suivi des admissions, la réussite des cohortes et l’activité des établissements."
         }
         actions={
           <Link
             href={`/${locale}/admin`}
-            className="inline-flex min-h-[44px] items-center rounded-[8px] border border-[#C9D2DF] bg-white px-3.5 py-2 text-xs font-semibold text-[#2D3A4F] hover:border-[#2559D6] hover:text-[#2559D6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+            className="inline-flex min-h-[44px] items-center rounded-[8px] border border-[#C9D2DF] bg-white px-3.5 py-2 text-xs font-semibold text-[#2D3A4F] hover:border-[var(--admin-primary)] hover:text-[var(--admin-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary)]"
           >
             {ar ? "العودة إلى النظرة العامة" : "Retour vue d’ensemble"}
           </Link>
@@ -211,8 +211,8 @@ export default async function AdminCrossDomainAnalyticsPage({
           className="mb-4 rounded-[10px] border border-[#B45309]/40 bg-amber-50 px-4 py-3 text-xs font-medium text-[#B45309]"
         >
           {ar
-            ? "معاملات التصفية غير صالحة؛ تم اعتماد آخر 30 يومًا بتوقيت Africa/Tunis بشكل آمن."
-            : "Paramètres de filtre invalides ; repli sécurisé sur les 30 derniers jours (Africa/Tunis)."}
+            ? "معاملات التصفية غير صالحة؛ تم اعتماد آخر 30 يومًا بتوقيت تونس بشكل آمن."
+            : "Paramètres de filtre invalides ; retour automatique sur les 30 derniers jours (heure de Tunis)."}
         </div>
       ) : null}
 
@@ -235,8 +235,8 @@ export default async function AdminCrossDomainAnalyticsPage({
         >
           <strong className="block">
             {ar
-              ? "تعذر حساب التحليلات حاليًا من قاعدة البيانات."
-              : "Impossible de calculer les indicateurs analytiques depuis PostgreSQL."}
+              ? "تعذر حساب التحليلات حالياً."
+              : "Impossible de calculer les indicateurs analytiques pour le moment."}
           </strong>
           <p className="text-xs text-[#2D3A4F]">
             {ar

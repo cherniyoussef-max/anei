@@ -113,7 +113,7 @@ export default async function AdminPaymentsPage({
               name="q"
               defaultValue={q}
               placeholder={ar ? "معرف المعاملة، معرف البوابة، أو البريد..." : "ID transaction, réf. externe ou client..."}
-              className="h-9 px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[#0056D2]"
+              className="h-9 px-3 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-[var(--admin-primary)]"
             />
           </label>
           <label className="flex flex-col gap-1">
@@ -121,7 +121,7 @@ export default async function AdminPaymentsPage({
             <select
               name="status"
               defaultValue={status ?? "all"}
-              className="h-9 px-3 rounded-md border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#0056D2]"
+              className="h-9 px-3 rounded-md border border-slate-200 text-sm bg-white focus:outline-none focus:border-[var(--admin-primary)]"
             >
               <option value="all">{ar ? "جميع الحالات" : "Tous les statuts"}</option>
               <option value="paid">{ar ? "مؤكد (مدفوع)" : "Payé (Confirmé)"}</option>
@@ -177,7 +177,7 @@ export default async function AdminPaymentsPage({
                   <td>
                     <Link
                       href={`/${locale}/admin/users/${row.user_id}`}
-                      className="hover:underline font-semibold text-[#0056D2] block"
+                      className="hover:underline font-semibold text-[var(--admin-primary)] block"
                     >
                       {row.user_name}
                     </Link>

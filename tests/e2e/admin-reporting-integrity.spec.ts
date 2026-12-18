@@ -126,7 +126,7 @@ test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted D
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/fr/admin", { waitUntil: "load" });
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(page.locator('[role="status"]')).toContainText("PostgreSQL");
+    await expect(page.locator('[role="status"]')).toContainText("données en direct");
     await expect(page.locator(".admin-kpi-grid")).toBeVisible();
     await expect(page.locator("body")).toContainText("Tunis");
     await expect(page.locator("body")).toContainText("Non renseigné");

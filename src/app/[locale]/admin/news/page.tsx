@@ -122,7 +122,7 @@ export default async function AdminNewsPage({
               name="q"
               defaultValue={q}
               placeholder={ar ? "بحث..." : "Rechercher..."}
-              className="h-9 flex-1 min-w-0 w-full sm:w-auto px-2.5 rounded border border-slate-200 text-xs focus:outline-none focus:border-[#0056D2]"
+              className="h-9 flex-1 min-w-0 w-full sm:w-auto px-2.5 rounded border border-slate-200 text-xs focus:outline-none focus:border-[var(--admin-primary)]"
             />
             <button className="admin-primary-button h-9 px-3 text-xs shrink-0 w-full sm:w-auto">{ar ? "بحث" : "Filtrer"}</button>
             {q && (
@@ -167,7 +167,7 @@ export default async function AdminNewsPage({
                           <Link
                             href={`/${locale}/actualites/${item.slug}`}
                             target="_blank"
-                            className="text-[11px] text-[#0056D2] hover:underline"
+                            className="text-[11px] text-[var(--admin-primary)] hover:underline"
                           >
                             {ar ? "معاينة ↗" : "Voir sur le site ↗"}
                           </Link>

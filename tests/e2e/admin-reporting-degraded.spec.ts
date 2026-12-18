@@ -209,7 +209,7 @@ test("Phase 05 Isolated Browser Outage & Empty Zeroes: /admin/learning bilingual
 
     await page.goto("/fr/admin?period=7d", { waitUntil: "networkidle" });
     await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)')).toHaveCount(0);
-    await expect(page.locator('[role="status"]')).toContainText("PostgreSQL");
+    await expect(page.locator('[role="status"]')).toContainText("données en direct");
 
     // 2. Partial overview failure on uncached periods (90d FR, 365d AR): rename `avs_booking_requests` temporarily
     // Auth, learning, growth, distributions, and onboarding remain unaffected and operational.
