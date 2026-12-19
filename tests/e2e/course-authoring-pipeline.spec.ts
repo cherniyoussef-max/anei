@@ -80,7 +80,7 @@ test("a bilingual course goes from draft and real video upload to practice and a
     const { course } = await draft.json();
     courseId = course.id;
     expect(course.published).toBe(false);
-    await expect(page).toHaveURL(/section=lessons/);
+    await expect(page).toHaveURL(/section=programme/);
     const api = page.request;
     const courseEndpoint = `/api/admin/courses/${courseId}`;
     const draftPublication = await mutate(api, "PATCH", courseEndpoint, 409, { published: true });

@@ -142,9 +142,6 @@ export async function PATCH(
       if (attempt) return { error: "ASSESSMENT_HAS_ATTEMPTS" } as const;
     }
     if (rest.published === true && !current.published) {
-      const [lesson] = await tx.select({ id: lessons.id }).from(lessons)
-        .where(eq(lessons.courseId, id.data)).limit(1).for("share");
-      if (!lesson) return { error: "LESSON_REQUIRED" } as const;
       const objectives = rest.objectives ?? current.objectives;
       if (!objectives?.fr?.length || !objectives?.ar?.length) return { error: "COURSE_OBJECTIVES_REQUIRED" } as const;
     }
@@ -169,6 +166,12 @@ export async function PATCH(
             .limit(1)
         : [];
       if (!question) return { error: "ASSESSMENT_QCM_REQUIRED" } as const;
+    }
+    if (rest.published === true && !current.published) {
+      // Checked last so the existing objective and final-quiz errors keep their order.
+      const [lesson] = await tx.select({ id: lessons.id }).from(lessons)
+        .where(eq(lessons.courseId, id.data)).limit(1).for("share");
+      if (!lesson) return { error: "LESSON_REQUIRED" } as const;
     }
 
     const update = {

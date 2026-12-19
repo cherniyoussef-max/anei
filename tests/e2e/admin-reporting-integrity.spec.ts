@@ -127,7 +127,8 @@ test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted D
     await page.goto("/fr/admin", { waitUntil: "load" });
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.locator('[role="status"]')).toContainText("données en direct");
-    await expect(page.locator(".admin-kpi-grid")).toBeVisible();
+    // Today tiles hide when empty; the to-do and activity grid is always there.
+    await expect(page.locator(".admin-dashboard-grid")).toBeVisible();
     await expect(page.locator("body")).toContainText("Tunis");
     await expect(page.locator("body")).toContainText("Non renseigné");
     await assertNoHorizontalOverflow(page);
