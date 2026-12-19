@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Award } from "lucide-react";
 import { useStudioSave } from "./AdminCourseAutosave";
 import type { Locale } from "@/types";
@@ -69,6 +69,16 @@ export function AdminCourseEditForm({ locale, course, pricing, actor }: {
       ...(v.coverImageObjectKey ? { coverImageObjectKey: v.coverImageObjectKey } : {}),
     },
   });
+  // Focus the first invalid field once the errors from a failed submit have rendered
+  // (aria-invalid only exists after that render, so focusing right after save() can miss it).
+  const focusInvalid = useRef(false);
+  useEffect(() => {
+    if (!focusInvalid.current) return;
+    const field = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (!field) return;
+    focusInvalid.current = false;
+    field.focus();
+  }, [fieldErrors]);
   const { titleFr, titleAr, summaryFr, summaryAr, descriptionFr, descriptionAr, objectivesFr, objectivesAr,
     category, trainerName, mode, level, priceTnd, durationMinutes, targetType, targetCategory, isQualifying } = values;
 
@@ -79,7 +89,8 @@ export function AdminCourseEditForm({ locale, course, pricing, actor }: {
       className="admin-course-form space-y-6"
       onSubmit={async event => {
         event.preventDefault();
-        if (!await save()) requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+        focusInvalid.current = true;
+        if (await save()) focusInvalid.current = false;
       }}
       noValidate
     >
