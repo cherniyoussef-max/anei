@@ -3,12 +3,18 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
+// The course room page renders its lesson stage from a sibling server component.
+const readCourseRoomPage = async () => (await Promise.all([
+  readFile("src/app/[locale]/(learner)/apprendre/[slug]/page.tsx", "utf8"),
+  readFile("src/app/[locale]/(learner)/apprendre/[slug]/lesson-stage.tsx", "utf8"),
+])).join("\n");
+
 test("course room stage switcher wires video, recall, and quiz panels side-by-side with unified fullscreen, RTL and a11y contracts", async () => {
   const [workspaceSrc, fullscreenSrc, recallSrc, pageSrc, cssSrc] = await Promise.all([
     readFile("src/components/learning/LessonStageWorkspace.tsx", "utf8"),
     readFile("src/components/learning/useStageFullscreen.ts", "utf8"),
     readFile("src/components/learning/LessonRecall.tsx", "utf8"),
-    readFile("src/app/[locale]/(learner)/apprendre/[slug]/page.tsx", "utf8"),
+    readCourseRoomPage(),
     readFile("src/app/[locale]/(learner)/apprendre/[slug]/course-room.css", "utf8"),
   ]);
 
@@ -208,7 +214,7 @@ test("Round 3 player ergonomics: removes fixed heights/tab-counts, uses --font-a
     readFile("src/components/learning/YoutubeLessonPlayer.tsx", "utf8"),
     readFile("src/components/learning/LessonValidationQuiz.tsx", "utf8"),
     readFile("src/components/learning/VideoEndOverlay.tsx", "utf8"),
-    readFile("src/app/[locale]/(learner)/apprendre/[slug]/page.tsx", "utf8"),
+    readCourseRoomPage(),
     readFile("src/app/[locale]/(learner)/apprendre/[slug]/course-room.css", "utf8"),
   ]);
 

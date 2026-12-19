@@ -1,16 +1,19 @@
 "use client";
 
 import {
+  Activity,
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { BookOpen, X } from "lucide-react";
+import { useLinkStatus } from "next/link";
 
 const FOCUS_STORAGE_KEY = "anei:lesson-focus-mode";
 const SYLLABUS_STORAGE_KEY = "anei:lesson-syllabus-collapsed";
@@ -276,6 +279,7 @@ export function CourseSyllabusToggleButton({ locale }: { locale: string }) {
       type="button"
       className="course-syllabus-toggle-btn"
       data-syllabus-toggle
+      aria-label={label}
       aria-expanded={!ctx.syllabusCollapsed}
       aria-controls="programme"
       onClick={() => ctx.toggleSyllabus()}
@@ -287,3 +291,152 @@ export function CourseSyllabusToggleButton({ locale }: { locale: string }) {
   );
 }
 
+
+const narrowScreen = "(max-width: 900px)";
+function subscribeWidth(callback: () => void) {
+  const query = window.matchMedia(narrowScreen);
+  query.addEventListener("change", callback);
+  return () => query.removeEventListener("change", callback);
+}
+
+function useCompactRoom() {
+  return useSyncExternalStore(subscribeWidth, () => window.matchMedia(narrowScreen).matches, () => false);
+}
+
+export function CourseOutline({ children, lessonId }: { children: ReactNode; lessonId?: string }) {
+  const compact = useCompactRoom();
+  const collapsed = useCourseRoomOptional()?.syllabusCollapsed;
+  const drawer = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const list = drawer.current;
+    const current = list?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!list || !current || compact || collapsed) return;
+    const bounds = list.getBoundingClientRect();
+    const row = current.getBoundingClientRect();
+    if (row.bottom > bounds.bottom || row.top < bounds.top) {
+      list.scrollTop += row.top - bounds.top - (bounds.height - row.height) / 2;
+    }
+  }, [compact, collapsed, lessonId]);
+
+  return (
+    <aside ref={drawer} className="course-syllabus-drawer" id="programme"
+      role={compact ? "tabpanel" : undefined} tabIndex={compact ? 0 : undefined}
+      aria-labelledby={compact ? "section-tab-programme" : "course-programme-title"}>
+      {children}
+    </aside>
+  );
+}
+
+type Section = "overview" | "programme" | "notes" | "transcript" | "questions";
+
+export function CourseSections({
+  locale, children, notes, transcript, discussion,
+}: {
+  locale: string;
+  children: ReactNode;
+  notes?: ReactNode;
+  transcript?: ReactNode;
+  discussion: ReactNode;
+}) {
+  const ar = locale === "ar";
+  const en = locale === "en";
+  const compact = useCompactRoom();
+  const [selected, setSelected] = useState<Section>("overview");
+  const tabs = useRef<HTMLDivElement>(null);
+  const room = useCourseRoomOptional();
+  const setFocusMode = room?.setFocusMode;
+  const available: { id: Section; label: string; content?: ReactNode }[] = [
+    { id: "overview", label: ar ? "نظرة عامة" : en ? "Overview" : "Aperçu", content: children },
+    { id: "programme", label: ar ? "خطة الدورة" : en ? "Course outline" : "Plan du cours" },
+    { id: "notes", label: ar ? "ملاحظاتي" : "Notes", content: notes },
+    { id: "transcript", label: ar ? "النص" : en ? "Transcript" : "Transcription", content: transcript },
+    { id: "questions", label: ar ? "النقاش" : "Discussion", content: discussion },
+  ];
+  const sections = available.filter(({ id, content }) => id === "programme" ? compact : Boolean(content));
+  const active = sections.some(section => section.id === selected) ? selected : "overview";
+  const heading = ar ? "أقسام الدورة" : en ? "Course sections" : "Sections de la formation";
+
+  useEffect(() => {
+    const syncHash = () => {
+      const id = window.location.hash.slice(1);
+      if (id === "notes" || id === "transcript" || id === "questions" || id === "programme") {
+        setSelected(id);
+      } else if (["overview", "practice", "assessments", "takeaways"].includes(id)) {
+        setSelected("overview");
+      } else return;
+      requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "nearest" }));
+    };
+    const openNotes = () => {
+      if (!notes) return;
+      if (readFocusStored()) setFocusMode?.(false);
+      setSelected("notes");
+      requestAnimationFrame(() => document.getElementById("new-lesson-note-input")?.focus());
+    };
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    window.addEventListener("anei:add-note-shortcut", openNotes);
+    return () => {
+      window.removeEventListener("hashchange", syncHash);
+      window.removeEventListener("anei:add-note-shortcut", openNotes);
+    };
+  }, [setFocusMode, notes]);
+
+  function select(id: Section) {
+    setSelected(id);
+    const hash = id === "overview" ? "" : "#" + id;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search + hash);
+    document.getElementById("section-tab-" + id)?.focus({ preventScroll: true });
+  }
+
+  useEffect(() => {
+    const button = tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    const list = tabs.current;
+    if (!button || !list) return;
+    const bounds = list.getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    if (rect.left < bounds.left) list.scrollLeft += rect.left - bounds.left;
+    if (rect.right > bounds.right) list.scrollLeft += rect.right - bounds.right;
+  }, [active]);
+
+  return (
+    <>
+      <nav aria-label={heading}>
+        <div ref={tabs} className="course-room-tabs" role="tablist" aria-label={heading}>
+          {sections.map(({ id, label }, index) => (
+            <button type="button" key={id} id={`section-tab-${id}`} role="tab"
+              aria-selected={id === active} aria-controls={id === "programme" ? id : `section-${id}`}
+              tabIndex={active === id ? 0 : -1}
+              onClick={() => select(id)}
+              onKeyDown={event => {
+                const direction = ar ? -1 : 1;
+                const target = {
+                  // bidi-ok: keyboard arrows already flip with the reading direction above
+                  ArrowLeft: index - direction, ArrowRight: index + direction,
+                  Home: 0, End: sections.length - 1,
+                }[event.key];
+                if (target === undefined) return;
+                event.preventDefault();
+                event.stopPropagation();
+                select(sections[(target + sections.length) % sections.length].id);
+              }}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </nav>
+      {sections.map(({ id, content }) => id !== "programme" && (
+        <div key={id} id={`section-${id}`} className="course-section-panel"
+          hidden={active !== id} role="tabpanel" tabIndex={0} aria-labelledby={`section-tab-${id}`}>
+          <Activity mode={active === id ? "visible" : "hidden"}>{content}</Activity>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** Thin bar on the clicked outline row until the next lesson arrives. Always rendered, so the row never resizes. */
+export function OutlineLinkPending() {
+  const { pending } = useLinkStatus();
+  return <span aria-hidden="true" className="course-syllabus-item-pending" data-pending={pending ? "true" : undefined} />;
+}

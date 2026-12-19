@@ -250,8 +250,11 @@ test("a bilingual course goes from draft and real video upload to practice and a
     await expect(learner.getByRole("heading", { name: "S’exercer après la vidéo" })).toBeVisible();
     await learner.screenshot({ path: testInfo.outputPath("learner-focus-fr-375.png"), fullPage: true });
     await learner.locator("[data-focus-exit]").click();
+    await learner.getByRole("tab", { name: "Plan du cours" }).click();
     await expect(learner.locator("#programme")).toBeVisible();
+    await learner.getByRole("tab", { name: "Notes" }).click();
     await expect(learner.locator("#notes")).toBeVisible();
+    await learner.getByRole("tab", { name: "Aperçu" }).click();
     await learner.locator('[data-stage-tab="video"]').click();
     const player = learner.locator("video");
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);

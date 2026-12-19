@@ -127,8 +127,10 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
 
     // Transcript, notes, and takeaways remain below the stage
     const stageBottom = initialBox!.y + initialBox!.height;
+    await page.getByRole("tab", { name: "Transcription" }).click();
     const transcriptBox = await page.locator("#transcript").boundingBox();
     expect(transcriptBox!.y).toBeGreaterThan(stageBottom);
+    await page.getByRole("tab", { name: "Aperçu" }).click();
 
     // Video ended shows clear prompt inside player with countdown
     await expect

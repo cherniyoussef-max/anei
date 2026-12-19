@@ -899,6 +899,11 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
           `${locale} course-room top @ ${width}px`,
         );
 
+        if (width <= 900) {
+          await expect(learner.locator("#programme")).toBeHidden();
+          await learner.locator("#section-tab-programme").click();
+          await expect(learner.locator("#programme")).toBeVisible();
+        }
         const layoutGeometry = await learner.evaluate((isRtl) => {
           const main = document.querySelector(".course-main-stage")?.getBoundingClientRect();
           const drawer = document.querySelector(".course-syllabus-drawer")?.getBoundingClientRect();
@@ -937,6 +942,7 @@ test("Phase 09 learner course-room and final evaluation FR/AR responsive QA matr
           }
         }
 
+        if (width <= 900) await learner.locator("#section-tab-overview").click();
         // Keyboard focus verification at top
         const firstPlayControl = learner.locator(".lesson-video-hud button").first();
         await firstPlayControl.focus();
