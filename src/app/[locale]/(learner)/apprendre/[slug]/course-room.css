@@ -981,7 +981,9 @@ a.course-syllabus-item:hover {
     flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
-    padding: 4px 10px;
+    /* 2px block padding: the back button keeps its 44px tap target and the strip stays 50px,
+       so the video starts within the first 120px on a 375px phone. */
+    padding: 2px 10px;
     gap: 8px;
     min-block-size: 44px;
     border-radius: 10px;
