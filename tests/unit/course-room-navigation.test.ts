@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createLessonClock } from "../../src/components/learning/LessonStageContext";
+import { createLessonClock } from "../../src/components/learning/lesson-clock";
 import {
   formatLessonTime, groupOutline, lessonCountLabel, lessonMediaKind, lessonProgressSummary, nextLessonAfter,
   remainingMinutes,
