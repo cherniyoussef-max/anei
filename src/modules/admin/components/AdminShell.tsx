@@ -378,7 +378,7 @@ export function AdminShell({
               onClick={() => setCollapsed(value => !value)}>
               <PanelLeft className="size-4 rtl:-scale-x-100" aria-hidden />
             </button>
-            <nav className="hidden sm:flex items-center gap-1.5 text-[13px] min-w-0" aria-label={ar ? "مسار التنقل" : en ? "Breadcrumb" : "Fil d’Ariane"}>
+            <nav className="flex items-center gap-1.5 text-[13px] min-w-0" aria-label={ar ? "مسار التنقل" : en ? "Breadcrumb" : "Fil d’Ariane"}>
               <Link href={base} className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 items-center justify-center text-slate-500 hover:text-[#0A192F] transition-colors shrink-0">
                 {ar ? "الإدارة" : en ? "Administration" : "Administration"}
               </Link>
