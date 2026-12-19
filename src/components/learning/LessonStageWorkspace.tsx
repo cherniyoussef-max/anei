@@ -16,6 +16,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
+  Check,
   ChevronDown,
   Clock,
   FileText,
@@ -29,7 +30,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/types";
 import { DirectionalIcon } from "@/components/ui/Icon";
-import { LessonStageContext, type LessonStageId } from "./LessonStageContext";
+import { createLessonClock, LessonStageContext, type LessonStageId } from "./LessonStageContext";
 import { useCourseRoomOptional } from "./CourseRoomShell";
 import { useStageFullscreen } from "./useStageFullscreen";
 import {
@@ -127,7 +128,9 @@ export function LessonStageWorkspace({
   hasVideo,
   hasRecall,
   hasPractice,
-  hasTranscript,
+  children,
+  initialSeconds,
+  completed,
   nextLessonHref,
   nextLessonTitle,
   nextLessonDurationMinutes,
@@ -152,7 +155,9 @@ export function LessonStageWorkspace({
   hasVideo: boolean;
   hasRecall: boolean;
   hasPractice: boolean;
-  hasTranscript: boolean;
+  children: ReactNode;
+  initialSeconds: number;
+  completed: boolean;
   recallCount?: number;
   quizCount?: number;
   nextLessonHref?: string;
@@ -361,13 +366,15 @@ export function LessonStageWorkspace({
     [clearFsIntroTimer, scheduleOverlayIdleHide],
   );
 
+  const [clock] = useState(() => createLessonClock(initialSeconds));
   const reportVideoProgress = useCallback((currentTime: number, duration: number) => {
+    clock.report(currentTime);
     const near = isVideoNearEnd(currentTime, duration);
     setVideoNearEnd(near);
     if (!near) {
       setVideoHasEnded(false);
     }
-  }, []);
+  }, [clock]);
 
   const setVideoOverlayLock = useCallback((lockId: string, locked: boolean) => {
     const locks = overlayLocksRef.current;
@@ -667,7 +674,17 @@ export function LessonStageWorkspace({
   // Seeking from transcript/notes/takeaways/quiz returns learner to video stage
   useEffect(() => {
     if (!hasVideo) return;
-    const onSeekVideo = () => {
+    const onSeekVideo = (event: Event) => {
+      const seconds = (event as CustomEvent).detail?.seconds;
+      if (!Number.isFinite(seconds) || seconds < 0) return;
+      // Native and Stream players listen for this event. The embedded player uses its JS API.
+      const youtube = videoPanelRef.current?.querySelector<HTMLIFrameElement>(
+        'iframe[src^="https://www.youtube-nocookie.com/embed/"]',
+      );
+      youtube?.contentWindow?.postMessage(
+        JSON.stringify({ event: "command", func: "seekTo", args: [seconds, true] }),
+        "https://www.youtube-nocookie.com",
+      );
       setActiveStage("video");
       setVideoEndedOpen(false);
       scrollStageToTop();
@@ -676,14 +693,11 @@ export function LessonStageWorkspace({
     return () => window.removeEventListener("anei:seek-video", onSeekVideo);
   }, [hasVideo, scrollStageToTop]);
 
-  // Preload next stage resources gently while video plays
+  // Prefetch even when the next link is outside the viewport.
   useEffect(() => {
-    if (resolvedStage === "video" && (nextLessonHref || assessmentHref)) {
-      router.prefetch(nextLessonHref || assessmentHref!);
-    } else if (resolvedStage !== "video" && (nextLessonHref || assessmentHref)) {
-      router.prefetch(nextLessonHref || assessmentHref!);
-    }
-  }, [assessmentHref, nextLessonHref, resolvedStage, router]);
+    const href = nextLessonHref || assessmentHref;
+    if (href) router.prefetch(href);
+  }, [assessmentHref, nextLessonHref, router]);
 
   // Unified global stage keyboard shortcuts (F = fullscreen, Shift+N = next step)
   useEffect(() => {
@@ -936,6 +950,7 @@ export function LessonStageWorkspace({
 
   const contextValue = useMemo(
     () => ({
+      clock,
       activeStage: resolvedStage,
       stages: stages.map((s) => s.id),
       hasRecall,
@@ -996,6 +1011,7 @@ export function LessonStageWorkspace({
     }),
     [
       assessmentHref,
+      clock,
       clearFsIntroTimer,
       currentChapterTitle,
       dismissVideoEnded,
@@ -1113,6 +1129,7 @@ export function LessonStageWorkspace({
 
   return (
     <LessonStageContext.Provider value={contextValue}>
+      <article className="course-player-card">
       <div
         ref={shellRef}
         className={`lesson-stage-shell${isFullscreen ? " is-fullscreen" : ""}${isImmersive ? " is-immersive" : ""}${
@@ -1486,6 +1503,7 @@ export function LessonStageWorkspace({
                 </button>
               ) : (
                 <Link
+                  prefetch
                   href={primaryAction.href}
                   data-stage-primary-cta
                   aria-label={primaryAction.ariaLabel}
@@ -1509,7 +1527,7 @@ export function LessonStageWorkspace({
         )}
       </div>
 
-      {/* Lesson metadata, Transcript jump, Focus mode & previous lesson link sit BELOW the stage */}
+      {/* Lesson identity and navigation stay outside the fullscreen stage. */}
       <header className="course-lesson-header course-lesson-intro">
         <div className="course-lesson-header-top">
           <span className="course-lesson-module-tag" title={moduleTag}>
@@ -1527,11 +1545,12 @@ export function LessonStageWorkspace({
         </div>
         <h1 className="course-lesson-heading">{lessonTitle}</h1>
 
-        {(previousLessonHref || hasTranscript || focusHref || courseRoomCtx || extraLessonActions) && (
+        {(previousLessonHref || nextLessonHref || focusHref || courseRoomCtx || extraLessonActions) && (
           <div className="course-lesson-below-actions">
             <div className="course-lesson-toolbar-actions">
               {previousLessonHref && (
                 <Link
+                  prefetch
                   href={previousLessonHref}
                   className="course-lesson-prev-link"
                   title={previousLessonTitle}
@@ -1539,12 +1558,6 @@ export function LessonStageWorkspace({
                   <ArrowLeft size={15} className="rtl:-scale-x-100" aria-hidden="true" />
                   <span>{ar ? "الدرس السابق" : en ? "Previous lesson" : "Leçon précédente"}</span>
                 </Link>
-              )}
-              {hasTranscript && (
-                <a href="#transcript" className="course-lesson-transcript-jump">
-                  <FileText size={14} aria-hidden="true" />
-                  <span>{ar ? "النص" : en ? "Transcript" : "Transcription"}</span>
-                </a>
               )}
               {(courseRoomCtx || focusHref) && (() => {
                 const focusActive = courseRoomCtx ? courseRoomCtx.isFocusMode : focused;
@@ -1583,10 +1596,25 @@ export function LessonStageWorkspace({
                 );
               })()}
             </div>
-            {extraLessonActions}
+            <div className="course-lesson-toolbar-actions">
+              {extraLessonActions}
+              {hasVideo && completed && !extraLessonActions && (
+                <span role="status" className="course-lesson-complete">
+                  <Check size={16} aria-hidden="true" /> {ar ? "اكتمل الدرس" : en ? "Lesson complete" : "Terminée"}
+                </span>
+              )}
+              {nextLessonHref && (!showPrimaryBar || nextStage) && (
+                <Link className="course-next-link" prefetch href={nextLessonHref} title={nextLessonTitle}>
+                  {ar ? "الدرس التالي" : en ? "Next lesson" : "Leçon suivante"}
+                  <ArrowRight size={16} aria-hidden="true" className="rtl:-scale-x-100" />
+                </Link>
+              )}
+            </div>
           </div>
         )}
       </header>
+      </article>
+      {children}
     </LessonStageContext.Provider>
   );
 }

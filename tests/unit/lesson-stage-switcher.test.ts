@@ -3,12 +3,18 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
+// The course room page renders its lesson stage from a sibling server component.
+const readCourseRoomPage = async () => (await Promise.all([
+  readFile("src/app/[locale]/(learner)/apprendre/[slug]/page.tsx", "utf8"),
+  readFile("src/app/[locale]/(learner)/apprendre/[slug]/lesson-stage.tsx", "utf8"),
+])).join("\n");
+
 test("course room stage switcher wires video, recall, and quiz panels side-by-side with unified fullscreen, RTL and a11y contracts", async () => {
   const [workspaceSrc, fullscreenSrc, recallSrc, pageSrc, cssSrc] = await Promise.all([
     readFile("src/components/learning/LessonStageWorkspace.tsx", "utf8"),
     readFile("src/components/learning/useStageFullscreen.ts", "utf8"),
     readFile("src/components/learning/LessonRecall.tsx", "utf8"),
-    readFile("src/app/[locale]/(learner)/apprendre/[slug]/page.tsx", "utf8"),
+    readCourseRoomPage(),
     readFile("src/app/[locale]/(learner)/apprendre/[slug]/course-room.css", "utf8"),
   ]);
 
@@ -34,7 +40,10 @@ test("course room stage switcher wires video, recall, and quiz panels side-by-si
   assert.equal(layoutSrc.includes("<CourseFullscreenHost"), true);
   assert.equal(hostSrc.includes("COURSE_FULLSCREEN_STORAGE_KEY"), true);
   assert.equal(videoPlayerSrc.includes("hasPendingNextLessonAutoplay"), true);
-  assert.equal(videoPlayerSrc.includes("video-tap-for-sound"), true);
+  // The shared control layer (player/PlayerFrame) renders the tap-for-sound pill for every player.
+  const playerFrameSrc = await readFile("src/components/learning/player/PlayerFrame.tsx", "utf8");
+  assert.equal(playerFrameSrc.includes("video-tap-for-sound"), true);
+  assert.equal(videoPlayerSrc.includes("setAutoMuted(true)"), true);
 
   assert.equal(workspaceSrc.includes('role="tablist"'), true);
   assert.equal(workspaceSrc.includes('role="tab"'), true);
@@ -208,7 +217,7 @@ test("Round 3 player ergonomics: removes fixed heights/tab-counts, uses --font-a
     readFile("src/components/learning/YoutubeLessonPlayer.tsx", "utf8"),
     readFile("src/components/learning/LessonValidationQuiz.tsx", "utf8"),
     readFile("src/components/learning/VideoEndOverlay.tsx", "utf8"),
-    readFile("src/app/[locale]/(learner)/apprendre/[slug]/page.tsx", "utf8"),
+    readCourseRoomPage(),
     readFile("src/app/[locale]/(learner)/apprendre/[slug]/course-room.css", "utf8"),
   ]);
 
@@ -221,11 +230,15 @@ test("Round 3 player ergonomics: removes fixed heights/tab-counts, uses --font-a
   assert.equal(cssSrc.includes("--font-cairo"), false);
   assert.ok(cssSrc.includes("--font-arabic"));
   assert.equal(videoSrc.includes("--font-fraunces"), false);
-  for (const src of [videoSrc, streamSrc, ytSrc]) {
+  // Native, Stream and YouTube players all render the shared control layer.
+  const frameSrc = await readFile("src/components/learning/player/PlayerFrame.tsx", "utf8");
+  const timelineSrc = await readFile("src/components/learning/player/Timeline.tsx", "utf8");
+  for (const src of [videoSrc, streamSrc, ytSrc, frameSrc]) {
     assert.equal(src.includes("rtl:rotate-180"), false);
-    assert.ok(src.includes("data-player-seek-back"));
-    assert.ok(src.includes("data-player-seek-forward"));
   }
+  assert.ok(videoSrc.includes("<PlayerFrame") && ytSrc.includes("<PlayerFrame") && streamSrc.includes("<VideoLessonPlayer"));
+  assert.ok(frameSrc.includes("data-player-seek-back"));
+  assert.ok(frameSrc.includes("data-player-seek-forward"));
 
   // True fullscreen video fill + overlay auto-hide
   assert.ok(cssSrc.includes(".is-fullscreen[data-active-stage=\"video\"] .lesson-video-media"));
@@ -234,7 +247,7 @@ test("Round 3 player ergonomics: removes fixed heights/tab-counts, uses --font-a
 
   // Smoother learning + bilingual units
   assert.ok(workspaceSrc.includes("lesson-stage-mini-progress"));
-  assert.ok(videoSrc.includes("video-timeline-tooltip"));
+  assert.ok(timelineSrc.includes("video-timeline-tooltip"));
   assert.ok(quizSrc.includes("nextLessonDurationMinutes"));
   assert.ok(endOverlaySrc.includes("thumbnailUrl"));
   assert.ok(pageSrc.includes('ar ? "د" : "min"'));

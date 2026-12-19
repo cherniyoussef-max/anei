@@ -39,6 +39,7 @@ test("enrolled learner course circuit shows first name and publishes a real ques
     await expect(learnerProfile).toHaveAccessibleName(/Amal/);
     await expect(learnerProfile).not.toHaveAccessibleName(/BenTest/);
     await expect(page.getByRole("navigation", { name: "Sections de la formation" })).toBeVisible();
+    await page.getByRole("tab", { name: "Discussion" }).click();
     await expect(page.getByRole("heading", { name: "Questions et réponses" })).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
@@ -87,6 +88,18 @@ test("enrolled learner can navigate AVS course room in French and Arabic", async
     await expect(page.locator(".course-player-card")).toBeVisible();
     await expect(page.locator(".course-syllabus-drawer")).toBeVisible();
     await expect(page.locator(".course-syllabus-item")).toHaveCount(4);
+
+    const outline = page.locator("#programme");
+    const strip = page.locator("#overview-bar");
+    const originalOutline = await outline.elementHandle();
+    const originalStrip = await strip.elementHandle();
+    const target = outline.locator('a.course-syllabus-item:not([aria-current]):not(.is-assessment)').first();
+    const title = await target.getAttribute("title");
+    await target.click();
+    await expect(outline.locator('[aria-current="step"]')).toHaveAttribute("title", title!);
+    await expect(page.locator(".course-lesson-heading")).toHaveText(title!);
+    expect(await originalOutline!.evaluate(node => node.isConnected)).toBe(true);
+    expect(await originalStrip!.evaluate(node => node.isConnected)).toBe(true);
 
     // Navigate to AVS course in Arabic RTL
     await page.goto("/ar/apprendre/avs-accompagnement-professionnel");

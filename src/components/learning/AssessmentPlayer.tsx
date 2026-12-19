@@ -66,7 +66,12 @@ export function AssessmentPlayer({
 
   const startAttempt = useCallback(async () => {
     setPhase("starting"); setErrorCode(null); setCooldownNextAt(null); setCheatingReason(null); setAnswers({}); setCurrentIndex(0); setResult(null);
-    const response = await fetch(resolvedStartUrl, { method: "POST" });
+    const response = await fetch(resolvedStartUrl, { method: "POST" }).catch(() => null);
+    if (!response) {
+      setErrorCode("ERROR");
+      setPhase("error");
+      return;
+    }
     const body = await response.json().catch(() => ({}));
     if (!response.ok || body.kind !== "ok") {
       setErrorCode(body.error ?? "ERROR");
@@ -177,7 +182,12 @@ export function AssessmentPlayer({
   }
   async function submit() {
     if (!attempt || !allAnswered) return; confirmRef.current?.close(); setPhase("submitting");
-    const response = await fetch(`${submitAttemptBaseUrl}/${attempt.id}/submit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers: data.questions.map((question) => ({ questionId: question.id, optionIds: answers[question.id] ?? [] })) }) });
+    const response = await fetch(`${submitAttemptBaseUrl}/${attempt.id}/submit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers: data.questions.map((question) => ({ questionId: question.id, optionIds: answers[question.id] ?? [] })) }) }).catch(() => null);
+    if (!response) {
+      setErrorCode("ERROR");
+      setPhase("error");
+      return;
+    }
     const body = await response.json().catch(() => ({}));
     if (!response.ok || !body.attempt) { setErrorCode(body.error ?? "ERROR"); setPhase("error"); return; }
     const nextResult: Result = {
@@ -248,14 +258,14 @@ export function AssessmentPlayer({
     {/* Admin Transmission Confirmation Banner */}
     <div className="assessment-admin-notice my-4 flex items-center gap-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 text-[13px] text-[#334155]">
       <Icon name="check" size={16} />
-      <span>{ar ? "تم تسجيل النتيجة على الخادم وإرسالها مباشرة إلى إدارة ANEI." : "Résultat enregistré sur le serveur et transmis directement à l’administration ANEI."}</span>
+      <span>{ar ? "تم حفظ نتيجتك." : "Votre résultat a été enregistré."}</span>
     </div>
 
     {result.passed ? (
       <div className="assessment-success-notice mb-4 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3.5 text-[13px] font-medium text-[#065F46]">
-        {passedNotice ?? (ar
-          ? "تهانينا! لقد اجتزت التقييم بنجاح. تم تأكيد استيفاء متطلبات الدورة وتفعيل الشهادة الرسمية."
-          : "Félicitations ! Vous avez validé votre évaluation. Votre parcours de formation est validé et votre certificat officiel ANEI est débloqué.")}
+        {passedNotice ?? (result.courseCompleted
+          ? (ar ? "أتممت الدورة بنجاح." : "Vous avez terminé la formation.")
+          : (ar ? "اجتزت التقييم بنجاح." : "Vous avez réussi l’évaluation."))}
       </div>
     ) : null}
 
@@ -264,6 +274,8 @@ export function AssessmentPlayer({
       <a className="btn btn-secondary" href={courseHref}>{resolvedBackLabel}</a>
       {result.passed && postPassAction ? (
         <a className="btn btn-primary" href={postPassAction.href}>{postPassAction.label}</a>
+      ) : result.passed && result.certificateCode ? (
+        <a className="btn btn-primary" href={`/${locale}/dashboard/certificats`}>{ar ? "عرض شهاداتي" : "Voir mes certificats"}</a>
       ) : !result.passed && attemptsRemaining > 0 ? (
         <button className="btn btn-primary" onClick={() => void startAttempt()}>{ar ? "إعادة التقييم" : "Réessayer l’évaluation"}</button>
       ) : attemptsRemaining > 0 && !postPassAction ? (
