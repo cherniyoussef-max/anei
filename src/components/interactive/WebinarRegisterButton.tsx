@@ -5,7 +5,7 @@ import Link from "next/link";
 import { XCircle, CheckCircle2 } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
 import { WebinarRegistrationFormModal } from "@/components/interactive/WebinarRegistrationFormModal";
-import type { WebinarFormField } from "@/lib/webinars";
+import type { WebinarFormField } from "@/lib/webinar-meta";
 import type { Locale } from "@/types";
 
 interface RegistrationDetails {

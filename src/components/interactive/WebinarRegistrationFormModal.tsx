@@ -8,7 +8,7 @@ import {
   DEFAULT_WEBINAR_FORM_FIELDS,
   getProviderMeta,
   type WebinarFormField,
-} from "@/lib/webinars";
+} from "@/lib/webinar-meta";
 import type { Locale } from "@/types";
 
 export interface WebinarRegistrationFormModalProps {
