@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import Link from "next/link";
+import { NavLink as Link } from "./NavLink";
+import { isNavItemActive } from "@/lib/navigation";
 import { Bell, ChevronRight, Globe, HelpCircle, UserCheck, X } from "lucide-react";
 import type { Locale } from "@/types";
 import type { PersonaSpaceOption } from "@/modules/personas/domain/permissions";
@@ -11,14 +12,6 @@ import { StudentSignOutButton } from "@/components/student/StudentSignOutButton"
 import { LanguageSwitch } from "@/components/shell/LanguageSwitch";
 import { SpaceNavIcon } from "@/components/shell/AppIcon";
 import { DirectionalIcon } from "@/components/ui/Icon";
-
-function isItemActive(pathname: string, href: string, base: string, matchExact?: boolean): boolean {
-  const cleanHref = href.split("#")[0]?.split("?")[0] ?? href;
-  if (href.includes("#") || href.includes("?")) return false;
-  if (cleanHref === base || matchExact) return pathname === cleanHref;
-  const within = cleanHref.startsWith(`${base}/`);
-  return pathname === cleanHref || (within && pathname.startsWith(`${cleanHref}/`));
-}
 
 export function AppMoreSheet({
   open,
@@ -141,7 +134,7 @@ export function AppMoreSheet({
             className="flex flex-col gap-1"
           >
             {displayItems.map((item) => {
-              const active = isItemActive(pathname, item.href, base, item.matchExact);
+              const active = isNavItemActive(pathname, item.href, base, item.matchExact);
               const label = ar ? item.ar : en ? item.en : item.fr;
               return (
                 <Link

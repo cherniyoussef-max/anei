@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { NavLink as Link } from "@/components/shell/NavLink";
 import Image from "next/image";
 import {
   Linkedin,
@@ -62,7 +62,7 @@ export function SiteFooter({ locale }: { locale: Locale }) {
               alt=""
               width={2120}
               height={1115}
-              sizes="(min-width: 768px) 88px, 64px"
+              sizes="(min-width: 1100px) 88px, (min-width: 700px) 8vw, 56px"
             />
             <span className="anei-footer-brand-names">
               <bdi lang={ar ? "ar" : "fr"} className="anei-footer-brand-primary">
@@ -86,13 +86,19 @@ export function SiteFooter({ locale }: { locale: Locale }) {
           <FooterNavAccordion
             id="anei-footer-platform"
             heading={platformHeading}
-            links={platformLinks}
-          />
+          >
+            {platformLinks.map((item) => (
+              <li key={item.href}><Link href={item.href} prefetch={false}>{item.label}</Link></li>
+            ))}
+          </FooterNavAccordion>
           <FooterNavAccordion
             id="anei-footer-services"
             heading={servicesHeading}
-            links={accompanimentLinks}
-          />
+          >
+            {accompanimentLinks.map((item) => (
+              <li key={item.href}><Link href={item.href} prefetch={false}>{item.label}</Link></li>
+            ))}
+          </FooterNavAccordion>
 
           <div className="anei-footer-contact">
             <h2>{contactHeading}</h2>
@@ -141,7 +147,7 @@ export function SiteFooter({ locale }: { locale: Locale }) {
           <nav aria-label={ar ? "روابط قانونية" : en ? "Legal links" : "Liens légaux"}>
             <ul className="anei-footer-links">
               {legalLinks.map((item) => (
-                <li key={item.href}><Link href={item.href}>{item.label}</Link></li>
+                <li key={item.href}><Link href={item.href} prefetch={false}>{item.label}</Link></li>
               ))}
             </ul>
           </nav>

@@ -1,0 +1,247 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { NavLink as Link } from "@/components/shell/NavLink";
+import { useRouter, usePathname } from "next/navigation";
+import { Building2, Phone } from "lucide-react";
+import type { Locale } from "@/types";
+import { t } from "@/lib/i18n";
+import { INSTITUTION } from "@/lib/config/institution";
+import { Icon } from "@/components/ui/Icon";
+import { authClient, useSession } from "@/lib/auth-client";
+import Image from "next/image";
+import { HeaderSearchCombobox } from "@/components/search/HeaderSearchCombobox";
+import { LanguageSwitch } from "@/components/shell/LanguageSwitch";
+
+export function MobileMenuPanel({ locale, closeMenu }: { locale: Locale; closeMenu: () => void }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const c = t(locale);
+  const { data } = useSession();
+  const router = useRouter();
+  const pathname = usePathname();
+  const ar = locale === "ar";
+  const en = locale === "en";
+
+  const links: Array<[string, string]> = [
+    ["formations", c.nav.courses],
+    ["bibliotheque", c.nav.library],
+    ["avs", c.nav.avs],
+    ["specialistes", c.nav.specialists],
+    ["webinaires", c.nav.webinars],
+    ["actualites", c.nav.news],
+    ["contact", c.nav.contact],
+  ];
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    panelRef.current?.querySelector<HTMLElement>("[data-mobile-menu-close]")?.focus();
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        if (event.defaultPrevented) return;
+        closeMenu();
+        return;
+      }
+      if (event.key !== "Tab" || !panelRef.current) return;
+      const focusable = [
+        ...panelRef.current.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled])"),
+      ];
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [closeMenu]);
+
+  async function logout() {
+    await authClient.signOut();
+    closeMenu();
+    router.push(`/${locale}`);
+    router.refresh();
+  }
+
+  const isAdmin = ["ADMIN", "SUPER_ADMIN"].includes(String(data?.user?.role));
+  const userProfileType = (data?.user as { profileType?: string } | undefined)?.profileType;
+  const portalPath = isAdmin
+    ? `/${locale}/admin`
+    : userProfileType === "parent"
+      ? `/${locale}/parent`
+      : userProfileType === "teacher"
+        ? `/${locale}/teacher`
+        : userProfileType === "avs"
+          ? `/${locale}/avs/espace`
+          : userProfileType === "specialist"
+            ? `/${locale}/specialist`
+            : userProfileType === "institution"
+              ? `/${locale}/organization`
+              : `/${locale}/dashboard`;
+
+  const portalLabel = isAdmin
+    ? (ar ? "لوحة الإدارة" : en ? "Admin Console" : "Console d’administration")
+    : userProfileType === "parent"
+      ? (ar ? "مساحة الولي" : en ? "Parent space" : "Espace parent")
+      : userProfileType === "teacher"
+        ? (ar ? "مساحة المكوّن" : en ? "Teacher space" : "Espace formateur")
+        : userProfileType === "avs"
+          ? (ar ? "مساحة المرافق" : en ? "AVS space" : "Espace AVS")
+          : c.actions.dashboard;
+
+  return createPortal(
+    <>
+      <div
+        className="fixed inset-0 bg-[#0B172A]/45 z-[9998] motion-safe:transition-opacity"
+        onClick={closeMenu}
+        aria-hidden="true"
+      />
+      <div
+        ref={panelRef}
+        id="public-mobile-menu"
+        dir={ar ? "rtl" : "ltr"}
+        className="fixed inset-y-0 end-0 z-[9999] w-full max-w-[350px] h-[100dvh] bg-white border-s border-[#DFE5EE] flex flex-col p-5 overflow-y-auto"
+        role="dialog"
+        aria-modal="true"
+        aria-label={ar ? "قائمة التنقل" : en ? "Navigation menu" : "Menu de navigation"}
+      >
+        <div className="flex items-center justify-between pb-4 border-b border-[#DFE5EE] mb-4 shrink-0 gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Image
+              src="/brand/anei-mark-trimmed-2x.webp"
+              alt="ANEI"
+              width={304}
+              height={160}
+              sizes="57px"
+              className="h-[30px] w-auto object-contain shrink-0"
+            />
+            <span className="h-6 w-px bg-[#DFE5EE] shrink-0" aria-hidden="true" />
+            <span className="flex flex-col leading-tight min-w-0">
+              <span className="text-[13px] font-bold text-[#0B172A] truncate">
+                {ar ? "الأكاديمية الوطنية" : en ? "National Academy" : "Académie Nationale"}
+              </span>
+              <span className="text-[11px] font-medium text-[#4A5468] truncate">
+                {ar ? "للتربية الدامجة" : en ? "of Inclusive Education" : "de l’Éducation Inclusive"}
+              </span>
+            </span>
+          </div>
+          <button
+            data-mobile-menu-close="true"
+            autoFocus
+            type="button"
+            onClick={closeMenu}
+            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] -me-1.5 rounded-full text-[#4A5468] hover:text-[#0B172A] hover:bg-[#F1F4F8] motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6]"
+            aria-label={ar ? "إغلاق القائمة" : en ? "Close menu" : "Fermer le menu"}
+          >
+            <Icon name="close" size={20} />
+          </button>
+        </div>
+
+        {/* Search inside mobile drawer */}
+        <div className="mb-4 shrink-0">
+          <HeaderSearchCombobox
+            locale={locale}
+            variant="mobile-drawer"
+            inputId="mobile-drawer-search"
+            onNavigate={closeMenu}
+            placeholder={ar ? "ابحث عن تكوين، دليل، مرافق…" : en ? "Search courses, guides, AVS…" : "Rechercher une formation, un guide…"}
+            accessibleLabel={ar ? "البحث في دورات وموارد ANEI" : en ? "Search ANEI" : "Rechercher sur ANEI"}
+          />
+        </div>
+
+        <nav className="flex flex-col gap-1 overflow-y-auto" aria-label={ar ? "التنقل الرئيسي" : en ? "Primary navigation" : "Navigation principale"}>
+          {links.map(([href, label]) => {
+            const target = `/${locale}/${href}`;
+            const current = pathname === target || pathname.startsWith(`${target}/`);
+            return (
+              <Link
+                key={href}
+                href={target}
+                onClick={closeMenu}
+                aria-current={current ? "page" : undefined}
+                className={`flex items-center min-h-[44px] px-3.5 py-2 rounded-[10px] text-[14.5px] motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2559D6] ${
+                  current
+                    ? "bg-[#EEF4FC] text-[#0B172A] font-bold border-s-4 border-[#A66F24]"
+                    : "text-[#2D3A4F] hover:bg-[#F6F8FB] hover:text-[#0B172A] font-medium"
+                }`}
+              >
+                {label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Institutional & contact links */}
+        <div className="mt-4 pt-4 border-t border-[#DFE5EE] flex flex-col gap-2 shrink-0">
+          <Link
+            href={`/${locale}/contact?type=school`}
+            onClick={closeMenu}
+            className="flex items-center gap-2.5 min-h-[44px] px-3 rounded-[10px] text-[13.5px] font-medium text-[#2D3A4F] hover:bg-[#F6F8FB] hover:text-[#0B172A]"
+          >
+            <Building2 size={16} className="text-[#A66F24] shrink-0" aria-hidden="true" />
+            <span>{ar ? "المؤسسات التعليمية" : en ? "Partner institutions" : "Établissements"}</span>
+          </Link>
+          <a
+            href={`tel:${INSTITUTION.phones.national.replaceAll(" ", "")}`}
+            className="flex items-center gap-2.5 min-h-[44px] px-3 rounded-[10px] text-[13.5px] font-medium text-[#2D3A4F] hover:bg-[#F6F8FB] hover:text-[#0B172A]"
+          >
+            <Phone size={16} className="text-[#A66F24] shrink-0" aria-hidden="true" />
+            <bdi dir="ltr">{INSTITUTION.phones.national}</bdi>
+          </a>
+        </div>
+
+        {/* Language Switch */}
+        <div className="mt-3 pt-3 border-t border-[#DFE5EE] shrink-0">
+          <LanguageSwitch locale={locale} variant="row" />
+        </div>
+
+        <div className="mt-auto pt-4 border-t border-[#DFE5EE] flex flex-col gap-2.5 shrink-0">
+          {data?.user ? (
+            <>
+              <Link
+                href={portalPath}
+                onClick={closeMenu}
+                className="w-full inline-flex items-center justify-center min-h-[44px] rounded-[12px] bg-[#0B1F4B] text-white font-semibold text-sm hover:bg-[#16336E] motion-safe:transition-colors"
+              >
+                {portalLabel}
+              </Link>
+              <button
+                type="button"
+                onClick={logout}
+                className="w-full inline-flex items-center justify-center min-h-[44px] rounded-[12px] border-[1.5px] border-[#0B1F4B] bg-white text-[#0B1F4B] font-semibold text-sm hover:bg-[#FAF8F5] motion-safe:transition-colors"
+              >
+                {ar ? "تسجيل الخروج" : en ? "Sign out" : "Se déconnecter"}
+              </button>
+            </>
+          ) : (
+            <>
+              <Link
+                href={`/${locale}/connexion`}
+                onClick={closeMenu}
+                className="w-full inline-flex items-center justify-center min-h-[44px] rounded-[12px] border-[1.5px] border-[#0B1F4B] bg-white text-[#0B1F4B] font-semibold text-sm hover:bg-[#FAF8F5] motion-safe:transition-colors"
+              >
+                {ar ? "تسجيل الدخول" : en ? "Sign in" : "Connexion"}
+              </Link>
+              <Link
+                href={`/${locale}/inscription`}
+                onClick={closeMenu}
+                className="w-full inline-flex items-center justify-center min-h-[44px] rounded-[12px] bg-[#0B1F4B] text-white font-semibold text-sm hover:bg-[#16336E] motion-safe:transition-colors"
+              >
+                {ar ? "إنشاء حساب مجاني" : en ? "Sign up free" : "S’inscrire gratuitement"}
+              </Link>
+            </>
+          )}
+        </div>
+      </div>
+    </>,
+    document.body,
+  );
+}
