@@ -34,7 +34,10 @@ test("course room stage switcher wires video, recall, and quiz panels side-by-si
   assert.equal(layoutSrc.includes("<CourseFullscreenHost"), true);
   assert.equal(hostSrc.includes("COURSE_FULLSCREEN_STORAGE_KEY"), true);
   assert.equal(videoPlayerSrc.includes("hasPendingNextLessonAutoplay"), true);
-  assert.equal(videoPlayerSrc.includes("video-tap-for-sound"), true);
+  // The shared control layer (player/PlayerFrame) renders the tap-for-sound pill for every player.
+  const playerFrameSrc = await readFile("src/components/learning/player/PlayerFrame.tsx", "utf8");
+  assert.equal(playerFrameSrc.includes("video-tap-for-sound"), true);
+  assert.equal(videoPlayerSrc.includes("setAutoMuted(true)"), true);
 
   assert.equal(workspaceSrc.includes('role="tablist"'), true);
   assert.equal(workspaceSrc.includes('role="tab"'), true);
@@ -221,11 +224,15 @@ test("Round 3 player ergonomics: removes fixed heights/tab-counts, uses --font-a
   assert.equal(cssSrc.includes("--font-cairo"), false);
   assert.ok(cssSrc.includes("--font-arabic"));
   assert.equal(videoSrc.includes("--font-fraunces"), false);
-  for (const src of [videoSrc, streamSrc, ytSrc]) {
+  // Native, Stream and YouTube players all render the shared control layer.
+  const frameSrc = await readFile("src/components/learning/player/PlayerFrame.tsx", "utf8");
+  const timelineSrc = await readFile("src/components/learning/player/Timeline.tsx", "utf8");
+  for (const src of [videoSrc, streamSrc, ytSrc, frameSrc]) {
     assert.equal(src.includes("rtl:rotate-180"), false);
-    assert.ok(src.includes("data-player-seek-back"));
-    assert.ok(src.includes("data-player-seek-forward"));
   }
+  assert.ok(videoSrc.includes("<PlayerFrame") && ytSrc.includes("<PlayerFrame") && streamSrc.includes("<VideoLessonPlayer"));
+  assert.ok(frameSrc.includes("data-player-seek-back"));
+  assert.ok(frameSrc.includes("data-player-seek-forward"));
 
   // True fullscreen video fill + overlay auto-hide
   assert.ok(cssSrc.includes(".is-fullscreen[data-active-stage=\"video\"] .lesson-video-media"));
@@ -234,7 +241,7 @@ test("Round 3 player ergonomics: removes fixed heights/tab-counts, uses --font-a
 
   // Smoother learning + bilingual units
   assert.ok(workspaceSrc.includes("lesson-stage-mini-progress"));
-  assert.ok(videoSrc.includes("video-timeline-tooltip"));
+  assert.ok(timelineSrc.includes("video-timeline-tooltip"));
   assert.ok(quizSrc.includes("nextLessonDurationMinutes"));
   assert.ok(endOverlaySrc.includes("thumbnailUrl"));
   assert.ok(pageSrc.includes('ar ? "د" : "min"'));
