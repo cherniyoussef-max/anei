@@ -166,6 +166,7 @@ export function LessonTranscriptViewer({
               type="button"
               ref={isCurrent ? activeCueRef : undefined}
               onClick={() => handleSeek(cue.start)}
+              aria-label={`${isAr ? "الانتقال إلى" : "Aller à"} ${formatSeconds(cue.start)} : ${cue.text}`}
               aria-current={isCurrent ? "time" : undefined}
               className="course-transcript-line"
             >

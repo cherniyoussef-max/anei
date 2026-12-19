@@ -1600,7 +1600,7 @@ export function LessonStageWorkspace({
               {extraLessonActions}
               {hasVideo && completed && !extraLessonActions && (
                 <span role="status" className="course-lesson-complete">
-                  <Check size={16} aria-hidden="true" /> {ar ? "اكتمل الدرس" : en ? "Lesson complete" : "Leçon terminée"}
+                  <Check size={16} aria-hidden="true" /> {ar ? "اكتمل الدرس" : en ? "Lesson complete" : "Terminée"}
                 </span>
               )}
               {nextLessonHref && (!showPrimaryBar || nextStage) && (

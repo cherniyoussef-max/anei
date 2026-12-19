@@ -215,7 +215,7 @@ export default async function CourseRoomPage({
                         >
                           <span className="course-syllabus-item-status">
                             {isComplete ? (
-                              <><Check size={13} strokeWidth={2.5} /><span className="sr-only">{ar ? "مكتمل" : "Leçon terminée"}</span></>
+                              <><Check size={13} strokeWidth={2.5} /><span className="sr-only">{ar ? "مكتمل" : "Terminée"}</span></>
                             ) : current ? (
                               <PlayCircle size={14} className="text-[var(--brand-primary)]" />
                             ) : (

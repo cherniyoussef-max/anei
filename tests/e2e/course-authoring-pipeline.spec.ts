@@ -274,6 +274,7 @@ test("a bilingual course goes from draft and real video upload to practice and a
     await settings.locator("[data-settings-captions-toggle]").click();
     await learner.keyboard.press("Escape");
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).textTracks[0]?.mode)).toBe("showing");
+    await learner.getByRole("tab", { name: "Transcription" }).click();
     await learner.getByRole("button", { name: "Aller à 0:02" }).click();
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(2);
 
