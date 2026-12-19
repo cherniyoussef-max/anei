@@ -364,3 +364,64 @@ export function clampTriggerSecondsToDuration(
   const upperBound = durationSeconds > 0 ? Math.floor(durationSeconds) : 86400;
   return Math.max(0, Math.min(upperBound, Math.round(seconds)));
 }
+
+export const studioSections = ["information", "programme", "lessons", "evaluation", "pricing", "publication"] as const;
+export type StudioSection = typeof studioSections[number];
+
+export function studioLabels(locale: Locale): Record<StudioSection, string> {
+  return locale === "ar"
+    ? { information: "المعلومات", programme: "البرنامج", lessons: "الوسائط", evaluation: "التقييمات", pricing: "السعر والوصول", publication: "النشر" }
+    : { information: "Informations", programme: "Programme", lessons: "Médias", evaluation: "Évaluations", pricing: "Tarif & accès", publication: "Publication" };
+}
+
+export function studioChecklist(input: {
+  objectives?: { fr?: string[]; ar?: string[] } | null;
+  lessonCount: number;
+  missingMedia: number;
+  finalQuizReady: boolean;
+  priceMillimes: number;
+  published: boolean;
+}) {
+  const done = {
+    information: Boolean(input.objectives?.fr?.some(line => line.trim()) && input.objectives?.ar?.some(line => line.trim())),
+    programme: input.lessonCount > 0,
+    lessons: input.lessonCount > 0 && input.missingMedia === 0,
+    evaluation: input.finalQuizReady,
+    pricing: Number.isInteger(input.priceMillimes) && input.priceMillimes >= 0 && input.priceMillimes <= 100_000_000,
+    publication: input.published,
+  };
+  // Media is recommended. Existing courses can also use text-only lessons.
+  const required = (["information", "programme", "evaluation", "pricing"] as const).filter(key => !done[key]);
+  return { done, required, ready: required.length === 0 };
+}
+
+export function lessonFormat(lesson: {
+  videoUrl?: string | null; mediaProvider: string; mediaRef?: string | null; documentUrl?: string | null;
+}, questions: number) {
+  if (lesson.videoUrl || (lesson.mediaProvider !== "internal" && lesson.mediaRef)) return "video";
+  if (lesson.documentUrl) return "document";
+  if (questions > 0) return "quiz";
+  return null;
+}
+
+export function moveOutlineLesson<T extends { id: string; moduleId: string | null }>(
+  groups: { id: string; moduleId: string | null; lessons: T[] }[], sourceId: string, groupId: string, targetId: string,
+) {
+  const source = groups.flatMap(group => group.lessons).find(lesson => lesson.id === sourceId);
+  const target = groups.find(group => group.id === groupId);
+  const index = target?.lessons.findIndex(lesson => lesson.id === targetId) ?? -1;
+  if (!source || !target || sourceId === targetId || index < 0) return groups;
+  return groups.map(group => {
+    const lessons = group.lessons.filter(lesson => lesson.id !== sourceId);
+    if (group === target) lessons.splice(index, 0, { ...source, moduleId: group.moduleId });
+    return { ...group, lessons };
+  });
+}
+
+/** Keyboard reorder shortcut used on outline rows: Alt + ArrowUp / Alt + ArrowDown. */
+export function reorderShortcut(event: { key: string; altKey: boolean; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }): -1 | 1 | null {
+  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+  if (event.key === "ArrowUp") return -1;
+  if (event.key === "ArrowDown") return 1;
+  return null;
+}

@@ -1,15 +1,15 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, CloudOff, Loader2, Play, RefreshCw } from "lucide-react";
+import { ArrowLeft, Play } from "lucide-react";
+import { useStudioSave } from "./AdminCourseAutosave";
 import type { TranscriptCue } from "@/lib/lesson-transcript";
 import type { LessonLearningData } from "@/server/queries/learning-experience";
 import type { Locale } from "@/types";
 import { AdminCourseBilingualField } from "@/components/admin/AdminCourseBilingualField";
 import {
-  extractApiErrors,
+  lessonFormat,
   formatLessonDuration,
   hasMissingLessonTranslation,
 } from "@/components/admin/AdminCourseStudioUtils";
@@ -48,6 +48,8 @@ export function AdminLessonStudio({
   locale,
   courseId,
   courseTitle,
+  version,
+  actor,
   lesson,
   modules,
   playableVideoUrl,
@@ -60,6 +62,8 @@ export function AdminLessonStudio({
   locale: Locale;
   courseId: string;
   courseTitle: string;
+  version: string;
+  actor: string;
   lesson: LessonStudioData;
   modules: Array<{ id: string; title: string }>;
   playableVideoUrl: string | null;
@@ -70,192 +74,27 @@ export function AdminLessonStudio({
   aiEnabled: boolean;
 }) {
   const ar = locale === "ar";
-  const router = useRouter();
-  const formRef = useRef<HTMLFormElement>(null);
-  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   const [activeStage, setActiveStage] = useState<StageKey>("video");
-  const [titleFr, setTitleFr] = useState(lesson.titleFr);
-  const [titleAr, setTitleAr] = useState(lesson.titleAr);
-  const [descriptionFr, setDescriptionFr] = useState(lesson.descriptionFr);
-  const [descriptionAr, setDescriptionAr] = useState(lesson.descriptionAr);
-  const [moduleId, setModuleId] = useState(lesson.moduleId ?? "");
-  const [preview, setPreview] = useState(lesson.preview);
-  const [durationSeconds, setDurationSeconds] = useState(lesson.durationSeconds);
-  const [videoUrl, setVideoUrl] = useState(lesson.videoUrl ?? "");
-  const [mediaProvider, setMediaProvider] = useState(lesson.mediaProvider);
-  const [mediaRef, setMediaRef] = useState(lesson.mediaRef ?? "");
-  const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(playableVideoUrl);
+  const [format, setFormat] = useState(lessonFormat(lesson, questions.length) ?? "video");
   const [editingManualDuration, setEditingManualDuration] = useState(false);
-
-  const trackedSnapshot = JSON.stringify({
-    titleFr,
-    titleAr,
-    descriptionFr,
-    descriptionAr,
-    moduleId,
-    preview,
-    durationSeconds,
+  const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(playableVideoUrl);
+  const { values, change, save, feedback, status, fieldErrors } = useStudioSave({
+    locale, version, endpoint: `/api/admin/lessons/${lesson.id}`,
+    storageKey: `studio:${actor}:lesson:${lesson.id}`,
+    initial: {
+      titleFr: lesson.titleFr, titleAr: lesson.titleAr, descriptionFr: lesson.descriptionFr, descriptionAr: lesson.descriptionAr,
+      moduleId: lesson.moduleId ?? "", preview: lesson.preview, durationSeconds: lesson.durationSeconds,
+      videoUrl: lesson.videoUrl ?? "", mediaProvider: lesson.mediaProvider, mediaRef: lesson.mediaRef ?? "",
+      documentUrl: lesson.documentUrl ?? "",
+    },
+    payload: v => ({ ...v, moduleId: v.moduleId || null, mediaRef: v.mediaRef || null,
+      videoUrl: v.videoUrl || null, documentUrl: v.documentUrl || null }),
   });
-  const lastCommittedSnapshotRef = useRef(trackedSnapshot);
-
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
-  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
-  const [secondsAgo, setSecondsAgo] = useState(0);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState("");
-  const [pendingUpload, setPendingUpload] = useState(false);
-
-  const hasVideo = Boolean(videoUrl || (mediaProvider !== "internal" && mediaRef));
-  const translation = hasMissingLessonTranslation({
-    titleFr,
-    titleAr,
-    descriptionFr,
-    descriptionAr,
-  });
-
-  const outlineHref = `/${locale}/admin/courses/editor/${courseId}?section=lessons`;
+  const { titleFr, titleAr, descriptionFr, descriptionAr, moduleId, preview, durationSeconds } = values;
+  const hasVideo = lessonFormat(values, questions.length) === "video";
+  const translation = hasMissingLessonTranslation(values);
+  const outlineHref = `/${locale}/admin/courses/editor/${courseId}?section=programme`;
   const previewHref = `/${locale}/admin/courses/editor/${courseId}/lessons/${lesson.id}/preview?stage=${activeStage}`;
-
-  useEffect(() => {
-    if (!lastSavedAt) return;
-    const interval = setInterval(() => {
-      setSecondsAgo(Math.max(1, Math.floor((Date.now() - lastSavedAt) / 1000)));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [lastSavedAt]);
-
-  useEffect(() => {
-    return () => {
-      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-    };
-  }, []);
-
-  function focusFirstError(errors: Record<string, string>) {
-    const firstKey = Object.keys(errors)[0];
-    if (!firstKey || !formRef.current) return;
-    requestAnimationFrame(() => {
-      formRef.current?.querySelector<HTMLElement>(`[name="${firstKey}"]`)?.focus();
-    });
-  }
-
-  async function saveLesson(options?: {
-    isAutosave?: boolean;
-    mediaOverride?: {
-      videoUrl?: string;
-      mediaProvider?: string;
-      mediaRef?: string;
-      durationSeconds?: number;
-    };
-  }) {
-    if (autosaveTimerRef.current) {
-      clearTimeout(autosaveTimerRef.current);
-      autosaveTimerRef.current = null;
-    }
-
-    const busy = Boolean(formRef.current?.querySelector('[data-video-upload-busy="true"]'));
-    setPendingUpload(busy);
-    if (busy && !options?.mediaOverride) return false;
-
-    const docKey =
-      formRef.current?.querySelector<HTMLInputElement>('input[name="documentObjectKey"]')?.value?.trim() || "";
-
-    const effectiveVideoUrl = options?.mediaOverride?.videoUrl ?? videoUrl;
-    const effectiveProvider = options?.mediaOverride?.mediaProvider ?? mediaProvider;
-    const effectiveRef = options?.mediaOverride?.mediaRef ?? mediaRef;
-    const effectiveDuration = options?.mediaOverride?.durationSeconds ?? durationSeconds;
-
-    const payload: Record<string, unknown> = {
-      titleFr: titleFr.trim(),
-      titleAr: titleAr.trim(),
-      descriptionFr: descriptionFr.trim(),
-      descriptionAr: descriptionAr.trim(),
-      moduleId: moduleId || null,
-      preview,
-      durationSeconds: effectiveDuration,
-    };
-
-    if (effectiveVideoUrl) {
-      payload.videoUrl = effectiveVideoUrl;
-      payload.mediaProvider = "internal";
-      if (effectiveRef) payload.mediaRef = effectiveRef;
-    } else if (effectiveProvider) {
-      payload.mediaProvider = effectiveProvider;
-      if (effectiveRef) payload.mediaRef = effectiveRef;
-    }
-    if (docKey) {
-      payload.documentUrl = docKey;
-    }
-
-    setSaveState("saving");
-    setFormError("");
-    if (!options?.isAutosave) setFieldErrors({});
-
-    try {
-      const res = await fetch(`/api/admin/lessons/${lesson.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const extracted = extractApiErrors(body, locale);
-        setFieldErrors(extracted.fieldErrors);
-        setFormError(extracted.formError);
-        setSaveState("error");
-        if (!options?.isAutosave) focusFirstError(extracted.fieldErrors);
-        return false;
-      }
-
-      lastCommittedSnapshotRef.current = JSON.stringify({
-        titleFr,
-        titleAr,
-        descriptionFr,
-        descriptionAr,
-        moduleId,
-        preview,
-        durationSeconds: effectiveDuration,
-      });
-      setFieldErrors({});
-      setFormError("");
-      setSaveState("saved");
-      setLastSavedAt(Date.now());
-      setSecondsAgo(1);
-      if (!options?.isAutosave) {
-        router.refresh();
-      }
-      return true;
-    } catch {
-      setSaveState("error");
-      setFormError(ar ? "تعذّر الاتصال. أعد المحاولة." : "Connexion interrompue. Réessayez.");
-      return false;
-    }
-  }
-
-  useEffect(() => {
-    if (trackedSnapshot === lastCommittedSnapshotRef.current) {
-      return;
-    }
-    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-    autosaveTimerRef.current = setTimeout(() => {
-      void saveLesson({ isAutosave: true });
-    }, 1200);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trackedSnapshot]);
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    await saveLesson({ isAutosave: false });
-  }
-
-  const savedLabel =
-    secondsAgo <= 1
-      ? ar
-        ? "تم الحفظ الآن"
-        : "Enregistré à l’instant"
-      : ar
-      ? `تم الحفظ · منذ ${secondsAgo} ث`
-      : `Enregistré · il y a ${secondsAgo} s`;
 
   const sectionLinks: Array<{ id: string; stage: StageKey; label: string }> = [
     { id: "video", stage: "video", label: ar ? "الفيديو والمعلومات" : "Vidéo & infos" },
@@ -271,8 +110,8 @@ export function AdminLessonStudio({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <Link
-              href={outlineHref}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline"
+              data-return-to-outline href={outlineHref} replace
+              className="inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline"
             >
               <ArrowLeft className="h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden="true" />
               <span>{ar ? `العودة إلى الدروس · ${courseTitle}` : `Retour aux leçons · ${courseTitle}`}</span>
@@ -296,30 +135,7 @@ export function AdminLessonStudio({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span aria-live="polite">
-              {saveState === "saving" ? (
-                <span className="studio-autosave-pill is-saving">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  <span>{ar ? "جارٍ الحفظ…" : "Enregistrement…"}</span>
-                </span>
-              ) : saveState === "saved" ? (
-                <span className="studio-autosave-pill is-saved">
-                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{savedLabel}</span>
-                </span>
-              ) : saveState === "error" ? (
-                <button
-                  type="button"
-                  onClick={() => void saveLesson({ isAutosave: false })}
-                  className="studio-autosave-pill is-error cursor-pointer"
-                >
-                  <CloudOff className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{ar ? "لم يُحفظ، أعد المحاولة" : "Non enregistré, réessayer"}</span>
-                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                </button>
-              ) : null}
-            </span>
-
+            {feedback}
             <Link className="btn btn-secondary btn-sm min-h-10 inline-flex items-center gap-1.5" href={previewHref}>
               <Play className="h-4 w-4" aria-hidden="true" />
               <span>{ar ? "معاينة كمتعلّم" : "Aperçu apprenant"}</span>
@@ -352,15 +168,15 @@ export function AdminLessonStudio({
         onFocusCapture={() => setActiveStage("video")}
       >
         <div>
-          <h2>{ar ? "الفيديو والمعلومات الأساسية" : "Vidéo et informations"}</h2>
+          <h2>{ar ? "المعلومات والمواد" : "Informations et supports"}</h2>
           <p className="small-muted">
             {ar
-              ? "أضف فيديو الدرس والعنوان باللغتين. تُحتسب المدة تلقائيًا."
-              : "Importez la vidéo et renseignez le titre bilingue. La durée est lue automatiquement."}
+              ? "أدخل عنوان الدرس باللغتين ثم أضف المواد."
+              : "Renseignez le titre dans les deux langues puis ajoutez les supports."}
           </p>
         </div>
 
-        <form ref={formRef} className="admin-course-form space-y-5" onSubmit={onSubmit} noValidate>
+        <form className="admin-course-form space-y-5" onSubmit={event => { event.preventDefault(); void save(); }} noValidate>
           <input type="hidden" name="durationSeconds" value={durationSeconds} />
 
           <AdminCourseBilingualField
@@ -371,8 +187,8 @@ export function AdminLessonStudio({
             labelAr={ar ? "عنوان الدرس (بالعربية)" : "Titre de la leçon (AR)"}
             valueFr={titleFr}
             valueAr={titleAr}
-            onChangeFr={setTitleFr}
-            onChangeAr={setTitleAr}
+            onChangeFr={titleFr => change({ titleFr })}
+            onChangeAr={titleAr => change({ titleAr })}
             errorFr={fieldErrors.titleFr}
             errorAr={fieldErrors.titleAr}
             required
@@ -388,8 +204,8 @@ export function AdminLessonStudio({
             labelAr={ar ? "وصف الدرس (بالعربية)" : "Description (AR)"}
             valueFr={descriptionFr}
             valueAr={descriptionAr}
-            onChangeFr={setDescriptionFr}
-            onChangeAr={setDescriptionAr}
+            onChangeFr={descriptionFr => change({ descriptionFr })}
+            onChangeAr={descriptionAr => change({ descriptionAr })}
             errorFr={fieldErrors.descriptionFr}
             errorAr={fieldErrors.descriptionAr}
           />
@@ -402,7 +218,7 @@ export function AdminLessonStudio({
               <select
                 name="moduleId"
                 value={moduleId}
-                onChange={(e) => setModuleId(e.target.value)}
+                onChange={(e) => change({ moduleId: e.target.value })}
                 className="studio-input"
               >
                 <option value="">{ar ? "بدون وحدة" : "Sans module"}</option>
@@ -444,7 +260,7 @@ export function AdminLessonStudio({
                       value={Math.floor(durationSeconds / 60)}
                       onChange={(e) => {
                         const mins = Math.max(0, Number(e.target.value) || 0);
-                        setDurationSeconds(mins * 60 + (durationSeconds % 60));
+                        change({ durationSeconds: mins * 60 + (durationSeconds % 60) });
                       }}
                     />
                   </label>
@@ -458,46 +274,52 @@ export function AdminLessonStudio({
               name="preview"
               type="checkbox"
               checked={preview}
-              onChange={(e) => setPreview(e.target.checked)}
+              onChange={(e) => change({ preview: e.target.checked })}
             />
             <span>{ar ? "معاينة عامة مجانية" : "Leçon en aperçu public gratuit"}</span>
           </label>
 
-          <AdminStreamVideoUploader
-            locale={locale}
-            lessonId={lesson.id}
-            courseId={courseId}
-            deferLessonAttachment
-            initialMediaProvider={lesson.mediaProvider}
-            initialMediaRef={lesson.mediaRef}
-            initialVideoUrl={lesson.videoUrl}
-            initialDurationSeconds={lesson.durationSeconds}
-            onDurationDetected={(dur) => {
-              if (dur > 0) setDurationSeconds(dur);
-            }}
-            onUploaded={(result) => {
-              const nextDur = result.durationSeconds && result.durationSeconds > 0 ? result.durationSeconds : durationSeconds;
-              const nextUrl = result.videoUrl ?? "";
-              setVideoUrl(nextUrl);
-              setMediaProvider(result.provider);
-              setMediaRef(result.mediaRef);
-              setDurationSeconds(nextDur);
-              if (nextUrl.startsWith("/") || nextUrl.startsWith("http")) {
-                setLivePreviewUrl(nextUrl);
-              }
-              void saveLesson({
-                isAutosave: false,
-                mediaOverride: {
-                  videoUrl: nextUrl || undefined,
-                  mediaProvider: result.provider,
-                  mediaRef: result.mediaRef,
-                  durationSeconds: nextDur,
-                },
-              });
-            }}
-          />
-
-          <div className="space-y-1.5">
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold">{ar ? "نوع المحتوى" : "Type de contenu"}</legend>
+            <div className="flex flex-wrap gap-2">
+              {(["video", "document", "quiz"] as const).map(type =>
+                <button key={type} type="button" aria-pressed={format === type}
+                  className={`btn min-h-11 ${format === type ? "btn-primary" : "btn-secondary"}`}
+                  onClick={() => {
+                    setFormat(type);
+                    setActiveStage(type === "quiz" ? "quiz" : "video");
+                  }}>
+                  {type === "video" ? ar ? "فيديو" : "Vidéo" : type === "document" ? ar ? "مستند" : "Document" : ar ? "اختبار" : "Quiz"}
+                </button>)}
+            </div>
+            <p className="small-muted">{ar ? "يمكن الجمع بين أنواع المحتوى في الدرس نفسه." : "Vous pouvez combiner plusieurs types de contenu dans cette leçon."}</p>
+          </fieldset>
+          <div hidden={format !== "video"}>
+            <AdminStreamVideoUploader
+              locale={locale}
+              lessonId={lesson.id}
+              courseId={courseId}
+              deferLessonAttachment
+              initialMediaProvider={lesson.mediaProvider}
+              initialMediaRef={lesson.mediaRef}
+              initialVideoUrl={lesson.videoUrl}
+              initialDurationSeconds={lesson.durationSeconds}
+              onDurationDetected={detected => {
+                if (detected > 0) change({ durationSeconds: detected });
+              }}
+              onUploaded={result => {
+                const nextUrl = result.videoUrl ?? "";
+                change({ videoUrl: nextUrl, mediaProvider: result.provider,
+                  mediaRef: result.mediaRef, durationSeconds: result.durationSeconds || durationSeconds });
+                if (nextUrl.startsWith("/") || nextUrl.startsWith("http")) setLivePreviewUrl(nextUrl);
+                void save();
+              }}
+            />
+          </div>
+          {format === "quiz" && <a href="#quiz" className="btn btn-secondary min-h-11">
+            {ar ? "تحرير أسئلة الاختبار" : "Modifier les questions du quiz"}
+          </a>}
+          <div hidden={format !== "document"} className="space-y-1.5">
             {lesson.documentUrl ? (
               <p className="text-xs text-slate-600">
                 {ar ? "مستند PDF مرفق حاليًا." : "Un document PDF est déjà joint à cette leçon."}
@@ -506,6 +328,7 @@ export function AdminLessonStudio({
             <AdminObjectUpload
               locale={locale}
               name="documentObjectKey"
+              onUploaded={documentUrl => change({ documentUrl })}
               category="course"
               accept="application/pdf"
               labelFr="Document PDF d’accompagnement (facultatif)"
@@ -513,16 +336,9 @@ export function AdminLessonStudio({
             />
           </div>
 
-          {formError ? <p role="alert" className="studio-field-error">{formError}</p> : null}
-          {pendingUpload ? (
-            <p role="alert" className="studio-field-error">
-              {ar ? "انتظر اكتمال رفع الفيديو." : "Attendez la fin du transfert vidéo."}
-            </p>
-          ) : null}
-
           <div className="flex flex-wrap items-center gap-3">
-            <button className="btn btn-primary min-h-11" disabled={saveState === "saving"}>
-              {saveState === "saving"
+            <button className="btn btn-primary min-h-11" disabled={status === "saving"}>
+              {status === "saving"
                 ? ar
                   ? "جارٍ الحفظ…"
                   : "Enregistrement…"
@@ -564,7 +380,7 @@ export function AdminLessonStudio({
           locale={locale}
           lessonId={lesson.id}
           durationSeconds={durationSeconds}
-          playableVideoUrl={livePreviewUrl}
+          playableVideoUrl={livePreviewUrl ?? playableVideoUrl}
           initialCheckpoints={checkpoints}
         />
       </section>

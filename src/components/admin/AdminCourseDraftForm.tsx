@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ChevronDown, Save } from "lucide-react";
 import type { Locale } from "@/types";
@@ -8,7 +8,7 @@ import { AdminCourseBilingualField } from "@/components/admin/AdminCourseBilingu
 import { extractApiErrors, slugifyCourseTitle } from "@/components/admin/AdminCourseStudioUtils";
 import "@/components/admin/AdminCourseStudio.css";
 
-export function AdminCourseDraftForm({ locale }: { locale: Locale }) {
+export function AdminCourseDraftForm({ locale, actor }: { locale: Locale; actor: string }) {
   const ar = locale === "ar";
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
@@ -22,6 +22,41 @@ export function AdminCourseDraftForm({ locale }: { locale: Locale }) {
   const [waiting, setWaiting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
+
+  const draftKey = `studio:${actor}:new`;
+  const [stored, setStored] = useState(false);
+  const [localError, setLocalError] = useState(false);
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    const timer = setTimeout(() => {
+      try {
+        const data = JSON.parse(sessionStorage.getItem(draftKey) ?? "null");
+        if (!data) return;
+        setTitleFr(data.titleFr ?? "");
+        setTitleAr(data.titleAr ?? "");
+        setSummaryFr(data.summaryFr ?? "");
+        setSummaryAr(data.summaryAr ?? "");
+        setCustomSlug(data.customSlug ?? null);
+        for (const name of ["trainerName", "category", "duration", "mode"]) {
+          const control = form.elements.namedItem(name);
+          if ((control instanceof HTMLInputElement || control instanceof HTMLSelectElement) && typeof data[name] === "string") {
+            control.value = data[name];
+          }
+        }
+        setStored(true);
+      } catch { setLocalError(true); }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [draftKey]);
+
+  function storeDraft(form: HTMLFormElement, field: string) {
+    const data = Object.fromEntries(new FormData(form));
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify({ ...data, customSlug: field === "slug" ? data.slug : customSlug }));
+      setStored(true);
+    } catch { setLocalError(true); }
+  }
 
   const generatedSlug = slugifyCourseTitle(titleFr);
   const slug = customSlug ?? generatedSlug;
@@ -109,7 +144,8 @@ export function AdminCourseDraftForm({ locale }: { locale: Locale }) {
         focusFirstError(extracted.fieldErrors);
         return;
       }
-      router.push(`/${locale}/admin/courses/editor/${result.course.id}?section=lessons`);
+      try { sessionStorage.removeItem(draftKey); } catch { /* The server draft already exists. */ }
+      router.replace(`/${locale}/admin/courses/editor/${result.course.id}?section=programme`);
     } catch {
       setFormError(ar ? "تعذّر الاتصال. أعد المحاولة." : "Connexion interrompue. Réessayez.");
       setWaiting(false);
@@ -117,7 +153,15 @@ export function AdminCourseDraftForm({ locale }: { locale: Locale }) {
   }
 
   return (
-    <form ref={formRef} className="admin-course-form space-y-5" onSubmit={submit} noValidate>
+    <form ref={formRef} className="admin-course-form space-y-5" onSubmit={submit} noValidate
+      onChange={event => {
+        const target: EventTarget = event.target;
+        storeDraft(event.currentTarget, target instanceof HTMLInputElement ? target.name : "");
+      }}>
+      <div role="status" className="text-xs text-slate-600">
+        {localError ? ar ? "الحفظ المحلي غير متاح." : "Copie locale indisponible."
+          : stored ? ar ? "تم الحفظ في علامة التبويب هذه" : "Enregistré dans cet onglet" : null}
+      </div>
       <AdminCourseBilingualField
         locale={locale}
         nameFr="titleFr"

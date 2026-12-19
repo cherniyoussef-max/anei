@@ -12,6 +12,7 @@ export function AdminObjectUpload({
   accept,
   labelFr,
   labelAr,
+  onUploaded,
 }: {
   locale: Locale;
   name: string;
@@ -19,6 +20,7 @@ export function AdminObjectUpload({
   accept: string;
   labelFr: string;
   labelAr: string;
+  onUploaded?: (key: string) => void;
 }) {
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -66,11 +68,12 @@ export function AdminObjectUpload({
         });
         if (!putRes.ok) throw new Error("R2_PUT_FAILED");
         setObjectKey(signed.objectKey);
+        onUploaded?.(signed.objectKey);
         setState("done");
         setMessage(
           ar
-            ? `تم رفع وحفظ المستند على R2 بنجاح (${file.name})`
-            : `Document chargé et enregistré sur R2 avec succès (${file.name})`,
+            ? `تم رفع وحفظ المستند بنجاح (${file.name})`
+            : `Document chargé et enregistré avec succès (${file.name})`,
         );
         return;
       }
@@ -94,6 +97,7 @@ export function AdminObjectUpload({
           const data = (await res.json()) as { objectKey?: string; fileUrl?: string };
           const finalKey = data.fileUrl || data.objectKey || "";
           setObjectKey(finalKey);
+          if (finalKey) onUploaded?.(finalKey);
           setState("done");
           setMessage(
             ar
@@ -145,6 +149,7 @@ export function AdminObjectUpload({
       }
 
       setObjectKey(finalKey);
+      if (finalKey) onUploaded?.(finalKey);
       setState("done");
       setMessage(
         ar
@@ -162,7 +167,7 @@ export function AdminObjectUpload({
   }
 
   return (
-    <div className="admin-upload-field min-w-0 max-w-full" ref={rootRef}>
+    <div className="admin-upload-field min-w-0 max-w-full" ref={rootRef} data-object-upload-busy={state === "uploading"}>
       <label htmlFor={id} className="min-w-0 max-w-full">
         <span>{ar ? labelAr : labelFr}</span>
         <input

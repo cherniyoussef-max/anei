@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isLocale } from "@/lib/i18n";
 import { requireAdminPermission } from "@/server/auth/session";
@@ -32,7 +32,7 @@ export default async function AdminLessonStudioPage({
   ) {
     notFound();
   }
-  await requireAdminPermission(locale, "courses.update");
+  const session = await requireAdminPermission(locale, "courses.update");
 
   const [course] = await db
     .select({ id: courses.id, titleFr: courses.titleFr, titleAr: courses.titleAr })
@@ -42,7 +42,7 @@ export default async function AdminLessonStudioPage({
   if (!course) notFound();
 
   const [lesson] = await db
-    .select()
+    .select({ ...getTableColumns(lessons), version: sql<string>`xmin::text` })
     .from(lessons)
     .where(and(eq(lessons.id, lessonId), eq(lessons.courseId, id)))
     .limit(1);
@@ -90,6 +90,9 @@ export default async function AdminLessonStudioPage({
 
   return (
     <AdminLessonStudio
+      key={lesson.id}
+      version={lesson.version}
+      actor={session.user.id}
       locale={locale}
       courseId={id}
       courseTitle={ar ? course.titleAr : course.titleFr}
