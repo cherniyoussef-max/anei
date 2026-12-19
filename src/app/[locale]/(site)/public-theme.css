@@ -579,74 +579,6 @@ html[lang="ar"] .public-auth-experience :is(h1, h2, h3, h4) {
   background: var(--public-surface-page);
 }
 
-.public-route-loading-bar {
-  position: relative;
-  height: 3px;
-  overflow: hidden;
-  background: var(--public-brand-gold-muted);
-}
-
-.public-route-loading-bar::after {
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  width: 32%;
-  background: var(--public-brand-gold);
-  animation: public-route-progress 900ms ease-in-out infinite;
-}
-
-.public-route-loading-shell {
-  display: grid;
-  gap: 20px;
-  padding-block: 64px 84px;
-}
-
-.public-route-loading-kicker,
-.public-route-loading-title,
-.public-route-loading-copy,
-.public-route-loading-card {
-  display: block;
-  border-radius: 14px;
-  background: linear-gradient(90deg, #e7edf6 25%, #f3f7fc 50%, #e7edf6 75%);
-  background-size: 200% 100%;
-  animation: public-route-shimmer 1.4s ease-in-out infinite;
-}
-
-.public-route-loading-kicker { width: 140px; height: 14px; border-radius: 999px; }
-.public-route-loading-title { width: min(620px, 85%); height: 52px; }
-.public-route-loading-copy { width: min(540px, 72%); height: 22px; }
-
-.public-route-loading-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-  margin-top: 18px;
-}
-
-.public-route-loading-card {
-  height: 290px;
-  border-radius: 16px;
-}
-
-@keyframes public-route-progress {
-  from { transform: translateX(-110%); }
-  to { transform: translateX(330%); }
-}
-
-@keyframes public-route-shimmer {
-  to { background-position: -200% 0; }
-}
-
-[dir="rtl"] .public-route-loading-bar::after {
-  animation-direction: reverse;
-}
-
-@media (max-width: 1024px) {
-  .public-route-loading-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 767px) {
   .public-experience .page-hero {
     padding-block: 52px;
@@ -664,30 +596,9 @@ html[lang="ar"] .public-auth-experience :is(h1, h2, h3, h4) {
     margin-inline: -20px;
     padding-inline: 20px;
   }
-
-  .public-route-loading-shell {
-    padding-block: 44px 64px;
-  }
-
-  .public-route-loading-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .public-route-loading-bar::after {
-    width: 100%;
-    animation: none;
-  }
-
-  .public-route-loading-kicker,
-  .public-route-loading-title,
-  .public-route-loading-copy,
-  .public-route-loading-card {
-    animation: none;
-    background: var(--public-surface-muted);
-  }
-
   .public-experience :is(.btn, .course-card, .resource-card, .avs-card, .news-card),
   .public-auth-experience .btn {
     transition-duration: 1ms;

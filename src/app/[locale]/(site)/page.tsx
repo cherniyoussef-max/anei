@@ -1,11 +1,27 @@
+import { unstable_cache } from "next/cache";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { AcademyHome } from "@/components/sections/AcademyHome";
 import { isLocale } from "@/lib/i18n";
-import { listHomeNews } from "@/server/queries/news";
+import { listHomeNews as queryHomeNews } from "@/server/queries/news";
 import { publicDataOr } from "@/server/queries/public-fallback";
 
 export const dynamic = "force-dynamic";
+
+// Only published summaries are shared. Keep degradation outside the cache.
+const cachedHomeNews = unstable_cache(async () => await queryHomeNews(), ["published-home-news-v1"], {
+  revalidate: 60,
+});
+
+// The data cache stores JSON, so dates come back as strings.
+async function listHomeNews() {
+  const rows = await cachedHomeNews();
+  return rows.map((row) => ({
+    ...row,
+    publishedAt: row.publishedAt ? new Date(row.publishedAt) : null,
+    createdAt: new Date(row.createdAt),
+  }));
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;

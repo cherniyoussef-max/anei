@@ -1,17 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 
 export function FooterNavAccordion({
   id,
   heading,
-  links,
+  children,
 }: {
   id: string;
   heading: string;
-  links: ReadonlyArray<{ href: string; label: string }>;
+  children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const listId = `${id}-list`;
@@ -36,11 +35,7 @@ export function FooterNavAccordion({
         <span className="anei-footer-desktop-heading">{heading}</span>
       </h2>
       <ul id={listId} className={`anei-footer-links anei-footer-group-list ${open ? "is-open" : ""}`}>
-        {links.map((item) => (
-          <li key={item.href}>
-            <Link href={item.href}>{item.label}</Link>
-          </li>
-        ))}
+        {children}
       </ul>
     </nav>
   );

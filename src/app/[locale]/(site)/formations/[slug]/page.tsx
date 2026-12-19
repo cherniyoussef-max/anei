@@ -1,3 +1,4 @@
+import { cache } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -25,13 +26,16 @@ import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
+// Deduplicate metadata and page reads only within this request (preview URLs can expire).
+const publishedCourse = cache(getPublishedCourse);
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ locale: string; slug: string }>;
 }): Promise<Metadata> {
   const { locale, slug } = await params;
-  const result = await publicDataOr("course-meta", () => getPublishedCourse(slug), null);
+  const result = await publicDataOr("course-meta", () => publishedCourse(slug), null);
   if (!result) return { title: "Formation | ANEI" };
   const ar = locale === "ar";
   const title = ar ? `${result.course.titleAr} | ANEI` : `${result.course.titleFr} | ANEI`;
@@ -57,7 +61,10 @@ export async function generateMetadata({
 export default async function CourseDetailPage({ params }: { params: Promise<{ locale: string; slug: string }> }) {
   const { locale, slug } = await params;
   if (!isLocale(locale)) notFound();
-  const result = await publicDataOr("course-detail", () => getPublishedCourse(slug), null);
+  const [result, session] = await Promise.all([
+    publicDataOr("course-detail", () => publishedCourse(slug), null),
+    publicDataOr("course-session", getSession, null),
+  ]);
   if (!result) notFound();
   const { course, lessons, modules } = result;
   const ar = locale === "ar";
@@ -67,7 +74,6 @@ export default async function CourseDetailPage({ params }: { params: Promise<{ l
   const description = ar ? course.descriptionAr : en ? translated?.description.en ?? course.descriptionFr : course.descriptionFr;
   const summary = ar ? course.summaryAr : en ? translated?.description.en ?? course.summaryFr : course.summaryFr;
   const objectives = ar ? course.objectives.ar : en ? translated?.objectives.en ?? course.objectives.fr : course.objectives.fr;
-  const session = await publicDataOr("course-session", getSession, null);
   let enrolled = false;
   if (session) {
     const [row] = await publicDataOr("course-enrollment", () => db.select({ id: enrollments.id }).from(enrollments).where(and(eq(enrollments.userId, session.user.id), eq(enrollments.courseId, course.id))).limit(1), []);
@@ -99,7 +105,7 @@ export default async function CourseDetailPage({ params }: { params: Promise<{ l
           <span><Icon name="user" size={18}/>{localizeTrainerName(course.trainerName, locale)}</span>
         </div>
       </div>
-      <aside className="enroll-card premium-card enroll-card-human"><div className="enroll-photo"><Image src={getCourseVisual(course.slug)} alt="" fill sizes="(max-width: 900px) 100vw, 360px"/><div className="enroll-photo-overlay" aria-hidden="true"/><span><Icon name="graduation" size={16}/>{ar ? "مسار مهني" : en ? "Professional pathway" : "Parcours professionnel"}</span></div><div className="price-stack"><small>{ar ? "سعر المسار" : en ? "Course price" : "Tarif du parcours"}</small><strong className="enroll-price">{course.priceMillimes === 0 ? (ar ? "مجاني" : en ? "Free" : "Gratuit") : formatMillimes(course.priceMillimes, locale)}</strong></div>{enrolled ? <div className="course-enroll-actions"><Link className="btn btn-primary btn-block" href={`/${locale}/apprendre/${course.slug}`}><Icon name="play" size={18}/>{ar ? "متابعة الدورة" : en ? "Continue course" : "Continuer la formation"}</Link><Link className="btn btn-secondary btn-block" href={`/${locale}/apprendre/${course.slug}#questions`}><Icon name="mail" size={17}/>{ar ? "اطرح سؤالاً" : en ? "Ask a question" : "Poser une question"}</Link></div> : <CheckoutButton itemType="course" itemId={course.id} locale={locale} capabilities={getPaymentCapabilities()} label={course.priceMillimes === 0 ? (ar ? "الالتحاق مجانًا" : en ? "Enroll for free" : "Accéder gratuitement") : (ar ? "التسجيل والدفع" : en ? "Enroll and pay" : "S’inscrire et payer")}/>}<p className="small-muted"><Icon name="shield" size={15}/>{ar ? "يُفعّل الوصول فقط بعد تأكيد الدفع على الخادم" : en ? "Access is activated only after server-side payment confirmation" : "Accès activé uniquement après validation serveur du paiement"}</p>
+      <aside className="enroll-card premium-card enroll-card-human"><div className="enroll-photo"><Image src={getCourseVisual(course.slug)} alt="" fill sizes="(max-width: 560px) calc(100vw - 40px), (max-width: 760px) 520px, 330px"/><div className="enroll-photo-overlay" aria-hidden="true"/><span><Icon name="graduation" size={16}/>{ar ? "مسار مهني" : en ? "Professional pathway" : "Parcours professionnel"}</span></div><div className="price-stack"><small>{ar ? "سعر المسار" : en ? "Course price" : "Tarif du parcours"}</small><strong className="enroll-price">{course.priceMillimes === 0 ? (ar ? "مجاني" : en ? "Free" : "Gratuit") : formatMillimes(course.priceMillimes, locale)}</strong></div>{enrolled ? <div className="course-enroll-actions"><Link className="btn btn-primary btn-block" href={`/${locale}/apprendre/${course.slug}`}><Icon name="play" size={18}/>{ar ? "متابعة الدورة" : en ? "Continue course" : "Continuer la formation"}</Link><Link className="btn btn-secondary btn-block" href={`/${locale}/apprendre/${course.slug}#questions`}><Icon name="mail" size={17}/>{ar ? "اطرح سؤالاً" : en ? "Ask a question" : "Poser une question"}</Link></div> : <CheckoutButton itemType="course" itemId={course.id} locale={locale} capabilities={getPaymentCapabilities()} label={course.priceMillimes === 0 ? (ar ? "الالتحاق مجانًا" : en ? "Enroll for free" : "Accéder gratuitement") : (ar ? "التسجيل والدفع" : en ? "Enroll and pay" : "S’inscrire et payer")}/>}<p className="small-muted"><Icon name="shield" size={15}/>{ar ? "يُفعّل الوصول فقط بعد تأكيد الدفع على الخادم" : en ? "Access is activated only after server-side payment confirmation" : "Accès activé uniquement après validation serveur du paiement"}</p>
         <a className="prototype-secondary prototype-program-link" href="#programme">{ar ? "عرض البرنامج" : en ? "View programme" : "Voir le programme"}</a>
       </aside>
     </div></section>
