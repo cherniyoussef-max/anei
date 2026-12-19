@@ -1,10 +1,14 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
+import { createLessonClock } from "./lesson-clock";
+
+export { createLessonClock };
 
 export type LessonStageId = "video" | "document" | "recall" | "quiz";
 
 export type LessonStageContextValue = {
+  clock: ReturnType<typeof createLessonClock>;
   activeStage: LessonStageId;
   stages: LessonStageId[];
   lessonTitle: string;
@@ -46,4 +50,12 @@ export const LessonStageContext = createContext<LessonStageContextValue | null>(
 
 export function useLessonStageOptional() {
   return useContext(LessonStageContext);
+}
+
+const idleClock = createLessonClock();
+
+export function useLessonTime<T>(select: (seconds: number) => T, override?: number) {
+  const clock = useLessonStageOptional()?.clock ?? idleClock;
+  const snapshot = () => select(override ?? clock.read());
+  return useSyncExternalStore(clock.subscribe, snapshot, snapshot);
 }

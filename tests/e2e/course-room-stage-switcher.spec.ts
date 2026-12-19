@@ -126,9 +126,12 @@ test.describe.serial("Lesson Stage Switcher (Video -> Flashcards -> Quiz)", () =
     expect(initialBox).not.toBeNull();
 
     // Transcript, notes, and takeaways remain below the stage
-    const stageBottom = initialBox!.y + initialBox!.height;
+    // Opening the tab may scroll the page, so measure both boxes afterwards in the same scroll state.
+    await page.getByRole("tab", { name: "Transcription" }).click();
+    const stageBox = (await viewport.boundingBox())!;
     const transcriptBox = await page.locator("#transcript").boundingBox();
-    expect(transcriptBox!.y).toBeGreaterThan(stageBottom);
+    expect(transcriptBox!.y).toBeGreaterThan(stageBox.y + stageBox.height);
+    await page.getByRole("tab", { name: "Aperçu" }).click();
 
     // Video ended shows clear prompt inside player with countdown
     await expect

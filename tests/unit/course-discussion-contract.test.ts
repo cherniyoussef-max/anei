@@ -25,12 +25,13 @@ test("course discussion authorization is enrollment scoped and replies notify th
 });
 
 test("enrolled course route lives in the learner shell and exposes real questions without public chrome", async () => {
-  const [courseRoom, learnerLayout] = await Promise.all([
+  const [courseRoom, lessonStage, learnerLayout] = await Promise.all([
     readFile("src/app/[locale]/(learner)/apprendre/[slug]/page.tsx", "utf8"),
+    readFile("src/app/[locale]/(learner)/apprendre/[slug]/lesson-stage.tsx", "utf8"),
     readFile("src/app/[locale]/(learner)/layout.tsx", "utf8"),
   ]);
   assert.equal(courseRoom.includes("getLearningCourse(session.user.id, slug)"), true);
   assert.equal(courseRoom.includes("getCourseDiscussion(session.user.id, data.course.id)"), true);
-  assert.equal(courseRoom.includes("<CourseDiscussion"), true);
+  assert.equal(lessonStage.includes("<CourseDiscussion"), true);
   assert.equal(learnerLayout.includes("<AppShell"), true);
 });
