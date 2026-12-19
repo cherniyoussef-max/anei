@@ -4,11 +4,13 @@ import { FormEvent, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, GripVertical } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { Locale } from "@/types";
-import { AdminDeleteButton } from "@/components/admin/AdminDeleteButton";
+import { AdminCourseRowActions } from "./AdminCourseRowActions";
+import { AdminCourseInlineRename } from "./AdminCourseInlineRename";
 import { AdminCourseBilingualField } from "@/components/admin/AdminCourseBilingualField";
-import { extractApiErrors } from "@/components/admin/AdminCourseStudioUtils";
+import { extractApiErrors, reorderShortcut } from "@/components/admin/AdminCourseStudioUtils";
 
 type ModuleRow = {
+  courseId: string;
   id: string;
   position: number;
   titleFr: string;
@@ -126,11 +128,17 @@ export function AdminModuleRow({
   if (!editing) {
     return (
       <article
-        draggable={draggable}
+        draggable={draggable && state !== "loading"}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
         onDrop={onDrop}
         onDragEnd={onDragEnd}
+        onKeyDown={(event) => {
+          const direction = reorderShortcut(event);
+          if (direction === null || state === "loading" || (direction < 0 ? isFirst : isLast)) return;
+          event.preventDefault();
+          void fallbackMove(direction);
+        }}
         className={`studio-draggable-row ${isDragging ? "is-dragging" : ""} ${isDragOver ? "is-drag-over" : ""}`}
       >
         <div className="flex items-center gap-2">
@@ -142,7 +150,9 @@ export function AdminModuleRow({
           <b>{displayIndex ?? module.position}</b>
         </div>
         <div>
-          <strong>{ar ? titleAr : titleFr}</strong>
+          <AdminCourseInlineRename locale={locale} endpoint={`/api/admin/modules/${module.id}`} value={ar ? titleAr : titleFr}>
+            <strong>{ar ? titleAr : titleFr}</strong>
+          </AdminCourseInlineRename>
           <small>
             {lessonCount} {ar ? "دروس" : lessonCount <= 1 ? "leçon" : "leçons"}
           </small>
@@ -154,6 +164,7 @@ export function AdminModuleRow({
             disabled={state === "loading" || isFirst}
             onClick={() => void fallbackMove(-1)}
             aria-label={ar ? "نقل الوحدة لأعلى" : "Monter le module"}
+            aria-keyshortcuts="Alt+ArrowUp"
           >
             <ChevronUp className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -163,17 +174,15 @@ export function AdminModuleRow({
             disabled={state === "loading" || isLast}
             onClick={() => void fallbackMove(1)}
             aria-label={ar ? "نقل الوحدة لأسفل" : "Descendre le module"}
+            aria-keyshortcuts="Alt+ArrowDown"
           >
             <ChevronDown className="h-4 w-4" aria-hidden="true" />
           </button>
           <button type="button" className="btn btn-ghost btn-sm min-h-11" onClick={() => setEditing(true)}>
             {ar ? "تعديل" : "Modifier"}
           </button>
-          <AdminDeleteButton
-            locale={locale}
-            endpoint={`/api/admin/modules/${module.id}`}
-            confirmMessage={ar ? "هل تريد حذف هذه الوحدة؟" : "Supprimer ce module ?"}
-          />
+          <AdminCourseRowActions locale={locale} kind="modules" courseId={module.courseId}
+            id={module.id} title={ar ? titleAr : titleFr} />
           {state === "error" ? (
             <small className="form-error">{ar ? "تعذر تغيير الترتيب." : "Échec du déplacement."}</small>
           ) : null}

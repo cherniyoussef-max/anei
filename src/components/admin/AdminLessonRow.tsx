@@ -5,7 +5,8 @@ import Link from "next/link";
 import { ChevronDown, ChevronUp, GripVertical, Pencil, Play } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { Locale } from "@/types";
-import { AdminDeleteButton } from "@/components/admin/AdminDeleteButton";
+import { AdminCourseRowActions } from "./AdminCourseRowActions";
+import { AdminCourseInlineRename } from "./AdminCourseInlineRename";
 import { AdminObjectUpload } from "@/components/admin/AdminObjectUpload";
 import { AdminStreamVideoUploader } from "@/components/admin/AdminStreamVideoUploader";
 import { AdminCourseBilingualField } from "@/components/admin/AdminCourseBilingualField";
@@ -13,6 +14,7 @@ import {
   extractApiErrors,
   formatLessonDuration,
   hasMissingLessonTranslation,
+  reorderShortcut,
 } from "@/components/admin/AdminCourseStudioUtils";
 
 type LessonRow = {
@@ -186,11 +188,17 @@ export function AdminLessonRow({
   if (!editing) {
     return (
       <article
-        draggable={draggable}
+        draggable={draggable && state !== "loading"}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
         onDrop={onDrop}
         onDragEnd={onDragEnd}
+        onKeyDown={(event) => {
+          const direction = reorderShortcut(event);
+          if (direction === null || state === "loading" || (direction < 0 ? isFirst : isLast)) return;
+          event.preventDefault();
+          void move(coverage ? (direction < 0 ? previousPosition : nextPosition) : lesson.position + direction, direction);
+        }}
         className={`studio-lesson studio-draggable-row ${isDragging ? "is-dragging" : ""} ${isDragOver ? "is-drag-over" : ""}`}
       >
         <div className="studio-lesson-title">
@@ -202,12 +210,15 @@ export function AdminLessonRow({
           <span className="studio-lesson-position">{displayPosition ?? lesson.position}</span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Link
-                href={lessonStudioUrl}
-                className="font-semibold text-slate-900 hover:text-blue-700 hover:underline underline-offset-2"
-              >
-                {ar ? lesson.titleAr : lesson.titleFr}
-              </Link>
+              <AdminCourseInlineRename locale={locale} endpoint={`/api/admin/lessons/${lesson.id}`}
+                value={ar ? lesson.titleAr : lesson.titleFr}>
+                <Link
+                  href={lessonStudioUrl} prefetch={false}
+                  className="font-semibold text-slate-900 hover:text-blue-700 hover:underline underline-offset-2"
+                >
+                  {ar ? lesson.titleAr : lesson.titleFr}
+                </Link>
+              </AdminCourseInlineRename>
               {translation.hasMissing ? (
                 <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
                   {translation.missingAr && translation.missingFr
@@ -225,7 +236,7 @@ export function AdminLessonRow({
               ) : null}
             </div>
             <small>
-              {hasVideo ? (ar ? "فيديو" : "Vidéo") : ar ? "درس نصي" : "Leçon texte"}
+              {hasVideo ? (ar ? "فيديو" : "Vidéo") : lesson.documentUrl ? (ar ? "مستند" : "Document") : coverage?.practiceCount ? (ar ? "اختبار" : "Quiz") : ar ? "درس نصي" : "Leçon texte"}
               {lesson.durationSeconds > 0 ? ` · ${formatLessonDuration(lesson.durationSeconds, locale)}` : ""}
             </small>
           </div>
@@ -261,6 +272,7 @@ export function AdminLessonRow({
             disabled={state === "loading" || isFirst || (!onMove && (coverage ? previousPosition === undefined : lesson.position <= 1))}
             onClick={() => void move(coverage ? previousPosition : lesson.position - 1, -1)}
             aria-label={ar ? "نقل الدرس لأعلى" : "Monter"}
+            aria-keyshortcuts="Alt+ArrowUp"
           >
             <ChevronUp size={16} aria-hidden="true" />
           </button>
@@ -270,10 +282,11 @@ export function AdminLessonRow({
             disabled={state === "loading" || isLast || (!onMove && Boolean(coverage && nextPosition === undefined))}
             onClick={() => void move(coverage ? nextPosition : lesson.position + 1, 1)}
             aria-label={ar ? "نقل الدرس لأسفل" : "Descendre"}
+            aria-keyshortcuts="Alt+ArrowDown"
           >
             <ChevronDown size={16} aria-hidden="true" />
           </button>
-          <Link className="btn btn-primary btn-sm min-h-11" href={lessonStudioUrl}>
+          <Link className="btn btn-primary btn-sm min-h-11" href={lessonStudioUrl} prefetch={false}>
             {ar ? "تحرير الدرس" : "Éditer la leçon"}
           </Link>
           <button
@@ -288,11 +301,8 @@ export function AdminLessonRow({
             <Play size={14} aria-hidden="true" />
             {ar ? "معاينة" : "Aperçu"}
           </Link>
-          <AdminDeleteButton
-            locale={locale}
-            endpoint={`/api/admin/lessons/${lesson.id}`}
-            confirmMessage={ar ? "هل تريد حذف هذا الدرس؟" : "Supprimer cette leçon ?"}
-          />
+          <AdminCourseRowActions locale={locale} kind="lessons" courseId={courseId}
+            id={lesson.id} title={ar ? titleAr : titleFr} />
         </div>
         {state === "error" && (
           <p role="alert" className="form-error">
