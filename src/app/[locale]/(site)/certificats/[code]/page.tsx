@@ -80,7 +80,8 @@ export default async function CertificatePage({
                 alt={altText}
                 width={260}
                 height={136}
-                priority
+                preload
+                sizes="(min-width: 640px) 183px, 152px"
                 className="h-20 sm:h-24 w-auto object-contain mx-auto"
               />
             </div>
@@ -259,7 +260,8 @@ export default async function CertificatePage({
               alt={altText}
               width={260}
               height={136}
-              priority
+              preload
+              sizes="(min-width: 640px) 183px, 152px"
               className="h-20 sm:h-24 w-auto object-contain mx-auto"
             />
           </div>

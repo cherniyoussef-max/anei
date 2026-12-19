@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import Link from "next/link";
+import { NavLink as Link } from "./NavLink";
+import { isNavItemActive } from "@/lib/navigation";
 import { usePathname, useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -49,19 +50,6 @@ function getSidebarCollapsedSnapshot(): boolean {
 
 function getSidebarCollapsedServerSnapshot(): boolean {
   return false;
-}
-
-function isNavItemActive(
-  pathname: string,
-  href: string,
-  base: string,
-  matchExact?: boolean,
-): boolean {
-  const cleanHref = href.split("#")[0]?.split("?")[0] ?? href;
-  if (href.includes("#") || href.includes("?")) return false;
-  if (cleanHref === base || matchExact) return pathname === cleanHref;
-  const isWithinSection = cleanHref.startsWith(`${base}/`);
-  return pathname === cleanHref || (isWithinSection && pathname.startsWith(`${cleanHref}/`));
 }
 
 export function AppShell({

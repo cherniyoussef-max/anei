@@ -9,7 +9,6 @@ import { resolveUserHomePath } from "@/lib/security/safe-redirect";
 import type { InitialAccountUser } from "@/components/auth/AccountActions";
 import { GlobalWebinarBanner } from "@/components/student/GlobalWebinarBanner";
 import { getPushedLiveWebinars } from "@/server/queries/live";
-import type { Locale } from "@/types";
 import "./public-theme.css";
 import "./public-reference.css";
 import "./public-home.css";
@@ -29,6 +28,7 @@ export default async function SiteLayout({ children, params }: Readonly<{ childr
     return <div className="persona-experience">{children}</div>;
   }
 
+  const webinars = getPushedLiveWebinars().catch(() => []);
   let initialUser: InitialAccountUser = null;
   const cookieStore = await cookies();
   const hasAuthCookie = cookieStore.getAll().some((c) => c.name.includes("session_token"));
@@ -61,17 +61,12 @@ export default async function SiteLayout({ children, params }: Readonly<{ childr
     }
   }
 
-  let pushedWebinars: Awaited<ReturnType<typeof getPushedLiveWebinars>> = [];
-  try {
-    pushedWebinars = await getPushedLiveWebinars();
-  } catch {
-    // Graceful fallback if database read fails
-  }
+  const pushedWebinars = await webinars;
 
   return (
     <div className="public-experience">
       <div className="sticky top-0 z-50">
-        <div className="prototype-public-live"><GlobalWebinarBanner locale={locale as Locale} initialSessions={pushedWebinars} placement="public" /></div>
+        <div className="prototype-public-live"><GlobalWebinarBanner locale={locale} initialSessions={pushedWebinars} placement="public" /></div>
         <SiteHeader locale={locale} initialUser={initialUser} />
       </div>
       <main id="main-content" tabIndex={-1}>{children}</main>

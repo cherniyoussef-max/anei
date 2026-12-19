@@ -6,13 +6,14 @@ import "./globals.css";
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
   variable: "--font-sans",
-  weight: ["400", "500", "600", "700", "800"],
+  weight: "variable",
   display: "swap",
   adjustFontFallback: true,
   fallback: ["system-ui", "-apple-system", "Segoe UI", "Arial", "sans-serif"],
 });
 const ibmPlexSansArabic = IBM_Plex_Sans_Arabic({
   subsets: ["arabic"],
+  preload: false,
   variable: "--font-arabic",
   weight: ["400", "500", "600", "700"],
   display: "swap",
@@ -72,14 +73,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const requestHeaders = await headers();
   const requestedLocale = requestHeaders.get("x-anei-locale");
   const locale = requestedLocale === "ar" ? "ar" : requestedLocale === "en" ? "en" : "fr";
-  const nonce = requestHeaders.get("x-nonce") ?? undefined;
-  const directionContract = `THESIS: ANEI is an institutional field guide turning inclusive education into daily practice; it refuses generic SaaS card-stack brochure layouts.
-OWN-WORLD: Deep navy, gold, warm ivory, restrained cool surfaces, border-led depth, 8-12px radii, unified professional Latin/Arabic typography, and authentic documentary photography.
-STORY: Visitors understand ANEI, choose their role, discover learning, see the method and human support, browse resources and news, then act.
-FIRST VIEWPORT: A concise editorial split pairs mission copy and two actions with one real photograph; a three-part proof strip enters the lower viewport. The primary action is course discovery.
-FORM: Established ANEI world, preservation-led institutional field guide, assigned Grounded Concept 4, seed 5091884d.
-FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md`;
-  const installDirectionContract = `document.currentScript?.parentNode?.insertBefore(document.createComment(${JSON.stringify(directionContract)}),document.currentScript);`;
 
   return (
     <html
@@ -89,9 +82,6 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
       data-scroll-behavior="smooth"
     >
       <body>
-        {/* Browsers intentionally hide nonce values from DOM attribute reads; suppress
-            the resulting React hydration comparison while keeping CSP enforcement. */}
-        <script suppressHydrationWarning nonce={nonce}>{installDirectionContract}</script>
         <a className="skip-link" href="#main-content">
           {locale === "ar" ? "الانتقال إلى المحتوى" : locale === "en" ? "Skip to content" : "Aller au contenu"}
         </a>

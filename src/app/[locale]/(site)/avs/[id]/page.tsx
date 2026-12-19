@@ -100,7 +100,13 @@ export default async function AvsProfileDetailPage({
     getSession(),
   ]);
 
-  const linkedChildrenRows = session?.user ? await getLinkedStudentsForParent(session.user.id) : [];
+  const { dateIso: tunisToday } = getTunisNowParts();
+  const [linkedChildrenRows, freeSlots] = await Promise.all([
+    session?.user ? getLinkedStudentsForParent(session.user.id) : [],
+    isAvsActive && profile.availabilityStatusLabel !== "UNAVAILABLE"
+      ? computeFreeSlots(profile.id, addDaysIso(tunisToday, 1), addDaysIso(tunisToday, 14))
+      : [],
+  ]);
   const linkedChildren = linkedChildrenRows.map(({ student }) => ({
     id: student.id,
     name: student.name,
@@ -121,11 +127,6 @@ export default async function AvsProfileDetailPage({
           ? "الاعتماد قيد التحقق"
           : "Certification en cours";
 
-  const { dateIso: tunisToday } = getTunisNowParts();
-  const freeSlots =
-    isAvsActive && profile.availabilityStatusLabel !== "UNAVAILABLE"
-      ? await computeFreeSlots(profile.id, addDaysIso(tunisToday, 1), addDaysIso(tunisToday, 14))
-      : [];
   const nextAvailableSlot = freeSlots[0] ?? null;
 
   const credentials = [

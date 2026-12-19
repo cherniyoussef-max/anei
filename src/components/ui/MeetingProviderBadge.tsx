@@ -1,5 +1,5 @@
 import { Icon } from "@/components/ui/Icon";
-import { getProviderMeta } from "@/lib/webinars";
+import { getProviderMeta } from "@/lib/webinar-meta";
 import type { Locale } from "@/types";
 
 export function MeetingProviderBadge({

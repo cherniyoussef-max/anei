@@ -847,6 +847,9 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
       const holdRes = await holdResPromise;
       const holdJson = (await holdRes.json()) as { booking: { id: string } };
       createdBookingIds.push(holdJson.booking.id);
+      // The widget redirects to the payment page on its own; let that finish (the parent abandons there)
+      // so the next navigation is not aborted by it.
+      await page.waitForURL(/\/payment\/merchants\/clictopay\/pay/, { timeout: 20_000 });
 
       // 2) Parent creates & pays a second booking on another slot
       await page.goto("/fr/specialistes/dr-amina-trabelsi");

@@ -59,8 +59,9 @@ export default async function NewsPage({ params, searchParams }: {
             src={newsPhoto(post.coverImageUrl, post.category, post.tagFr || post.slug)}
             alt=""
             fill
-            priority={featured}
-            sizes={featured ? "(min-width: 850px) 56vw, 100vw" : "(min-width: 950px) 30vw, (min-width: 620px) 47vw, 100vw"}
+            preload={featured}
+            sizes={featured ? "(min-width: 1280px) 643px, (min-width: 850px) 53vw, calc(100vw - 32px)"
+              : "(min-width: 1280px) 390px, (min-width: 1024px) 31vw, (min-width: 768px) 47vw, calc(100vw - 32px)"}
           />
         </div>
         <div className="anei-news-copy">

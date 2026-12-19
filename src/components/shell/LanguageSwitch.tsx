@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { languageHref } from "@/lib/navigation";
 import { Languages } from "lucide-react";
 import type { Locale } from "@/types";
 
@@ -15,7 +16,7 @@ export function LanguageSwitch({
 }) {
   const pathname = usePathname() ?? `/${locale}`;
   const nextLocale: Locale = locale === "ar" ? "fr" : "ar";
-  const targetPath = pathname.replace(/^\/(fr|ar|en)(?=\/|$)/, `/${nextLocale}`) || `/${nextLocale}`;
+  const targetPath = languageHref(pathname, "", nextLocale) || `/${nextLocale}`;
 
   const label = locale === "ar" ? "Français" : "عربي";
   const ariaLabel =
@@ -25,8 +26,8 @@ export function LanguageSwitch({
 
   function handleClick(event: React.MouseEvent<HTMLAnchorElement>) {
     if (typeof window === "undefined") return;
-    const search = window.location.search;
-    event.currentTarget.href = search ? `${targetPath}${search}` : targetPath;
+    // A full document load lets the root layout re-read lang/dir for the new locale.
+    event.currentTarget.href = languageHref(pathname, window.location.search.slice(1), nextLocale) || targetPath;
   }
 
   if (variant === "row") {
