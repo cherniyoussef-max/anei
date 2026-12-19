@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminSessionFor, adminMutationRateLimit } from "@/server/auth/admin";
@@ -44,7 +44,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const parsed = patchSchema.safeParse(await readLimitedJson(request).catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "INVALID_INPUT", issues: parsed.error.flatten() }, { status: 400 });
 
-  const [existing] = await db.select().from(lessons).where(eq(lessons.id, id.data)).limit(1);
+  const [existing] = await db.select({ ...getTableColumns(lessons), version: sql<string>`xmin::text` }).from(lessons).where(eq(lessons.id, id.data)).limit(1);
   if (!existing) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
 
   if (parsed.data.moduleId) {
@@ -65,6 +65,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const { position: nextPosition, ...rest } = parsed.data;
   const lesson = await db.transaction(async (tx) => {
+    const [locked] = await tx.select({ version: sql<string>`xmin::text` }).from(lessons)
+      .where(eq(lessons.id, id.data)).for("update");
+    const expected = request.headers.get("If-Match");
+    if (!locked) return { error: "NOT_FOUND" } as const;
+    // Optional optimistic concurrency: only autosaving editors send If-Match.
+    if (expected !== null && (expected !== `"${locked.version}"` || locked.version !== existing.version)) {
+      return { error: "STALE_VERSION" } as const;
+    }
     const nextVideoUrl = parsed.data.videoUrl !== undefined ? parsed.data.videoUrl : existing.videoUrl;
     const matchedAsset = await findReadyVideoAssetInTx(tx, {
       adminId: session.user.id,
@@ -113,9 +121,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       matchedAssetId: matchedAsset?.id ?? null,
       unlinkPrevious: mediaReplaced,
     });
-    const [updated] = await tx.select().from(lessons).where(eq(lessons.id, id.data));
+    const [updated] = await tx.select({ ...getTableColumns(lessons), version: sql<string>`xmin::text` }).from(lessons).where(eq(lessons.id, id.data));
     return updated;
   });
+  if ("error" in lesson) {
+    return NextResponse.json({ error: lesson.error }, { status: lesson.error === "NOT_FOUND" ? 404 : 412 });
+  }
   await db.insert(auditLogs).values({
     actorUserId: session.user.id,
     action: "lesson.update",
@@ -123,7 +134,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     entityId: id.data,
     metadata: { mediaProvider: nextProvider, mediaRefChanged: rawMediaRef !== existing.mediaRef },
   });
-  return NextResponse.json({ lesson });
+  return NextResponse.json({ lesson, version: lesson.version });
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {

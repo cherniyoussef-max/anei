@@ -5,7 +5,9 @@ import Link from "next/link";
 import { ArrowRight, Check, ChevronDown, CircleAlert } from "lucide-react";
 import type { Locale } from "@/types";
 
-export type GuidedStepId = "information" | "programme" | "lessons" | "evaluation" | "publication" | "preview";
+import type { StudioSection } from "./AdminCourseStudioUtils";
+
+export type GuidedStepId = StudioSection | "preview";
 
 export interface GuidedStepItem {
   id: GuidedStepId;
@@ -34,7 +36,7 @@ export function AdminCourseGuidedSteps({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") { setOpen(false); containerRef.current?.querySelector("button")?.focus(); }
     };
     const onPointerDown = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
@@ -50,7 +52,7 @@ export function AdminCourseGuidedSteps({
   }, [open]);
 
   return (
-    <div ref={containerRef} className="w-full">
+    <div ref={containerRef} className="studio-step-rail">
       <nav
         className="studio-steps-desktop"
         aria-label={ar ? "مراحل إنشاء الدورة" : "Étapes de création du cours"}
@@ -60,7 +62,7 @@ export function AdminCourseGuidedSteps({
           return (
             <Link
               key={step.id}
-              href={step.href}
+              href={step.href} prefetch={false}
               aria-current={isCurrent ? "step" : undefined}
               className={`studio-step-item is-${step.status} ${isCurrent ? "is-current" : ""}`}
             >
@@ -87,7 +89,7 @@ export function AdminCourseGuidedSteps({
           type="button"
           className="studio-steps-mobile-trigger"
           aria-expanded={open}
-          aria-haspopup="true"
+          aria-controls={open ? "studio-mobile-menu" : undefined}
           onClick={() => setOpen((prev) => !prev)}
         >
           <span className="flex items-center gap-2 min-w-0">
@@ -108,7 +110,7 @@ export function AdminCourseGuidedSteps({
 
         {open ? (
           <nav
-            className="studio-steps-mobile-menu"
+            id="studio-mobile-menu" className="studio-steps-mobile-menu"
             aria-label={ar ? "قائمة المراحل" : "Menu des étapes"}
           >
             {steps.map((step, index) => {
@@ -116,7 +118,7 @@ export function AdminCourseGuidedSteps({
               return (
                 <Link
                   key={step.id}
-                  href={step.href}
+                  href={step.href} prefetch={false}
                   aria-current={isCurrent ? "step" : undefined}
                   onClick={() => setOpen(false)}
                   className={`studio-step-item is-${step.status} ${isCurrent ? "is-current" : ""}`}

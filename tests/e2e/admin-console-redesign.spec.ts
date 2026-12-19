@@ -16,7 +16,7 @@ test("admin console and marketing analytics redesign test", async ({ page, reque
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/fr/admin");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(page.locator(".admin-kpi-grid")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "À traiter" })).toBeVisible();
     await expect(page.locator(".admin-dashboard-grid")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("admin_overview_fr_desktop.png"), fullPage: false });
 

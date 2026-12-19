@@ -35,7 +35,9 @@ import {
   Activity,
   FileText,
   ChevronRight,
-  Sparkles,
+  ChevronDown,
+  Search,
+  PanelLeft,
   Globe,
   Menu,
   X,
@@ -85,69 +87,46 @@ export function AdminShell({
 
   const groups: NavGroup[] = useMemo(() => {
     const rawGroups: NavGroup[] = [
-      {
-        fr: "Pilotage",
-        ar: "القيادة والتنفيذ",
-        en: "Overview",
-        items: [
+      { fr: "Pilotage", ar: "نظرة عامة", en: "Overview", items: [
           { path: "", href: base, icon: LayoutDashboard, fr: "Vue d’ensemble", ar: "نظرة عامة", en: "Overview" },
           { path: "/analytics", href: `${base}/analytics`, icon: BarChart3, fr: "Analytics", ar: "التحليلات", en: "Analytics" },
-          { path: "/marketing", href: `${base}/marketing`, icon: TrendingUp, fr: "Marketing & Audience", ar: "التسويق والجمهور", en: "Marketing & Audience" },
-          { path: "/users", href: `${base}/users`, icon: Users, fr: "Utilisateurs", ar: "المستخدمون", en: "Users" },
-        ],
-      },
-      {
-        fr: "Apprentissage",
-        ar: "منظومة التعلّم",
-        en: "Learning",
-        items: [
+      ] },
+      { fr: "Formation", ar: "التكوين", en: "Training", items: [
           { path: "/courses", href: `${base}/courses`, icon: BookOpen, fr: "Formations", ar: "الدورات", en: "Courses" },
           { path: "/courses/editor", href: `${base}/courses/editor`, icon: FileEdit, fr: "Éditeur de cours", ar: "محرر الدورات", en: "Course Editor" },
           { path: "/tracks", href: `${base}/tracks`, icon: Route, fr: "Parcours métiers", ar: "المسارات المهنية", en: "Career Tracks" },
-          { path: "/enrollments", href: `${base}/enrollments`, icon: GraduationCap, fr: "Inscriptions", ar: "التسجيلات", en: "Enrollments" },
           { path: "/assessments", href: `${base}/assessments`, icon: BarChart3, fr: "Évaluations & résultats", ar: "التقييمات والنتائج", en: "Assessments" },
-          { path: "/certificates", href: `${base}/certificates`, icon: Award, fr: "Certificats", ar: "الشهادات", en: "Certificates" },
           { path: "/live", href: `${base}/live`, icon: Video, fr: "Directs & Webinaires", ar: "البث المباشر والندوات", en: "Live & Webinars" },
           { path: "/disponibilites", href: `${base}/disponibilites`, icon: CalendarDays, fr: "Disponibilités", ar: "الفتحات المتاحة", en: "Availability" },
           { path: "/resources", href: `${base}/resources`, icon: FolderDown, fr: "Bibliothèque", ar: "المكتبة", en: "Resources" },
-        ],
-      },
-      {
-        fr: "Messagerie & CRM",
-        ar: "إدارة علاقات العملاء",
-        en: "Messaging & CRM",
-        items: [
-          { path: "/crm/whatsapp", href: `${base}/crm/whatsapp`, icon: MessageSquare, fr: "WhatsApp CRM", ar: "واتساب CRM", en: "WhatsApp CRM" },
-          { path: "/crm/instagram", href: `${base}/crm/instagram`, icon: Instagram, fr: "Instagram CRM", ar: "إنستغرام CRM", en: "Instagram CRM" },
-          { path: "/crm/messenger", href: `${base}/crm/messenger`, icon: MessageCircle, fr: "Messenger CRM", ar: "ماسنجر CRM", en: "Messenger CRM" },
-        ],
-      },
-      {
-        fr: "Annuaires & Opérations",
-        ar: "العمليات والأدلة",
-        en: "Operations & Directories",
-        items: [
-          { path: "/orders", href: `${base}/orders`, icon: ShoppingBag, fr: "Commandes", ar: "الطلبات", en: "Orders" },
-          { path: "/payments", href: `${base}/payments`, icon: CreditCard, fr: "Paiements", ar: "المدفوعات", en: "Payments" },
-          { path: "/contacts", href: `${base}/contacts`, icon: Mail, fr: "Messages & Contacts", ar: "الرسائل والتواصل", en: "Contacts" },
-          { path: "/news", href: `${base}/news`, icon: Newspaper, fr: "Actualités", ar: "الأخبار", en: "News" },
+      ] },
+      { fr: "Apprenants", ar: "المتعلّمون", en: "Learners", items: [
+          { path: "/users", href: `${base}/users`, icon: Users, fr: "Utilisateurs", ar: "المستخدمون", en: "Users" },
+          { path: "/enrollments", href: `${base}/enrollments`, icon: GraduationCap, fr: "Inscriptions", ar: "التسجيلات", en: "Enrollments" },
+          { path: "/certificates", href: `${base}/certificates`, icon: Award, fr: "Certificats", ar: "الشهادات", en: "Certificates" },
           { path: "/institutions", href: `${base}/institutions`, icon: Building2, fr: "Établissements & Demandes", ar: "المؤسسات وطلبات الدعم", en: "Establishments" },
           { path: "/verification", href: `${base}/verification`, icon: ClipboardCheck, fr: "Vérification & Candidatures", ar: "التحقق والترشحات", en: "Verification Pipeline" },
           { path: "/avs", href: `${base}/avs`, icon: ShieldCheck, fr: "Annuaire & RDV AVS", ar: "دليل ومواعيد المرافقين", en: "AVS Directory" },
           { path: "/care", href: `${base}/care`, icon: Stethoscope, fr: "Suivis spécialistes", ar: "متابعات المختصين", en: "Care Follow-ups" },
-        ],
-      },
-      {
-        fr: "Gouvernance",
-        ar: "الحوكمة والنظام",
-        en: "Governance",
-        items: [
+      ] },
+      { fr: "Ventes", ar: "المبيعات", en: "Sales", items: [
+          { path: "/orders", href: `${base}/orders`, icon: ShoppingBag, fr: "Commandes", ar: "الطلبات", en: "Orders" },
+          { path: "/payments", href: `${base}/payments`, icon: CreditCard, fr: "Paiements", ar: "المدفوعات", en: "Payments" },
+      ] },
+      { fr: "Communication", ar: "التواصل", en: "Communication", items: [
+          { path: "/contacts", href: `${base}/contacts`, icon: Mail, fr: "Messages & Contacts", ar: "الرسائل والتواصل", en: "Contacts" },
+          { path: "/marketing", href: `${base}/marketing`, icon: TrendingUp, fr: "Marketing & Audience", ar: "التسويق والجمهور", en: "Marketing & Audience" },
+          { path: "/news", href: `${base}/news`, icon: Newspaper, fr: "Actualités", ar: "الأخبار", en: "News" },
+          { path: "/crm/whatsapp", href: `${base}/crm/whatsapp`, icon: MessageSquare, fr: "WhatsApp CRM", ar: "واتساب CRM", en: "WhatsApp CRM" },
+          { path: "/crm/instagram", href: `${base}/crm/instagram`, icon: Instagram, fr: "Instagram CRM", ar: "إنستغرام CRM", en: "Instagram CRM" },
+          { path: "/crm/messenger", href: `${base}/crm/messenger`, icon: MessageCircle, fr: "Messenger CRM", ar: "ماسنجر CRM", en: "Messenger CRM" },
+      ] },
+      { fr: "Système", ar: "النظام", en: "System", items: [
           { path: "/approvals", href: `${base}/approvals`, icon: ShieldCheck, fr: "Approbations sensibles", ar: "الموافقات الحساسة", en: "Sensitive Approvals" },
           { path: "/team", href: `${base}/team`, icon: UserCog, fr: "Équipe & Rôles", ar: "الفريق والأدوار", en: "Team & Roles" },
           { path: "/system", href: `${base}/system`, icon: Activity, fr: "État du système", ar: "حالة النظام", en: "System Status" },
           { path: "/audit", href: `${base}/audit`, icon: FileText, fr: "Journal d’audit", ar: "سجل العمليات", en: "Audit Log" },
-        ],
-      },
+      ] },
     ];
 
     return rawGroups
@@ -195,17 +174,50 @@ export function AdminShell({
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, []);
 
+  const [collapsed, setCollapsed] = useState(false);
+  const [folded, setFolded] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const desktopSearch = useRef<HTMLInputElement>(null);
+  const mobileSearch = useRef<HTMLInputElement>(null);
+  const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const needle = normalize(query.trim());
+  const matches = groups.map(group => ({
+    ...group,
+    items: group.items.filter(item => normalize([group.fr, group.ar, group.en, item.fr, item.ar, item.en].join(" ")).includes(needle)),
+  })).filter(group => group.items.length);
+
+  useEffect(() => {
+    function search(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k" || event.altKey) return;
+      if (document.querySelector("dialog[open]:not(#admin-navigation-drawer)")) return;
+      event.preventDefault();
+      const desktop = window.matchMedia("(min-width: 1024px)").matches;
+      if (desktop) setCollapsed(false);
+      else {
+        drawerRef.current?.showModal();
+        setMobileOpen(true);
+      }
+      requestAnimationFrame(() => {
+        const input = desktop ? desktopSearch.current : mobileSearch.current;
+        input?.focus();
+        input?.select();
+      });
+    }
+    window.addEventListener("keydown", search);
+    return () => window.removeEventListener("keydown", search);
+  }, []);
+
   const sidebarInner = (mobile: boolean) => (
-    <div className="h-full flex flex-col min-h-0">
+    <div className="h-full flex flex-col min-h-0 bg-[#0c1d39] text-slate-100 [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-1 [&_:focus-visible]:outline-blue-300">
       {/* 1. Top Account Switcher */}
-      <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200/80 bg-white/70 shrink-0">
+      <div className="h-14 px-4 flex items-center justify-between border-b border-white/15 shrink-0">
         <Link href={base} className="flex items-center gap-2.5 min-w-0 flex-1 group">
           <AneiLogo locale={locale} variant="mark" withText={false} height={26} priority />
           <div className="flex flex-col min-w-0 leading-tight">
-            <span className="text-[13px] font-semibold text-[#0A192F] truncate group-hover:text-[var(--admin-primary)] transition-colors">
+            <span className="text-[13px] font-semibold text-white truncate group-hover:text-blue-200 transition-colors">
               ANEI Console
             </span>
-            <span className="text-[10.5px] text-slate-400 truncate">
+            <span className="text-xs text-slate-300 truncate">
               <bdi dir="ltr">{user.email}</bdi>
             </span>
           </div>
@@ -214,7 +226,7 @@ export function AdminShell({
           <button
             type="button"
             onClick={() => drawerRef.current?.close()}
-            className="grid size-11 shrink-0 place-items-center rounded-md text-slate-600 hover:bg-slate-100"
+            className="grid size-11 shrink-0 place-items-center rounded-md text-white hover:bg-white/10"
             aria-label={ar ? "إغلاق القائمة" : en ? "Close menu" : "Fermer le menu"}
           >
             <X className="size-5" aria-hidden="true" />
@@ -222,14 +234,33 @@ export function AdminShell({
         ) : null}
       </div>
 
-      {/* 2. Navigation Groups */}
-      <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4 scrollbar-thin scrollbar-thumb-slate-200 min-h-0" aria-label={ar ? "التنقل الإداري" : en ? "Admin navigation" : "Navigation d’administration"}>
-        {groups.map((group) => (
+      <label className="mx-3 mt-3 flex min-h-11 shrink-0 items-center gap-2 rounded-md border border-white/25 bg-white/5 px-2 focus-within:border-blue-300">
+        <Search className="size-4 shrink-0" aria-hidden />
+        <input type="search" ref={mobile ? mobileSearch : desktopSearch} value={query}
+          className="w-full min-w-0 bg-transparent text-sm text-white placeholder:text-slate-300"
+          aria-label={ar ? "بحث في القائمة" : en ? "Search navigation" : "Rechercher dans le menu"}
+          placeholder={ar ? "بحث" : en ? "Search" : "Rechercher"}
+          aria-keyshortcuts="Control+k Meta+k"
+          onChange={event => setQuery(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === "Escape" && query) { event.preventDefault(); setQuery(""); }
+            if (event.key === "Enter" && needle) event.currentTarget.closest("label")?.nextElementSibling?.querySelector("a")?.click();
+          }} />
+        {!mobile && <kbd className="whitespace-nowrap text-xs text-slate-300" dir="ltr">Ctrl / ⌘ K</kbd>}
+      </label>
+      <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2.5 py-2" aria-label={ar ? "التنقل الإداري" : en ? "Admin navigation" : "Navigation d’administration"}>
+        {!matches.length && <p className="p-2 text-sm">{ar ? "لا نتائج" : en ? "No results" : "Aucun résultat"}</p>}
+        {matches.map((group) => (
           <div key={group.fr}>
-            <div className="px-2 pt-2 pb-1 text-[11px] font-medium text-slate-400 tracking-normal select-none">
+            <button type="button" className="flex w-full min-h-11 lg:min-h-8 items-center justify-between px-2 text-xs font-semibold text-slate-300 hover:text-white"
+              aria-expanded={!!needle || !folded.includes(group.fr)} disabled={!!needle}
+              onClick={() => setFolded(prev => prev.includes(group.fr) ? prev.filter(name => name !== group.fr) : [...prev, group.fr])}>
               {ar ? group.ar : en && group.en ? group.en : group.fr}
-            </div>
-            <div className="space-y-0.5">
+              {folded.includes(group.fr) && !needle
+                ? <DirectionalIcon icon={ChevronRight} className="size-4" />
+                : <ChevronDown aria-hidden className="size-4" />}
+            </button>
+            <div hidden={!needle && folded.includes(group.fr)} className="space-y-0.5">
               {group.items.map((item) => {
                 const active = item.href === activeHref;
                 const IconComponent = item.icon;
@@ -239,19 +270,23 @@ export function AdminShell({
                   <Link
                     key={item.href}
                     href={item.href}
-                    prefetch={true}
-                    onClick={mobile ? () => drawerRef.current?.close() : undefined}
+                    prefetch={false}
+                    onClick={() => {
+                      setQuery("");
+                      setFolded(prev => prev.filter(name => name !== group.fr));
+                      if (mobile) drawerRef.current?.close();
+                    }}
                     aria-current={active ? "page" : undefined}
                     className={`group flex min-h-11 items-center justify-between rounded-md px-2.5 py-1.5 text-[13px] transition-colors lg:min-h-0 ${
                       active
-                        ? "bg-slate-200/75 text-[#0A192F] font-semibold"
-                        : "text-slate-600 font-normal hover:bg-slate-200/40 hover:text-[#0A192F]"
+                        ? "bg-[var(--brand-primary)] text-white font-semibold"
+                        : "text-slate-200 font-normal hover:bg-white/10 hover:text-white"
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <IconComponent
                         className={`h-4 w-4 shrink-0 transition-colors ${
-                          active ? "text-[#0A192F] stroke-[1.8]" : "text-slate-500 stroke-[1.6] group-hover:text-[#0A192F]"
+                          active ? "text-white stroke-[1.8]" : "text-slate-300 stroke-[1.6] group-hover:text-white"
                         }`}
                       />
                       <span className="truncate">{label}</span>
@@ -262,12 +297,12 @@ export function AdminShell({
                         {item.badge}
                       </span>
                     ) : (
-                      <DirectionalIcon icon={ChevronRight} className="h-3.5 w-3.5 text-slate-400 group-hover:text-slate-600 shrink-0 transition-transform" />
+                      <DirectionalIcon icon={ChevronRight} className="h-3.5 w-3.5 text-slate-400 group-hover:text-white shrink-0 transition-transform" />
                     )}
                   </Link>
                 );
               })}
-              {group.fr === "Pilotage" && canPreviewSpaces ? (
+              {group.fr === "Pilotage" && !needle && canPreviewSpaces ? (
                 <AdminViewAsMenu
                   locale={locale}
                   variant="sidebar"
@@ -280,14 +315,14 @@ export function AdminShell({
       </nav>
 
       {/* 4. Bottom Profile Card */}
-      <div className="p-3 border-t border-slate-200/80 bg-white/60 flex items-center justify-between shrink-0">
+      <div className="p-3 border-t border-white/15 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-7 h-7 rounded-full bg-[#0A192F] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
             {user.name ? user.name.slice(0, 2).toUpperCase() : "AD"}
           </div>
           <div className="flex flex-col min-w-0 leading-tight">
-            <span className="text-[12.5px] font-semibold text-[#0A192F] truncate">{user.name}</span>
-            <span className="text-[10px] text-slate-500 font-medium truncate" title={roleSummary}>
+            <span className="text-[12.5px] font-semibold text-white truncate">{user.name}</span>
+            <span className="text-xs text-slate-300 font-medium truncate" title={roleSummary}>
               {roleSummary}
             </span>
           </div>
@@ -299,7 +334,7 @@ export function AdminShell({
   return (
     <div className="min-h-screen bg-[#F8FAFC]" dir={ar ? "rtl" : "ltr"}>
       {/* Desktop Fixed Sidebar */}
-      <aside className="hidden lg:flex fixed inset-y-0 start-0 z-30 w-64 h-screen bg-slate-50/95 border-e border-slate-200 flex-col select-none">
+      <aside id="admin-sidebar" className={`hidden ${collapsed ? "" : "lg:flex"} fixed inset-y-0 start-0 z-30 w-64 h-screen flex-col select-none`}>
         {sidebarInner(false)}
       </aside>
 
@@ -317,7 +352,7 @@ export function AdminShell({
       </dialog>
 
       {/* Main Column offset by sidebar width on desktop */}
-      <div className="lg:ps-64 flex flex-col min-h-screen min-w-0">
+      <div className={`${collapsed ? "" : "lg:ps-64"} flex flex-col min-h-screen min-w-0`}>
         {/* Top Header Bar */}
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 select-none sm:px-6">
           {/* Left: Hamburger (mobile) + Breadcrumbs */}
@@ -337,6 +372,12 @@ export function AdminShell({
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
 
+            <button type="button" aria-expanded={!collapsed} aria-controls="admin-sidebar"
+              aria-label={ar ? "تبديل القائمة" : en ? "Toggle sidebar" : "Afficher ou masquer le menu"}
+              className="hidden size-11 shrink-0 place-items-center rounded-md hover:bg-slate-100 lg:grid"
+              onClick={() => setCollapsed(value => !value)}>
+              <PanelLeft className="size-4 rtl:-scale-x-100" aria-hidden />
+            </button>
             <nav className="flex items-center gap-1.5 text-[13px] min-w-0" aria-label={ar ? "مسار التنقل" : en ? "Breadcrumb" : "Fil d’Ariane"}>
               <Link href={base} className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 items-center justify-center text-slate-500 hover:text-[#0A192F] transition-colors shrink-0">
                 {ar ? "الإدارة" : en ? "Administration" : "Administration"}
@@ -360,15 +401,15 @@ export function AdminShell({
 
           {/* Right: Actions */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {/* Assistant IA */}
+            {/* System */}
             {canAccessSystem ? (
               <Link
                 href={`${base}/system`}
-                aria-label={ar ? "المساعد الذكي" : en ? "AI Assistant" : "Assistant IA"}
+                aria-label={ar ? "حالة النظام" : en ? "System" : "Système"}
                 className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 items-center justify-center gap-1.5 text-[13px] font-medium text-slate-700 hover:text-[var(--admin-primary)] px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors"
               >
-                <Sparkles className="h-3.5 w-3.5 text-[var(--admin-accent-text)]" aria-hidden="true" />
-                <span className="hidden sm:inline">{ar ? "المساعد الذكي" : en ? "AI Assistant" : "Assistant IA"}</span>
+                <Activity className="h-3.5 w-3.5 text-[var(--admin-accent-text)]" aria-hidden="true" />
+                <span className="hidden sm:inline">{ar ? "حالة النظام" : en ? "System" : "Système"}</span>
               </Link>
             ) : null}
 

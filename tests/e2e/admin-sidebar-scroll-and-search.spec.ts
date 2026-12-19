@@ -24,6 +24,19 @@ test("admin sidebar navigation groups and fixed sidebar scrolling", async ({ pag
     await expect(sidebarNav.locator('a[href="/fr/admin/orders"]')).toHaveAttribute("aria-current", "page");
     await expect(sidebarNav.locator('a[href="/fr/admin/courses"]')).toBeVisible();
 
+    const toggle = page.getByRole("button", { name: "Afficher ou masquer le menu" });
+    await toggle.click();
+    await expect(sidebar).toBeHidden();
+    await page.keyboard.press("Control+k");
+    const search = sidebar.getByRole("searchbox");
+    await expect(search).toBeFocused();
+    await search.fill("commandes");
+    await expect(sidebarNav.getByRole("link")).toHaveCount(1);
+    await search.press("Escape");
+    await sidebarNav.getByRole("button", { name: "Formation", exact: true }).click();
+    await expect(sidebarNav.locator('a[href="/fr/admin/courses"]')).toBeHidden();
+    await sidebarNav.getByRole("button", { name: "Formation", exact: true }).click();
+
     // Verify internal nav can scroll independently and links remain accessible
     await expect(sidebar.getByText("ANEI Console", { exact: true })).toBeVisible();
 

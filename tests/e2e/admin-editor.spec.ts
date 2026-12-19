@@ -25,7 +25,7 @@ test("course editor sections remain responsive, accessible, and RTL-safe", async
 
     await page.locator(".studio-steps-desktop").getByRole("link", { name: /Programme/ }).click();
     await expect(page).toHaveURL(/section=programme/);
-    await expect(page.locator(".admin-editor-create-panel")).toBeVisible();
+    await expect(page.locator("#add-lesson")).toBeVisible();
     await expect(page.locator("#admin-course-information-form")).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 

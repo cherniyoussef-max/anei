@@ -9,6 +9,7 @@ import { AdminModuleRow } from "@/components/admin/AdminModuleRow";
 import {
   cleanFilenameToLessonTitle,
   computeGroupLessonOrder,
+  moveOutlineLesson,
   computeReorderPositions,
   formatEtaSeconds,
   formatLessonDuration,
@@ -68,12 +69,14 @@ export function AdminCourseOutlineStudio({
   initialModules,
   initialLessons,
   coverageList,
+  mediaStep,
 }: {
   locale: Locale;
   courseId: string;
   initialModules: OutlineModule[];
   initialLessons: OutlineLesson[];
   coverageList: OutlineCoverage[];
+  mediaStep: boolean;
 }) {
   const ar = locale === "ar";
   const router = useRouter();
@@ -142,7 +145,8 @@ export function AdminCourseOutlineStudio({
     groups.flatMap((g) => g.lessons).map((lesson, idx) => [lesson.id, idx + 1]),
   );
 
-  async function persistLessonOrder(nextGroups: typeof groups) {
+  async function persistLessonOrder(nextGroups: Pick<(typeof groups)[number], "moduleId" | "lessons">[]) {
+    if (reorderStatus === "saving") return;
     const orderedItems = computeGroupLessonOrder(
       nextGroups.map((g) => ({
         moduleId: g.moduleId,
@@ -207,21 +211,7 @@ export function AdminCourseOutlineStudio({
       return;
     }
 
-    const draggedLesson = lessons.find((l) => l.id === draggedLessonId);
-    if (!draggedLesson) return;
-
-    const nextGroups = groups.map((group) => {
-      const filtered = group.lessons.filter((l) => l.id !== draggedLessonId);
-      if (group.id !== targetGroupId) {
-        return { ...group, lessons: filtered };
-      }
-      const targetIdx = filtered.findIndex((l) => l.id === targetLessonId);
-      const insertAt = targetIdx >= 0 ? targetIdx : filtered.length;
-      const updated = [...filtered];
-      updated.splice(insertAt, 0, { ...draggedLesson, moduleId: group.moduleId });
-      return { ...group, lessons: updated };
-    });
-
+    const nextGroups = moveOutlineLesson(groups, draggedLessonId, targetGroupId, targetLessonId);
     setDraggedLessonId(null);
     setDragOverLessonId(null);
     void persistLessonOrder(nextGroups);
@@ -233,6 +223,8 @@ export function AdminCourseOutlineStudio({
     };
 
     try {
+      let lessonId = job.lessonId;
+      if (!lessonId) {
       updateJob({ status: "creating" });
       const createRes = await fetch("/api/admin/lessons", {
         method: "POST",
@@ -248,7 +240,8 @@ export function AdminCourseOutlineStudio({
       if (!createRes.ok || !createdBody.lesson) {
         throw new Error(createdBody.error || "LESSON_CREATE_FAILED");
       }
-      const lessonId: string = createdBody.lesson.id;
+      lessonId = String(createdBody.lesson.id);
+      }
       updateJob({ lessonId, status: "uploading" });
 
       const uploaded = await uploadLessonVideoFile({
@@ -335,8 +328,7 @@ export function AdminCourseOutlineStudio({
 
   return (
     <div className="space-y-6">
-      {/* Multi-video batch upload dropzone */}
-      <div
+      {mediaStep && <div
         onDragOver={(e) => {
           e.preventDefault();
           setIsBatchDragOver(true);
@@ -355,7 +347,8 @@ export function AdminCourseOutlineStudio({
           type="file"
           multiple
           accept="video/mp4,video/quicktime,video/webm,video/x-matroska,video/x-m4v"
-          className="sr-only"
+          aria-label={ar ? "اختيار فيديوهات" : "Choisir des vidéos"}
+          tabIndex={-1} className="sr-only"
           onChange={(e) => {
             if (e.currentTarget.files?.length) {
               void enqueueBatchFiles(e.currentTarget.files);
@@ -460,7 +453,7 @@ export function AdminCourseOutlineStudio({
             })}
           </ul>
         ) : null}
-      </div>
+      </div>}
 
       {/* Reorder status feedback */}
       {reorderStatus !== "idle" ? (
@@ -507,7 +500,7 @@ export function AdminCourseOutlineStudio({
                 isFirst={index === 0}
                 isLast={index === group.lessons.length - 1}
                 onMove={(dir) => handleMoveWithinGroup(group.id, lesson.id, dir)}
-                draggable
+                draggable={reorderStatus !== "saving"}
                 onDragStart={() => setDraggedLessonId(lesson.id)}
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -556,6 +549,7 @@ export function AdminCourseModulesStudio({
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
   async function persistModuleOrder(nextList: OutlineModule[]) {
+    if (status === "saving") return;
     const snapshot = modules;
     setModules(nextList.map((m, idx) => ({ ...m, position: idx + 1 })));
     setStatus("saving");
@@ -637,7 +631,7 @@ export function AdminCourseModulesStudio({
             isFirst={index === 0}
             isLast={index === modules.length - 1}
             onMove={(dir) => moveModule(mod.id, dir)}
-            draggable
+            draggable={status !== "saving"}
             onDragStart={() => setDraggedId(mod.id)}
             onDragOver={(e) => {
               e.preventDefault();

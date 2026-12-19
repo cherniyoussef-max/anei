@@ -220,7 +220,7 @@ test("Phase 05 Isolated Browser Outage & Empty Zeroes: /admin/learning bilingual
     await page.goto("/fr/admin?period=90d", { waitUntil: "networkidle" });
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)').first()).toContainText("Indicateurs clés");
-    await expect(page.locator(".admin-kpi-grid")).toContainText("Indisponible");
+    await expect(page.locator(".admin-dashboard-grid")).toContainText("Activité récente");
     // Unaffected sections remain intact and render real PostgreSQL data
     await expect(page.locator(".admin-trend-chart")).toBeVisible();
     await expect(page.locator(".admin-distribution").first()).toBeVisible();
@@ -231,7 +231,7 @@ test("Phase 05 Isolated Browser Outage & Empty Zeroes: /admin/learning bilingual
     await page.goto("/ar/admin?period=365d", { waitUntil: "networkidle" });
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)').first()).toContainText("المؤشرات الرئيسية");
-    await expect(page.locator(".admin-kpi-grid")).toContainText("غير متاح");
+    await expect(page.locator(".admin-dashboard-grid")).toContainText("آخر الأنشطة");
     await expect(page.locator(".admin-trend-chart")).toBeVisible();
     await expect(page.locator(".admin-distribution").first()).toBeVisible();
     if (ARTIFACT_DIR) {

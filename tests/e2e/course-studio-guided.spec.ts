@@ -119,16 +119,16 @@ test("guided course studio works end-to-end on 375px AR (RTL) and 1440px FR (LTR
     courseId = course.id;
     expect(course.slug).toContain(`parcours-guide-inclusion-${unique}`);
 
-    await expect(page).toHaveURL(/\/ar\/admin\/courses\/editor\/.+\?section=lessons/);
+    await expect(page).toHaveURL(/\/ar\/admin\/courses\/editor\/.+\?section=programme/);
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
       .toBe(true);
 
     // Mobile guided steps dropdown check
-    await expect(page.locator(".studio-steps-mobile-trigger")).toContainText(/الخطوة 3 من 6/);
+    await expect(page.locator(".studio-steps-mobile-trigger")).toContainText(/الخطوة 2 من 6/);
 
     // 2. Create 2 lessons by title only (no manual numbers or seconds)
-    const createLessonForm = page.locator("details[open] form").first();
+    const createLessonForm = page.locator("#add-lesson form").first();
     await expect(createLessonForm.locator('[name="position"]')).toHaveCount(0);
     await expect(createLessonForm.locator('[name="durationSeconds"]')).toHaveCount(0);
 
@@ -141,13 +141,14 @@ test("guided course studio works end-to-end on 375px AR (RTL) and 1440px FR (LTR
     });
     await createLessonForm.getByRole("button", { name: "إنشاء وفتح الدرس" }).click();
     await expect(page).toHaveURL(new RegExp(`/ar/admin/courses/editor/${courseId}/lessons/[^/]+$`));
+    await expect(page.getByRole("dialog", { name: "تحرير الدرس" })).toBeVisible();
     const lesson1Url = page.url();
 
     // Return to outline to create 2nd lesson
     await page.getByRole("link", { name: /العودة إلى الدروس/ }).click();
-    await expect(page).toHaveURL(new RegExp(`/ar/admin/courses/editor/${courseId}\\?section=lessons`));
+    await expect(page).toHaveURL(new RegExp(`/ar/admin/courses/editor/${courseId}\\?section=programme`));
 
-    const addPanel = page.locator("details.admin-editor-create-panel").first();
+    const addPanel = page.locator("#add-lesson").first();
     if (!(await addPanel.evaluate((el) => (el as HTMLDetailsElement).open))) {
       await addPanel.locator("summary").click();
     }
@@ -381,6 +382,7 @@ test("guided course studio works end-to-end on 375px AR (RTL) and 1440px FR (LTR
 
     // Check Publication blockers on 375px AR before completing evaluation & objectives
     await page.goto(`/ar/admin/courses/editor/${courseId}?section=publication`);
+    await expect(page.locator(".admin-publication-footer button")).toBeDisabled();
     await expect(page.getByText("بعض العناصر تحتاج إلى إكمال قبل النشر")).toBeVisible();
     await expect(page.getByRole("link", { name: "إضافة الأهداف" }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "إنشاء التقييم" }).first()).toBeVisible();

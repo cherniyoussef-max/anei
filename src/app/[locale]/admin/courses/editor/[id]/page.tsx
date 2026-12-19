@@ -5,6 +5,7 @@ import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { formatDate, formatMillimes, isLocale } from "@/lib/i18n";
 import { requireAdminPermission } from "@/server/auth/session";
 import { db } from "@/server/db";
+import { count, inArray } from "drizzle-orm";
 import { videoCheckpoint } from "@/server/db/schema";
 import {
   getAdminCourseAssessments,
@@ -28,13 +29,13 @@ import {
   AdminCourseModulesStudio,
   AdminCourseOutlineStudio,
 } from "@/components/admin/AdminCourseOutlineStudio";
-import { hasMissingLessonTranslation } from "@/components/admin/AdminCourseStudioUtils";
+import { hasMissingLessonTranslation, lessonFormat, studioChecklist, studioLabels, studioSections } from "@/components/admin/AdminCourseStudioUtils";
 import { Icon } from "@/components/ui/Icon";
 import "@/components/admin/AdminCourseStudio.css";
 
 export const dynamic = "force-dynamic";
 
-const editorSections = ["information", "programme", "lessons", "evaluation", "publication", "preview"] as const;
+const editorSections = [...studioSections, "preview"] as const;
 type EditorSection = (typeof editorSections)[number];
 
 export default async function CourseEditorPage({
@@ -46,7 +47,7 @@ export default async function CourseEditorPage({
 }) {
   const { locale, id } = await params;
   if (!isLocale(locale) || !z.string().uuid().safeParse(id).success) notFound();
-  await requireAdminPermission(locale, "courses.update");
+  const session = await requireAdminPermission(locale, "courses.update");
 
   const requestedSection = (await searchParams).section;
   const section: EditorSection = editorSections.includes(requestedSection as EditorSection)
@@ -56,23 +57,19 @@ export default async function CourseEditorPage({
   const [course, curriculum, assessments, summary, coverage] = await Promise.all([
     getAdminCourseEditorBase(id),
     getAdminCourseCurriculum(id),
-    getAdminCourseAssessments(id),
+    section === "evaluation" || section === "publication" ? getAdminCourseAssessments(id) : Promise.resolve([]),
     getAdminCoursePublicationSummary(id),
-    section === "lessons" ? getAdminLessonCoverage(id) : Promise.resolve([]),
+    getAdminLessonCoverage(id),
   ]);
   if (!course) notFound();
 
   const checkpointCounts = new Map<string, number>();
-  if (section === "lessons" && curriculum.lessons.length > 0) {
-    const lessonIds = new Set(curriculum.lessons.map((l) => l.id));
-    const rows = await db
-      .select({ lessonId: videoCheckpoint.lessonId })
-      .from(videoCheckpoint);
-    for (const row of rows) {
-      if (lessonIds.has(row.lessonId)) {
-        checkpointCounts.set(row.lessonId, (checkpointCounts.get(row.lessonId) ?? 0) + 1);
-      }
-    }
+  if ((section === "lessons" || section === "programme") && curriculum.lessons.length) {
+    const rows = await db.select({ lessonId: videoCheckpoint.lessonId, total: count() })
+      .from(videoCheckpoint)
+      .where(inArray(videoCheckpoint.lessonId, curriculum.lessons.map(lesson => lesson.id)))
+      .groupBy(videoCheckpoint.lessonId);
+    for (const row of rows) checkpointCounts.set(row.lessonId, row.total);
   }
 
   const ar = locale === "ar";
@@ -80,15 +77,7 @@ export default async function CourseEditorPage({
   const title = ar ? course.titleAr : course.titleFr;
   const courseOption = [{ id: course.id, title }];
 
-  const labels: Record<EditorSection, string> = {
-    information: ar ? "المعلومات" : "Informations",
-    programme: ar ? "الوحدات" : "Programme",
-    lessons: ar ? "الدروس" : "Leçons",
-    evaluation: ar ? "التقييم" : "Évaluation",
-    publication: ar ? "النشر" : "Publication",
-    preview: ar ? "المعاينة" : "Aperçu",
-  };
-
+  const labels = { ...studioLabels(locale), preview: ar ? "المعاينة" : "Aperçu" };
   const lessonCountsRecord: Record<string, number> = {};
   curriculum.lessons.forEach((lesson) => {
     if (lesson.moduleId) {
@@ -102,14 +91,16 @@ export default async function CourseEditorPage({
     title: ar ? m.titleAr : m.titleFr,
   }));
 
-  const objectivesReady = Boolean(course.objectives?.fr?.length && course.objectives?.ar?.length);
-  const lessonsWithoutVideo = curriculum.lessons.filter(
-    (l) => !l.videoUrl && !(l.mediaProvider !== "internal" && l.mediaRef),
-  );
+  const questionCounts = new Map(coverage.map(item => [item.id, item.practiceCount]));
+  const lessonsWithoutMedia = curriculum.lessons.filter(lesson => !lessonFormat(lesson, questionCounts.get(lesson.id) ?? 0));
+  const checklist = studioChecklist({ ...course, lessonCount: curriculum.lessons.length,
+    missingMedia: lessonsWithoutMedia.length, finalQuizReady: summary.finalQuizReady });
+  const objectivesReady = checklist.done.information;
   const lessonsWithMissingTranslation = curriculum.lessons.filter(
     (l) => hasMissingLessonTranslation(l).hasMissing,
   );
-  const finalAssessment = assessments.find((a) => a.published) ?? assessments[0];
+  const finals = assessments.filter(item => !item.moduleId);
+  const finalAssessment = finals.find(item => item.published && item.questions.length) ?? finals.find(item => item.published) ?? finals[0];
   const finalQuizQuestionCount = finalAssessment?.questions.length ?? 0;
 
   // Build explicit publication blockers with direct links
@@ -132,22 +123,22 @@ export default async function CourseEditorPage({
       id: "no-lessons",
       severity: "blocker",
       text: ar ? "لا توجد دروس في هذه الدورة بعد." : "La formation ne contient encore aucune leçon.",
-      href: `${base}?section=lessons`,
+      href: `${base}?section=programme`,
       actionLabel: ar ? "إضافة درس" : "Ajouter une leçon",
     });
   }
 
-  lessonsWithoutVideo.forEach((lesson) => {
+  lessonsWithoutMedia.forEach((lesson) => {
     const idx = curriculum.lessons.findIndex((l) => l.id === lesson.id) + 1;
     const lessonTitle = ar ? lesson.titleAr : lesson.titleFr;
     blockers.push({
       id: `no-video-${lesson.id}`,
       severity: "warning",
       text: ar
-        ? `الدرس ${idx} «${lessonTitle}» لا يحتوي على فيديو.`
-        : `La leçon ${idx} « ${lessonTitle} » n’a pas encore de vidéo.`,
+        ? `الدرس ${idx} «${lessonTitle}» بلا فيديو أو مستند أو اختبار.`
+        : `La leçon ${idx} « ${lessonTitle} » ne contient ni vidéo, ni document, ni quiz.`,
       href: `${base}/lessons/${lesson.id}#video`,
-      actionLabel: ar ? "إضافة فيديو" : "Ajouter la vidéo",
+      actionLabel: ar ? "إضافة محتوى" : "Ajouter du contenu",
     });
   });
 
@@ -205,86 +196,21 @@ export default async function CourseEditorPage({
     });
   }
 
-  const hardBlockersCount = blockers.filter((b) => b.severity === "blocker").length;
-  const readyToPublish = hardBlockersCount === 0 && summary.finalQuizReady && objectivesReady;
-
-  const steps: GuidedStepItem[] = [
-    {
-      id: "information",
-      label: labels.information,
-      status: objectivesReady ? "done" : "missing",
-      statusText: objectivesReady ? (ar ? "مكتمل" : "Complet") : ar ? "الأهداف مطلوبة" : "Objectifs requis",
-      href: `${base}?section=information`,
-    },
-    {
-      id: "programme",
-      label: labels.programme,
-      status: summary.modules > 0 ? "done" : "optional",
-      statusText:
-        summary.modules > 0
-          ? `${summary.modules} ${ar ? "وحدات" : summary.modules > 1 ? "modules" : "module"}`
-          : ar
-          ? "اختياري"
-          : "Optionnel",
-      href: `${base}?section=programme`,
-    },
-    {
-      id: "lessons",
-      label: labels.lessons,
-      status:
-        summary.lessons > 0 && lessonsWithoutVideo.length === 0 && lessonsWithMissingTranslation.length === 0
-          ? "done"
-          : "missing",
-      statusText:
-        summary.lessons === 0
-          ? ar
-            ? "أضف درساً"
-            : "Aucune leçon"
-          : lessonsWithoutVideo.length > 0
-          ? ar
-            ? `${lessonsWithoutVideo.length} بلا فيديو`
-            : `${lessonsWithoutVideo.length} sans vidéo`
-          : `${summary.lessons} ${ar ? "دروس" : summary.lessons > 1 ? "leçons" : "leçon"}`,
-      href: `${base}?section=lessons`,
-    },
-    {
-      id: "evaluation",
-      label: labels.evaluation,
-      status: summary.finalQuizReady ? "done" : "missing",
-      statusText: summary.finalQuizReady
-        ? ar
-          ? "منشور"
-          : "Publié"
-        : ar
-        ? "يحتاج للإعداد"
-        : "À configurer",
-      href: `${base}?section=evaluation`,
-    },
-    {
-      id: "publication",
-      label: labels.publication,
-      status: course.published ? "done" : readyToPublish ? "optional" : "missing",
-      statusText: course.published
-        ? ar
-          ? "منشورة"
-          : "Publiée"
-        : readyToPublish
-        ? ar
-          ? "جاهز للنشر"
-          : "Prêt à publier"
-        : ar
-        ? `${hardBlockersCount} عوائق`
-        : `${hardBlockersCount} point(s) requis`,
-      href: `${base}?section=publication`,
-    },
-    {
-      id: "preview",
-      label: labels.preview,
-      status: "optional",
-      statusText: ar ? "اختياري" : "Contrôle",
-      href: `${base}?section=preview`,
-    },
-  ];
+  const readyToPublish = checklist.ready;
+  const steps: GuidedStepItem[] = studioSections.map(key => ({
+    id: key,
+    label: labels[key],
+    href: `${base}?section=${key}`,
+    status: checklist.done[key] ? "done" : key === "lessons" ? "optional" : "missing",
+    statusText: key === "publication"
+      ? course.published ? (ar ? "منشورة" : "Publiée")
+        : readyToPublish ? (ar ? "جاهزة للنشر" : "Prêt à publier")
+        : ar ? `${checklist.required.length} عناصر مطلوبة` : `${checklist.required.length} à compléter`
+      : key === "pricing" && checklist.done.pricing
+        ? course.priceMillimes ? formatMillimes(course.priceMillimes, locale) : ar ? "مجانية" : "Gratuit"
+        : checklist.done[key] ? (ar ? "مكتمل" : "Complet")
+        : key === "lessons" ? (ar ? "اختياري" : "Facultatif") : ar ? "غير مكتمل" : "À compléter",
+  }));
 
   const currentStepIndex = steps.findIndex((s) => s.id === section);
   const previousStep: GuidedStepItem | undefined =
@@ -298,7 +224,7 @@ export default async function CourseEditorPage({
 
   return (
     <div className="admin-editor-workspace">
-      <div className="admin-editor-sticky-header space-y-3">
+      <div className="studio-heading">
         <AdminPageHeader
           locale={locale}
           eyebrow={ar ? "استوديو الدورات" : "Éditeur de cours"}
@@ -321,12 +247,14 @@ export default async function CourseEditorPage({
                 <Icon name="play" size={16} />
                 {ar ? "معاينة" : "Aperçu"}
               </Link>
-              {section === "information" ? (
+              {section === "information" || section === "pricing" ? (
                 <button className="btn btn-primary btn-sm min-h-10" type="submit" form="admin-course-information-form">
                   {ar ? "حفظ" : "Enregistrer"}
                 </button>
               ) : null}
-              <AdminCoursePublicationAction locale={locale} courseId={id} published={course.published} />
+              {section !== "publication" && <Link href={`${base}?section=publication`} className="btn btn-secondary min-h-11">
+                {labels.publication}
+              </Link>}
               <AdminDeleteButton
                 locale={locale}
                 endpoint={`/api/admin/courses/${id}`}
@@ -337,24 +265,26 @@ export default async function CourseEditorPage({
           }
         />
 
-        <AdminCourseGuidedSteps locale={locale} currentStep={section} steps={steps} />
       </div>
+      <div className="studio-layout">
+      <AdminCourseGuidedSteps locale={locale} currentStep={section} steps={steps} />
+      <div className="min-w-0 space-y-4">
 
-      {section === "information" ? (
+      {section === "information" || section === "pricing" ? (
         <section className="admin-surface admin-editor-section" aria-labelledby="editor-information-title">
           <header>
             <div>
-              <span>{ar ? "الخطوة 1 من 6" : "Étape 1 sur 6"}</span>
-              <h2 id="editor-information-title">{labels.information}</h2>
+              
+              <h2 id="editor-information-title">{labels[section]}</h2>
             </div>
             <p>
               {ar
-                ? "ابدأ بالعنوان والوصف والأهداف باللغتين؛ يُحفظ التقدم تلقائيًا."
-                : "Renseignez le titre, la promesse et les objectifs en FR et AR ; vos modifications sont enregistrées automatiquement."}
+                ? "تُحفظ التعديلات تلقائيًا."
+                : "Vos modifications sont enregistrées automatiquement."}
             </p>
           </header>
-          <AdminCourseEditForm locale={locale} course={course} />
-          <AdminCourseNextStepBar locale={locale} nextStep={nextStep} />
+          <AdminCourseEditForm key={section + id} actor={session.user.id} locale={locale} course={course} pricing={section === "pricing"} />
+          <AdminCourseNextStepBar locale={locale} previousStep={previousStep} nextStep={nextStep} />
         </section>
       ) : null}
 
@@ -374,7 +304,7 @@ export default async function CourseEditorPage({
             </p>
           </header>
 
-          <details className="admin-editor-create-panel" open={!curriculum.modules.length}>
+          <details className="admin-editor-create-panel">
             <summary>
               <Icon name="book" size={17} />
               {ar ? "إضافة وحدة جديدة" : "Ajouter un module"}
@@ -400,27 +330,26 @@ export default async function CourseEditorPage({
             </div>
           )}
 
-          <AdminCourseNextStepBar locale={locale} previousStep={previousStep} nextStep={nextStep} />
         </section>
       ) : null}
 
-      {section === "lessons" ? (
+      {section === "lessons" || section === "programme" ? (
         <section className="admin-surface admin-editor-section studio-outline" aria-labelledby="editor-lessons-title">
           <header>
             <div>
-              <h2 id="editor-lessons-title">{ar ? "مخطط الدروس" : "Plan des leçons"}</h2>
+              <h2 id="editor-lessons-title">{section === "lessons" ? labels.lessons : ar ? "مخطط الدروس" : "Plan des leçons"}</h2>
               <p>
                 {ar
                   ? "أنشئ درسًا بالعنوان فقط، أو اسحب عدة فيديوهات معًا. اضغط على أي درس لتحرير الفيديو والبطاقات والاختبار في صفحة واحدة."
                   : "Créez une leçon par son titre ou importez plusieurs vidéos. Ouvrez une leçon pour tout éditer sur une seule page."}
               </p>
             </div>
-            <Link className="btn btn-ghost min-h-10" href={`${base}?section=programme`}>
+            {section === "lessons" && <Link className="btn btn-ghost min-h-10" href={`${base}?section=programme`}>
               {ar ? "إدارة الوحدات" : "Gérer les modules"}
-            </Link>
+            </Link>}
           </header>
 
-          <details className="admin-editor-create-panel" open={!curriculum.lessons.length}>
+          <details id="add-lesson" className="admin-editor-create-panel" open={section === "programme" || !curriculum.lessons.length}>
             <summary>
               <Icon name="play" size={17} />
               {ar ? "إضافة درس جديد" : "Ajouter une leçon"}
@@ -436,6 +365,7 @@ export default async function CourseEditorPage({
             locale={locale}
             courseId={id}
             initialModules={curriculum.modules}
+            mediaStep={section === "lessons"}
             initialLessons={curriculum.lessons}
             coverageList={coverage.map((c) => ({
               ...c,
@@ -544,7 +474,7 @@ export default async function CourseEditorPage({
                         }`}
                         aria-hidden="true"
                       />
-                      {blocker.text}
+                      {blocker.severity === "warning" ? (ar ? "اقتراح · " : "Conseil · ") : (ar ? "مطلوب · " : "Requis · ")}{blocker.text}
                     </span>
                     <Link
                       href={blocker.href}
@@ -619,7 +549,7 @@ export default async function CourseEditorPage({
                 ? "النشر يجعل الدورة مرئية للمتعلمين في الكتالوج العام."
                 : "La publication rend la formation accessible dans le catalogue public."}
             </p>
-            <AdminCoursePublicationAction locale={locale} courseId={id} published={course.published} />
+            <AdminCoursePublicationAction locale={locale} courseId={id} published={course.published} ready={readyToPublish} version={course.updatedAt.toISOString()} />
           </div>
 
           <AdminCourseNextStepBar locale={locale} previousStep={previousStep} nextStep={nextStep} />
@@ -689,6 +619,8 @@ export default async function CourseEditorPage({
           <AdminCourseNextStepBar locale={locale} previousStep={previousStep} />
         </section>
       ) : null}
+      </div>
+      </div>
     </div>
   );
 }
