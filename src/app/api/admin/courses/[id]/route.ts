@@ -12,6 +12,7 @@ import {
   learningAttempt,
   learningQuestion,
   learningQuestionOption,
+  lessons,
   track,
   trackItem,
 } from "@/server/db/schema";
@@ -119,6 +120,8 @@ export async function PATCH(
   const course = await db.transaction(async (tx) => {
     const [current] = await tx.select().from(courses).where(eq(courses.id, id.data)).for("update");
     if (!current) return { error: "NOT_FOUND" } as const;
+    const expected = request.headers.get("If-Match");
+    if (expected !== null && expected !== `"${current.updatedAt.toISOString()}"`) return { error: "STALE_VERSION" } as const;
     const accreditationChanged =
       (rest.qualifiesForProfessionalPromotion !== undefined && rest.qualifiesForProfessionalPromotion !== current.qualifiesForProfessionalPromotion)
       || (rest.qualifyingTargetType !== undefined && rest.qualifyingTargetType !== current.qualifyingTargetType)
@@ -139,6 +142,9 @@ export async function PATCH(
       if (attempt) return { error: "ASSESSMENT_HAS_ATTEMPTS" } as const;
     }
     if (rest.published === true && !current.published) {
+      const [lesson] = await tx.select({ id: lessons.id }).from(lessons)
+        .where(eq(lessons.courseId, id.data)).limit(1).for("share");
+      if (!lesson) return { error: "LESSON_REQUIRED" } as const;
       const objectives = rest.objectives ?? current.objectives;
       if (!objectives?.fr?.length || !objectives?.ar?.length) return { error: "COURSE_OBJECTIVES_REQUIRED" } as const;
     }
@@ -170,7 +176,7 @@ export async function PATCH(
       ...(coverImageObjectKey !== undefined
         ? { coverImage: coverImageObjectKey || null }
         : {}),
-      updatedAt: new Date(),
+      updatedAt: new Date(Math.max(Date.now(), current.updatedAt.getTime() + 1)),
     };
 
     const [updatedCourse] = await tx
@@ -259,7 +265,7 @@ export async function PATCH(
   });
 
   if ("error" in course) {
-    const status = course.error === "NOT_FOUND" ? 404 : course.error === "ACCREDITATION_FORBIDDEN" ? 403 : 409;
+    const status = course.error === "STALE_VERSION" ? 412 : course.error === "NOT_FOUND" ? 404 : course.error === "ACCREDITATION_FORBIDDEN" ? 403 : 409;
     return NextResponse.json({ error: course.error }, { status });
   }
 
