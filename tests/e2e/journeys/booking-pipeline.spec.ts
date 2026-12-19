@@ -235,7 +235,10 @@ test.describe.serial("Round 5 Booking Pipeline (Seeded Profiles, FR 1440 & AR 37
 
       // 9. Verify the booked slot is NO LONGER FREE on Dr. Amina's profile
       await page.goto("/fr/specialistes/dr-amina-trabelsi");
-      const dayBtn = page.locator(".specialist-booking-widget .anei-avs-date-options button").first();
+      // Same mode and day as the booking above: the first date can be disabled (e.g. a Sunday).
+      const profileWidget = page.locator(".specialist-booking-widget");
+      await profileWidget.getByRole("button", { name: /Sur place/i }).click();
+      const dayBtn = profileWidget.locator(".anei-avs-date-options button:enabled").first();
       await dayBtn.click();
       const remainingTimes = await page.locator(".specialist-booking-widget .anei-avs-time-options button").allInnerTexts();
       expect(remainingTimes.map((t) => t.trim())).not.toContain(pickedTime);
