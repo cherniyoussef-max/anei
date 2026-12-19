@@ -4,11 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Play, Download, Copy, Check, Subtitles } from "lucide-react";
 import type { Locale } from "@/types";
 
-function formatSeconds(secs: number) {
-  const m = Math.floor(secs / 60);
-  const s = Math.floor(secs % 60);
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
+import { formatLessonTime as formatSeconds } from "@/app/[locale]/(learner)/apprendre/[slug]/course-navigation";
+import { useLessonTime } from "./LessonStageContext";
 
 type Cue = {
   start: number;
@@ -35,26 +32,11 @@ export function LessonTranscriptViewer({
   language,
   canSeek = true,
 }: LessonTranscriptViewerProps) {
-  const [internalTime, setInternalTime] = useState(currentTime ?? 0);
   const [search, setSearch] = useState("");
   const [copied, setCopied] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const activeCueRef = useRef<HTMLDivElement>(null);
+  const activeCueRef = useRef<HTMLButtonElement>(null);
   const isAr = locale === "ar";
-
-  useEffect(() => {
-    if (typeof currentTime === "number") return;
-    const handler = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      if (detail && typeof detail.currentTime === "number") {
-        setInternalTime(detail.currentTime);
-      }
-    };
-    window.addEventListener("anei:video-time-update", handler);
-    return () => window.removeEventListener("anei:video-time-update", handler);
-  }, [currentTime]);
-
-  const effectiveTime = typeof currentTime === "number" ? currentTime : internalTime;
 
   const handleSeek = (seconds: number) => {
     if (onSeek) {
@@ -64,23 +46,24 @@ export function LessonTranscriptViewer({
     }
   };
 
-  // Find currently active cue index
-  const activeIndex = useMemo(() => {
-    return cues.findIndex((c) => effectiveTime >= c.start && effectiveTime < c.end);
-  }, [cues, effectiveTime]);
+  // Subscribe to cue changes, not every frame of playback.
+  const activeIndex = useLessonTime(
+    time => canSeek ? cues.findIndex(cue => time >= cue.start && time < cue.end) : -1,
+    currentTime,
+  );
 
   // Filtered cues based on user search
   const filteredCues = useMemo(() => {
     if (!search.trim()) return cues;
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     return cues.filter((c) => c.text.toLowerCase().includes(q));
   }, [cues, search]);
 
-  // Auto-scroll active cue into view smoothly
+  // Scroll only the transcript, never the page.
   useEffect(() => {
     const list = containerRef.current;
     const cue = activeCueRef.current;
-    if (search || !list || !cue || list.contains(document.activeElement)) return;
+    if (search || !list || !cue || list.matches(":has(:focus-visible)")) return;
     const bounds = list.getBoundingClientRect();
     const row = cue.getBoundingClientRect();
     if (row.top < bounds.top) list.scrollTop -= bounds.top - row.top;
@@ -131,7 +114,7 @@ export function LessonTranscriptViewer({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={isAr ? "بحث في التفريغ النصي..." : "Rechercher dans la transcription..."}
-            className="w-full h-11 ps-9 pe-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-hidden focus:border-[var(--brand-primary)] focus:ring-1 focus:ring-[var(--brand-primary)]"
+            className="w-full h-11 ps-9 pe-3 text-base sm:text-sm bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-hidden focus:border-[var(--brand-primary)] focus:ring-1 focus:ring-[var(--brand-primary)]"
           />
         </div>
 
@@ -139,7 +122,7 @@ export function LessonTranscriptViewer({
           <button
             type="button"
             onClick={handleCopy}
-            className="h-11 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-11 min-w-11 justify-center px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             title={isAr ? "نسخ النص" : "Copier"}
           >
             {copied ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
@@ -148,8 +131,8 @@ export function LessonTranscriptViewer({
           <button
             type="button"
             onClick={handleDownload}
-            className="h-11 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            title={isAr ? "تحميل النص TXT" : "Télécharger TXT"}
+            className="h-11 min-w-11 justify-center px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            aria-label={isAr ? "تحميل النص" : "Télécharger la transcription"}
           >
             <Download size={13} />
             <span className="hidden sm:inline">TXT</span>
@@ -168,40 +151,31 @@ export function LessonTranscriptViewer({
       >
         {filteredCues.map((cue, index) => {
           const isCurrent = canSeek && cue === cues[activeIndex];
-          return (
-            <div
-              key={`${cue.start}-${cue.end}-${index}`}
-              ref={isCurrent ? activeCueRef : undefined}
-              className={`group flex items-start gap-3 p-2.5 rounded-xl transition-colors select-text ${
-                isCurrent
-                  ? "bg-[var(--brand-primary-soft)] border-s-4 border-s-[var(--brand-primary)] text-[#0A192F] font-medium shadow-2xs"
-                  : "hover:bg-slate-50 text-slate-700 border-s-4 border-s-transparent"
-              }`}
-            >
-              {canSeek ? <button
-                type="button"
-                onClick={() => handleSeek(cue.start)}
-                aria-current={isCurrent ? "time" : undefined}
-                className={`flex-none font-mono text-[11px] min-h-11 px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors ${
-                  isCurrent
-                    ? "bg-[var(--brand-primary)] text-white font-bold"
-                    : "bg-slate-100 text-slate-600 group-hover:bg-[#E2E8F0] group-hover:text-[var(--brand-primary)]"
-                }`}
-                aria-label={`${isAr ? "الانتقال إلى" : "Aller à"} ${formatSeconds(cue.start)}`}
-              >
-                <Play size={10} className={isCurrent ? "fill-white" : "group-hover:fill-[var(--brand-primary)]"} />
-                <span dir="ltr">{formatSeconds(cue.start)}</span>
-              </button> : <span className="text-xs tabular-nums" dir="ltr">{formatSeconds(cue.start)}</span>}
-
-              <p className="text-[13px] sm:text-sm leading-relaxed flex-1 mt-0.5">
-                {cue.text}
-              </p>
-            </div>
+          const line = (
+            <>
+              <span dir="ltr" className="inline-flex items-center gap-1 text-xs font-semibold tabular-nums">
+                {canSeek && <Play size={12} aria-hidden="true" />}{formatSeconds(cue.start)}
+              </span>
+              <span className="min-w-0 text-sm leading-relaxed [overflow-wrap:anywhere]">{cue.text}</span>
+            </>
           );
+          const key = `${cue.start}-${cue.end}-${index}`;
+          return canSeek ? (
+            <button
+              key={key}
+              type="button"
+              ref={isCurrent ? activeCueRef : undefined}
+              onClick={() => handleSeek(cue.start)}
+              aria-current={isCurrent ? "time" : undefined}
+              className="course-transcript-line"
+            >
+              {line}
+            </button>
+          ) : <div key={key} className="course-transcript-line">{line}</div>;
         })}
 
         {filteredCues.length === 0 && (
-          <div className="py-12 text-center text-slate-400 text-xs">
+          <div role="status" className="py-12 text-center text-slate-600 text-sm">
             {isAr ? "لا توجد نتائج تطابق بحثك." : "Aucun résultat trouvé pour votre recherche."}
           </div>
         )}
