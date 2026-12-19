@@ -17,7 +17,7 @@ export function YoutubePlayer({
   onLoad?: () => void;
 }) {
   const src = enableJsApi
-    ? `https://www.youtube-nocookie.com/embed/${videoId}?enablejsapi=1`
+    ? `https://www.youtube-nocookie.com/embed/${videoId}?enablejsapi=1&controls=0&playsinline=1&disablekb=1`
     : `https://www.youtube-nocookie.com/embed/${videoId}`;
 
   return (
