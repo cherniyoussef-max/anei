@@ -1,26 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import {
-  Users,
-  UserCheck,
-  UserPlus,
-  BookOpen,
-  GraduationCap,
-  TrendingUp,
-  Award,
-  Calendar,
-  ArrowUpRight,
-  ShieldCheck,
-  CreditCard,
-  Stethoscope,
-  Briefcase,
-  Video,
-  MessageSquare,
-} from "lucide-react";
+import { ArrowUpRight, TrendingUp, Plus } from "lucide-react";
+import { sql } from "drizzle-orm";
+import { db } from "@/server/db";
+import { resolveAllowedAdminNavPaths } from "@/modules/admin/domain/navigation";
 import { formatMillimes, isLocale } from "@/lib/i18n";
 import { DirectionalIcon } from "@/components/ui/Icon";
 import { requireAdminPermission } from "@/server/auth/session";
-import { hasAdminPermission, hasAnyAdminPermission } from "@/modules/admin/domain/permissions";
+import { hasAdminPermission } from "@/modules/admin/domain/permissions";
 import {
   loadAdminDashboardSnapshot,
   parseAdminPeriod,
@@ -28,7 +15,6 @@ import {
 } from "@/modules/admin/queries/admin-analytics";
 import { AdminPageHeader } from "@/modules/admin/components/AdminPageHeader";
 import { AdminSectionCard } from "@/modules/admin/components/AdminSectionCard";
-import { AdminActionCard, AdminActionGrid } from "@/modules/admin/components/AdminActionCard";
 import { AdminInfoBanner } from "@/modules/admin/components/AdminInfoBanner";
 import { AdminFooter } from "@/modules/admin/components/AdminFooter";
 import { AdminViewAsMenu } from "@/modules/admin/components/AdminViewAsMenu";
@@ -50,17 +36,17 @@ export default async function AdminOverview({
   const staffRoles = session.adminStaffRoles;
   const canPreviewSpaces = hasAdminPermission(role, "personas.preview", staffRoles);
   const canReadCrm = hasAdminPermission(role, "crm.read", staffRoles);
-  const canReadCourses = hasAdminPermission(role, "courses.read", staffRoles);
-  const canReadUsers = hasAdminPermission(role, "users.read", staffRoles);
-  const canOpenAvs = hasAnyAdminPermission(role, ["verification.manage", "relationships.manage"], staffRoles);
-  const canManageLive = hasAdminPermission(role, "live.manage", staffRoles);
-  const canReadResults = hasAdminPermission(role, "results.read", staffRoles);
-  const canReadPayments = hasAdminPermission(role, "payments.read", staffRoles);
-  const hasQuickActions =
-    canReadCourses || canReadUsers || canReadCrm || canOpenAvs || canManageLive || canReadResults || canReadPayments;
+  const allowed = new Set(resolveAllowedAdminNavPaths(role, staffRoles));
+  const canReadUsers = allowed.has("/users");
+  const canManageLive = allowed.has("/live");
+  const canReadPayments = allowed.has("/payments");
+  const canCreate = allowed.has("/courses/editor");
   const period = parseAdminPeriod((await searchParams).period);
 
-  const snapshot = await loadAdminDashboardSnapshot(period);
+  const [snapshot, operations] = await Promise.all([
+    loadAdminDashboardSnapshot(period),
+    loadOperations(session.user.id, allowed, locale === "ar").catch(() => null),
+  ]);
   const overview = snapshot.overview.status === "ok" ? snapshot.overview.data : null;
   const growth = snapshot.growth.status === "ok" ? snapshot.growth.data : null;
   const distributions = snapshot.distributions.status === "ok" ? snapshot.distributions.data : null;
@@ -83,94 +69,32 @@ export default async function AdminOverview({
   const formatMetricMillimes = (value: number | undefined | null) =>
     overview && typeof value === "number" ? formatMillimes(value, locale) : unavailableLabel;
 
-  const kpis = [
-    {
-      label: ar ? "إجمالي المستخدمين" : "Total utilisateurs",
-      value: formatMetricInt(overview?.totalUsers),
-      icon: Users,
-      tone: "navy" as const,
-      sub: ar ? "حسابات مسجلة" : "Comptes enregistrés",
-    },
-    {
-      label: ar ? "متعلمون نشطون" : "Apprenants actifs",
-      value: formatMetricInt(overview?.activeLearners),
-      icon: UserCheck,
-      tone: "gold" as const,
-      sub: ar ? "تسجيلات جارية" : "Inscriptions actives",
-    },
-    {
-      label: ar ? "مستخدمون جدد" : "Nouveaux utilisateurs",
-      value: formatMetricInt(overview?.newUsers),
-      icon: UserPlus,
-      tone: "cream" as const,
-      sub: ar
-        ? `خلال ${period === "7d" ? "7 أيام" : period === "90d" ? "90 يوماً" : period === "365d" ? "سنة" : "30 يوماً"}`
-        : `Sur ${period}`,
-    },
-    {
-      label: ar ? "دورات منشورة" : "Formations publiées",
-      value: formatMetricInt(overview?.publishedCourses),
-      icon: BookOpen,
-      tone: "navy" as const,
-      sub: ar ? "متاحة في الكتالوج" : "Visibles au catalogue",
-    },
-    {
-      label: ar ? "التسجيلات" : "Inscriptions",
-      value: formatMetricInt(overview?.enrollments),
-      icon: GraduationCap,
-      tone: "gold" as const,
-      sub: ar ? "إجمالي الاشتراكات" : "Total des accès",
-    },
-    {
-      label: ar ? "نسبة الإكمال" : "Taux de complétion",
-      value: formatMetricPct(overview?.completionRate),
-      icon: TrendingUp,
-      tone: "navy" as const,
-      sub: ar ? "دورات مكتملة" : "Formations menées à terme",
-    },
-    {
-      label: ar ? "الضمان المالي (السيولة المحجوزة)" : "Séquestre actif (Garantie)",
-      value: formatMetricMillimes(overview?.activeEscrowMillimes),
-      icon: ShieldCheck,
-      tone: "gold" as const,
-      sub: ar ? "جلسات فيديو جارية" : "Consultations visio en attente",
-    },
-    {
-      label: ar ? "عمولات ANEI (15% عن بعد)" : "Commissions ANEI perçues",
-      value: formatMetricMillimes(overview?.platformCommissionsMillimes),
-      icon: CreditCard,
-      tone: "navy" as const,
-      sub: ar ? "15% عن بعد + 0% حضوري" : "15% visio • 0% présentiel",
-    },
-    {
-      label: ar ? "استشارات حضورية (0% عمولة)" : "Consultations cabinet (0%)",
-      value: formatMetricInt(overview?.inPersonConsultationsCount),
-      icon: Stethoscope,
-      tone: "cream" as const,
-      sub: ar ? "دفع مباشر بالعيادة" : "Paiement direct sur place",
-    },
-    {
-      label: ar ? "مرشحون للاعتماد المهني" : "Candidats à l'agrément",
-      value: formatMetricInt(overview?.candidatesUnderReviewCount),
-      icon: Briefcase,
-      tone: "gold" as const,
-      sub: ar ? "بانتظار المقابلة الشفوية" : "Sous revue académique",
-    },
-    {
-      label: ar ? "شهادات صادرة" : "Certificats délivrés",
-      value: formatMetricInt(overview?.certificatesIssued),
-      icon: Award,
-      tone: "gold" as const,
-      sub: ar ? "شهادات قابلة للتحقق" : "Attestations officielles",
-    },
-    {
-      label: ar ? "ندوات قادمة" : "Webinaires à venir",
-      value: formatMetricInt(overview?.upcomingWebinars),
-      icon: Calendar,
-      tone: "cream" as const,
-      sub: ar ? "جلسات مبرمجة" : "Sessions programmées",
-    },
-  ];
+  const metrics = [
+    ["learners", "/users", ar ? "متعلّمون جدد" : "Nouveaux apprenants"],
+    ["active", "/enrollments", ar ? "متعلّمون نشطون" : "Apprenants actifs"],
+    ["enrolled", "/enrollments", ar ? "تسجيلات اليوم" : "Inscriptions"],
+    ["orders", "/orders", ar ? "طلبات اليوم" : "Commandes"],
+    ["revenue", "/orders", ar ? "قيمة الطلبات المدفوعة" : "Commandes payées"],
+    ["approvals", "/approvals", ar ? "موافقات معلّقة" : "Approbations en attente"],
+    ["live", "/live", ar ? "جلسات قادمة" : "Directs à venir"],
+  ] as const;
+  const tasks = [
+    ["approvals", "/approvals", ar ? "مراجعة الموافقات" : "Examiner mes approbations"],
+    ["verification", "/verification", ar ? "التحقق من الترشحات" : "Vérifier les candidatures"],
+    ["contacts", "/contacts", ar ? "الرد على الرسائل الجديدة" : "Traiter les nouveaux messages"],
+    ["drafts", "/courses", ar ? "إكمال مسودّات الدورات" : "Reprendre les formations en brouillon"],
+  ] as const;
+  const visibleMetrics = metrics.filter(([key, path]) => allowed.has(path) && Number(operations?.[key]) > 0);
+  const visibleTasks = tasks.filter(([key, path]) => allowed.has(path) && Number(operations?.[key]) > 0);
+  const activityLabels: Record<string, string> = {
+    "/courses": ar ? "تحديث دورة" : "Formation modifiée",
+    "/enrollments": ar ? "تسجيل" : "Inscription",
+    "/orders": ar ? "طلب" : "Commande",
+    "/contacts": ar ? "رسالة جديدة" : "Message reçu",
+  };
+  const dateTime = new Intl.DateTimeFormat(ar ? "ar-TN" : "fr-FR", {
+    timeZone: "Africa/Tunis", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+  });
 
   return (
     <div className="space-y-6">
@@ -178,13 +102,12 @@ export default async function AdminOverview({
         locale={locale}
         eyebrow={ar ? "لوحة الإدارة" : "Administration"}
         title={ar ? "نظرة عامة" : "Vue d'ensemble"}
-        description={
-          ar
-            ? "مؤشرات حقيقية ومحدثة تغطي مبيعات التكوين، المدفوعات في انتظار الصرف، طلبات الاعتماد المهني، وتوزيع الممارسين."
-            : "Indicateurs réels : ventes de formations, paiements en attente de versement, demandes d'agrément et répartition des praticiens."
-        }
+        description={ar ? "نشاط اليوم بتوقيت تونس، والمهمّات والجلسات القادمة." : "Activité du jour, heure de Tunis, tâches en attente et directs à venir."}
         actions={
           <div className="flex items-center gap-2.5 flex-wrap">
+            {canCreate && <Link href={`/${locale}/admin/courses/editor`} className="btn btn-primary min-h-11">
+              <Plus size={16} aria-hidden /> {ar ? "إنشاء دورة" : "Créer une formation"}
+            </Link>}
             {canPreviewSpaces ? <AdminViewAsMenu locale={locale} variant="button" /> : null}
 
             {canReadCrm ? (
@@ -197,6 +120,66 @@ export default async function AdminOverview({
               </Link>
             ) : null}
 
+
+          </div>
+        }
+      />
+
+      {/* Status / Degraded Alert Banner */}
+      {snapshot.degradedSections.length > 0 ? (
+        <AdminInfoBanner variant="error">
+          {ar
+            ? `تنبيه موثوقية البيانات: تعذّر تحميل بعض مؤشرات لوحة القيادة (${degradedLabels}). لا يتم عرض أرقام تقديرية بدلاً من البيانات المفقودة.`
+            : `Alerte de fiabilité des données : certaines données n'ont pas pu être chargées (${degradedLabels}). Aucune valeur estimée n'est affichée à la place des données indisponibles.`}
+        </AdminInfoBanner>
+      ) : (
+        <AdminInfoBanner>
+          {ar
+            ? "لوحة الإدارة متصلة ببيانات المنصة."
+            : "Tableau de bord alimenté par les données en direct de la plateforme."}
+        </AdminInfoBanner>
+      )}
+
+      {!operations ? <AdminInfoBanner variant="error">
+        {ar ? "تعذّر تحميل نشاط اليوم." : "Impossible de charger l’activité du jour."}
+      </AdminInfoBanner> : <>
+        {visibleMetrics.length > 0 && <section aria-label={ar ? "اليوم" : "Aujourd’hui"}
+          className="admin-kpi-grid grid !grid-cols-2 !gap-px overflow-hidden rounded-lg border border-slate-200 bg-white sm:!grid-cols-3 xl:!grid-cols-4">
+          {visibleMetrics.map(([key, path, label]) => (
+            <Link key={key} href={`/${locale}/admin${path}`}
+              className="flex min-w-0 flex-col justify-between gap-2 border-b border-e border-slate-100 bg-white p-4 hover:bg-blue-50 focus-visible:outline-offset-[-3px]">
+              <span className="flex items-start justify-between gap-1 text-xs font-medium text-slate-600">{label}
+                <DirectionalIcon icon={ArrowUpRight} className="size-4 shrink-0" />
+              </span>
+              <strong className="break-words text-xl tabular-nums text-slate-900">
+                {key === "revenue" ? formatMillimes(Number(operations[key]), locale) : number.format(Number(operations[key]))}
+              </strong>
+            </Link>
+          ))}
+        </section>}
+        <div className="admin-dashboard-grid grid gap-4 md:grid-cols-2">
+          <AdminSectionCard title={ar ? "المهام" : "À traiter"} bodyClassName="!py-1">
+            {visibleTasks.map(([key, path, label]) => (
+              <Link key={key} href={`/${locale}/admin${path}`} className="flex min-h-12 items-center justify-between gap-3 border-b border-slate-100 py-2 text-sm hover:text-blue-700 last:border-0">
+                {label}<strong className="tabular-nums text-blue-800">{number.format(Number(operations[key]))}</strong>
+              </Link>
+            ))}
+            {!visibleTasks.length && <p className="py-4 text-sm text-slate-600">{ar ? "لا مهام معلّقة." : "Aucune tâche en attente."}</p>}
+          </AdminSectionCard>
+          <AdminSectionCard title={ar ? "آخر الأنشطة" : "Activité récente"} bodyClassName="!py-1">
+            {operations.activity.map(event => (
+              <Link key={event.path + event.id} href={`/${locale}/admin${event.path}`}
+                className="flex min-h-12 items-center justify-between gap-3 border-b border-slate-100 py-2 text-sm hover:text-blue-700 last:border-0">
+                <span className="min-w-0 truncate">{activityLabels[event.path]}{event.title && <> · <bdi>{event.title}</bdi></>}</span>
+                <time dateTime={event.at} className="shrink-0 text-xs tabular-nums text-slate-600">{dateTime.format(new Date(event.at))}</time>
+              </Link>
+            ))}
+            {!operations.activity.length && <p className="py-4 text-sm text-slate-600">{ar ? "لا نشاط حديث." : "Aucune activité récente."}</p>}
+          </AdminSectionCard>
+        </div>
+      </>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold">{ar ? "تحليل النشاط" : "Analyse de l’activité"}</h2>
             <form className="flex items-center gap-1.5" method="get">
               <label htmlFor="period" className="sr-only">
                 {ar ? "الفترة" : "Période"}
@@ -219,138 +202,7 @@ export default async function AdminOverview({
                 {ar ? "تطبيق" : "Appliquer"}
               </button>
             </form>
-          </div>
-        }
-      />
-
-      {/* Status / Degraded Alert Banner */}
-      {snapshot.degradedSections.length > 0 ? (
-        <AdminInfoBanner variant="error">
-          {ar
-            ? `تنبيه موثوقية البيانات: تعذّر تحميل بعض مؤشرات لوحة القيادة (${degradedLabels}). لا يتم عرض أرقام تقديرية بدلاً من البيانات المفقودة.`
-            : `Alerte de fiabilité des données : certaines données n'ont pas pu être chargées (${degradedLabels}). Aucune valeur estimée n'est affichée à la place des données indisponibles.`}
-        </AdminInfoBanner>
-      ) : (
-        <AdminInfoBanner>
-          {ar
-            ? "وحدة تحكم الإدارة متصلة بالبيانات الحية للمنصة. جميع المؤشرات والعمليات يتم تحديثها فوريًا."
-            : "Espace d'administration connecté aux données en direct de la plateforme. Toutes les métriques opérationnelles sont calculées en temps réel."}
-        </AdminInfoBanner>
-      )}
-
-      {/* Quick Action Navigation Grid */}
-      {hasQuickActions ? (
-        <AdminSectionCard
-          title={ar ? "الوصول السريع إلى الأدوات التنفيذية" : "Outils & Raccourcis Opérationnels"}
-          infoTooltip={ar ? "روابط سريعة لأكثر المهام استخداماً في الإدارة" : "Accès direct aux modules les plus fréquemment sollicités"}
-        >
-          <AdminActionGrid>
-            {canReadCourses ? (
-              <AdminActionCard
-                title={ar ? "إدارة التكوينات والمحتوى" : "Gestion des Formations & Modules"}
-                description={ar ? "إضافة وتعديل الدورات، رفع الفيديوهات وتنظيم الوثائق." : "Créer et éditer les cours, vidéos Cloudflare Stream, chapitres et leçons."}
-                icon={BookOpen}
-                badge={overview ? (ar ? `${overview.publishedCourses} دورة` : `${overview.publishedCourses} cours`) : unavailableLabel}
-                href={`/${locale}/admin/courses`}
-              />
-            ) : null}
-            {canReadUsers ? (
-              <AdminActionCard
-                title={ar ? "إدارة الحسابات والمستخدمين" : "Utilisateurs & Profils"}
-                description={ar ? "البحث، ترقية الحسابات، مراجعة الوثائق وتعيين الأدوار والصلاحيات." : "Filtrer les comptes, attribuer des rôles et instruire les agréments professionnels."}
-                icon={Users}
-                badge={overview ? (ar ? `${number.format(overview.totalUsers)} مستخدم` : `${number.format(overview.totalUsers)} comptes`) : unavailableLabel}
-                href={`/${locale}/admin/users`}
-              />
-            ) : null}
-            {canReadCrm ? (
-              <AdminActionCard
-                title={ar ? "واتساب ومركز المحادثات CRM" : "WhatsApp CRM & Messagerie"}
-                description={ar ? "مراسلة المترشحين، استلام الإشعارات وتأكيد المواعيد عبر واتساب." : "Conversations en direct, relances automatiques et notifications WhatsApp Meta Cloud."}
-                icon={MessageSquare}
-                badge="WhatsApp API"
-                href={`/${locale}/admin/crm/whatsapp`}
-              />
-            ) : null}
-            {canOpenAvs ? (
-              <AdminActionCard
-                title={ar ? "دليل ومواعيد المرافقين (AVS)" : "Annuaire & Rendez-vous AVS"}
-                description={ar ? "متابعة طلبات المرافقة المدرسية وتأكيد الجلسات الحضورية وعن بعد." : "Instruire les dossiers d'accompagnement scolaire et valider les réservations."}
-                icon={ShieldCheck}
-                badge={ar ? "دليل المرافقين" : "Annuaire /avs"}
-                href={`/${locale}/admin/avs`}
-              />
-            ) : null}
-            {canManageLive ? (
-              <AdminActionCard
-                title={ar ? "الندوات التفاعلية والبث المباشر" : "Directs & Webinaires"}
-                description={ar ? "برمجة الندوات، إدارة قوائم الحضور وأكواد الدخول الآمنة." : "Planifier les sessions en direct, listes d'émargement et codes d'accès sécurisés."}
-                icon={Video}
-                badge={overview ? (ar ? `${overview.upcomingWebinars} قادمة` : `${overview.upcomingWebinars} à venir`) : unavailableLabel}
-                href={`/${locale}/admin/live`}
-              />
-            ) : null}
-            {canReadResults ? (
-              <AdminActionCard
-                title={ar ? "التقييمات والشهادات الرسمية" : "Évaluations & Certificats"}
-                description={ar ? "مراجعة نتائج الاختبارات الأكاديمية وإصدار الشهادات المعتمدة." : "Vérifier les scores des apprenants et valider la délivrance des diplômes ANEI."}
-                icon={Award}
-                badge={overview ? (ar ? `${number.format(overview.certificatesIssued)} شهادة` : `${number.format(overview.certificatesIssued)} délivrés`) : unavailableLabel}
-                href={`/${locale}/admin/assessments`}
-              />
-            ) : null}
-            {canReadPayments ? (
-              <AdminActionCard
-                title={ar ? "المدفوعات والطلبات" : "Commandes & Paiements"}
-                description={ar ? "متابعة المعاملات المالية والطلبات والمطابقة." : "Contrôler les commandes, transactions et rapprochements financiers."}
-                icon={CreditCard}
-                badge={ar ? "المالية" : "Finance"}
-                href={`/${locale}/admin/payments`}
-              />
-            ) : null}
-          </AdminActionGrid>
-        </AdminSectionCard>
-      ) : null}
-
-      {/* Key KPI Performance Section */}
-      <AdminSectionCard
-        title={ar ? "المؤشرات الرئيسية للأداء" : "Indicateurs Clés & Performance"}
-        infoTooltip={ar ? "إحصائيات شاملة للفترة المحددة" : "Métriques consolidées sur la période d'observation"}
-      >
-        <div className="admin-kpi-grid grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-          {kpis.map((kpi) => {
-            const IconComponent = kpi.icon;
-            const periodLabel = ar
-              ? period === "7d"
-                ? "7 أيام"
-                : period === "90d"
-                  ? "90 يوماً"
-                  : period === "365d"
-                    ? "سنة"
-                    : "30 يوماً"
-              : period;
-            return (
-              <div
-                key={kpi.label}
-                className="p-4 rounded-lg border border-slate-200 bg-white hover:border-slate-300 transition-all shadow-2xs"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <div className="w-8 h-8 rounded-md bg-[#F8FAFC] border border-slate-200 flex items-center justify-center text-[#0A192F]">
-                    <IconComponent className="h-4 w-4 stroke-[1.7]" />
-                  </div>
-                  <span className="text-[11px] font-medium text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
-                    {periodLabel}
-                  </span>
-                </div>
-                <div className="text-[12px] font-medium text-slate-500 truncate mb-1">{kpi.label}</div>
-                <div className="text-xl sm:text-2xl font-bold text-[#0A192F] tracking-tight">{kpi.value}</div>
-                {kpi.sub && <div className="text-[11px] text-slate-400 mt-1 truncate">{kpi.sub}</div>}
-              </div>
-            );
-          })}
-        </div>
-      </AdminSectionCard>
-
+      </div>
       {/* Strategic Funnel Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* 1. Academic Promotion Pipeline Funnel */}
@@ -686,4 +538,42 @@ export default async function AdminOverview({
       <AdminFooter locale={locale} />
     </div>
   );
+}
+
+type Operations = Record<"learners" | "active" | "enrolled" | "orders" | "revenue" | "live" | "approvals" | "verification" | "contacts" | "drafts", number> & {
+  activity: { id: string; path: string; title: string; at: string }[];
+};
+
+async function loadOperations(actor: string, allowed: Set<string>, ar: boolean) {
+  // Count activity since local midnight. Queue sizes and future sessions are current totals.
+  const since = sql`date_trunc('day', now() at time zone 'Africa/Tunis') at time zone 'Africa/Tunis'`;
+  const title = ar ? sql`title_ar` : sql`title_fr`;
+  const result = await db.execute<Operations>(sql`
+    select
+      (select count(*) from "user" where created_at >= ${since} and role = 'USER'
+        and profile_type = 'learner' and not is_preview_account) learners,
+      (select count(distinct e.user_id) from lesson_progress p join enrollments e on e.id = p.enrollment_id
+        join "user" u on u.id = e.user_id where p.updated_at >= ${since} and not u.is_preview_account) active,
+      (select count(*) from enrollments where enrolled_at >= ${since}) enrolled,
+      (select count(*) from orders where created_at >= ${since}) orders,
+      (select sum(amount_millimes) from orders where created_at >= ${since} and status = 'paid') revenue,
+      (select count(*) from live_sessions where status = 'SCHEDULED' and scheduled_start_at >= now()) live,
+      (select count(*) from practitioner_application where status in ('SUBMITTED','DOCUMENTS_REVIEW','DECISION')) verification,
+      (select count(*) from contact_messages where status = 'new') contacts,
+      (select count(*) from courses where not published) drafts,
+      (select count(*) from ai_tool_execution a
+        join organization_membership m on m.organization_id = a.organization_id and m.user_id = a.user_id
+        join organization o on o.id = m.organization_id
+        where ${allowed.has("/approvals")} and a.user_id = ${actor} and m.role in ('MANAGER','OWNER')
+          and m.status = 'ACTIVE' and o.status = 'ACTIVE' and a.status = 'PROPOSED'
+          and coalesce(a.expires_at, a.requested_at + interval '10 minutes') > now()) approvals,
+      coalesce((select json_agg(events order by at desc) from (
+        (select id, '/courses' as path, ${title} as title, updated_at as at from courses where ${allowed.has("/courses")} order by updated_at desc limit 5)
+        union all (select id, '/enrollments', '', enrolled_at from enrollments where ${allowed.has("/enrollments")} order by enrolled_at desc limit 5)
+        union all (select id, '/orders', item_label, created_at from orders where ${allowed.has("/orders")} order by created_at desc limit 5)
+        union all (select id, '/contacts', '', created_at from contact_messages where ${allowed.has("/contacts")} order by created_at desc limit 5)
+        order by at desc limit 5
+      ) events), '[]'::json) activity
+  `);
+  return result.rows[0];
 }

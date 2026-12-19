@@ -111,10 +111,10 @@ export function AdminViewAsMenu({
           data-testid="admin-sidebar-view-as"
           aria-haspopup="dialog"
           aria-expanded={open}
-          className="group flex w-full min-h-11 items-center justify-between rounded-md px-2.5 py-1.5 text-[13px] font-normal text-slate-600 transition-colors hover:bg-slate-200/40 hover:text-[#0A192F] lg:min-h-0 cursor-pointer text-start"
+          className="group flex w-full min-h-11 items-center justify-between rounded-md px-2.5 py-1.5 text-[13px] font-normal text-slate-200 transition-colors hover:bg-white/10 hover:text-white lg:min-h-0 cursor-pointer text-start"
         >
           <span className="flex items-center gap-2.5 min-w-0">
-            <Eye className="h-4 w-4 shrink-0 text-slate-500 stroke-[1.6] group-hover:text-[#0A192F]" aria-hidden="true" />
+            <Eye className="h-4 w-4 shrink-0 text-slate-300 stroke-[1.6] group-hover:text-white" aria-hidden="true" />
             <span className="truncate">{triggerLabel}</span>
           </span>
           <DirectionalIcon
