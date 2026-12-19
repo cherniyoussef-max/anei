@@ -216,7 +216,8 @@ export function PlayerSettingsMenu({
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (!target) return;
-      if (sheetRef.current?.contains(target)) {
+      // The trigger toggles the menu itself on click.
+      if (sheetRef.current?.contains(target) || trigger?.contains(target)) {
         return;
       }
       closeMenu(true);
@@ -262,7 +263,7 @@ export function PlayerSettingsMenu({
       document.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [closeMenu, computeLayout]);
+  }, [closeMenu, computeLayout, trigger]);
 
   const isBottomSheet = sheetLayout.variant === "bottom-sheet";
   const isSidePanel = sheetLayout.variant === "side-panel";
@@ -317,7 +318,9 @@ export function PlayerSettingsMenu({
 
   return createPortal(
     <>
-      <div className={`${styles.backdrop} lesson-player-settings-backdrop`} data-player-settings-backdrop aria-hidden="true" />
+      {(isBottomSheet || isSidePanel) && <div className={`${styles.backdrop} lesson-player-settings-backdrop`}
+        data-player-settings-backdrop aria-hidden="true"
+        onClick={(event) => { event.stopPropagation(); closeMenu(true); }} />}
       {sheetDialog}
     </>,
     document.fullscreenElement ?? document.body,

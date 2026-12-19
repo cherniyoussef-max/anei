@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore, type PointerEvent } from "react";
 import { clamp, formatTime, type createClock } from "./playback";
 import styles from "./player.module.css";
 
-export type Mark = { id: string; time: number; title: string; checkpoint?: boolean; answered?: boolean };
+export type Mark = { id: string; time: number; title: string; label?: string; checkpoint?: boolean; answered?: boolean };
 
 export function Timeline({ clock, duration, label, seek, marks, onDrag }: {
   clock: ReturnType<typeof createClock>;
@@ -66,7 +66,7 @@ export function Timeline({ clock, duration, label, seek, marks, onDrag }: {
         </div>
       </div>
       {duration > 0 && marks.map(mark => <button
-        key={mark.id} type="button" title={mark.title} aria-label={mark.title + " · " + formatTime(mark.time)}
+        key={mark.id} type="button" title={mark.title} aria-label={mark.label ?? mark.title + " · " + formatTime(mark.time)}
         data-testid={mark.checkpoint ? "video-timeline-checkpoint" : "video-timeline-chapter"}
         className={`${styles.mark} ${mark.checkpoint ? "lesson-timeline-checkpoint" : "lesson-timeline-chapter"}`}
         style={{ left: percent(mark.time) + "%" }} data-answered={mark.answered}

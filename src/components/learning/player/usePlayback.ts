@@ -48,7 +48,11 @@ export function usePlayback(lessonId: string, learnerId?: string) {
   const [resumed, setResumed] = useState<number | null>(null);
   const [near, setNear] = useState(false);
   const [ended, setEnded] = useState(false);
+  // Up-next toast: `cancelled` stops the auto-advance countdown (pause, any
+  // interaction), `dismissed` hides the toast (its Cancel button). Both reset
+  // once playback leaves the last seconds again.
   const [cancelled, setCancelled] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
   // True once playback has started at least once (iframe players hand taps to
   // the provider until then, so the first play is a real gesture inside it).
   const [started, setStarted] = useState(false);
@@ -57,6 +61,10 @@ export function usePlayback(lessonId: string, learnerId?: string) {
   const restored = useRef(false);
   const lastWrite = useRef(0);
   const lastNear = useRef(false);
+  // Resuming close to the end must not start the up-next countdown (and
+  // auto-advance) before the learner presses play.
+  const suppressNear = useRef<number | null>(null);
+  const lastRawNear = useRef(false);
   const reportPlaying = stage?.reportVideoPlaying;
   const reportProgress = stage?.reportVideoProgress;
   const dismiss = stage?.dismissVideoEnded;
@@ -94,6 +102,7 @@ export function usePlayback(lessonId: string, learnerId?: string) {
     actions.setRate(preferred);
     const target = resumePosition(initial, readNumber(keys.position), total);
     if (target > 0) {
+      suppressNear.current = target;
       clock.update(target);
       setResumed(target);
       actions.seek(target);
@@ -103,12 +112,21 @@ export function usePlayback(lessonId: string, learnerId?: string) {
   const progress = useCallback((now: number, total: number, paused: boolean) => {
     if (!Number.isFinite(now) || !Number.isFinite(total) || total <= 0) return;
     clock.update(now);
-    const upcoming = isVideoNearEnd(now, total);
+    const raw = isVideoNearEnd(now, total);
+    // Same rule as before the redesign: the restore seek stays "not near"
+    // until playback starts, leaves the end zone or moves away from it.
+    if (!paused || !raw || (suppressNear.current !== null && Math.abs(now - suppressNear.current) > 0.35)) {
+      suppressNear.current = null;
+    }
+    const upcoming = raw && suppressNear.current === null;
+    if (raw !== lastRawNear.current) {
+      lastRawNear.current = raw;
+      reportProgress?.(now, total);
+    }
     if (upcoming !== lastNear.current) {
       lastNear.current = upcoming;
       setNear(upcoming);
-      reportProgress?.(now, total);
-      if (!upcoming) setCancelled(false);
+      if (!upcoming) { setCancelled(false); setDismissed(false); }
     }
     if (!paused && Date.now() - lastWrite.current >= 5000) {
       lastWrite.current = Date.now();
@@ -118,6 +136,7 @@ export function usePlayback(lessonId: string, learnerId?: string) {
   }, [clock, keys.position, reportProgress]);
 
   const start = useCallback(() => {
+    suppressNear.current = null;
     setPlaying(true);
     setStarted(true);
     setEnded(false);
@@ -127,6 +146,8 @@ export function usePlayback(lessonId: string, learnerId?: string) {
   }, [dismiss, reportPlaying]);
 
   const pause = useCallback(() => {
+    // Pausing during the up-next toast stops its countdown (the learner is busy).
+    if (lastNear.current) setCancelled(true);
     setPlaying(false);
     setBuffering(false);
     reportPlaying?.(false);
@@ -139,6 +160,11 @@ export function usePlayback(lessonId: string, learnerId?: string) {
     setResumed(null);
     reportPlaying?.(false);
     reportProgress?.(duration, duration);
+    // The stage now considers the video ended; the next timeupdate away from
+    // the end must be reported so it can reset.
+    lastNear.current = true;
+    lastRawNear.current = true;
+    setNear(true);
     clock.update(duration);
     saveNumber(keys.position, 0);
     if (withOverlay) {
@@ -154,9 +180,9 @@ export function usePlayback(lessonId: string, learnerId?: string) {
   }, [dismiss]);
 
   return {
-    clock, duration, playing, muted, volume, rate, resumed, buffering, error, active, near, cancelled, started,
+    clock, duration, playing, muted, volume, rate, resumed, buffering, error, active, near, cancelled, dismissed, started,
     autoMuted, ended: stage ? stage.videoEndedOpen : ended, stage, keys, ready, start, progress, pause, finish,
-    dismissEnd, setRate, setVolume, setMuted, setBuffering, setError, setCancelled, setAutoMuted,
+    dismissEnd, setRate, setVolume, setMuted, setBuffering, setError, setCancelled, setDismissed, setAutoMuted,
   };
 }
 export type PlaybackState = ReturnType<typeof usePlayback>;

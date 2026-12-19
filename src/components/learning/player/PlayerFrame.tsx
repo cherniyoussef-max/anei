@@ -4,7 +4,7 @@ import {
 import { useRouter } from "next/navigation";
 import {
   ChevronsRight, Expand, Gauge, ListOrdered, ListVideo, LoaderCircle, LockKeyhole, Maximize,
-  Minimize, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, Scan, Settings2, SkipForward,
+  CheckCircle2, Minimize, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, Scan, Settings2, SkipForward,
   Subtitles, Sun, Volume2, VolumeX, X,
 } from "lucide-react";
 import type { Locale } from "@/types";
@@ -49,6 +49,13 @@ type Props = PlayerOptions & {
 };
 
 const noopSubscribe = () => () => {};
+const hoverQuery = "(hover: hover)";
+const subscribeHover = (notify: () => void) => {
+  const query = window.matchMedia(hoverQuery);
+  query.addEventListener("change", notify);
+  return () => query.removeEventListener("change", notify);
+};
+const canHover = () => window.matchMedia(hoverQuery).matches;
 const pipSupported = () => Boolean(typeof document !== "undefined" && document.pictureInPictureEnabled);
 const transcriptPresent = () => Boolean(document.getElementById("transcript"));
 
@@ -105,6 +112,7 @@ export function PlayerFrame({ children, state, media, video, lessonId, title, lo
   const [pipError, setPipError] = useState(false);
   const lastWake = useRef(0);
   const pipAvailable = useSyncExternalStore(noopSubscribe, pipSupported, () => false);
+  const hover = useSyncExternalStore(subscribeHover, canHover, () => true);
   const hasTranscript = useSyncExternalStore(noopSubscribe, transcriptPresent, () => false);
   const pip = Boolean(video && pipAvailable);
   const fullscreen = stage?.isFullscreen ?? localFullscreen;
@@ -132,11 +140,15 @@ export function PlayerFrame({ children, state, media, video, lessonId, title, lo
   }
   const invisible = !keepVisible && (managed ? Boolean(stage?.videoOverlayHidden) : hidden);
 
+  // Inline on touch screens controls only hide on a tap (a hidden control
+  // cannot be reached there); in full screen, or with a mouse, they also hide
+  // after 3 s without input.
+  const idleHide = fullscreen || hover;
   useEffect(() => {
-    if (keepVisible || hidden || managed) return;
+    if (keepVisible || hidden || managed || !idleHide) return;
     const timer = setTimeout(() => setHidden(true), IDLE_MS);
     return () => clearTimeout(timer);
-  }, [activity, hidden, keepVisible, managed]);
+  }, [activity, hidden, idleHide, keepVisible, managed]);
 
   const close = useCallback(() => setMenu(null), []);
   const open = (panel: Panel, trigger: Element | null = document.activeElement) =>
@@ -322,14 +334,21 @@ export function PlayerFrame({ children, state, media, video, lessonId, title, lo
     stage?.nextStageAfterVideo === "quiz" ? t("Quiz", "الاختبار", "Quiz") :
     nextLessonTitle || (nextLessonHref ? nextLabel : t("Évaluation finale", "التقييم النهائي", "Final assessment"));
   const showAudio = Boolean(captions?.options.length || audio?.options.length || hasTranscript);
-  const showChapters = marks.some(mark => !mark.checkpoint);
+  // Like the timeline marks, the chapter list needs the media duration (client only).
+  const showChapters = duration > 0 && marks.some(mark => !mark.checkpoint);
   const holding = gestures.feedback === "hold";
-  const showPreview = active && !blocked && !state.cancelled && near && resumed === null && canAdvance;
+  // Up-next toast in the last 10 s (while playing, or always when the next step
+  // is another stage of this lesson); its countdown auto-advances unless cancelled.
+  const showPreview = active && !blocked && !state.dismissed && near && canAdvance &&
+    (playing || Boolean(stage?.nextStageAfterVideo));
   const volumeLabel = t("Volume", "الصوت", "Volume");
   const lessonModules = episodeModules({
     modules, lessonId, title, completed, courseTitle, fallbackTitle: titles.episodes, nextLessonHref, nextLessonTitle,
   });
   const showChrome = !locked && !inactive && !showEnd && !error && !intro && !handoff;
+  const doneBadge = completed && !managed ? <span className={styles.done}>
+    <CheckCircle2 size={14} aria-hidden />{t("Leçon terminée", "تم إكمال الدرس", "Completed")}
+  </span> : null;
 
   // The player keeps a physical LTR layout in every locale (timeline, ±10 s
   // sides, gestures); text inside it still follows its own direction.
@@ -373,7 +392,7 @@ export function PlayerFrame({ children, state, media, video, lessonId, title, lo
               <button type="button" onClick={() => { seek(0); media.play(); }}>
                 {t("Depuis le début", "من البداية", "From the start")}
               </button>
-            </div> : <>{courseTitle && <small dir="auto">{courseTitle}</small>}<strong dir="auto">{title}</strong></>}
+            </div> : <>{courseTitle && <small dir="auto">{courseTitle}</small>}<strong dir="auto">{title}</strong>{doneBadge}</>}
           </div>}
           {!managed && canSkip && <button type="button" data-player-skip-video aria-label={skipLabel} title={skipLabel}
             onClick={() => { onSkipVideo?.(); advance(); }}><SkipForward size={18} /><span>{skipLabel}</span></button>}
@@ -456,6 +475,7 @@ export function PlayerFrame({ children, state, media, video, lessonId, title, lo
         size={size} changeSize={n => { setSize(n); onSizeChange?.(n); }} modules={lessonModules} lessonId={lessonId}
         navigate={navigate} marks={marks} seek={seek} transcript={hasTranscript ? showTranscript : undefined} />}
     </>}
+    {!showChrome && inactive && doneBadge && <div className={styles.doneFloat} dir={textDir}>{doneBadge}</div>}
     {state.buffering && !error && <BufferIndicator locale={locale} />}
     {error && <div className={styles.error} role="alert" dir={textDir}>
       {t("Lecture impossible pour le moment.", "تعذّر تشغيل الفيديو حاليًا.", "Video unavailable.")}
@@ -465,9 +485,13 @@ export function PlayerFrame({ children, state, media, video, lessonId, title, lo
       upNextTitle={nextTitle} completed={completed} interactionTick={stage?.videoInteractionTick}
       durationMinutes={!stage?.nextStageAfterVideo ? stage?.nextLessonDurationMinutes : undefined}
       thumbnailUrl={!stage?.nextStageAfterVideo ? stage?.nextLessonThumbnail : undefined}
-      countdownDisabled={!showEnd || state.cancelled || saveError || (!stage?.nextStageAfterVideo && completed === false)}
+      countdownDisabled={showEnd || state.cancelled || saveError || (!stage?.nextStageAfterVideo && completed === false)}
       onCountdownCancelled={() => state.setCancelled(true)}
       onContinue={advance} onReplay={() => { seek(0); media.play(); }}
-      onCancel={() => { state.setCancelled(true); state.dismissEnd(); }} />
+      onCancel={() => {
+        state.setCancelled(true);
+        if (showEnd) state.dismissEnd();
+        else state.setDismissed(true);
+      }} />
   </div>;
 }

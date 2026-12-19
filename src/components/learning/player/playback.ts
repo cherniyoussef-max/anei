@@ -14,14 +14,15 @@ export function stepSpeed(rate: number, direction: -1 | 1) {
 
 /**
  * Maps a pointer drag on the video surface to an action. Vertical swipes only
- * adjust brightness (left half) or volume (right half) when `vertical` is
- * allowed (full screen); inline, they must keep scrolling the page. Horizontal
- * swipes are always left to the lesson stage switcher.
+ * adjust brightness (left edge zone) or volume (right edge zone) when
+ * `vertical` is allowed (full screen); inline, they must keep scrolling the
+ * page. The middle zone and horizontal swipes are left to the course room
+ * (swipe down closes full screen, horizontal swipes change stage).
  */
 export function gestureAction(xFraction: number, dx: number, dy: number, vertical = true) {
   if (Math.hypot(dx, dy) < 12) return "pending";
   if (!vertical || Math.abs(dy) < Math.abs(dx) * 1.2) return "ignore";
-  return xFraction < 0.5 ? "brightness" : "volume";
+  return xFraction < 0.3 ? "brightness" : xFraction > 0.7 ? "volume" : "ignore";
 }
 
 export function tapSide(xFraction: number) {

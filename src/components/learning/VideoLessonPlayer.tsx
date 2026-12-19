@@ -332,7 +332,11 @@ export function VideoLessonPlayer({
   }
 
   const marks = [
-    ...ordered.map(ch => ({ id: ch.id, time: ch.startSeconds, title: ar ? ch.titleAr : ch.titleFr })),
+    ...ordered.map((ch, index) => ({
+      id: ch.id, time: ch.startSeconds, title: ar ? ch.titleAr : ch.titleFr,
+      label: (ar ? `الانتقال إلى الفصل ${index + 1}` : en ? `Jump to chapter ${index + 1}` : `Aller au chapitre ${index + 1}`) +
+        " · " + formatTime(ch.startSeconds),
+    })),
     ...checkpointState.map(cp => ({
       id: cp.id, time: cp.triggerSeconds, title: ar ? cp.promptAr : cp.promptFr,
       checkpoint: true, answered: cp.answered,

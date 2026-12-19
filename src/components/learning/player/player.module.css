@@ -37,7 +37,11 @@
 .dim, .chrome { pointer-events: none; }
 .chrome { transition: opacity 160ms ease-out; }
 .chrome[data-hidden="true"] { opacity: 0; }
-.chrome[data-hidden="true"] * { pointer-events: none; }
+/* On touch screens a tap on hidden controls only reveals them. With a mouse,
+   moving already reveals them, so a click lands on the control as expected. */
+@media (hover: none) {
+  .chrome[data-hidden="true"] * { pointer-events: none; }
+}
 .frame button, .sheet button {
   font: inherit;
   color: inherit;
@@ -301,3 +305,21 @@
   .frame *, .sheet * { transition: none; animation: none; }
 }
 .frame[data-controls="hidden"] .surface { cursor: none; }
+.done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  color: #6ee7b7;
+  font-size: 12px;
+  font-weight: 600;
+}
+.doneFloat {
+  position: absolute;
+  top: 10px;
+  inset-inline-start: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #022c22d9;
+  pointer-events: none;
+}

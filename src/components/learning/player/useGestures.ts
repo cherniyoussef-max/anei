@@ -18,7 +18,7 @@ type Drag = {
 /**
  * Pointer gestures on the video surface: tap / double-tap (±10 s), press and
  * hold for temporary 2x, and in full screen vertical swipes for brightness
- * (left half) and volume (right half). `vertical` is false inline so a vertical
+ * (left edge) and volume (right edge). `vertical` is false inline so a vertical
  * swipe keeps scrolling the page.
  */
 export function useGestures(state: PlaybackState, media: MediaActions, disabled: boolean,

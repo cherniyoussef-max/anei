@@ -24,8 +24,11 @@ test("physical gestures distinguish taps, stage swipes, dimming and volume in ei
   assert.deepEqual([0.1, 0.5, 0.9].map(tapSide), ["left", "center", "right"]);
   assert.equal(gestureAction(0, 4, 6), "pending");
   assert.equal(gestureAction(0.4, 42, 4), "ignore");
-  assert.equal(gestureAction(0.49, 2, -24), "brightness");
-  assert.equal(gestureAction(0.5, 1, 50), "volume");
+  assert.equal(gestureAction(0.29, 2, -24), "brightness");
+  assert.equal(gestureAction(0.71, 1, 50), "volume");
+  // The middle stays free for the course room's swipe-down to close full screen.
+  assert.equal(gestureAction(0.5, 0, 140), "ignore");
+  assert.equal(gestureAction(0.35, 0, -60), "ignore");
   // Inline (not full screen) vertical swipes keep scrolling the page.
   assert.equal(gestureAction(0.2, 2, -40, false), "ignore");
   assert.equal(gestureAction(0.8, 2, 40, false), "ignore");
