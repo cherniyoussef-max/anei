@@ -1,11 +1,15 @@
+import Image from "next/image";
+import { getCourseVisual } from "@/lib/visuals";
+import { remainingMinutes } from "../../apprendre/[slug]/course-navigation";
+import { getResumeLesson } from "./resume-lesson";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Search, X, BookOpen } from "lucide-react";
+import { Search, X, BookOpen, ArrowRight, Clock } from "lucide-react";
 import { isLocale } from "@/lib/i18n";
 import { localizeCourseCategory } from "@/lib/arabic-locale";
 import { requireLearnerSpaceAccess } from "@/server/auth/session";
 import { getLearnerCoursesPage } from "@/server/queries/account";
-import { LearnerCourseList } from "@/components/student/LearnerPages";
+import { LearnerCourseList, LearnerProgress } from "@/components/student/LearnerPages";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { SegmentedFilter } from "@/components/spaces/SegmentedFilter";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -30,7 +34,13 @@ export default async function LearnerCoursesPage({
   const q = (query.q ?? "").trim().toLowerCase().slice(0, 80);
   const category = (query.categorie ?? "").trim().slice(0, 80);
 
-  const rows = await getLearnerCoursesPage(session.user.id);
+  const filtered = Boolean(q || category || filter !== "toutes");
+  const [rows, resume] = await Promise.all([
+    getLearnerCoursesPage(session.user.id),
+    filtered ? undefined : getResumeLesson(session.user.id),
+  ]);
+  const minutes = resume ? remainingMinutes(resume.duration, resume.resume ?? 0) : 0;
+  const continuing = resume && (resume.started || resume.progress > 0);
   const allCourses = rows.map(({ enrollment, course }) => ({
     id: enrollment.id,
     slug: course.slug,
@@ -47,6 +57,8 @@ export default async function LearnerCoursesPage({
   const byCategory = category ? byState.filter((course) => course.category === category) : byState;
   const courses = q ? byCategory.filter((course) => course.title.toLowerCase().includes(q)) : byCategory;
 
+  const rest = courses.filter(course => course.id !== resume?.enrollmentId);
+
   const countFor = (state: Filter) =>
     allCourses.filter((course) =>
       state === "terminees" ? course.progress >= 100 : state === "encours" ? course.progress < 100 : true
@@ -61,10 +73,10 @@ export default async function LearnerCoursesPage({
     return `/${locale}/dashboard/formations${search ? `?${search}` : ""}`;
   }
 
-  function categoryHref(next: string | null) {
+  function categoryHref(next: string | null, clearSearch = false) {
     const params2 = new URLSearchParams();
     if (filter !== "toutes") params2.set("etat", filter);
-    if (q) params2.set("q", query.q ?? "");
+    if (q && !clearSearch) params2.set("q", query.q ?? "");
     if (next) params2.set("categorie", next);
     const search = params2.toString();
     return `/${locale}/dashboard/formations${search ? `?${search}` : ""}`;
@@ -103,12 +115,49 @@ export default async function LearnerCoursesPage({
         }}
       />
 
+      {resume && (
+        <article className="grid min-w-0 overflow-hidden rounded-xl border border-[#DFE5EE] bg-white md:grid-cols-[minmax(180px,32%)_1fr]">
+          <div className="relative min-h-32 md:min-h-60">
+            <Image src={getCourseVisual(resume.slug)} alt="" fill sizes="(max-width: 767px) 100vw, 360px" className="object-cover" />
+          </div>
+          <div className="flex min-w-0 flex-col items-start gap-3 p-5 sm:p-6">
+            <p className="text-sm font-semibold text-[var(--brand-primary)]">
+              {continuing ? (ar ? "تابع من حيث توقّفت" : "Reprendre là où vous en étiez") : (ar ? "ابدأ دورتك" : "Commencer votre formation")}
+            </p>
+            <h2 className="text-xl font-semibold text-[#0B172A] [overflow-wrap:anywhere]">
+              {ar ? resume.titleAr : resume.titleFr}
+            </h2>
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#2D3A4F]">
+              <span className="[overflow-wrap:anywhere]">{ar ? resume.lessonAr : resume.lessonFr}</span>
+              {minutes > 0 && (
+                <span className="inline-flex items-center gap-1 text-slate-600">
+                  <Clock size={15} aria-hidden="true" />
+                  {ar ? `متبقّي ${minutes} د في الدرس` : `${minutes} min restantes dans la leçon`}
+                </span>
+              )}
+            </p>
+            <div className="w-full">
+              <LearnerProgress value={resume.progress} label={ar ? "تقدّم الدورة" : "Progression de la formation"} />
+            </div>
+            <Link
+              href={`/${locale}/apprendre/${resume.slug}?lesson=${encodeURIComponent(resume.lessonId)}`}
+              prefetch
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-5 text-sm font-semibold text-white hover:bg-[var(--brand-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)] max-sm:w-full"
+            >
+              {continuing ? (ar ? "متابعة الدرس" : "Reprendre la leçon") : (ar ? "بدء الدرس" : "Commencer la leçon")}
+              <ArrowRight size={16} className="rtl:-scale-x-100" aria-hidden="true" />
+            </Link>
+          </div>
+        </article>
+      )}
+
       <form className="flex flex-col sm:flex-row sm:items-center gap-2.5" method="get">
         {filter !== "toutes" ? <input type="hidden" name="etat" value={filter} /> : null}
         {category ? <input type="hidden" name="categorie" value={category} /> : null}
         <div className="relative flex-1 sm:max-w-sm">
           <Search className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-[#68758A]" size={16} strokeWidth={1.75} />
           <input
+            key={q}
             type="search"
             name="q"
             defaultValue={query.q ?? ""}
@@ -118,9 +167,9 @@ export default async function LearnerCoursesPage({
           />
           {q ? (
             <Link
-              href={categoryHref(category || null)}
+              href={categoryHref(category || null, true)}
               aria-label={ar ? "مسح البحث" : "Effacer la recherche"}
-              className="absolute end-1.5 top-1/2 -translate-y-1/2 inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md text-[#68758A] hover:text-[#0B172A]"
+              className="absolute end-1.5 top-1/2 -translate-y-1/2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-[#68758A] hover:text-[#0B172A]"
             >
               <X size={15} strokeWidth={1.75} />
             </Link>
@@ -152,9 +201,9 @@ export default async function LearnerCoursesPage({
         )}
       </div>
 
-      {courses.length ? (
-        <LearnerCourseList locale={locale} courses={courses} />
-      ) : (
+      {rest.length ? (
+        <LearnerCourseList locale={locale} courses={rest} />
+      ) : resume ? null : (
         <EmptyState
           locale={locale}
           icon={BookOpen}
@@ -176,11 +225,11 @@ export default async function LearnerCoursesPage({
                     : "Vous n’avez pas encore commencé de formation"
           }
           description={
-            ar
+            filtered ? (ar ? "جرّب كلمة أخرى أو أزل عوامل التصفية." : "Essayez un autre mot ou retirez les filtres.") : ar
               ? "استكشف الكتالوج واختر المسار الذي يناسب أهدافك."
               : "Explorez notre catalogue pour développer de nouvelles compétences certifiantes."
           }
-          action={{ href: `/${locale}/formations`, label: ar ? "استكشف الدورات" : "Découvrir les formations" }}
+          action={filtered ? { href: `/${locale}/dashboard/formations`, label: ar ? "عرض كل الدورات" : "Voir toutes les formations" } : { href: `/${locale}/formations`, label: ar ? "استكشف الدورات" : "Découvrir les formations" }}
         />
       )}
     </div>
