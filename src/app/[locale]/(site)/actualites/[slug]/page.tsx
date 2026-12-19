@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -11,13 +12,15 @@ import { publicDataOr } from "@/server/queries/public-fallback";
 
 export const dynamic = "force-dynamic";
 
+const publishedArticle = cache(async (slug: string) => await getPublishedNewsBySlug(slug));
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ locale: string; slug: string }>;
 }): Promise<Metadata> {
   const { locale, slug } = await params;
-  const post = await getPublishedNewsBySlug(slug);
+  const post = await publishedArticle(slug);
   if (!post) return { title: "Actualité non trouvée | ANEI" };
 
   const ar = locale === "ar";
@@ -53,10 +56,11 @@ export default async function NewsArticlePage({
   const { locale, slug } = await params;
   if (!isLocale(locale)) notFound();
 
-  const post = await publicDataOr(`news-article-${slug}`, () => getPublishedNewsBySlug(slug), null);
+  const [post, otherNews] = await Promise.all([
+    publicDataOr(`news-article-${slug}`, () => publishedArticle(slug), null),
+    publicDataOr(`news-recent-other-${slug}`, () => getOtherRecentNews(slug, 3), []),
+  ]);
   if (!post) notFound();
-
-  const otherNews = await publicDataOr(`news-recent-other-${slug}`, () => getOtherRecentNews(slug, 3), []);
 
   const ar = locale === "ar";
   const title = ar ? post.titleAr : post.titleFr;

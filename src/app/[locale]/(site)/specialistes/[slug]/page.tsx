@@ -73,17 +73,18 @@ export default async function SpecialistDetailPage({
     getSession(),
   ]);
 
-  const linkedChildrenRows = session?.user ? await getLinkedStudentsForParent(session.user.id) : [];
+  const { dateIso: tunisToday } = getTunisNowParts();
+  const [linkedChildrenRows, freeSlots] = await Promise.all([
+    session?.user ? getLinkedStudentsForParent(session.user.id) : [],
+    isSpecialistActive && profile.availabilityStatusLabel !== "UNAVAILABLE"
+      ? computeFreeSlots(profile.id, addDaysIso(tunisToday, 1), addDaysIso(tunisToday, 14))
+      : [],
+  ]);
   const linkedChildren = linkedChildrenRows.map(({ student }) => ({
     id: student.id,
     name: student.name,
   }));
 
-  const { dateIso: tunisToday } = getTunisNowParts();
-  const freeSlots =
-    isSpecialistActive && profile.availabilityStatusLabel !== "UNAVAILABLE"
-      ? await computeFreeSlots(profile.id, addDaysIso(tunisToday, 1), addDaysIso(tunisToday, 14))
-      : [];
   const nextAvailableSlot = freeSlots[0] ?? null;
 
   const isCertified = profile.certified && profile.verificationStatus === "CERTIFIED_ACTIVE";
