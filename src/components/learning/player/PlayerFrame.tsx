@@ -334,6 +334,8 @@ export function PlayerFrame({ children, state, media, video, lessonId, title, lo
   // The player keeps a physical LTR layout in every locale (timeline, ±10 s
   // sides, gestures); text inside it still follows its own direction.
   const textDir = locale === "ar" ? "rtl" : "ltr";
+  // bidi-ok: fast-forward points the way the (always LTR) timeline runs.
+  const fastIcon = <ChevronsRight size={18} aria-hidden />;
   return <div ref={root} tabIndex={0} role="group" aria-label={title} lang={locale}
     dir="ltr"
     className={`lesson-video-stage ${styles.frame}`}
@@ -353,7 +355,7 @@ export function PlayerFrame({ children, state, media, video, lessonId, title, lo
     <PlayerDoubleTapRipple ripple={gestures.ripple} />
     {locked && <Unlock dir={textDir} label={t("Maintenir pour déverrouiller", "اضغط مطوّلاً لإلغاء القفل", "Hold to unlock")}
       unlock={() => { setLocked(false); wake(); stage?.wakeVideoOverlay(); }} />}
-    {holding && <span className={styles.fast} role="status" dir="ltr">2× <ChevronsRight size={18} aria-hidden /></span>}
+    {holding && <span className={styles.fast} role="status" dir="ltr">2× {fastIcon}</span>}
     {gestures.feedback === "volume" && <span className={styles.volume} role="status" dir="ltr">
       <Volume2 size={18} aria-hidden />{Math.round((muted ? 0 : volume) * 100)}%
     </span>}

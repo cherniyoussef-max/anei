@@ -300,3 +300,4 @@
 @media (prefers-reduced-motion: reduce) {
   .frame *, .sheet * { transition: none; animation: none; }
 }
+.frame[data-controls="hidden"] .surface { cursor: none; }
