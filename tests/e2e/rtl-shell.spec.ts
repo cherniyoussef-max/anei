@@ -109,8 +109,8 @@ test.describe("RTL bidirectional shell guarantees (375px Arabic + nav mirroring)
     await expectRtlDocumentAndNoOverflow(page);
 
     const directionalSvgs = page.locator("main svg.rtl\\:-scale-x-100");
-    const svgCount = await directionalSvgs.count();
-    expect(svgCount).toBeGreaterThan(0);
+    // The course list streams in behind its loading skeleton; wait for it instead of counting the skeleton.
+    await expect(directionalSvgs.first()).toBeVisible({ timeout: 15_000 });
     expect(await isHorizontallyMirrored(directionalSvgs.first())).toBe(true);
   });
 
