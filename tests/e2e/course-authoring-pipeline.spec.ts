@@ -281,8 +281,10 @@ test("a bilingual course goes from draft and real video upload to practice and a
     const videoControls = await learnerContext.newCDPSession(learner);
     await player.scrollIntoViewIfNeeded();
     const bounds = (await player.boundingBox())!;
-    await videoControls.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }] });
-    await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).playbackRate)).toBe(1.5);
+    // Hold on open video, clear of the centre play and ±10 s buttons.
+    await videoControls.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: bounds.x + bounds.width * 0.15, y: bounds.y + bounds.height / 2 }] });
+    // Press and hold plays at 2x (the streaming-style "2x" pill), then returns to the chosen speed.
+    await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).playbackRate)).toBe(2);
     await videoControls.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).playbackRate)).toBe(1.25);
 
