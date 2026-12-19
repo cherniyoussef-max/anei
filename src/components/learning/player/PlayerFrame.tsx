@@ -462,7 +462,7 @@ export function PlayerFrame({ children, state, media, video, lessonId, title, lo
           <Sun size={16} aria-hidden /><input type="range" min={0.15} max={1} step={0.01} aria-label={brightness} dir="ltr"
             value={gestures.brightness} onChange={e => gestures.setBrightness(Number(e.target.value))} />
         </label>}
-      {hint && playing && !invisible && !gestures.feedback && !menu && <div className={styles.hint} data-testid="video-doubletap-hint" role="status" dir={textDir}>
+      {hint && playing && !invisible && !gestures.feedback && !menu && <div className={styles.hint} data-testid="video-doubletap-hint" data-raised={showPreview || undefined} role="status" dir={textDir}>
         {t("Deux appuis de chaque côté pour avancer ou reculer de 10 s", "انقر مرتين على أحد الجانبين للتقديم أو الرجوع 10 ثوانٍ", "Double-tap either side to seek 10 s")}
         <button type="button" data-testid="video-doubletap-hint-dismiss" onClick={dismissHint}
           aria-label={t("Fermer", "إغلاق", "Close")}><X size={16} /></button>

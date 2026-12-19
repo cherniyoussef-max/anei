@@ -207,6 +207,9 @@
 :global(.lesson-stage-shell):has(.frame[data-locked="true"]) :global(.lesson-video-fs-top),
 :global(.lesson-stage-shell):has(.frame[data-locked="true"]) :global(.lesson-video-fs-intro) { visibility: hidden; }
 .hint { bottom: 100px; font-size: 12px; padding-block: 0; width: max-content; max-width: 95%; border-radius: 8px; }
+/* The up-next toast uses the same bottom slot; move the hint up and keep it tappable above the toast. */
+.hint { z-index: 29; }
+.hint[data-raised] { top: 12px; bottom: auto; }
 .spinner { top: 48%; translate: -50% -50%; padding: 12px; border-radius: 50%; pointer-events: none; }
 .spinner svg { animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
