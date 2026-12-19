@@ -2,12 +2,11 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Keyboard, Settings, Subtitles, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { Locale } from "@/types";
-import { useAutoplayNextPreference } from "./useLessonVideoControls";
+import styles from "./player/player.module.css";
 import { useLessonStageOptional } from "./LessonStageContext";
 
-const SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
 const EDGE_MARGIN_PX = 10;
 
 type SheetVariant = "bottom-sheet" | "side-panel" | "popover";
@@ -44,150 +43,128 @@ function getViewportSize() {
   };
 }
 
+function computeSheetLayout(trigger: HTMLElement | null, stageIsFullscreen: boolean): SheetLayout {
+  if (typeof window === "undefined") {
+    return { variant: "popover", maxHeightPx: 340 };
+  }
+  const { vw, vh } = getViewportSize();
+  const isPortrait = vh > vw;
+  const isFullscreen =
+    stageIsFullscreen ||
+    Boolean(document.fullscreenElement) ||
+    Boolean(trigger?.closest(".lesson-stage-shell.is-fullscreen, :fullscreen"));
+  const stageEl = trigger?.closest(
+    ".lesson-video-stage, .lesson-player, .course-player-container",
+  ) as HTMLElement | null;
+  const stageRect = stageEl?.getBoundingClientRect();
+  const triggerRect = trigger?.getBoundingClientRect();
+  const videoHeight = stageRect?.height ?? 0;
+  const isCompactPhone = vw <= 767;
+
+  // Portrait mobile (normal or fullscreen) or compact inline video: bottom sheet
+  if ((isPortrait && isCompactPhone) || (!isFullscreen && (vw <= 640 || (videoHeight > 0 && videoHeight < 360)))) {
+    return {
+      variant: "bottom-sheet",
+      maxHeightPx: Math.max(180, Math.floor(vh * 0.78)),
+    };
+  }
+
+  // Landscape phone or Fullscreen: side panel inside safe area, scrollable if short
+  if (isFullscreen || (!isPortrait && vh <= 560)) {
+    const width = Math.min(308, Math.max(220, vw - EDGE_MARGIN_PX * 2));
+    const maxHeightPx = Math.max(160, vh - EDGE_MARGIN_PX * 2);
+    const anchorRight = triggerRect ? triggerRect.left > vw * 0.4 : true;
+    const left = anchorRight
+      ? Math.max(EDGE_MARGIN_PX, vw - EDGE_MARGIN_PX - width)
+      : EDGE_MARGIN_PX;
+    return {
+      variant: "side-panel",
+      maxHeightPx,
+      fixedStyle: {
+        top: EDGE_MARGIN_PX,
+        left,
+        width,
+      },
+    };
+  }
+
+  // Laptop/Desktop non-fullscreen: anchored popover clamped strictly within viewport
+  const width = Math.min(296, vw - EDGE_MARGIN_PX * 2);
+  if (triggerRect) {
+    const spaceAbove = Math.floor(triggerRect.top - EDGE_MARGIN_PX - 8);
+    const spaceBelow = Math.floor(vh - triggerRect.bottom - EDGE_MARGIN_PX - 8);
+    const openDownward = spaceAbove < 210 && spaceBelow > spaceAbove;
+    const maxHeightPx = Math.max(150, Math.min(400, openDownward ? spaceBelow : spaceAbove));
+    const idealLeft = triggerRect.right - width;
+    const left = Math.max(EDGE_MARGIN_PX, Math.min(vw - EDGE_MARGIN_PX - width, idealLeft));
+    if (openDownward) {
+      return {
+        variant: "popover",
+        maxHeightPx,
+        fixedStyle: {
+          top: Math.max(EDGE_MARGIN_PX, Math.round(triggerRect.bottom + 8)),
+          left: Math.round(left),
+          width,
+        },
+      };
+    }
+    return {
+      variant: "popover",
+      maxHeightPx,
+      fixedStyle: {
+        bottom: Math.max(EDGE_MARGIN_PX, Math.round(vh - triggerRect.top + 8)),
+        left: Math.round(left),
+        width,
+      },
+    };
+  }
+
+  return { variant: "popover", maxHeightPx: Math.min(340, vh - EDGE_MARGIN_PX * 2) };
+}
+
 export function PlayerSettingsMenu({
-  locale,
-  rate,
-  onRateChange,
-  hasCaptions = false,
-  captionsOn = false,
-  onToggleCaptions,
-  qualities,
-  quality,
-  onQualityChange,
-  onOpenShortcuts,
-  onMenuOpenChange,
-  buttonClassName,
+  locale, title, trigger, onClose, children,
 }: {
   locale: Locale;
-  rate: number;
-  onRateChange: (rate: number) => void;
-  hasCaptions?: boolean;
-  captionsOn?: boolean;
-  onToggleCaptions?: () => void;
-  qualities?: Array<{ label: string; index: number }>;
-  quality?: number;
-  onQualityChange?: (index: number) => void;
-  onOpenShortcuts?: () => void;
-  onMenuOpenChange?: (open: boolean) => void;
-  buttonClassName?: string;
+  title: string;
+  trigger: HTMLElement | null;
+  onClose: () => void;
+  children: React.ReactNode;
 }) {
   const ar = locale === "ar";
   const en = locale === "en";
   const label = (fr: string, arabic: string, english: string) =>
     ar ? arabic : en ? english : fr;
 
-  const [open, setOpen] = useState(false);
-  const [sheetLayout, setSheetLayout] = useState<SheetLayout>({
-    variant: "popover",
-    maxHeightPx: 340,
-  });
-  const [autoplayNext, setAutoplayNext] = useAutoplayNextPreference();
   const stageCtx = useLessonStageOptional();
   const setVideoOverlayLock = stageCtx?.setVideoOverlayLock;
   const stageIsFullscreen = stageCtx?.isFullscreen ?? false;
-  const rootRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+
   const sheetRef = useRef<HTMLDivElement>(null);
 
-  const computeLayout = useCallback((): SheetLayout => {
-    if (typeof window === "undefined") {
-      return { variant: "popover", maxHeightPx: 340 };
-    }
-    const { vw, vh } = getViewportSize();
-    const isPortrait = vh > vw;
-    const isFullscreen =
-      stageIsFullscreen ||
-      Boolean(document.fullscreenElement) ||
-      Boolean(rootRef.current?.closest(".lesson-stage-shell.is-fullscreen, :fullscreen"));
-    const stageEl = rootRef.current?.closest(
-      ".lesson-video-stage, .lesson-player, .course-player-container",
-    ) as HTMLElement | null;
-    const stageRect = stageEl?.getBoundingClientRect();
-    const triggerRect = triggerRef.current?.getBoundingClientRect();
-    const videoHeight = stageRect?.height ?? 0;
-    const isCompactPhone = vw <= 767;
-
-    // Portrait mobile (normal or fullscreen) or compact inline video: bottom sheet
-    if ((isPortrait && isCompactPhone) || (!isFullscreen && (vw <= 640 || (videoHeight > 0 && videoHeight < 360)))) {
-      return {
-        variant: "bottom-sheet",
-        maxHeightPx: Math.max(180, Math.floor(vh * 0.78)),
-      };
-    }
-
-    // Landscape phone or Fullscreen: side panel inside safe area, scrollable if short
-    if (isFullscreen || (!isPortrait && vh <= 560)) {
-      const width = Math.min(308, Math.max(220, vw - EDGE_MARGIN_PX * 2));
-      const maxHeightPx = Math.max(160, vh - EDGE_MARGIN_PX * 2);
-      const anchorRight = triggerRect ? triggerRect.left > vw * 0.4 : true;
-      const left = anchorRight
-        ? Math.max(EDGE_MARGIN_PX, vw - EDGE_MARGIN_PX - width)
-        : EDGE_MARGIN_PX;
-      return {
-        variant: "side-panel",
-        maxHeightPx,
-        fixedStyle: {
-          top: EDGE_MARGIN_PX,
-          left,
-          width,
-        },
-      };
-    }
-
-    // Laptop/Desktop non-fullscreen: anchored popover clamped strictly within viewport
-    const width = Math.min(296, vw - EDGE_MARGIN_PX * 2);
-    if (triggerRect) {
-      const spaceAbove = Math.floor(triggerRect.top - EDGE_MARGIN_PX - 8);
-      const spaceBelow = Math.floor(vh - triggerRect.bottom - EDGE_MARGIN_PX - 8);
-      const openDownward = spaceAbove < 210 && spaceBelow > spaceAbove;
-      const maxHeightPx = Math.max(150, Math.min(400, openDownward ? spaceBelow : spaceAbove));
-      const idealLeft = triggerRect.right - width;
-      const left = Math.max(EDGE_MARGIN_PX, Math.min(vw - EDGE_MARGIN_PX - width, idealLeft));
-      if (openDownward) {
-        return {
-          variant: "popover",
-          maxHeightPx,
-          fixedStyle: {
-            top: Math.max(EDGE_MARGIN_PX, Math.round(triggerRect.bottom + 8)),
-            left: Math.round(left),
-            width,
-          },
-        };
-      }
-      return {
-        variant: "popover",
-        maxHeightPx,
-        fixedStyle: {
-          bottom: Math.max(EDGE_MARGIN_PX, Math.round(vh - triggerRect.top + 8)),
-          left: Math.round(left),
-          width,
-        },
-      };
-    }
-
-    return { variant: "popover", maxHeightPx: Math.min(340, vh - EDGE_MARGIN_PX * 2) };
-  }, [stageIsFullscreen]);
+  // The sheet only mounts after a click, so the first layout can be measured right away.
+  const computeLayout = useCallback(() => computeSheetLayout(trigger, stageIsFullscreen), [stageIsFullscreen, trigger]);
+  const [sheetLayout, setSheetLayout] = useState<SheetLayout>(computeLayout);
 
   const closeMenu = useCallback((restoreFocus: boolean) => {
-    setOpen(false);
-    onMenuOpenChange?.(false);
+    onClose();
     if (restoreFocus) {
       requestAnimationFrame(() => {
-        triggerRef.current?.focus();
+        trigger?.focus();
       });
     }
-  }, [onMenuOpenChange]);
+  }, [onClose, trigger]);
 
   useEffect(() => {
-    setVideoOverlayLock?.("settings", open);
+    setVideoOverlayLock?.("settings", true);
     return () => {
       setVideoOverlayLock?.("settings", false);
     };
-  }, [open, setVideoOverlayLock]);
+  }, [setVideoOverlayLock]);
 
   // Measure and clamp rendered sheet inside visual viewport safe bounds
   useLayoutEffect(() => {
-    if (!open || !sheetRef.current) return;
+    if (!sheetRef.current) return;
     const sheet = sheetRef.current;
     if (sheetLayout.variant === "bottom-sheet") return;
     const { vw, vh } = getViewportSize();
@@ -219,10 +196,9 @@ export function PlayerSettingsMenu({
       sheet.style.bottom = "auto";
       sheet.style.maxHeight = `${Math.max(150, vh - EDGE_MARGIN_PX * 2)}px`;
     }
-  }, [open, sheetLayout]);
+  }, [sheetLayout]);
 
   useEffect(() => {
-    if (!open) return;
 
     const focusFirstItem = requestAnimationFrame(() => {
       const focusables = getFocusableElements(sheetRef.current);
@@ -240,7 +216,7 @@ export function PlayerSettingsMenu({
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (!target) return;
-      if (rootRef.current?.contains(target) || sheetRef.current?.contains(target)) {
+      if (sheetRef.current?.contains(target)) {
         return;
       }
       closeMenu(true);
@@ -286,11 +262,7 @@ export function PlayerSettingsMenu({
       document.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [closeMenu, computeLayout, open]);
-
-  const speedOptions: number[] = [...SPEEDS];
-  if (!speedOptions.includes(rate)) speedOptions.push(rate);
-  speedOptions.sort((a, b) => a - b);
+  }, [closeMenu, computeLayout]);
 
   const isBottomSheet = sheetLayout.variant === "bottom-sheet";
   const isSidePanel = sheetLayout.variant === "side-panel";
@@ -310,25 +282,25 @@ export function PlayerSettingsMenu({
         }),
   };
 
-  const sheetDialog = open ? (
+  const sheetDialog = (
     <div
       ref={sheetRef}
       dir={ar ? "rtl" : "ltr"}
       role="dialog"
-      aria-modal={isBottomSheet ? "true" : undefined}
-      aria-label={label("Paramètres du lecteur", "إعدادات المشغّل", "Player settings")}
+      aria-modal="true"
+      aria-label={title}
       data-player-settings-sheet
       data-sheet-mode={isBottomSheet ? "bottom-sheet" : isSidePanel ? "side-panel" : "in-player"}
       data-sheet-variant={sheetLayout.variant}
       tabIndex={-1}
       style={sheetStyle}
-      className={`lesson-player-settings-sheet${
+      className={`${styles.sheet} lesson-player-settings-sheet${
         isBottomSheet ? " is-bottom-sheet" : ""
       }${isSidePanel ? " is-side-panel" : ""}`}
       onClick={(e) => e.stopPropagation()}
     >
       <div className="lesson-player-settings-header">
-        <strong>{label("Paramètres", "الإعدادات", "Settings")}</strong>
+        <strong>{title}</strong>
         <button
           type="button"
           onClick={() => closeMenu(true)}
@@ -339,156 +311,15 @@ export function PlayerSettingsMenu({
         </button>
       </div>
 
-      <div className="lesson-player-settings-section">
-        <span className="lesson-player-settings-label">
-          {label("Vitesse de lecture", "سرعة التشغيل", "Playback speed")}
-        </span>
-        <div
-          className="lesson-player-speed-grid"
-          role="group"
-          aria-label={label("Vitesse de lecture", "سرعة التشغيل", "Playback speed")}
-        >
-          {speedOptions.map((value) => {
-            const active = Math.abs(rate - value) < 0.01;
-            return (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onRateChange(value)}
-                className={`lesson-player-speed-chip${active ? " is-active" : ""}`}
-                dir="ltr"
-              >
-                {value}×
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {hasCaptions && onToggleCaptions && (
-        <button
-          type="button"
-          role="switch"
-          aria-checked={captionsOn}
-          data-settings-captions-toggle
-          onClick={() => onToggleCaptions()}
-          className="lesson-player-settings-row"
-        >
-          <span className="lesson-player-settings-row-text">
-            <Subtitles size={16} aria-hidden="true" />
-            <span>{label("Sous-titres", "الترجمة النصية", "Captions")}</span>
-          </span>
-          <span className={`lesson-player-switch${captionsOn ? " is-on" : ""}`} aria-hidden="true">
-            {captionsOn ? <Check size={12} /> : null}
-          </span>
-        </button>
-      )}
-
-      <button
-        type="button"
-        role="switch"
-        aria-checked={autoplayNext}
-        data-settings-autoplay-toggle
-        onClick={() => setAutoplayNext(!autoplayNext)}
-        className="lesson-player-settings-row"
-      >
-        <span className="lesson-player-settings-row-text">
-          <span>{label("Enchaînement automatique", "الانتقال التلقائي", "Autoplay next")}</span>
-        </span>
-        <span className={`lesson-player-switch${autoplayNext ? " is-on" : ""}`} aria-hidden="true">
-          {autoplayNext ? <Check size={12} /> : null}
-        </span>
-      </button>
-
-      {qualities && qualities.length > 1 && onQualityChange && (
-        <div className="lesson-player-settings-section">
-          <label className="lesson-player-settings-label" htmlFor="stream-quality-select">
-            {label("Qualité vidéo", "جودة الفيديو", "Video quality")}
-          </label>
-          <select
-            id="stream-quality-select"
-            className="lesson-player-quality-select"
-            value={quality ?? -1}
-            onChange={(e) => onQualityChange(Number(e.currentTarget.value))}
-          >
-            <option value={-1}>{label("Automatique", "تلقائية", "Auto")}</option>
-            {qualities.map((level) => (
-              <option key={level.index} value={level.index}>
-                {level.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      {onOpenShortcuts && (
-        <button
-          type="button"
-          onClick={() => {
-            closeMenu(false);
-            onOpenShortcuts();
-          }}
-          className="lesson-player-settings-row hidden sm:flex"
-        >
-          <span className="lesson-player-settings-row-text">
-            <Keyboard size={16} aria-hidden="true" />
-            <span>{label("Raccourcis clavier", "اختصارات لوحة المفاتيح", "Keyboard shortcuts")}</span>
-          </span>
-        </button>
-      )}
+      {children}
     </div>
-  ) : null;
+  );
 
-  const portalTarget =
-    typeof document !== "undefined"
-      ? ((document.fullscreenElement as HTMLElement | null) ?? document.body)
-      : null;
-
-  return (
-    <div ref={rootRef} className="lesson-player-settings-wrap">
-      <button
-        ref={triggerRef}
-        type="button"
-        data-player-settings-toggle
-        onClick={(e) => {
-          e.stopPropagation();
-          if (open) {
-            closeMenu(true);
-          } else {
-            setSheetLayout(computeLayout());
-            setOpen(true);
-            onMenuOpenChange?.(true);
-          }
-        }}
-        className={buttonClassName ?? "lesson-player-hud-btn"}
-        aria-label={label("Paramètres du lecteur", "إعدادات المشغّل", "Player settings")}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        title={label("Paramètres", "الإعدادات", "Settings")}
-      >
-        <Settings size={17} aria-hidden="true" />
-      </button>
-
-      {open && portalTarget
-        ? createPortal(
-            <>
-              {(isBottomSheet || isSidePanel) && (
-                <div
-                  className="lesson-player-settings-backdrop"
-                  data-player-settings-backdrop
-                  aria-hidden="true"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    closeMenu(true);
-                  }}
-                />
-              )}
-              {sheetDialog}
-            </>,
-            portalTarget,
-          )
-        : null}
-    </div>
+  return createPortal(
+    <>
+      <div className={`${styles.backdrop} lesson-player-settings-backdrop`} data-player-settings-backdrop aria-hidden="true" />
+      {sheetDialog}
+    </>,
+    document.fullscreenElement ?? document.body,
   );
 }
