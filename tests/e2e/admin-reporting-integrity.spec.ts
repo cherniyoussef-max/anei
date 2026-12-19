@@ -152,7 +152,7 @@ test("Phase 05 E2E: Admin cockpit and learning workspace render real persisted D
     await page.goto("/fr/admin", { waitUntil: "load" });
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await assertNoHorizontalOverflow(page);
-    const firstCardBox = await page.locator(".admin-dashboard-grid a").first().boundingBox();
+    const firstCardBox = await page.locator(".admin-dashboard-grid > *").first().boundingBox();
     expect(firstCardBox).toBeTruthy();
     expect((firstCardBox?.x ?? 0) + (firstCardBox?.width ?? 0)).toBeLessThanOrEqual(375);
     if (ARTIFACT_DIR) {

@@ -10,8 +10,13 @@ export function AdminLessonPanel({ ar, children }: { ar: boolean; children: Reac
   useEffect(() => {
     const dialog = panel.current!;
     dialog.showModal();
-    return () => dialog.close();
-  }, []);
+    return () => {
+      dialog.close();
+      // The outline under the panel was rendered before this lesson was created or edited.
+      // Refresh it once the panel closes so it never shows a stale programme.
+      router.refresh();
+    };
+  }, [router]);
 
   function close() {
     const dialog = panel.current;

@@ -35,6 +35,7 @@ import {
   Activity,
   FileText,
   ChevronRight,
+  ChevronDown,
   Search,
   PanelLeft,
   Globe,
@@ -255,7 +256,9 @@ export function AdminShell({
               aria-expanded={!!needle || !folded.includes(group.fr)} disabled={!!needle}
               onClick={() => setFolded(prev => prev.includes(group.fr) ? prev.filter(name => name !== group.fr) : [...prev, group.fr])}>
               {ar ? group.ar : en && group.en ? group.en : group.fr}
-              <ChevronRight aria-hidden className={folded.includes(group.fr) && !needle ? "size-4 rtl:rotate-180" : "size-4 rotate-90"} />
+              {folded.includes(group.fr) && !needle
+                ? <DirectionalIcon icon={ChevronRight} className="size-4" />
+                : <ChevronDown aria-hidden className="size-4" />}
             </button>
             <div hidden={!needle && folded.includes(group.fr)} className="space-y-0.5">
               {group.items.map((item) => {

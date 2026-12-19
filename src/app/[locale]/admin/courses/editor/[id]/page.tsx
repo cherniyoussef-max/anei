@@ -349,7 +349,7 @@ export default async function CourseEditorPage({
             </Link>}
           </header>
 
-          <details id="add-lesson" className="admin-editor-create-panel" open={!curriculum.lessons.length}>
+          <details id="add-lesson" className="admin-editor-create-panel" open={section === "programme" || !curriculum.lessons.length}>
             <summary>
               <Icon name="play" size={17} />
               {ar ? "إضافة درس جديد" : "Ajouter une leçon"}
