@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -19,7 +18,6 @@ import { getCheckpointsForLearner } from "@/server/services/video-checkpoints";
 import { courseRoomLabels as labels } from "./course-room-labels";
 import { groupOutline, lessonCountLabel, lessonMediaKind, lessonProgressSummary, nextLessonAfter } from "./course-navigation";
 import { LessonStage } from "./lesson-stage";
-import { LessonStageSkeleton } from "./stage-skeleton";
 import "./course-room.css";
 
 export const dynamic = "force-dynamic";
@@ -67,7 +65,7 @@ export default async function CourseRoomPage({
   }
 
   // Start every per-lesson request now. The outline renders as soon as the small
-  // attempts query returns; the stage awaits the rest inside its Suspense boundary.
+  // attempts query returns; the stage awaits the rest (loading.tsx covers the wait).
   const media = activeLesson ? lessonMediaKind(activeLesson) : "none";
   const pending = Promise.all([
     getCourseDiscussion(session.user.id, data.course.id),
@@ -148,28 +146,28 @@ export default async function CourseRoomPage({
       <div className="course-workspace-grid">
         {/* MAIN STAGE (72%) */}
         <main className="course-main-stage" id="lessons">
-          <Suspense key={activeLesson?.id ?? "empty"} fallback={<LessonStageSkeleton label={ar ? "جارٍ تحميل الدرس" : "Chargement de la leçon"} />}>
-            <LessonStage
-              locale={locale}
-              slug={slug}
-              data={data}
-              description={description}
-              learnerFirstName={getFirstName(session.user.name, "ANEI")}
-              activeLesson={activeLesson}
-              moduleTag={moduleTag}
-              shortModuleTag={shortModuleTag}
-              previousLesson={previousLesson}
-              nextLesson={nextLesson}
-              focused={focused}
-              focusHref={activeLesson ? lessonUrl(activeLesson.id, !focused) : undefined}
-              lessonHref={lessonHref}
-              assessmentHref={assessmentHref}
-              locked={locked}
-              progressPercent={progressPercent}
-              allLessonsDone={allLessonsDone}
-              pending={pending}
-            />
-          </Suspense>
+          {/* Rendered in the page (not a nested Suspense): a streamed copy could sit next to the
+              live one during React's reveal delay. loading.tsx shows the skeleton meanwhile. */}
+          <LessonStage
+            locale={locale}
+            slug={slug}
+            data={data}
+            description={description}
+            learnerFirstName={getFirstName(session.user.name, "ANEI")}
+            activeLesson={activeLesson}
+            moduleTag={moduleTag}
+            shortModuleTag={shortModuleTag}
+            previousLesson={previousLesson}
+            nextLesson={nextLesson}
+            focused={focused}
+            focusHref={activeLesson ? lessonUrl(activeLesson.id, !focused) : undefined}
+            lessonHref={lessonHref}
+            assessmentHref={assessmentHref}
+            locked={locked}
+            progressPercent={progressPercent}
+            allLessonsDone={allLessonsDone}
+            pending={pending}
+          />
         </main>
 
         {/* SIDEBAR SYLLABUS DRAWER (collapsible on desktop via data-syllabus-toggle, hidden in Focus mode) */}
