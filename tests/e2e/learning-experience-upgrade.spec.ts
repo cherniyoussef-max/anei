@@ -158,11 +158,10 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     // Pedagogical Navigation Bar
     const nav = page.getByRole("navigation", { name: "Sections de la formation" });
     await expect(nav).toBeVisible();
-    await expect(nav.getByRole("link", { name: "L'essentiel" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Transcription" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: /Mes notes/ })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Mise en pratique" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Vérification des acquis" })).toBeVisible();
+    await expect(nav.getByRole("tab", { name: "Aperçu" })).toHaveAttribute("aria-selected", "true");
+    await expect(nav.getByRole("tab", { name: "Transcription" })).toBeVisible();
+    await expect(nav.getByRole("tab", { name: "Notes" })).toBeVisible();
+    await expect(nav.getByRole("tab", { name: "Discussion" })).toBeVisible();
 
     // Section 1: Takeaways ("L'essentiel")
     const takeawaysSection = page.locator("#takeaways");
@@ -171,6 +170,7 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     await expect(takeawaysSection.getByRole("button", { name: /Fiche [Mm]émo/ })).toBeVisible();
 
     // Section 2: Transcript
+    await nav.getByRole("tab", { name: "Transcription" }).click();
     const transcriptSection = page.locator("#transcript");
     await expect(transcriptSection).toBeVisible();
     const searchInput = transcriptSection.getByPlaceholder("Rechercher dans la transcription...");
@@ -180,6 +180,7 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     await searchInput.clear();
 
     // Section 3: Notes Drawer
+    await nav.getByRole("tab", { name: "Notes" }).click();
     const notesSection = page.locator("#notes");
     await expect(notesSection).toBeVisible();
     const noteInput = notesSection.locator("textarea");
@@ -192,6 +193,7 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     await expect(notesSection.getByText(uniqueNote)).toBeVisible();
 
     // Section 4: Classroom Practice Action
+    await nav.getByRole("tab", { name: "Aperçu" }).click();
     const practiceSection = page.locator("#practice");
     await expect(practiceSection).toBeVisible();
     await expect(practiceSection.getByText("Audit sensoriel bienveillant de votre classe")).toBeVisible();
@@ -255,15 +257,13 @@ test.describe.serial("Learning Experience Upgrade - Phase 3 Verification", () =>
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     const arNav = page.getByRole("navigation", { name: "أقسام الدورة" });
     await expect(arNav).toBeVisible();
-    await expect(arNav.getByRole("link", { name: "النقاط الأساسية" })).toBeVisible();
-    await expect(arNav.getByRole("link", { name: "التفريغ النصي" })).toBeVisible();
-    await expect(arNav.getByRole("link", { name: /ملاحظاتي/ })).toBeVisible();
-    await expect(arNav.getByRole("link", { name: "التطبيق الصفي" })).toBeVisible();
-    await expect(arNav.getByRole("link", { name: "اختبار التثبيت" })).toBeVisible();
-
+    await expect(arNav.getByRole("tab", { name: "نظرة عامة" })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("#takeaways").getByText("النقاط الأساسية والمفاهيم المحورية")).toBeVisible();
-    await expect(page.locator("#transcript").getByText("النص المزامن")).toBeVisible();
-    await expect(page.locator("#notes").getByText("ملاحظاتي الشخصية والتطبيقية")).toBeVisible();
+    await arNav.getByRole("tab", { name: "النص" }).click();
+    await expect(page.locator("#transcript").getByRole("searchbox")).toBeVisible();
+    await arNav.getByRole("tab", { name: "ملاحظاتي" }).click();
+    await expect(page.locator("#notes").getByText("ملاحظاتي الشخصية")).toBeVisible();
+    await arNav.getByRole("tab", { name: "نظرة عامة" }).click();
     await expect(page.locator("#practice").getByText("مهمة التطبيق الميداني في القسم")).toBeVisible();
     await page.locator('[data-stage-tab="quiz"]').click();
     await expect(page.locator(".lesson-stage-shell")).toHaveAttribute("data-active-stage", "quiz");

@@ -250,8 +250,11 @@ test("a bilingual course goes from draft and real video upload to practice and a
     await expect(learner.getByRole("heading", { name: "S’exercer après la vidéo" })).toBeVisible();
     await learner.screenshot({ path: testInfo.outputPath("learner-focus-fr-375.png"), fullPage: true });
     await learner.locator("[data-focus-exit]").click();
+    await learner.getByRole("tab", { name: "Plan du cours" }).click();
     await expect(learner.locator("#programme")).toBeVisible();
+    await learner.getByRole("tab", { name: "Notes" }).click();
     await expect(learner.locator("#notes")).toBeVisible();
+    await learner.getByRole("tab", { name: "Aperçu" }).click();
     await learner.locator('[data-stage-tab="video"]').click();
     const player = learner.locator("video");
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
@@ -271,14 +274,17 @@ test("a bilingual course goes from draft and real video upload to practice and a
     await settings.locator("[data-settings-captions-toggle]").click();
     await learner.keyboard.press("Escape");
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).textTracks[0]?.mode)).toBe("showing");
+    await learner.getByRole("tab", { name: "Transcription" }).click();
     await learner.getByRole("button", { name: "Aller à 0:02" }).click();
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(2);
 
     const videoControls = await learnerContext.newCDPSession(learner);
     await player.scrollIntoViewIfNeeded();
     const bounds = (await player.boundingBox())!;
-    await videoControls.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }] });
-    await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).playbackRate)).toBe(1.5);
+    // Hold on open video, clear of the centre play and ±10 s buttons.
+    await videoControls.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: bounds.x + bounds.width * 0.15, y: bounds.y + bounds.height / 2 }] });
+    // Press and hold plays at 2x (the streaming-style "2x" pill), then returns to the chosen speed.
+    await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).playbackRate)).toBe(2);
     await videoControls.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).playbackRate)).toBe(1.25);
 

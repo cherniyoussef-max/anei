@@ -582,10 +582,12 @@ test("Chromium queues >50 events during an outage, drains FIFO batches <=50 on r
     expect(drainBatches[0]!.events[0]!.event).toBe("pause");
     expect(drainBatches[0]!.events[0]!.playbackDeltaSeconds).toBeGreaterThanOrEqual(1.5);
 
-    // Batch 2 (4 remaining events) fails once with 503, then retries automatically with identical eventIds.
+    // Batch 2 holds the 3 queued events left after batch 1 (pause + 52 seeks = 53). The play event from the
+    // resume click joins it only when it is queued before the background retry timer drains, so it may come later.
+    // Batch 2 fails once with 503, then retries automatically with identical eventIds.
     expect(drainBatches[1]!.status).toBe(503);
     expect(drainBatches[1]!.events.length).toBeLessThanOrEqual(50);
-    expect(drainBatches[1]!.events.length).toBeGreaterThanOrEqual(4);
+    expect(drainBatches[1]!.events.length).toBeGreaterThanOrEqual(3);
     expect(drainBatches[2]!.status).toBe(200);
     expect(drainBatches[2]!.events.map((e) => e.eventId)).toEqual(drainBatches[1]!.events.map((e) => e.eventId));
 

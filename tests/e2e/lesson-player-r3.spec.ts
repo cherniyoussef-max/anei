@@ -408,7 +408,8 @@ test.describe.serial("Lesson Player Round 3 Ergonomics & Arabic RTL", () => {
       await expect(backdrop).toBeVisible();
 
       const chips = sheet.locator(".lesson-player-speed-chip");
-      await expect(chips).toHaveCount(5);
+      // The brief asks for 0.5x to 2x: 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2.
+      await expect(chips).toHaveCount(7);
       const chipCount = await chips.count();
       for (let i = 0; i < chipCount; i++) {
         const chip = chips.nth(i);
