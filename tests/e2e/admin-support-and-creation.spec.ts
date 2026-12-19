@@ -54,53 +54,17 @@ test.describe("Admin Enterprise Support & Advanced Creation Studios", () => {
         fullPage: false,
       });
 
-      // 2. Quick editor links to Full 3-step Course Studio (/admin/courses/new)
+      // Both creation URLs lead to the same recoverable studio draft.
       await page.goto("/fr/admin/courses/editor");
       await expect(page.locator("h1")).toContainText(/Créer une formation/i);
-      await page.getByRole("link", { name: "Ouvrir le formulaire complet" }).click();
-      await expect(page).toHaveURL(/\/fr\/admin\/courses\/new/);
-      await expect(page.locator("h1")).toContainText(/Créer une nouvelle formation/i);
-
       const courseForm = page.locator(".admin-course-form");
-      await expect(courseForm).toBeVisible();
-
-      // Check Readiness Gauge exists
-      await expect(courseForm).toContainText(/Indicateur d'exhaustivité pédagogique/i);
-
+      await expect(page.locator(".studio-creation-steps li")).toHaveCount(6);
       const titleFrInput = courseForm.locator('input[name="titleFr"]');
-      const slugInput = courseForm.locator('input[name="slug"]');
-
-      await titleFrInput.fill("Prise en charge de l'autisme en milieu scolaire");
-      await expect(slugInput).toHaveValue("prise-en-charge-de-lautisme-en-milieu-scolaire");
-
-      const copyBtn = courseForm.locator('button:has-text("Dupliquer FR vers AR")');
-      await expect(copyBtn).toBeVisible();
-      await copyBtn.click();
-
-      const titleArInput = courseForm.locator('input[name="titleAr"]');
-      await expect(titleArInput).toHaveValue("Prise en charge de l'autisme en milieu scolaire");
-
-      // Toggle live catalog card preview
-      const previewToggleBtn = courseForm.locator('button:has-text("Aperçu carte catalogue")');
-      await expect(previewToggleBtn).toBeVisible();
-      await previewToggleBtn.click();
-      await expect(courseForm).toContainText(/Aperçu en direct : Rendu de la carte dans le catalogue public/i);
-
-      // Switch to Tab 2: Contenu & Objectifs
-      const tabContentBtn = courseForm.locator('button:has-text("2. Contenu & Objectifs")');
-      await tabContentBtn.click();
-      await expect(courseForm).toContainText(/Objectifs pédagogiques opérationnels/i);
-
-      // Switch to Tab 3: Modalités & Tarification
-      const tabSettingsBtn = courseForm.locator('button:has-text("3. Modalités, Durée & Prix")');
-      await tabSettingsBtn.click();
-      await expect(courseForm).toContainText(/Durée estimée de la formation/i);
-
-      // Click fast hours adder (+5h)
-      const plus5hBtn = courseForm.locator('button:has-text("+5h")');
-      await plus5hBtn.click();
-      const durationMinsInput = courseForm.locator('input[name="durationMinutes"]');
-      await expect(durationMinsInput).toHaveValue("900");
+      await titleFrInput.fill("Formation inclusive");
+      await expect(courseForm.locator('input[name="slug"]')).toHaveValue("formation-inclusive");
+      await page.goto("/fr/admin/courses/new");
+      await expect(titleFrInput).toHaveValue("Formation inclusive");
+      await expect(courseForm.locator('input[name="titleAr"]')).toHaveAttribute("dir", "rtl");
 
       await page.screenshot({
         path: testInfo.outputPath("admin_course_creation_fr_desktop.png"),
@@ -184,10 +148,10 @@ test.describe("Admin Enterprise Support & Advanced Creation Studios", () => {
       // Arabic Full Course Studio
       await page.goto("/ar/admin/courses/new");
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-      await expect(page.locator("h1")).toContainText(/إنشاء مسار تكويني جديد/i);
+      await expect(page.locator("h1")).toContainText(/إنشاء دورة/i);
       const arCourseForm = page.locator(".admin-course-form");
       await expect(arCourseForm).toBeVisible();
-      await expect(arCourseForm).toContainText(/مؤشر جودة واكتمال الدورة/i);
+      await expect(arCourseForm).toContainText(/حفظ المسودة/i);
 
       await page.screenshot({
         path: testInfo.outputPath("admin_course_creation_ar_desktop.png"),
